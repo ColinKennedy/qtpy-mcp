@@ -36,6 +36,7 @@ class _Ops:
 
     def __getattr__(self, name: str) -> Any:
         if name == "mesh":
+
             def primitive_cube_add(**kw: Any) -> set[str]:
                 CALLS.append(("cube", kw))
                 return {"FINISHED"}
@@ -82,6 +83,7 @@ def install(host: str) -> list[str]:
         cmds = _mod(
             "maya.cmds", ls=lambda selection=False: ["pCube1"], workspaceControl=workspace_control
         )
+
         def mel_eval(c: str) -> str:
             CALLS.append(("mel", c))
             return f"mel:{c}"
