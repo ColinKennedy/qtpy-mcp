@@ -19,11 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from qtpy_mcp import registry
+from qtpy_mcp.probe import dcc
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.expectations import AutoWaiter, Expectations, Waiter
+from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.inputs import InputController
@@ -64,6 +66,31 @@ _MSG_TYPE_MAP = {
 _LEVEL_SEVERITY = {"debug": 0, "info": 1, "warning": 2, "critical": 3}
 
 
+_APP_CONTROL_METHODS = frozenset(
+    {
+        "emit_signal",
+        "spy_start",
+        "spy_read",
+        "spy_stop",
+        "settings_isolate",
+        "settings_read",
+        "settings_write",
+        "clipboard",
+        "animations",
+        "stub_file_dialogs",
+        "stub_network",
+        "unstub",
+        "stub_calls",
+    }
+)
+_DCC_METHODS = {
+    "host_info": "host_info",
+    "host_run": "run_command",
+    "host_selection": "read_selection",
+    "host_open_panel": "open_panel",
+}
+
+
 class Probe(QObject):
     """Central coordinator: JSON-RPC server dispatching to capability modules."""
 
@@ -96,6 +123,7 @@ class Probe(QObject):
         self._expectations = Expectations(self._registry)
         self._waiter = Waiter(self._registry)
         self._auto_waiter = AutoWaiter(self._registry, self._screenshotter)
+        self._app_control = AppControl(self._registry)
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -290,6 +318,10 @@ class Probe(QObject):
             return self._expectations.expect(**params)
         if method == "wait_until":
             return self._waiter.wait_until(**params)
+        if method in _APP_CONTROL_METHODS:
+            return getattr(self._app_control, method)(**params)
+        if method in _DCC_METHODS:
+            return getattr(dcc, _DCC_METHODS[method])(**params)
         raise ValueError(f"Unknown method: {method}")
 
     def _dispatch_guarded(self, method: str, params: dict[str, Any]) -> object:

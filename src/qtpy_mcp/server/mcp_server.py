@@ -2015,3 +2015,147 @@ async def qt_wait_until(
         params["signal_name"] = signal_name
     result = await client.call("wait_until", params)
     return json.dumps(result, indent=2, default=str)
+# --- Application control ---
+
+
+async def _call_json(method: str, params: dict[str, Any], instance: str | int | None) -> str:
+    client = await _ensure_connected(instance)
+    result = await client.call(method, params)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def qt_emit_signal(
+    ref: str, signal: str, args: list[Any] | None = None, instance: str | int | None = None
+) -> str:
+    """Emit a signal on a QObject (e.g. signal='clicked', args=[true])."""
+    return await _call_json("emit_signal", {"ref": ref, "signal": signal, "args": args}, instance)
+
+
+@mcp.tool()
+async def qt_signal_spy(
+    action: str,
+    ref: str | None = None,
+    signal: str | None = None,
+    spy_id: str | None = None,
+    clear: bool = False,
+    instance: str | int | None = None,
+) -> str:
+    """Record signal emissions. action: 'start' (ref+signal), 'read' (spy_id), 'stop' (spy_id)."""
+    if action == "start":
+        params: dict[str, Any] = {"ref": ref, "signal": signal}
+    elif action == "read":
+        params = {"spy_id": spy_id, "clear": clear}
+    elif action == "stop":
+        params = {"spy_id": spy_id}
+    else:
+        raise ToolError("action must be start, read or stop")
+    return await _call_json(f"spy_{action}", params, instance)
+
+
+@mcp.tool()
+async def qt_settings(
+    action: str,
+    key: str | None = None,
+    value: Any = None,
+    file: str | None = None,
+    directory: str | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """QSettings. action: 'read' (key optional = all), 'write' (key, value), 'isolate'.
+
+    'isolate' redirects QSettings objects created afterwards into a scratch directory.
+    """
+    if action == "read":
+        return await _call_json("settings_read", {"key": key, "file": file}, instance)
+    if action == "write":
+        if key is None:
+            raise ToolError("write needs a key")
+        return await _call_json(
+            "settings_write", {"key": key, "value": value, "file": file}, instance
+        )
+    if action == "isolate":
+        return await _call_json("settings_isolate", {"directory": directory}, instance)
+    raise ToolError("action must be read, write or isolate")
+
+
+@mcp.tool()
+async def qt_clipboard(text: str | None = None, instance: str | int | None = None) -> str:
+    """Read the clipboard text, or set it when 'text' is given."""
+    return await _call_json("clipboard", {"text": text}, instance)
+
+
+@mcp.tool()
+async def qt_animations(
+    action: str = "list", ms: int = 0, instance: str | int | None = None
+) -> str:
+    """Best-effort fake time: 'list', 'advance' (by ms) or 'finish' QAbstractAnimations.
+
+    Not a global clock: QTimer and non-animation timing are unaffected.
+    """
+    return await _call_json("animations", {"action": action, "ms": ms}, instance)
+
+
+@mcp.tool()
+async def qt_stub(
+    action: str,
+    open_files: list[str] | None = None,
+    save_file: str | None = None,
+    directory: str | None = None,
+    cancel: bool = False,
+    network_rules: list[dict[str, Any]] | None = None,
+    clear: bool = False,
+    instance: str | int | None = None,
+) -> str:
+    """Stub QFileDialog statics and QNetworkAccessManager with canned results.
+
+    action: 'file_dialogs' (open_files, save_file, directory, cancel), 'network'
+    (network_rules: [{url_contains, status, body}]), 'calls' (what the app requested),
+    'off' (restore the real behaviour).
+    """
+    if action == "file_dialogs":
+        params: dict[str, Any] = {
+            "open": open_files,
+            "save": save_file,
+            "directory": directory,
+            "cancel": cancel,
+        }
+        return await _call_json("stub_file_dialogs", params, instance)
+    if action == "network":
+        return await _call_json("stub_network", {"rules": network_rules}, instance)
+    if action == "calls":
+        return await _call_json("stub_calls", {"clear": clear}, instance)
+    if action == "off":
+        return await _call_json("unstub", {}, instance)
+    raise ToolError("action must be file_dialogs, network, calls or off")
+
+
+@mcp.tool()
+async def qt_host(
+    action: str,
+    command: str | None = None,
+    name: str | None = None,
+    host: str | None = None,
+    kwargs: dict[str, Any] | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """DCC helpers (Houdini, Blender, Maya, Nuke; untested against real hosts).
+
+    action: 'info', 'run' (command; hscript/Tcl/MEL, or a bpy.ops name for Blender),
+    'selection', 'open_panel' (name).
+    """
+    if action == "info":
+        return await _call_json("host_info", {}, instance)
+    if action == "run":
+        if not command:
+            raise ToolError("run needs a command")
+        return await _call_json(
+            "host_run", {"command": command, "host": host, "kwargs": kwargs}, instance
+        )
+    if action == "selection":
+        return await _call_json("host_selection", {"host": host}, instance)
+    if action == "open_panel":
+        if not name:
+            raise ToolError("open_panel needs a name")
+        return await _call_json("host_open_panel", {"name": name, "host": host}, instance)
+    raise ToolError("action must be info, run, selection or open_panel")

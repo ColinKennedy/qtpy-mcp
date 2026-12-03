@@ -1,0 +1,354 @@
+"""Application-level control: signals, QSettings, clipboard, animations, stubs.
+
+Everything here changes the *running application's* state, not its widgets' look, so it
+is opt-in per call. Stubs patch Qt classes process-wide until ``unstub`` is called.
+"""
+
+from __future__ import annotations
+
+import itertools
+import tempfile
+import time
+from typing import Any
+
+from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+QObject = QtCore.QObject
+QSettings = QtCore.QSettings
+
+SPY_MAX_EVENTS = 500
+_NETWORK_VERBS = ("get", "post", "put", "deleteResource", "head", "sendCustomRequest")
+_DIALOG_METHODS = {
+    "open": "getOpenFileName",
+    "open_many": "getOpenFileNames",
+    "save": "getSaveFileName",
+    "directory": "getExistingDirectory",
+}
+
+
+def _plain(value: Any) -> Any:
+    """Make a signal argument JSON-safe."""
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    if isinstance(value, bytes | bytearray):
+        return bytes(value).decode("utf-8", "replace")
+    if isinstance(value, list | tuple | set):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    return f"<{type(value).__name__}> {value}"
+
+
+def _signal_name(signal: str) -> str:
+    return signal.split("(", 1)[0].strip()
+
+
+class _Spy:
+    def __init__(self, obj: Any, name: str) -> None:
+        self.obj = obj
+        self.name = name
+        self.events: list[dict[str, Any]] = []
+        self.dropped = 0
+        self.slot = self._record
+        getattr(obj, name).connect(self.slot)
+
+    def _record(self, *args: Any) -> None:
+        if len(self.events) >= SPY_MAX_EVENTS:
+            self.events.pop(0)
+            self.dropped += 1
+        self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
+
+    def stop(self) -> None:
+        try:
+            getattr(self.obj, self.name).disconnect(self.slot)
+        except (RuntimeError, TypeError):
+            pass  # the object is already gone
+
+
+class _FakeReplyFactory:
+    """Builds QNetworkReply objects with canned content (created lazily: needs QtNetwork)."""
+
+    def __init__(self) -> None:
+        reply_base = QtNetwork.QNetworkReply
+
+        class FakeReply(reply_base):  # type: ignore[misc, valid-type]
+            def __init__(self, parent: Any, url: Any, status: int, body: bytes) -> None:
+                super().__init__(parent)
+                self._body = body
+                self._pos = 0
+                self.setUrl(url)
+                self.setOpenMode(QtCore.QIODevice.OpenModeFlag.ReadOnly)
+                attr = QtNetwork.QNetworkRequest.Attribute.HttpStatusCodeAttribute
+                self.setAttribute(attr, status)
+                if status >= 400:
+                    self.setError(
+                        QtNetwork.QNetworkReply.NetworkError.UnknownContentError, "stubbed error"
+                    )
+
+            def abort(self) -> None:
+                pass
+
+            def bytesAvailable(self) -> int:
+                return len(self._body) - self._pos + int(super().bytesAvailable())
+
+            def isSequential(self) -> bool:
+                return True
+
+            def readData(self, maxlen: int) -> bytes:
+                chunk = self._body[self._pos : self._pos + maxlen]
+                self._pos += len(chunk)
+                return chunk
+
+        self.cls = FakeReply
+
+
+class AppControl:
+    """Signals, spies, settings, clipboard, animation time, dialog and network stubs."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        self._registry = registry
+        self._spies: dict[str, _Spy] = {}
+        self._spy_ids = itertools.count(1)
+        self._originals: dict[tuple[Any, str], Any] = {}
+        self._dialog_calls: list[dict[str, Any]] = []
+        self._network_calls: list[dict[str, Any]] = []
+        self._network_rules: list[dict[str, Any]] = []
+        self._reply_factory: _FakeReplyFactory | None = None
+        self._isolated_dir: str | None = None
+
+    # -- signals --------------------------------------------------------------------
+
+    def _qobject(self, ref: str) -> Any:
+        obj = self._registry.resolve_or_raise(ref)
+        if not isinstance(obj, QObject):
+            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
+        return obj
+
+    def emit_signal(self, ref: str, signal: str, args: list[Any] | None = None) -> dict[str, Any]:
+        """Emit ``signal`` (a name such as ``clicked``; no parentheses needed) with ``args``."""
+        obj = self._qobject(ref)
+        name = _signal_name(signal)
+        sig = getattr(obj, name, None)
+        if sig is None or not hasattr(sig, "emit"):
+            raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+        sig.emit(*(args or []))
+        return {"emitted": name, "args": _plain(args or [])}
+
+    def spy_start(self, ref: str, signal: str) -> dict[str, Any]:
+        obj = self._qobject(ref)
+        name = _signal_name(signal)
+        sig = getattr(obj, name, None)
+        if sig is None or not hasattr(sig, "connect"):
+            raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+        spy_id = f"spy{next(self._spy_ids)}"
+        self._spies[spy_id] = _Spy(obj, name)
+        return {"spy_id": spy_id, "signal": name}
+
+    def spy_read(self, spy_id: str, clear: bool = False) -> dict[str, Any]:
+        spy = self._spy(spy_id)
+        events = list(spy.events)
+        if clear:
+            spy.events.clear()
+        return {
+            "spy_id": spy_id,
+            "signal": spy.name,
+            "count": len(events),
+            "events": events,
+            "dropped": spy.dropped,
+        }
+
+    def spy_stop(self, spy_id: str) -> dict[str, Any]:
+        spy = self._spy(spy_id)
+        result = self.spy_read(spy_id)
+        spy.stop()
+        del self._spies[spy_id]
+        return result
+
+    def _spy(self, spy_id: str) -> _Spy:
+        spy = self._spies.get(spy_id)
+        if spy is None:
+            raise ValueError(f"Unknown spy {spy_id!r}; active: {sorted(self._spies)}")
+        return spy
+
+    # -- QSettings ------------------------------------------------------------------
+
+    def settings_isolate(self, directory: str | None = None) -> dict[str, Any]:
+        """Redirect the default ``QSettings`` (INI format) into a scratch directory.
+
+        Only ``QSettings`` objects created *after* this call are affected; ones the
+        application already holds keep writing to the real location.
+        """
+        target = directory or tempfile.mkdtemp(prefix="qtpy-mcp-settings-")
+        self._isolated_dir = target
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        for scope in (QSettings.Scope.UserScope, QSettings.Scope.SystemScope):
+            QSettings.setPath(QSettings.Format.IniFormat, scope, target)
+        return {"directory": target}
+
+    def _settings(self, file: str | None) -> Any:
+        if file:
+            return QSettings(file, QSettings.Format.IniFormat)
+        return QSettings()
+
+    def settings_read(self, key: str | None = None, file: str | None = None) -> dict[str, Any]:
+        """Read one key, or all keys when ``key`` is omitted."""
+        s = self._settings(file)
+        if key is not None:
+            return {"key": key, "exists": bool(s.contains(key)), "value": _plain(s.value(key))}
+        return {"file": s.fileName(), "values": {k: _plain(s.value(k)) for k in s.allKeys()}}
+
+    def settings_write(self, key: str, value: Any, file: str | None = None) -> dict[str, Any]:
+        s = self._settings(file)
+        s.setValue(key, value)
+        s.sync()
+        return {"key": key, "value": _plain(s.value(key)), "file": s.fileName()}
+
+    # -- clipboard ------------------------------------------------------------------
+
+    def clipboard(self, text: str | None = None) -> dict[str, Any]:
+        """Set the clipboard text when ``text`` is given; always return what it holds."""
+        cb = QtWidgets.QApplication.clipboard()
+        if text is not None:
+            cb.setText(text)
+        return {"text": cb.text()}
+
+    # -- animations (best-effort fake time) -----------------------------------------
+
+    def animations(self, action: str = "list", ms: int = 0) -> dict[str, Any]:
+        """List or fast-forward ``QAbstractAnimation`` objects.
+
+        Qt has no public global clock, so this is *not* a fake clock: ``advance`` moves each
+        animation's own current time forward by ``ms`` and ``finish`` jumps it to its end.
+        QTimer, QElapsedTimer and animations driven by other means are untouched.
+        """
+        if action not in ("list", "advance", "finish"):
+            raise ValueError("action must be list, advance or finish")
+        app = QtWidgets.QApplication.instance()
+        found: list[Any] = []
+        if app is not None:
+            roots: list[Any] = [app, *app.topLevelWidgets()]
+            for root in roots:
+                for anim in root.findChildren(QtCore.QAbstractAnimation):
+                    if not any(anim is seen for seen in found):
+                        found.append(anim)
+        out = []
+        for anim in found:
+            total = int(anim.totalDuration())
+            if action != "list" and total >= 0:
+                if action == "finish":
+                    target = total
+                else:
+                    target = min(int(anim.currentTime()) + int(ms), total)
+                anim.setCurrentTime(target)
+            out.append(
+                {
+                    "class": type(anim).__name__,
+                    "object_name": anim.objectName(),
+                    "state": str(anim.state()).rsplit(".", 1)[-1],
+                    "current_ms": int(anim.currentTime()),
+                    "total_ms": total,
+                }
+            )
+        return {"action": action, "count": len(out), "animations": out}
+
+    # -- stubs ----------------------------------------------------------------------
+
+    def _patch(self, owner: Any, name: str, replacement: Any) -> None:
+        self._originals.setdefault((owner, name), owner.__dict__.get(name, getattr(owner, name)))
+        setattr(owner, name, replacement)
+
+    def stub_file_dialogs(
+        self,
+        open: str | list[str] | None = None,  # noqa: A002
+        save: str | None = None,
+        directory: str | None = None,
+        cancel: bool = False,
+    ) -> dict[str, Any]:
+        """Make the static ``QFileDialog`` pickers return canned paths (or cancel)."""
+        dlg = QtWidgets.QFileDialog
+        open_list = [open] if isinstance(open, str) else list(open or [])
+        canned: dict[str, Any] = {
+            "open": ("" if cancel or not open_list else open_list[0], ""),
+            "open_many": ([] if cancel else open_list, ""),
+            "save": ("" if cancel or save is None else save, ""),
+            "directory": "" if cancel or directory is None else directory,
+        }
+        for kind, method in _DIALOG_METHODS.items():
+
+            def stub(*args: Any, _kind: str = kind, _result: Any = canned[kind], **kw: Any) -> Any:
+                self._dialog_calls.append(
+                    {"kind": _kind, "args": _plain(args[1:]), "kwargs": _plain(kw)}
+                )
+                return _result
+
+            self._patch(dlg, method, staticmethod(stub))
+        return {"stubbed": sorted(_DIALOG_METHODS.values()), "canceling": cancel}
+
+    def stub_network(self, rules: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Answer ``QNetworkAccessManager`` requests with canned replies.
+
+        Each rule: ``{"url_contains": str, "status": 200, "body": str}``; the first match
+        wins, no match gives 404. Only the manager's public verbs (get, post, put,
+        deleteResource, head, sendCustomRequest) are intercepted, not requests Qt makes
+        internally.
+        """
+        self._network_rules = list(rules or [])
+        if self._reply_factory is None:
+            self._reply_factory = _FakeReplyFactory()
+        mgr_cls = QtNetwork.QNetworkAccessManager
+        for verb in _NETWORK_VERBS:
+
+            def stub(mgr: Any, request: Any, *args: Any, _verb: str = verb) -> Any:
+                return self._fake_reply(mgr, _verb, request, args)
+
+            self._patch(mgr_cls, verb, stub)
+        return {"rules": len(self._network_rules)}
+
+    def _fake_reply(self, mgr: Any, verb: str, request: Any, args: tuple[Any, ...]) -> Any:
+        url = request.url()
+        text = url.toString()
+        status, body = 404, b""
+        for rule in self._network_rules:
+            if str(rule.get("url_contains", "")) in text:
+                status = int(rule.get("status", 200))
+                body = str(rule.get("body", "")).encode()
+                break
+        payload = args[0] if args else None
+        if isinstance(payload, QtCore.QByteArray):
+            payload = bytes(payload.data())
+        self._network_calls.append(
+            {
+                "verb": verb,
+                "url": text,
+                "status": status,
+                "data": _plain(payload) if isinstance(payload, bytes) else None,
+            }
+        )
+        assert self._reply_factory is not None
+        reply = self._reply_factory.cls(mgr, url, status, body)
+
+        def finish() -> None:
+            reply.setFinished(True)
+            reply.readyRead.emit()
+            reply.finished.emit()
+            mgr.finished.emit(reply)
+
+        QtCore.QTimer.singleShot(0, finish)
+        return reply
+
+    def unstub(self) -> dict[str, Any]:
+        """Restore every patched Qt method."""
+        count = len(self._originals)
+        for (owner, name), original in self._originals.items():
+            setattr(owner, name, original)
+        self._originals.clear()
+        return {"restored": count}
+
+    def stub_calls(self, clear: bool = False) -> dict[str, Any]:
+        """What the application asked the stubs for."""
+        result = {"dialogs": list(self._dialog_calls), "network": list(self._network_calls)}
+        if clear:
+            self._dialog_calls.clear()
+            self._network_calls.clear()
+        return result

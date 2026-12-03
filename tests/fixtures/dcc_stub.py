@@ -26,7 +26,12 @@ def main() -> int:
     parser.add_argument("--color", required=True, help="dock background, #rrggbb")
     parser.add_argument("--alt-color", required=True)
     parser.add_argument("--pid-file", required=True, help="written with this process's real pid")
+    parser.add_argument("--fake-host", help="register fake hou/bpy/maya/nuke modules")
     args = parser.parse_args()
+    if args.fake_host:
+        from tests.fixtures import fake_hosts
+
+        fake_hosts.install(args.fake_host)
 
     app = QtWidgets.QApplication([*sys.argv[:1], "-platform", "offscreen"])
     app.setApplicationName(args.name)

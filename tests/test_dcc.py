@@ -1,0 +1,161 @@
+"""DCC helpers, exercised against fake host modules (NOT real DCCs)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from qtpy_mcp import registry as instance_registry
+from qtpy_mcp.probe import dcc
+from tests.fixtures import fake_hosts
+
+ROOT = Path(__file__).resolve().parent.parent
+STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
+
+
+@pytest.fixture
+def host(request):
+    names = fake_hosts.install(request.param)
+    yield request.param
+    fake_hosts.uninstall(names)
+
+
+def test_no_host():
+    assert dcc.detect_host() is None
+    with pytest.raises(ValueError, match="No supported host"):
+        dcc.read_selection()
+    with pytest.raises(ValueError, match="Unknown host"):
+        dcc.read_selection("gimp")
+    with pytest.raises(ValueError, match="not running"):
+        dcc.read_selection("houdini")
+
+
+@pytest.mark.parametrize("host", ["houdini", "blender", "maya", "nuke"], indirect=True)
+def test_detect_and_selection(host):
+    assert dcc.detect_host() == host
+    sel = dcc.read_selection()["selection"]
+    assert (
+        sel
+        == {
+            "houdini": ["/obj/geo1", "/obj/geo2"],
+            "blender": ["Cube"],
+            "maya": ["pCube1"],
+            "nuke": ["Grade1"],
+        }[host]
+    )
+
+
+@pytest.mark.parametrize("host", ["houdini"], indirect=True)
+def test_houdini(host):
+    assert dcc.run_command("echo hi")["output"] == "ran echo hi\n"
+    dcc.open_panel("NetworkEditor")
+    assert fake_hosts.CALLS[-1] == ("pane", "NE")
+    with pytest.raises(ValueError, match="paneTabType"):
+        dcc.open_panel("Nope")
+
+
+@pytest.mark.parametrize("host", ["blender"], indirect=True)
+def test_blender(host):
+    out = dcc.run_command("mesh.primitive_cube_add", kwargs={"size": 2})
+    assert out["output"] == ["FINISHED"]
+    assert fake_hosts.CALLS[-1] == ("cube", {"size": 2})
+    dcc.open_panel("ShaderNodeTree")
+    import bpy  # type: ignore[import-not-found]
+
+    assert bpy.context.screen.areas[0].ui_type == "ShaderNodeTree"
+
+
+@pytest.mark.parametrize("host", ["maya"], indirect=True)
+def test_maya(host):
+    assert dcc.run_command("polyCube")["output"] == "mel:polyCube"
+    dcc.open_panel("outlinerPanel")
+    assert fake_hosts.CALLS[-1][0] == "workspace"
+    dcc.open_panel("NodeEditorWindow")
+    assert fake_hosts.CALLS[-1] == ("mel", "NodeEditorWindow")
+
+
+@pytest.mark.parametrize("host", ["nuke"], indirect=True)
+def test_nuke(host):
+    assert dcc.run_command("puts 1")["output"] == "tcl:puts 1"
+    dcc.open_panel("Node Graph")
+    assert fake_hosts.CALLS[-1] == ("pane-item",)
+    with pytest.raises(ValueError, match="Pane menu"):
+        dcc.open_panel("Missing")
+
+
+@pytest.mark.requires_socket
+def test_stub_process_with_fake_host(tmp_path):
+    """The stub DCC process (own QApplication + probe) answers host_* over JSON-RPC."""
+    import socket
+
+    reg = tmp_path / "reg"
+    reg.mkdir()
+    pid_file = tmp_path / "pid"
+    env = dict(os.environ)
+    env["QTPY_MCP_REGISTRY_DIR"] = str(reg)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "src"), str(ROOT), env.get("PYTHONPATH", "")])
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            str(STUB),
+            "--name",
+            "houdini",
+            "--title",
+            "T",
+            "--color",
+            "#ff0000",
+            "--alt-color",
+            "#00ff00",
+            "--pid-file",
+            str(pid_file),
+            "--fake-host",
+            "houdini",
+        ],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    old = os.environ.get("QTPY_MCP_REGISTRY_DIR")
+    os.environ["QTPY_MCP_REGISTRY_DIR"] = str(reg)
+    try:
+        info = None
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and info is None:
+            found = instance_registry.list_instances()
+            info = found[0] if found else None
+            time.sleep(0.2)
+        assert info is not None
+
+        def rpc(method, params):
+            with socket.create_connection(("127.0.0.1", info.port), timeout=10) as s:
+                req = {
+                    "jsonrpc": "2.0",
+                    "method": method,
+                    "params": params,
+                    "id": 1,
+                    "token": info.token,
+                }
+                s.sendall(json.dumps(req).encode() + b"\n")
+                buf = b""
+                while not buf.endswith(b"\n"):
+                    buf += s.recv(4096)
+            return json.loads(buf)["result"]
+
+        assert rpc("host_info", {}) == {"host": "houdini"}
+        assert rpc("host_selection", {})["selection"] == ["/obj/geo1", "/obj/geo2"]
+        assert rpc("host_run", {"command": "x"})["output"] == "ran x\n"
+        assert rpc("clipboard", {"text": "z"})["text"] == "z"
+    finally:
+        if old is None:
+            os.environ.pop("QTPY_MCP_REGISTRY_DIR", None)
+        else:
+            os.environ["QTPY_MCP_REGISTRY_DIR"] = old
+        proc.terminate()
+        proc.wait(timeout=10)

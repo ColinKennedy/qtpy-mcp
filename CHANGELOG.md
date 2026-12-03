@@ -7,19 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-03
+## [0.6.0] - 2026-12-03
 
 ### Added
 
-- Reliability and assertions: every input/action tool (`qt_click`, `qt_type`,
-  `qt_key_press`, `qt_trigger_action`, `qt_set_property`, `qt_invoke_slot`) now
-  auto-waits for its target widget to be visible, enabled and positionally stable before
-  acting, with a per-call timeout (`wait_timeout_ms`) and a screenshot embedded in the
-  timeout error. `qt_expect(ref, kind=...)` asserts text, enabled, checked, visible,
-  focused, count, geometry, property or model-data state, with an optional retry window
-  (`timeout_ms`) and a readable diff on mismatch. `qt_wait_until` adds window/dialog
-  appears or closes, busy cursor ends, animation finished, event loop idle and signal
-  emitted.
+- Application control: `qt_emit_signal`, `qt_signal_spy`, `qt_settings` (with isolation), `qt_clipboard`, `qt_animations` (best-effort animation fast-forward), `qt_stub` (file dialogs, network) and `qt_host` (Houdini, Blender, Maya, Nuke helpers; untested against real DCCs).
 
 ## [0.4.0] - 2026-12-03
 
