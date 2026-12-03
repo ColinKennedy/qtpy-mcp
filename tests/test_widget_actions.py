@@ -17,6 +17,16 @@ W = QtWidgets
 Qt = scoped(QtCore.Qt)
 
 
+def _font_families() -> list[str]:
+    """QFontDatabase.families() calling convention differs by binding: PySide6/PyQt6 want
+    the static call (PyQt6 instantiation raises "not enough arguments"); PyQt5/PySide2 want
+    an instance (their static call raises "unbound method ... needs an argument")."""
+    try:
+        return list(QtGui.QFontDatabase.families())
+    except TypeError:
+        return list(QtGui.QFontDatabase().families())
+
+
 @pytest.fixture
 def win(qapp: Any) -> Iterator[Any]:
     """A main window with one of each widget kind under test."""
@@ -352,8 +362,7 @@ def test_color_font_input_and_file_dialogs(registry: Any, qapp: Any, tmp_path: A
     font.show()
     qapp.processEvents()
     assert d.dialog("detect")["kind"] == "font"
-    if QtGui.QFontDatabase().families():  # offscreen on bare machines has no fonts; PyQt5
-        # needs an instance (static call raises TypeError there; other bindings allow both)
+    if _font_families():  # offscreen on bare machines has no fonts
         d.dialog("fill", font_size=18)
         assert font.currentFont().pointSizeF() == 18
     d.dialog("reject")
