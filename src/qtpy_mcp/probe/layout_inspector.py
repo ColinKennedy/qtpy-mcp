@@ -4,11 +4,25 @@ from __future__ import annotations
 
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
+QLabel = QtWidgets.QLabel
+QAbstractButton = QtWidgets.QAbstractButton
+QTabBar = QtWidgets.QTabBar
+
+# Issue types that mean content is cut off (used by the minimum-size finder).
+CLIPPING_TYPES = frozenset(
+    {"zero_size", "smaller_than_hint", "text_truncated", "text_overflow", "text_elided"}
+)
+BUTTON_TEXT_PADDING = 8  # horizontal px a button needs around its text
+TAB_TEXT_PADDING = 12  # horizontal px a tab needs around its text
+
+
+_TEXT_WRAP_FLAGS = scoped(QtCore.Qt).TextFlag.TextWordWrap
+_ELIDE_NONE = scoped(QtCore.Qt).TextElideMode.ElideNone
 
 
 def _safe_text(widget: QWidget) -> str | None:
@@ -45,6 +59,12 @@ class LayoutInspector:
             scanned += self._check_widget(window, issues)
 
         return {"issues": issues, "scanned": scanned}
+
+    def check_window(self, window: QWidget) -> list[dict[str, Any]]:
+        """Issues for one top-level window and its children."""
+        issues: list[dict[str, Any]] = []
+        self._check_widget(window, issues)
+        return issues
 
     def _check_widget(self, widget: QWidget, issues: list[dict[str, Any]]) -> int:
         """Check a single widget and recurse into children. Returns count of scanned widgets."""
@@ -117,11 +137,13 @@ class LayoutInspector:
 
         # Text truncation
         text = _safe_text(widget)
+        truncated = False
         if text and w > 0:
             try:
                 fm = widget.fontMetrics()
                 text_width = fm.horizontalAdvance(text)
-                if text_width > w:
+                if text_width > w and not (isinstance(widget, QLabel) and widget.wordWrap()):
+                    truncated = True
                     issues.append(
                         {
                             "type": "text_truncated",
@@ -134,6 +156,9 @@ class LayoutInspector:
                     )
             except (RuntimeError, AttributeError):
                 pass
+
+        if not truncated:
+            self._check_text_fit(widget, ref, issues)
 
         # Overlapping siblings
         if len(visible_children) > 1:
@@ -166,3 +191,71 @@ class LayoutInspector:
             scanned += self._check_widget(child, issues)
 
         return scanned
+
+    def _check_text_fit(self, widget: QWidget, ref: str, issues: list[dict[str, Any]]) -> None:
+        """Text that is wider or taller than the room the widget leaves for it."""
+        cls = type(widget).__name__
+        name = widget.objectName()
+
+        def report(kind: str, detail: str) -> None:
+            issues.append(
+                {
+                    "type": kind,
+                    "ref": ref,
+                    "widget_class": cls,
+                    "object_name": name,
+                    "severity": "warning",
+                    "detail": detail,
+                }
+            )
+
+        try:
+            if isinstance(widget, QLabel):
+                text = widget.text()
+                if not text:
+                    return
+                rect = widget.contentsRect()
+                fm = widget.fontMetrics()
+                if widget.wordWrap():
+                    needed = fm.boundingRect(
+                        0, 0, rect.width(), 100000, int(_TEXT_WRAP_FLAGS), text
+                    ).height()
+                    if rect.width() > 0 and needed > rect.height():
+                        report(
+                            "text_overflow",
+                            f"Wrapped text needs {needed}px height but only {rect.height()}px "
+                            "is available",
+                        )
+                elif "\n" not in text and "<" not in text:
+                    needed = fm.horizontalAdvance(text)
+                    if needed > rect.width():
+                        report(
+                            "text_overflow",
+                            f"Text needs {needed}px but only {rect.width()}px is available "
+                            "inside the margins",
+                        )
+            elif isinstance(widget, QAbstractButton):
+                text = widget.text().replace("&", "")
+                if text:
+                    needed = widget.fontMetrics().horizontalAdvance(text) + BUTTON_TEXT_PADDING
+                    if needed > widget.width():
+                        report(
+                            "text_overflow",
+                            f"Button text needs {needed}px (with padding) but widget is "
+                            f"{widget.width()}px wide",
+                        )
+            elif isinstance(widget, QTabBar):
+                if widget.elideMode() == _ELIDE_NONE:
+                    return
+                fm = widget.fontMetrics()
+                for i in range(widget.count()):
+                    label = widget.tabText(i)
+                    avail = widget.tabRect(i).width() - TAB_TEXT_PADDING
+                    if label and fm.horizontalAdvance(label) > avail:
+                        report(
+                            "text_elided",
+                            f'Tab {i} "{label}" is elided: needs '
+                            f"{fm.horizontalAdvance(label)}px, has {max(avail, 0)}px",
+                        )
+        except (RuntimeError, AttributeError):
+            return

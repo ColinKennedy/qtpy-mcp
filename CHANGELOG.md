@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows and responsive layout: `qt_window` (resize, move, maximize, minimize, restore,
+  fullscreen, close), `qt_resize_sweep` (layout issues and a screenshot at each size),
+  `qt_find_min_size` (smallest size with no new clipping), `qt_dock` (float, dock, tab, move,
+  resize, save and restore layouts for docks and toolbars) and `qt_environment` (font,
+  light/dark palette, right-to-left, locale; DPI is best-effort via a font scale).
+  `qt_layout_check` also reports `text_overflow` and `text_elided`.
+
 ## [0.1.0] - 2026-10-22
 
 First release of `qtpy-mcp`, a fork of [0xCarbon/qt-mcp](https://github.com/0xCarbon/qt-mcp)

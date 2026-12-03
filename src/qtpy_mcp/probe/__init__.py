@@ -21,6 +21,7 @@ from typing import Any
 from qtpy_mcp import registry
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
+from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
@@ -32,6 +33,7 @@ from qtpy_mcp.probe.scene_inspector import SceneInspector
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.thread_inspector import ThreadInspector
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
+from qtpy_mcp.probe.window_control import WindowControl
 
 QObject = QtCore.QObject
 QThread = QtCore.QThread
@@ -76,6 +78,8 @@ class Probe(QObject):
         self._api_inspector = ApiInspector(self._registry)
         self._finder = SemanticFinder(self._registry)
         self._recorder = RecordingManager(self._registry)
+        self._windows = WindowControl(self._registry, self._layout_inspector, self._screenshotter)
+        self._environment = EnvironmentSimulator()
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -224,6 +228,18 @@ class Probe(QObject):
             return self._recorder.record_start(**params)
         if method == "record_stop":
             return self._recorder.record_stop(**params)
+        if method == "window_control":
+            return self._windows.window(**params)
+        if method == "resize_sweep":
+            return self._windows.resize_sweep(**params)
+        if method == "find_min_size":
+            return self._windows.find_min_size(**params)
+        if method == "dock_control":
+            return self._windows.dock(**params)
+        if method == "environment":
+            return self._environment.set_environment(**params)
+        if method == "environment_state":
+            return self._environment.state()
         if method == "batch":
             return self._batch(**params)
         raise ValueError(f"Unknown method: {method}")

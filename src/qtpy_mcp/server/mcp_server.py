@@ -1134,3 +1134,222 @@ async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> list
         ImageContent(type="image", data=result["image"], mime_type="image/png"),
         TextContent(type="text", text=f"Size: {result['width']}x{result['height']}"),
     ]
+
+
+# --- Windows and responsive layout ---
+
+
+def _format_window(info: dict[str, Any]) -> str:
+    return (
+        f'Window "{info["title"]}" [ref={info["ref"]}] {info["width"]}x{info["height"]} '
+        f"at ({info['x']}, {info['y']}), state: {', '.join(info['state'])}"
+    )
+
+
+@mcp.tool()
+async def qt_window(
+    action: str,
+    ref: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    x: int | None = None,
+    y: int | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Control a top-level window.
+
+    Args:
+        action: One of get, resize, move, maximize, minimize, restore, fullscreen, close.
+        ref: Any widget in the window (default: the active window).
+        width: New width for resize.
+        height: New height for resize.
+        x: New x position for move.
+        y: New y position for move.
+    """
+    client = await _ensure_connected(instance)
+    given = {"width": width, "height": height, "x": x, "y": y}
+    params: dict[str, Any] = {"action": action, "ref": ref}
+    params.update({k: v for k, v in given.items() if v is not None})
+    result = await client.call("window_control", params)
+    if action == "close":
+        outcome = "closed" if result["closed"] else "did not close (close was refused)"
+        return f'Window "{result["title"]}" {outcome}.'
+    return _format_window(result)
+
+
+@mcp.tool()
+async def qt_resize_sweep(
+    sizes: list[list[int]],
+    ref: str | None = None,
+    screenshots: bool = True,
+    instance: str | int | None = None,
+) -> list[Any]:
+    """Resize a window through a list of sizes; report layout issues (and a screenshot) at each.
+
+    The window is restored to its original size afterwards.
+
+    Args:
+        sizes: List of [width, height] pairs, e.g. [[1280, 800], [800, 600], [400, 700]].
+        ref: Any widget in the window (default: the active window).
+        screenshots: Include a screenshot at each size.
+    """
+    client = await _ensure_connected(instance)
+    result = await client.call(
+        "resize_sweep", {"sizes": sizes, "ref": ref, "screenshot": screenshots}
+    )
+    content: list[Any] = []
+    for point in result["points"]:
+        req, act = point["requested"], point["actual"]
+        head = f"{req[0]}x{req[1]}"
+        if point["constrained"]:
+            head += f" (window minimum forced {act[0]}x{act[1]})"
+        lines = [f"{head}: {point['clipping']} clipping issue(s), {len(point['issues'])} total"]
+        for issue in point["issues"]:
+            if issue["type"] == "overlapping_siblings":
+                continue
+            lines.append(
+                f"  [{issue['severity'].upper()}] {issue['type']}: {issue['widget_class']} "
+                f'"{issue.get("object_name", "")}" [ref={issue["ref"]}] - {issue["detail"]}'
+            )
+        content.append(TextContent(type="text", text="\n".join(lines)))
+        shot = point.get("screenshot")
+        if shot:
+            content.append(ImageContent(type="image", data=shot["image"], mime_type="image/png"))
+    return content
+
+
+@mcp.tool()
+async def qt_find_min_size(
+    ref: str | None = None,
+    start_width: int | None = None,
+    start_height: int | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Find the smallest window size at which no new clipping appears.
+
+    Shrinks the window (binary search) and re-runs the layout check. Issues already present
+    at the start size are ignored. The window is restored afterwards.
+
+    Args:
+        ref: Any widget in the window (default: the active window).
+        start_width: Known-good width to start from (default: max(current, 800)).
+        start_height: Known-good height to start from (default: max(current, 600)).
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"ref": ref}
+    if start_width is not None:
+        params["start_width"] = start_width
+    if start_height is not None:
+        params["start_height"] = start_height
+    r = await client.call("find_min_size", params)
+    note = "" if r["verified"] else " (could not be verified; the window may enforce a minimum)"
+    return (
+        f"Smallest clean size: {r['min_width']}x{r['min_height']}{note}. "
+        f"Started from {r['start'][0]}x{r['start'][1]}, "
+        f"ignored {r['preexisting_issues']} pre-existing issue(s)."
+    )
+
+
+@mcp.tool()
+async def qt_dock(
+    action: str,
+    ref: str,
+    area: str | None = None,
+    other_ref: str | None = None,
+    x: int | None = None,
+    y: int | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    name: str = "default",
+    state: str | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Control dock widgets and toolbars of a QMainWindow.
+
+    Args:
+        action: list, float, dock, tab, move, resize, save_state, restore_state.
+        ref: A QDockWidget, QToolBar or the QMainWindow (for list/save_state/restore_state).
+        area: left, right, top or bottom (for dock, and for moving a toolbar).
+        other_ref: Dock to tab with (action tab).
+        x: x for moving a floating dock.
+        y: y for moving a floating dock.
+        width: Width for resize.
+        height: Height for resize.
+        name: Name to save or restore a layout under (default "default").
+        state: Base64 layout from an earlier save_state (restore_state).
+    """
+    client = await _ensure_connected(instance)
+    given = {
+        "area": area,
+        "other_ref": other_ref,
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "state": state,
+    }
+    params: dict[str, Any] = {"action": action, "ref": ref, "name": name}
+    params.update({k: v for k, v in given.items() if v is not None})
+    r = await client.call("dock_control", params)
+    if "state" in r:
+        return f'Saved layout "{r["name"]}" ({r["bytes"]} bytes). state={r["state"]}'
+    items = r.get("items", [r])
+    lines = []
+    for it in items:
+        flags = "floating" if it["floating"] else it["area"]
+        tabs = f", tabbed with {it['tabbed_with']}" if it.get("tabbed_with") else ""
+        lines.append(
+            f'{it["kind"]} "{it["title"] or it["object_name"]}" [ref={it["ref"]}]: {flags}{tabs}'
+        )
+    return "\n".join(lines) or "No docks or toolbars."
+
+
+@mcp.tool()
+async def qt_environment(
+    font_family: str | None = None,
+    font_size: float | None = None,
+    palette: str | None = None,
+    direction: str | None = None,
+    locale: str | None = None,
+    scale: float | None = None,
+    reset: bool = False,
+    instance: str | int | None = None,
+) -> str:
+    """Simulate a different user environment for the whole application.
+
+    Call with no arguments to read the current state; reset=True restores the original.
+    DPI is best-effort: Qt reads QT_SCALE_FACTOR only at startup, so `scale` multiplies the
+    application font size instead. Fixed pixel sizes do not scale.
+
+    Args:
+        font_family: Application font family.
+        font_size: Application font size in points.
+        palette: "light" or "dark".
+        direction: "ltr" or "rtl" (right-to-left layouts).
+        locale: Locale name such as de_DE, ar_SA, ja_JP.
+        scale: Font scale factor (0.25 to 8) as a stand-in for DPI scaling.
+        reset: Restore the original font, palette, direction and locale.
+    """
+    client = await _ensure_connected(instance)
+    given = {
+        "font_family": font_family,
+        "font_size": font_size,
+        "palette": palette,
+        "direction": direction,
+        "locale": locale,
+        "scale": scale,
+    }
+    params: dict[str, Any] = {k: v for k, v in given.items() if v is not None}
+    method = "environment"
+    if not params and not reset:
+        method = "environment_state"
+    else:
+        params["reset"] = reset
+    r = await client.call(method, params)
+    modified = " (modified)" if r["modified"] else ""
+    return (
+        f"Environment: font {r['font_family']} {r['font_point_size']}pt, "
+        f"direction {r['direction']}, locale {r['locale']}, "
+        f"window lightness {r['window_lightness']}, "
+        f"device pixel ratio {r['device_pixel_ratio']}{modified}"
+    )
