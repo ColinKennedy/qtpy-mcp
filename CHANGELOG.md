@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `qt_launch`: start a Qt app with the probe pre-enabled and wait for it to register, so it
+  can be driven by the id or pid it reports with no code change in the target. For an
+  already-running process, use `qt_attach` (Frida) instead.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

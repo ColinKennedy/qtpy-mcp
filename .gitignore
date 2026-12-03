@@ -21,3 +21,4 @@ uv.lock
 # coder workflow artifacts
 .gemini/
 .coder/logs/
+.claude/worktrees/

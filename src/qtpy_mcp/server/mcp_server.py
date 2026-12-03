@@ -15,6 +15,7 @@ from qtpy_mcp.attach import AttachError, attach
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
+from qtpy_mcp.server.launcher import DEFAULT_TIMEOUT_SECONDS, launch_and_wait
 from qtpy_mcp.server.probe_client import ProbeClient
 
 DEFAULT_SNAPSHOT_DEPTH = 10
@@ -164,6 +165,44 @@ async def qt_list_instances() -> str:
         if it.get("windows"):
             lines.append("      windows: " + "; ".join(it["windows"][:8]))
     return "\n".join(lines)
+
+
+@mcp.tool()
+async def qt_launch(
+    command: list[str] | str,
+    name: str | None = None,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    shell: bool = False,
+) -> str:
+    """Start a Qt app with the probe already enabled, and wait for it to register.
+
+    Use this to control an app by "process id" without adding any code to it: it sets
+    QTPY_MCP_PROBE=1 (so any QApplication it creates installs the probe automatically) and
+    waits for the new instance to appear. Use the returned id, or its pid, with `instance` on
+    any other tool. This only works for a command you start through this tool — for a
+    process that is already running with no probe, use qt_attach instead (needs the frida
+    extra), or qtpy_mcp.probe.install() / QTPY_MCP_PROBE=1 in that process.
+
+    Args:
+        command: Argv list (preferred) or a shell string (with shell=True).
+        name: Label for the instance (default: a random one, so it can be told apart from
+            other instances already running). Becomes QTPY_MCP_NAME.
+        cwd: Working directory for the new process.
+        env: Extra environment variables (merged over the current environment).
+        timeout: Seconds to wait for the probe to register before giving up.
+        shell: Run `command` through the shell (command may then be a single string).
+    """
+    result = await launch_and_wait(
+        command, name=name, cwd=cwd, env=env, timeout=timeout, shell=shell
+    )
+    info = result.instance
+    return (
+        f"Started {info.id} (pid {info.pid}, launcher pid {result.launch_pid}, "
+        f"{info.binding or '?'} {info.qt_version}). Use instance={info.id!r} or "
+        f"instance={info.pid} with other tools."
+    )
 
 
 @mcp.tool()

@@ -105,16 +105,32 @@ registry, so apps may start and stop at any time. A reference can be any of:
 If a reference matches more than one app, the tool errors with the candidates (pid, name,
 window titles) rather than guessing. With one app running, `instance` can be omitted.
 `qt_list_instances` shows what is running; `qt_find_anywhere` searches every app for a
-description and names the owner of each hit; `qt_select_instance` sets a default.
+description and names the owner of each hit; `qt_select_instance` sets a default;
+`qt_launch` starts a new one with the probe pre-enabled (below).
 
 Routing is covered by tests against fake probes, and against real separate Qt processes
 (`tests/test_multiprocess.py`).
+
+### Connecting without changing the app
+
+```python
+qt_launch(command=["python", "my_tool.py"], name="my_tool")
+```
+
+`qt_launch` starts the command with `QTPY_MCP_PROBE=1` set and waits for it to register —
+no code change needed in `my_tool.py` itself, as long as `qtpy-mcp` is installed in the
+Python running it (that install places a `.pth` file that imports the probe automatically
+when the variable is set). Use the id or pid it reports with `instance` on any other tool.
+
+`qt_launch` only works for a process started *through* this tool. For an app that is
+already running with no probe, use `qt_attach` instead (needs `qtpy-mcp[frida]`; see
+above), or use `install()` / `QTPY_MCP_PROBE=1` in that process.
 
 ## Tools
 
 | | |
 |---|---|
-| Instances | `qt_attach` (inject the probe into a running CPython app; needs `qtpy-mcp[frida]`), `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
+| Instances | `qt_attach` (inject the probe into a running CPython app; needs `qtpy-mcp[frida]`), `qt_launch`, `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
 | Finding | `qt_find_widget` (semantic: `describe`, `window_title`, `class_name`, `object_name`, `search_fields`, `min_score`), `qt_snapshot`, `qt_object_tree`, `qt_list_windows` |
 | Spatial | `qt_find_widget(relation=above\|below\|left_of\|right_of\|inside\|contains\|overlaps\|nearest, to=...)`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_screenshot(annotate=true)` |
 | Pictures | `qt_screenshot` (by ref or by description), `qt_record_gif`, `qt_record_start`, `qt_record_stop`, `qt_vtk_screenshot` |

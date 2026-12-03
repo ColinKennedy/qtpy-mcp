@@ -28,3 +28,10 @@ The probe listens on `127.0.0.1` only, on an ephemeral port, and requires a per-
 random token that is stored in a registry file readable only by your user. It can click,
 type, set properties and call slots in the host application, so treat anything that can
 read your registry directory as having control of those applications.
+
+`qt_launch` starts a process you name, with the environment you give it (plus
+`QTPY_MCP_PROBE=1`); it does not run arbitrary code inside a process it did not start, and
+it never attaches to, or injects code into, an already-running process. Attaching to a
+running process is a separate, opt-in tool: `qt_attach` injects the probe through Frida and
+only works when you install the `frida` extra and the OS allows Frida to attach to the
+target.
