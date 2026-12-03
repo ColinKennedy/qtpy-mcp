@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
+
 import pytest
 
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
@@ -9,13 +12,13 @@ from qtpy_mcp.probe.app_control import AppControl
 
 
 @pytest.fixture
-def control(qapp, registry):
+def control(qapp: Any, registry: Any) -> Iterator[AppControl]:
     ctl = AppControl(registry)
     yield ctl
     ctl.unstub()
 
 
-def test_emit_signal_reaches_slot(control, registry, qapp):
+def test_emit_signal_reaches_slot(control: AppControl, registry: Any, qapp: Any) -> None:
     box = QtWidgets.QSpinBox()
     ref = registry.register(box)
     hits = []
@@ -30,13 +33,13 @@ def test_emit_signal_reaches_slot(control, registry, qapp):
     assert len(clicked) == 1
 
 
-def test_emit_unknown_signal_errors(control, registry):
+def test_emit_unknown_signal_errors(control: AppControl, registry: Any) -> None:
     ref = registry.register(QtWidgets.QPushButton())
     with pytest.raises(ValueError, match="no signal"):
         control.emit_signal(ref, "nope")
 
 
-def test_spy_records_args_and_stops(control, registry, qapp):
+def test_spy_records_args_and_stops(control: AppControl, registry: Any, qapp: Any) -> None:
     edit = QtWidgets.QLineEdit()
     ref = registry.register(edit)
     spy = control.spy_start(ref, "textChanged(QString)")
@@ -52,7 +55,7 @@ def test_spy_records_args_and_stops(control, registry, qapp):
         control.spy_read(spy["spy_id"])
 
 
-def test_settings_roundtrip_and_isolation(control, tmp_path, qapp):
+def test_settings_roundtrip_and_isolation(control: AppControl, tmp_path: Any, qapp: Any) -> None:
     original = QtCore.QSettings.defaultFormat()
     try:
         out = control.settings_isolate(str(tmp_path))
@@ -69,19 +72,19 @@ def test_settings_roundtrip_and_isolation(control, tmp_path, qapp):
         QtCore.QSettings.setDefaultFormat(original)
 
 
-def test_settings_explicit_file(control, tmp_path):
+def test_settings_explicit_file(control: AppControl, tmp_path: Any) -> None:
     path = str(tmp_path / "x.ini")
     control.settings_write("k", "v", file=path)
     assert control.settings_read(file=path)["values"] == {"k": "v"}
     assert control.settings_read("missing", file=path)["exists"] is False
 
 
-def test_clipboard(control, qapp):
+def test_clipboard(control: AppControl, qapp: Any) -> None:
     assert control.clipboard("hello clip")["text"] == "hello clip"
     assert control.clipboard()["text"] == "hello clip"
 
 
-def test_animations_advance_and_finish(control, qapp, registry):
+def test_animations_advance_and_finish(control: AppControl, qapp: Any, registry: Any) -> None:
     parent = QtWidgets.QWidget()
     anim = QtCore.QPropertyAnimation(parent, b"windowOpacity", parent)
     anim.setDuration(1000)
@@ -102,7 +105,7 @@ def test_animations_advance_and_finish(control, qapp, registry):
         control.animations("bogus")
 
 
-def test_stub_file_dialogs_and_unstub(control, qapp):
+def test_stub_file_dialogs_and_unstub(control: AppControl, qapp: Any) -> None:
     dlg = QtWidgets.QFileDialog
     control.stub_file_dialogs(open=["/a.txt", "/b.txt"], save="/s.txt", directory="/d")
     assert dlg.getOpenFileName(None, "Open") == ("/a.txt", "")
@@ -117,12 +120,12 @@ def test_stub_file_dialogs_and_unstub(control, qapp):
     assert "stub" not in getattr(dlg.getOpenFileName, "__name__", "")
 
 
-def test_stub_network_replies(control, qapp):
+def test_stub_network_replies(control: AppControl, qapp: Any) -> None:
     control.stub_network([{"url_contains": "/api/ok", "status": 200, "body": "hi there"}])
     mgr = QtNetwork.QNetworkAccessManager()
     got = {}
 
-    def done(reply):
+    def done(reply: Any) -> None:
         got["status"] = reply.attribute(QtNetwork.QNetworkRequest.Attribute.HttpStatusCodeAttribute)
         got["body"] = bytes(reply.readAll()).decode()
 

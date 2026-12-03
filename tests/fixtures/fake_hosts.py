@@ -10,7 +10,7 @@ import sys
 import types
 from typing import Any
 
-CALLS: list[tuple[str, Any]] = []
+CALLS: list[tuple[Any, ...]] = []
 
 
 def _mod(name: str, **attrs: Any) -> types.ModuleType:
@@ -36,9 +36,11 @@ class _Ops:
 
     def __getattr__(self, name: str) -> Any:
         if name == "mesh":
-            return types.SimpleNamespace(
-                primitive_cube_add=lambda **kw: CALLS.append(("cube", kw)) or {"FINISHED"}
-            )
+            def primitive_cube_add(**kw: Any) -> set[str]:
+                CALLS.append(("cube", kw))
+                return {"FINISHED"}
+
+            return types.SimpleNamespace(primitive_cube_add=primitive_cube_add)
         raise AttributeError(name)
 
 
@@ -80,7 +82,11 @@ def install(host: str) -> list[str]:
         cmds = _mod(
             "maya.cmds", ls=lambda selection=False: ["pCube1"], workspaceControl=workspace_control
         )
-        mel = _mod("maya.mel", eval=lambda c: CALLS.append(("mel", c)) or f"mel:{c}")
+        def mel_eval(c: str) -> str:
+            CALLS.append(("mel", c))
+            return f"mel:{c}"
+
+        mel = _mod("maya.mel", eval=mel_eval)
         maya.cmds = cmds  # type: ignore[attr-defined]
         maya.mel = mel  # type: ignore[attr-defined]
         return ["maya", "maya.cmds", "maya.mel"]

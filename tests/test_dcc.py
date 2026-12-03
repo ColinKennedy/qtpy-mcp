@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,13 +21,13 @@ STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
 
 
 @pytest.fixture
-def host(request):
+def host(request: Any) -> Any:
     names = fake_hosts.install(request.param)
     yield request.param
     fake_hosts.uninstall(names)
 
 
-def test_no_host():
+def test_no_host() -> None:
     assert dcc.detect_host() is None
     with pytest.raises(ValueError, match="No supported host"):
         dcc.read_selection()
@@ -37,7 +38,7 @@ def test_no_host():
 
 
 @pytest.mark.parametrize("host", ["houdini", "blender", "maya", "nuke"], indirect=True)
-def test_detect_and_selection(host):
+def test_detect_and_selection(host: str) -> None:
     assert dcc.detect_host() == host
     sel = dcc.read_selection()["selection"]
     assert (
@@ -52,7 +53,7 @@ def test_detect_and_selection(host):
 
 
 @pytest.mark.parametrize("host", ["houdini"], indirect=True)
-def test_houdini(host):
+def test_houdini(host: str) -> None:
     assert dcc.run_command("echo hi")["output"] == "ran echo hi\n"
     dcc.open_panel("NetworkEditor")
     assert fake_hosts.CALLS[-1] == ("pane", "NE")
@@ -61,7 +62,7 @@ def test_houdini(host):
 
 
 @pytest.mark.parametrize("host", ["blender"], indirect=True)
-def test_blender(host):
+def test_blender(host: str) -> None:
     out = dcc.run_command("mesh.primitive_cube_add", kwargs={"size": 2})
     assert out["output"] == ["FINISHED"]
     assert fake_hosts.CALLS[-1] == ("cube", {"size": 2})
@@ -72,7 +73,7 @@ def test_blender(host):
 
 
 @pytest.mark.parametrize("host", ["maya"], indirect=True)
-def test_maya(host):
+def test_maya(host: str) -> None:
     assert dcc.run_command("polyCube")["output"] == "mel:polyCube"
     dcc.open_panel("outlinerPanel")
     assert fake_hosts.CALLS[-1][0] == "workspace"
@@ -81,7 +82,7 @@ def test_maya(host):
 
 
 @pytest.mark.parametrize("host", ["nuke"], indirect=True)
-def test_nuke(host):
+def test_nuke(host: str) -> None:
     assert dcc.run_command("puts 1")["output"] == "tcl:puts 1"
     dcc.open_panel("Node Graph")
     assert fake_hosts.CALLS[-1] == ("pane-item",)
@@ -90,7 +91,7 @@ def test_nuke(host):
 
 
 @pytest.mark.requires_socket
-def test_stub_process_with_fake_host(tmp_path):
+def test_stub_process_with_fake_host(tmp_path: Any) -> None:
     """The stub DCC process (own QApplication + probe) answers host_* over JSON-RPC."""
     import socket
 
@@ -133,7 +134,7 @@ def test_stub_process_with_fake_host(tmp_path):
             time.sleep(0.2)
         assert info is not None
 
-        def rpc(method, params):
+        def rpc(method: str, params: dict[str, Any]) -> Any:
             with socket.create_connection(("127.0.0.1", info.port), timeout=10) as s:
                 req = {
                     "jsonrpc": "2.0",
