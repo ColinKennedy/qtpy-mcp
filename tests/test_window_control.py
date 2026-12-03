@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
+
 import pytest
 
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
@@ -23,14 +26,14 @@ QTabBar = QtWidgets.QTabBar
 
 
 @pytest.fixture
-def control():
+def control() -> tuple[RefRegistry, WindowControl, LayoutInspector]:
     registry = RefRegistry()
     layout = LayoutInspector(registry)
     return registry, WindowControl(registry, layout, Screenshotter(registry)), layout
 
 
 @pytest.fixture
-def form(qapp):
+def form(qapp: Any) -> Iterator[Any]:
     """A window whose label and button need a minimum width to avoid clipping."""
     w = QWidget()
     w.setWindowTitle("Form")
@@ -50,7 +53,7 @@ def form(qapp):
 
 
 @pytest.fixture
-def main_window(qapp):
+def main_window(qapp: Any) -> Iterator[tuple[Any, Any, Any, Any]]:
     mw = QMainWindow()
     mw.setCentralWidget(QLabel("centre"))
     d1 = QDockWidget("One", mw)
@@ -71,7 +74,7 @@ def main_window(qapp):
     qapp.processEvents()
 
 
-def test_resize_and_move(qapp, control, form):
+def test_resize_and_move(qapp: Any, control: Any, form: Any) -> None:
     registry, wc, _ = control
     ref = registry.register(form)
     info = wc.window("resize", ref=ref, width=420, height=260)
@@ -80,7 +83,7 @@ def test_resize_and_move(qapp, control, form):
     assert (info["x"], info["y"]) == (30, 40) or info["state"] == ["normal"]
 
 
-def test_state_actions(qapp, control, form):
+def test_state_actions(qapp: Any, control: Any, form: Any) -> None:
     registry, wc, _ = control
     ref = registry.register(form)
     assert "maximized" in wc.window("maximize", ref=ref)["state"]
@@ -91,7 +94,7 @@ def test_state_actions(qapp, control, form):
     wc.window("restore", ref=ref)
 
 
-def test_close(qapp, control):
+def test_close(qapp: Any, control: Any) -> None:
     registry, wc, _ = control
     w = QWidget()
     w.show()
@@ -100,7 +103,7 @@ def test_close(qapp, control):
     assert result["closed"] is True
 
 
-def test_bad_action_and_args(qapp, control, form):
+def test_bad_action_and_args(qapp: Any, control: Any, form: Any) -> None:
     registry, wc, _ = control
     ref = registry.register(form)
     with pytest.raises(ValueError, match="Unknown action"):
@@ -109,7 +112,7 @@ def test_bad_action_and_args(qapp, control, form):
         wc.window("resize", ref=ref)
 
 
-def test_resize_sweep(qapp, control, form):
+def test_resize_sweep(qapp: Any, control: Any, form: Any) -> None:
     registry, wc, _ = control
     ref = registry.register(form)
     result = wc.resize_sweep([[600, 300], [120, 300]], ref=ref)
@@ -120,7 +123,7 @@ def test_resize_sweep(qapp, control, form):
     assert (form.width(), form.height()) == (500, 300)  # restored
 
 
-def test_resize_sweep_validation(qapp, control, form):
+def test_resize_sweep_validation(qapp: Any, control: Any, form: Any) -> None:
     registry, wc, _ = control
     with pytest.raises(ValueError, match="empty"):
         wc.resize_sweep([])
@@ -128,7 +131,7 @@ def test_resize_sweep_validation(qapp, control, form):
         wc.resize_sweep([[0, 5]], ref=registry.register(form))
 
 
-def test_find_min_size(qapp, control, form):
+def test_find_min_size(qapp: Any, control: Any, form: Any) -> None:
     registry, wc, layout = control
     ref = registry.register(form)
     result = wc.find_min_size(ref=ref, start_width=600, start_height=400)
@@ -141,7 +144,7 @@ def test_find_min_size(qapp, control, form):
     assert clipped or clean_at_min
 
 
-def test_text_overflow_wrapped_label(qapp):
+def test_text_overflow_wrapped_label(qapp: Any) -> None:
     w = QWidget()
     lay = QVBoxLayout(w)
     label = QLabel("word " * 60)
@@ -155,7 +158,7 @@ def test_text_overflow_wrapped_label(qapp):
     assert any(i["type"] == "text_overflow" and i["widget_class"] == "QLabel" for i in issues)
 
 
-def test_text_overflow_button_and_elided_tabs(qapp):
+def test_text_overflow_button_and_elided_tabs(qapp: Any) -> None:
     w = QWidget()
     lay = QVBoxLayout(w)
     button = QPushButton("A very long button caption")
@@ -175,12 +178,12 @@ def test_text_overflow_button_and_elided_tabs(qapp):
     assert "text_elided" in kinds
 
 
-def test_no_overflow_when_roomy(qapp, form):
+def test_no_overflow_when_roomy(qapp: Any, form: Any) -> None:
     kinds = {i["type"] for i in LayoutInspector(RefRegistry()).check_window(form)}
     assert not kinds & {"text_overflow", "text_truncated", "text_elided"}
 
 
-def test_dock_float_dock_tab(qapp, control, main_window):
+def test_dock_float_dock_tab(qapp: Any, control: Any, main_window: Any) -> None:
     registry, wc, _ = control
     _mw, d1, d2, _tb = main_window
     ref1, ref2 = registry.register(d1), registry.register(d2)
@@ -194,7 +197,7 @@ def test_dock_float_dock_tab(qapp, control, main_window):
     assert "One" in tabbed["tabbed_with"]
 
 
-def test_dock_errors(qapp, control, main_window):
+def test_dock_errors(qapp: Any, control: Any, main_window: Any) -> None:
     registry, wc, _ = control
     _mw, d1, _d2, _tb = main_window
     ref = registry.register(d1)
@@ -206,7 +209,7 @@ def test_dock_errors(qapp, control, main_window):
         wc.dock("explode", ref)
 
 
-def test_toolbar_move_and_listing(qapp, control, main_window):
+def test_toolbar_move_and_listing(qapp: Any, control: Any, main_window: Any) -> None:
     registry, wc, _ = control
     mw, _d1, _d2, tb = main_window
     info = wc.dock("move", registry.register(tb), area="bottom")
@@ -216,7 +219,7 @@ def test_toolbar_move_and_listing(qapp, control, main_window):
     assert kinds == ["dock", "dock", "toolbar"]
 
 
-def test_save_restore_state(qapp, control, main_window):
+def test_save_restore_state(qapp: Any, control: Any, main_window: Any) -> None:
     registry, wc, _ = control
     mw, d1, _d2, _tb = main_window
     ref = registry.register(d1)
@@ -230,7 +233,7 @@ def test_save_restore_state(qapp, control, main_window):
         wc.dock("restore_state", ref, name="missing")
 
 
-def test_environment_roundtrip(qapp, form):
+def test_environment_roundtrip(qapp: Any, form: Any) -> None:
     env = EnvironmentSimulator()
     before = env.state()
     try:
@@ -256,7 +259,7 @@ def test_environment_roundtrip(qapp, form):
     assert not restored["modified"]
 
 
-def test_environment_validation(qapp):
+def test_environment_validation(qapp: Any) -> None:
     env = EnvironmentSimulator()
     with pytest.raises(ValueError, match="palette"):
         env.set_environment(palette="sepia")
@@ -269,7 +272,7 @@ def test_environment_validation(qapp):
     env.set_environment(reset=True)
 
 
-def test_font_size_larger_causes_clipping(qapp, control, form):
+def test_font_size_larger_causes_clipping(qapp: Any, control: Any, form: Any) -> None:
     _registry, _wc, layout = control
     env = EnvironmentSimulator()
     try:
@@ -282,7 +285,7 @@ def test_font_size_larger_causes_clipping(qapp, control, form):
     )
 
 
-def test_dispatch_wiring(qapp):
+def test_dispatch_wiring(qapp: Any) -> None:
     from qtpy_mcp.probe import Probe
 
     probe = Probe(qapp)
@@ -291,13 +294,16 @@ def test_dispatch_wiring(qapp):
     qapp.processEvents()
     ref = probe._registry.register(w)
     info = probe._dispatch("window_control", {"action": "get", "ref": ref})
+    assert isinstance(info, dict)
     assert info["ref"]
-    assert probe._dispatch("environment_state", {})["direction"] in ("ltr", "rtl")
+    env_state = probe._dispatch("environment_state", {})
+    assert isinstance(env_state, dict)
+    assert env_state["direction"] in ("ltr", "rtl")
     w.close()
     probe.setParent(None)
 
 
-def test_constrained_window_reports_layout_minimum(qapp, control):
+def test_constrained_window_reports_layout_minimum(qapp: Any, control: Any) -> None:
     registry, wc, _ = control
     w = QWidget()
     lay = QVBoxLayout(w)
