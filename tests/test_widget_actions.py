@@ -352,7 +352,8 @@ def test_color_font_input_and_file_dialogs(registry: Any, qapp: Any, tmp_path: A
     font.show()
     qapp.processEvents()
     assert d.dialog("detect")["kind"] == "font"
-    if QtGui.QFontDatabase.families():  # offscreen on bare machines has no fonts
+    if QtGui.QFontDatabase().families():  # offscreen on bare machines has no fonts; PyQt5
+        # needs an instance (static call raises TypeError there; other bindings allow both)
         d.dialog("fill", font_size=18)
         assert font.currentFont().pointSizeF() == 18
     d.dialog("reject")
