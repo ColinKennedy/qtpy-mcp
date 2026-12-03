@@ -3,8 +3,16 @@
 Blender has no Qt of its own, so install a binding into Blender's Python first
 (Scripting workspace, or a terminal using Blender's interpreter)::
 
-    <blender-python> -m pip install Qt.py PySide6-Essentials
+    <blender-python> -m pip install Qt.py "PySide6-Essentials<6.7"
     <blender-python> -m pip install --no-deps qtpy-mcp   # no deps: Blender needs only Qt.py
+
+Pin PySide6-Essentials below 6.7 (confirmed with real on-screen testing against Blender
+4.1): a newer PySide6 (6.12.1 tested) crashes Blender immediately on import with
+EXCEPTION_ACCESS_VIOLATION in MSVCP140.dll — a DLL-version mismatch between the PySide6
+wheel's build toolchain and Blender's own bundled MSVC runtime. PySide6-Essentials 6.6.3.1
+works. If a newer Blender ships a newer bundled runtime, a newer PySide6 may also work;
+test with `blender --background --python-expr "from PySide6 import QtCore"` before
+trusting the GUI example below.
 
 Then run this script from Blender's Text editor, or::
 
