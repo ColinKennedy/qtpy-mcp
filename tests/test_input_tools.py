@@ -1,0 +1,111 @@
+"""MCP wiring of the input tools: parameters reach the probe and results read well."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qtpy_mcp import registry
+from qtpy_mcp.server import mcp_server
+from qtpy_mcp.server.instances import InstanceManager
+from tests import fakes
+from tests.fakes import call, run
+
+RESULTS: dict[str, Any] = {
+    "mouse": {
+        "ok": True,
+        "target": {"ref": "w3", "class": "QPushButton", "object_name": "Go", "point": [4, 5]},
+        "chose": ["Export", "PNG"],
+    },
+    "scroll": {"ok": True, "scrolled": True, "after": {"x": 0, "y": 30}},
+    "drag": {"ok": True, "method": "synthetic-drop", "accepted": True, "items": {"L": ["b", "a"]}},
+    "keys": {"ok": True, "keys": ["Ctrl+S"], "focus": {"class": "QLineEdit", "object_name": "f"}},
+    "focus": {
+        "ok": True,
+        "focus": {"class": "QLineEdit", "object_name": "b", "ref": "w2"},
+        "path": [{"class": "QLineEdit", "object_name": "b", "ref": "w2"}],
+        "active_window": "Main",
+    },
+}
+
+
+class InputProbe(fakes.FakeProbe):
+    def _result(self, req: dict[str, Any]) -> Any:
+        if req["method"] in RESULTS:
+            return RESULTS[req["method"]]
+        return super()._result(req)
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
+    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(fakes, "FakeProbe", InputProbe)
+
+
+def _drive(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    async def main() -> tuple[str, dict[str, Any]]:
+        async with fakes.probes(("app", 4242)) as running:
+            text, is_error = await call(tool, args)
+            assert not is_error, text
+            sent = [r for r in running[0].requests if r["method"] not in ("instance_info", "ping")]
+            return text, sent[-1]["params"]
+
+    return run(main)
+
+
+def test_mouse_tool_forwards_options_and_summarises() -> None:
+    text, params = _drive(
+        "qt_mouse",
+        {"ref": "w3", "action": "context_menu", "choose": "Export > PNG", "text": "x"},
+    )
+    assert params == {
+        "ref": "w3",
+        "action": "context_menu",
+        "button": "left",
+        "text": "x",
+        "choose": "Export > PNG",
+    }
+    assert "chose=['Export', 'PNG']" in text
+    assert "Go" in text
+
+
+def test_os_mode_is_only_sent_when_requested() -> None:
+    _, params = _drive("qt_mouse", {"ref": "w3", "input_mode": "os"})
+    assert params["input_mode"] == "os"
+
+
+def test_scroll_tool() -> None:
+    text, params = _drive("qt_scroll", {"ref": "w1", "dy": 3})
+    assert params["dy"] == 3
+    assert "scroll={'x': 0, 'y': 30}" in text
+
+
+def test_drag_tool_accepts_ref_or_object_specs() -> None:
+    text, params = _drive(
+        "qt_drag",
+        {"source": {"ref": "w1", "text": "a"}, "target": "w1", "drop_position": "after"},
+    )
+    assert params["source"] == {"ref": "w1", "text": "a"}
+    assert params["target"] == "w1"
+    assert params["drop_position"] == "after"
+    assert "synthetic-drop" in text
+
+
+def test_keys_tool() -> None:
+    text, params = _drive("qt_keys", {"keys": ["Ctrl+S"], "text": "é", "method": "ime"})
+    assert params["keys"] == ["Ctrl+S"]
+    assert params["method"] == "ime"
+    assert "focus=QLineEdit:f" in text
+
+
+def test_focus_tool_lists_the_walk() -> None:
+    text, params = _drive("qt_focus", {"action": "next", "steps": 2})
+    assert params == {"action": "next", "steps": 2}
+    assert "Focus: QLineEdit" in text
+    assert "-> QLineEdit" in text
+    assert "Active window: Main" in text

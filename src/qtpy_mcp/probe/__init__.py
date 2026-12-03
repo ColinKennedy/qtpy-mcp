@@ -22,6 +22,7 @@ from qtpy_mcp import registry
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.finder import SemanticFinder
+from qtpy_mcp.probe.inputs import InputController
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
@@ -78,6 +79,7 @@ class Probe(QObject):
         self._finder = SemanticFinder(self._registry)
         self._recorder = RecordingManager(self._registry)
         self._spatial = SpatialInspector(self._registry, self._finder)
+        self._input = InputController(self._registry)
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -238,6 +240,8 @@ class Probe(QObject):
             return self._spatial.occlusion(**params)
         if method == "screenshot_annotated":
             return self._spatial.screenshot_annotated(**params)
+        if method in self._input.methods:
+            return self._input.methods[method](**params)
         raise ValueError(f"Unknown method: {method}")
 
     def _batch(self, steps: list[Any]) -> dict[str, Any]:
