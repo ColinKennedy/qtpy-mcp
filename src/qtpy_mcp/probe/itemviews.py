@@ -23,6 +23,15 @@ def _plain(value: Any) -> Any:
     return str(value)
 
 
+def _column_count(model: Any, parent: Any = None) -> int:
+    """``model.columnCount()``, safe for QAbstractListModel subclasses (e.g. QListWidget's
+    model), where PySide6 treats the always-1 ``columnCount`` override as private."""
+    try:
+        return int(model.columnCount(parent if parent is not None else QModelIndex()))
+    except TypeError:
+        return 1
+
+
 class ItemViewActions:
     """One entry point, ``item_view``, with an ``action`` option, for any QAbstractItemView."""
 
@@ -128,7 +137,7 @@ class ItemViewActions:
 
     def _describe(self, model: Any, index: Any) -> dict[str, Any]:
         parent = index.parent()
-        columns = model.columnCount(parent)
+        columns = _column_count(model, parent)
         cells = [
             _plain(model.data(model.index(index.row(), c, parent), Qt.ItemDataRole.DisplayRole))
             for c in range(columns)
@@ -149,7 +158,7 @@ class ItemViewActions:
         hits: list[Any] = []
         for index in self._walk(model):
             parent = index.parent()
-            columns = [column] if column is not None else range(model.columnCount(parent))
+            columns = [column] if column is not None else range(_column_count(model, parent))
             for c in columns:
                 cell = model.data(model.index(index.row(), c, parent), Qt.ItemDataRole.DisplayRole)
                 label = "" if cell is None else str(cell).casefold()
@@ -191,11 +200,11 @@ class ItemViewActions:
         return {
             "rows": model.rowCount(QModelIndex()),
             "total_rows": total,
-            "columns": model.columnCount(QModelIndex()),
+            "columns": _column_count(model, QModelIndex()),
         }
 
     def _read(self, model: Any, limit: int) -> dict[str, Any]:
-        columns = model.columnCount(QModelIndex())
+        columns = _column_count(model, QModelIndex())
         headers = [
             _plain(model.headerData(c, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole))
             for c in range(columns)
@@ -310,7 +319,7 @@ class ItemViewActions:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
         qt_order = Qt.SortOrder.AscendingOrder if order == "asc" else Qt.SortOrder.DescendingOrder
-        if column < 0 or column >= model.columnCount(QModelIndex()):
+        if column < 0 or column >= _column_count(model, QModelIndex()):
             raise ValueError(f"column {column} out of range")
         if hasattr(view, "sortByColumn"):
             view.sortByColumn(column, qt_order)

@@ -230,6 +230,31 @@ def tree(qapp):
     view.close()
 
 
+@pytest.fixture
+def listw(qapp):
+    view = W.QListWidget()
+    for text in ("shot_010", "shot_020", "shot_030"):
+        view.addItem(text)
+    view.show()
+    qapp.processEvents()
+    yield view
+    view.close()
+
+
+def test_list_widget_count_and_read(registry, listw):
+    """Regression: QListWidget's model is a QAbstractListModel, whose columnCount() PySide6
+    treats as private. count/read must not call model.columnCount() directly."""
+    iv = ItemViewActions(registry)
+    ref = registry.register(listw)
+    counted = iv.item_view(action="count", ref=ref)
+    assert counted["rows"] == 3
+    assert counted["columns"] == 1
+    data = iv.item_view(action="read", ref=ref)
+    assert [row["text"] for row in data["rows"]] == ["shot_010", "shot_020", "shot_030"]
+    found = iv.item_view(action="find", ref=ref, text="shot_020")
+    assert found["matches"][0]["path"] == [1]
+
+
 def test_table_count_read_find(registry, table):
     iv = ItemViewActions(registry)
     ref = registry.register(table)
