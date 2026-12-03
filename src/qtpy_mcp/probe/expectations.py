@@ -1,0 +1,571 @@
+"""Reliability: auto-wait before actions, ``qt_expect`` assertions, and richer waits.
+
+Three independent pieces, all used only through the probe's dispatch (see
+``qtpy_mcp.probe.__init__``):
+
+- :class:`AutoWaiter` — before an input/action RPC method runs, waits for its target
+  widget to be visible, enabled and positionally stable, with a per-call timeout. On
+  timeout it raises :class:`AutoWaitTimeout` with a readable message and a screenshot
+  embedded as a data URI (the only channel available: probe errors are plain text).
+- :class:`Expectations` — ``qt_expect``: one-shot or retrying assertions (text, enabled,
+  checked, visible, focused, count, geometry, property, model data) with a readable diff
+  on mismatch.
+- :class:`Waiter` — ``qt_wait_until``: higher-level waits (window/dialog appears or
+  closes, busy cursor ends, animation finished, event loop idle, signal emitted).
+
+Geometry uses a small ``window_rect`` helper (duplicated from ``qtpy_mcp.probe.spatial``,
+see that function's docstring below, pending PR1 merging); locators are the existing refs
+and ``qt_find_widget(relation=...)`` — nothing spatial is reinvented here.
+
+Runs inside the target app: standard library + Qt.py only.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import time
+from typing import Any
+
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.screenshotter import Screenshotter
+
+
+def window_rect(widget: Any) -> tuple[int, int, int, int]:
+    """Rect relative to the widget's top-level window's client area.
+
+    Duplicated from ``qtpy_mcp.probe.spatial.window_rect`` (PR1, a separate branch not
+    merged at the time this module was written) rather than creating a cross-branch
+    import dependency that would block this PR from standing on its own. Dedupe once
+    PR1 merges.
+    """
+    top = widget.mapTo(widget.window(), QtCore.QPoint(0, 0))
+    return (top.x(), top.y(), widget.width(), widget.height())
+
+
+QApplication = QtWidgets.QApplication
+QWidget = QtWidgets.QWidget
+QDialog = QtWidgets.QDialog
+QThread = QtCore.QThread
+
+# ------------------------------------------------------------------- auto-wait
+
+#: RPC methods that simulate a user acting on a widget: these get an automatic
+#: visible/enabled/stable-position wait before they run. Methods that only read state,
+#: or that deliberately bypass the UI (``set_property``, ``invoke_slot``), are excluded —
+#: auto-waiting ``set_property`` on "enabled" would deadlock the common case of a slot
+#: that itself flips a disabled widget enabled.
+ACTION_METHODS = frozenset(
+    {
+        "click",
+        "type_text",
+        "key_press",
+        "trigger_action",
+        "set_value",
+        "container",
+        "menu_path",
+        "item_view",
+        "dialog",
+        "graphics",
+        "mouse",
+        "scroll",
+        "drag",
+        "keys",
+        "focus",
+    }
+)
+
+DEFAULT_AUTO_WAIT_TIMEOUT_MS = 2000
+AUTO_WAIT_POLL_MS = 15
+#: Consecutive identical-geometry polls required before a widget counts as "stable".
+AUTO_WAIT_STABLE_POLLS = 2
+AUTO_WAIT_SCREENSHOT_MAX_WIDTH = 480
+AUTO_WAIT_SCREENSHOT_MAX_HEIGHT = 360
+
+
+class AutoWaitTimeout(RuntimeError):
+    """A widget did not become visible, enabled and positionally stable in time."""
+
+
+def _ref_from(value: Any) -> str | None:
+    """A plain ref string, or the ``"ref"`` key of a target spec dict (as ``qt_drag`` takes)."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        ref = value.get("ref")
+        return ref if isinstance(ref, str) else None
+    return None
+
+
+class AutoWaiter:
+    """Waits for a widget to be ready before an input/action RPC method runs."""
+
+    def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+        self._registry = registry
+        self._screenshotter = screenshotter
+
+    def ensure_ready(self, method: str, params: dict[str, Any]) -> None:
+        """No-op unless ``method`` is an action with a resolvable widget target ref."""
+        if method not in ACTION_METHODS:
+            return
+        widget = self._widget_for(params)
+        if widget is None:
+            return
+        timeout_ms = int(params.get("wait_timeout_ms", DEFAULT_AUTO_WAIT_TIMEOUT_MS))
+        if timeout_ms <= 0:
+            return
+        app = QApplication.instance()
+        if app is None:
+            return
+
+        deadline = time.monotonic() + timeout_ms / 1000.0
+        stable_rect: tuple[int, int, int, int] | None = None
+        stable_count = 0
+        reason = "not ready"
+        while True:
+            try:
+                visible = bool(widget.isVisible())
+                enabled = bool(widget.isEnabled())
+                rect = window_rect(widget)
+            except RuntimeError:
+                return  # the widget died underneath us; let the real call report "not found"
+
+            if visible and enabled:
+                if rect == stable_rect:
+                    stable_count += 1
+                else:
+                    stable_rect, stable_count = rect, 1
+                if stable_count >= AUTO_WAIT_STABLE_POLLS:
+                    return
+                reason = "position is still moving"
+            else:
+                stable_rect, stable_count = None, 0
+                reason = "not visible" if not visible else "disabled"
+
+            if time.monotonic() >= deadline:
+                raise AutoWaitTimeout(self._timeout_message(method, widget, reason, timeout_ms))
+            app.processEvents()
+            QThread.msleep(AUTO_WAIT_POLL_MS)
+            app.processEvents()
+
+    def _widget_for(self, params: dict[str, Any]) -> Any:
+        for key in ("ref", "source"):
+            ref = _ref_from(params.get(key))
+            if ref is None:
+                continue
+            obj = self._registry.resolve(ref)
+            if isinstance(obj, QWidget):
+                return obj
+        return None
+
+    def _timeout_message(self, method: str, widget: Any, reason: str, timeout_ms: int) -> str:
+        ref = self._registry.register(widget, prefix="w")
+        cls = type(widget).__name__
+        name = widget.objectName()
+        message = (
+            f"Timed out after {timeout_ms}ms auto-waiting for {ref} ({cls} {name!r}) to be "
+            f"ready for {method!r}: {reason}."
+        )
+        try:
+            shot = self._screenshotter.screenshot(
+                ref=ref,
+                max_width=AUTO_WAIT_SCREENSHOT_MAX_WIDTH,
+                max_height=AUTO_WAIT_SCREENSHOT_MAX_HEIGHT,
+                format="jpeg",
+                quality=60,
+            )
+        except Exception:
+            return message
+        return f"{message}\n\n![auto-wait failure](data:image/jpeg;base64,{shot['image']})"
+
+
+# -------------------------------------------------------------------- qt_expect
+
+EXPECT_KINDS = (
+    "text",
+    "enabled",
+    "checked",
+    "visible",
+    "focused",
+    "count",
+    "geometry",
+    "property",
+    "model_data",
+)
+EXPECT_MODES = ("equals", "contains")
+EXPECT_POLL_MS = 25
+
+
+class ExpectationError(AssertionError):
+    """Raised by :meth:`Expectations.expect`; the message is a readable diff."""
+
+
+def _require(obj: Any, attr: str) -> Any:
+    fn = getattr(obj, attr, None)
+    if not callable(fn):
+        raise ValueError(f"{type(obj).__name__} has no {attr}()")
+    return fn
+
+
+def _widget_text(obj: Any) -> str:
+    for attr in ("text", "toPlainText", "currentText"):
+        fn = getattr(obj, attr, None)
+        if callable(fn):
+            try:
+                value = fn()
+            except Exception:
+                continue
+            if isinstance(value, str):
+                return value
+    raise ValueError(f"{type(obj).__name__} has no readable text")
+
+
+def _count_of(obj: Any) -> int:
+    count = getattr(obj, "count", None)
+    if callable(count):
+        try:
+            return int(count())
+        except TypeError:
+            pass
+    model_fn = getattr(obj, "model", None)
+    if callable(model_fn):
+        model = model_fn()
+        if model is not None and hasattr(model, "rowCount"):
+            return int(model.rowCount())
+    raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
+
+
+def _model_data(obj: Any, row: int, column: int) -> Any:
+    model_fn = getattr(obj, "model", None)
+    if not callable(model_fn):
+        raise ValueError(f"{type(obj).__name__} has no model()")
+    model = model_fn()
+    if model is None:
+        raise ValueError(f"{type(obj).__name__} has no model set")
+    return model.index(row, column).data()
+
+
+def _rect_dict(widget: Any) -> dict[str, int]:
+    x, y, width, height = window_rect(widget)
+    return {"x": x, "y": y, "width": width, "height": height}
+
+
+def _text_matches(actual: str, expected: Any, mode: str) -> bool:
+    if mode == "contains":
+        return expected is not None and str(expected) in actual
+    return bool(actual == expected)
+
+
+def _check_kind(
+    obj: Any,
+    kind: str,
+    expected: Any,
+    mode: str,
+    property_name: str | None,
+    row: int | None,
+    column: int,
+    tolerance: int,
+) -> tuple[Any, bool]:
+    want_bool = True if expected is None else bool(expected)
+    if kind == "text":
+        text_actual = _widget_text(obj)
+        return text_actual, _text_matches(text_actual, expected, mode)
+    if kind == "enabled":
+        bool_actual = bool(_require(obj, "isEnabled")())
+        return bool_actual, bool_actual == want_bool
+    if kind == "checked":
+        bool_actual = bool(_require(obj, "isChecked")())
+        return bool_actual, bool_actual == want_bool
+    if kind == "visible":
+        bool_actual = bool(_require(obj, "isVisible")())
+        return bool_actual, bool_actual == want_bool
+    if kind == "focused":
+        app = QApplication.instance()
+        bool_actual = app is not None and app.focusWidget() is obj
+        return bool_actual, bool_actual == want_bool
+    if kind == "count":
+        if expected is None:
+            raise ValueError("kind='count' needs expected=<int>")
+        actual_count = _count_of(obj)
+        return actual_count, actual_count == int(expected)
+    if kind == "geometry":
+        if not isinstance(expected, dict):
+            raise ValueError(
+                "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
+            )
+        rect = _rect_dict(obj)
+        ok = all(abs(rect[k] - int(v)) <= tolerance for k, v in expected.items() if k in rect)
+        return rect, ok
+    if kind == "property":
+        if not property_name:
+            raise ValueError("kind='property' needs property_name")
+        actual = obj.property(property_name)
+        return actual, actual == expected
+    if kind == "model_data":
+        if row is None:
+            raise ValueError("kind='model_data' needs row")
+        actual = _model_data(obj, row, column)
+        return actual, _text_matches(str(actual), expected, mode)
+    raise ValueError(f"Unknown kind: {kind}")
+
+
+def _diff_message(
+    ref: str,
+    obj: Any,
+    kind: str,
+    expected: Any,
+    actual: Any,
+    mode: str,
+    negate: bool,
+    property_name: str | None,
+    row: int | None,
+    column: int,
+) -> str:
+    if obj is None:
+        where = f"{ref} (not found)"
+    else:
+        name = obj.objectName() if hasattr(obj, "objectName") else ""
+        where = f"{ref} ({type(obj).__name__} {name!r})"
+    extra = ""
+    if kind == "property":
+        extra = f" property={property_name!r}"
+    elif kind == "model_data":
+        extra = f" row={row} column={column}"
+    label = "did not expect" if negate else "expected"
+    prefix = f"{mode} " if kind in ("text", "model_data") else ""
+    return (
+        f"qt_expect failed: {where} kind={kind}{extra}\n"
+        f"- {label}: {prefix}{expected!r}\n"
+        f"+ actual:   {actual!r}"
+    )
+
+
+class Expectations:
+    """``qt_expect``: assert widget state, with an optional retry window."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        self._registry = registry
+
+    def expect(
+        self,
+        ref: str,
+        kind: str,
+        expected: Any = None,
+        mode: str = "equals",
+        property_name: str | None = None,
+        row: int | None = None,
+        column: int = 0,
+        tolerance: int = 0,
+        timeout_ms: int = 0,
+        negate: bool = False,
+    ) -> dict[str, Any]:
+        """Check ``kind`` on ``ref`` against ``expected``; retry until ``timeout_ms`` elapses."""
+        if kind not in EXPECT_KINDS:
+            raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
+        if mode not in EXPECT_MODES:
+            raise ValueError(f"mode must be one of {EXPECT_MODES}, got {mode!r}")
+        app = QApplication.instance()
+        deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
+        obj: Any = None
+        actual: Any = None
+        ok = False
+        while True:
+            obj = self._registry.resolve(ref)
+            if obj is None:
+                actual, ok = None, False
+            else:
+                actual, ok = _check_kind(
+                    obj, kind, expected, mode, property_name, row, column, tolerance
+                )
+            if negate:
+                ok = not ok
+            if ok or time.monotonic() >= deadline:
+                break
+            if app is not None:
+                app.processEvents()
+            QThread.msleep(EXPECT_POLL_MS)
+            if app is not None:
+                app.processEvents()
+
+        if ok:
+            return {"ok": True, "ref": ref, "kind": kind, "actual": actual}
+        raise ExpectationError(
+            _diff_message(
+                ref, obj, kind, expected, actual, mode, negate, property_name, row, column
+            )
+        )
+
+
+# -------------------------------------------------------------------- qt_wait_until
+
+WAIT_CONDITIONS = (
+    "window_appears",
+    "window_closes",
+    "dialog_appears",
+    "dialog_closes",
+    "busy_cursor_ends",
+    "animation_finished",
+    "event_loop_idle",
+    "signal_emitted",
+)
+DEFAULT_WAIT_UNTIL_TIMEOUT_MS = 5000
+WAIT_UNTIL_POLL_MS = 25
+
+
+class WaitTimeout(TimeoutError):
+    """Raised by :meth:`Waiter.wait_until` when the condition never becomes true."""
+
+
+def _matches_window(window: Any, window_title: str, class_name: str) -> bool:
+    if window_title and window_title.casefold() not in str(window.windowTitle()).casefold():
+        return False
+    if class_name:
+        names = {c.__name__.casefold() for c in type(window).__mro__}
+        if class_name.casefold() not in names:
+            return False
+    return True
+
+
+class Waiter:
+    """``qt_wait_until``: window/dialog appears or closes, busy cursor, animation, signal, idle."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        self._registry = registry
+
+    def _visible_windows(self, *, dialogs_only: bool) -> list[Any]:
+        app = QApplication.instance()
+        if app is None:
+            return []
+        out = []
+        for widget in app.topLevelWidgets():
+            if not widget.isWindow() or not widget.isVisible():
+                continue
+            if dialogs_only and not isinstance(widget, QDialog):
+                continue
+            out.append(widget)
+        return out
+
+    def wait_until(
+        self,
+        condition: str,
+        timeout_ms: int = DEFAULT_WAIT_UNTIL_TIMEOUT_MS,
+        window_title: str = "",
+        class_name: str = "",
+        ref: str | None = None,
+        signal_name: str | None = None,
+        idle_ms: int = 100,
+    ) -> dict[str, Any]:
+        if condition not in WAIT_CONDITIONS:
+            raise ValueError(f"condition must be one of {WAIT_CONDITIONS}, got {condition!r}")
+        app = QApplication.instance()
+        if app is None:
+            raise ValueError("No QApplication running")
+        start = time.monotonic()
+        deadline = start + max(0, timeout_ms) / 1000.0
+
+        if condition in ("window_appears", "dialog_appears"):
+            dialogs_only = condition == "dialog_appears"
+            while True:
+                app.processEvents()
+                hit = next(
+                    (
+                        w
+                        for w in self._visible_windows(dialogs_only=dialogs_only)
+                        if _matches_window(w, window_title, class_name)
+                    ),
+                    None,
+                )
+                if hit is not None:
+                    return self._ok(start, ref=self._registry.register(hit, prefix="w"))
+                if time.monotonic() >= deadline:
+                    break
+                QThread.msleep(WAIT_UNTIL_POLL_MS)
+
+        elif condition in ("window_closes", "dialog_closes"):
+            dialogs_only = condition == "dialog_closes"
+            while True:
+                app.processEvents()
+                hit = next(
+                    (
+                        w
+                        for w in self._visible_windows(dialogs_only=dialogs_only)
+                        if _matches_window(w, window_title, class_name)
+                    ),
+                    None,
+                )
+                if hit is None:
+                    return self._ok(start)
+                if time.monotonic() >= deadline:
+                    break
+                QThread.msleep(WAIT_UNTIL_POLL_MS)
+
+        elif condition == "busy_cursor_ends":
+            while True:
+                app.processEvents()
+                if QApplication.overrideCursor() is None:
+                    return self._ok(start)
+                if time.monotonic() >= deadline:
+                    break
+                QThread.msleep(WAIT_UNTIL_POLL_MS)
+
+        elif condition == "animation_finished":
+            if not ref:
+                raise ValueError("ref is required for condition='animation_finished'")
+            obj = self._registry.resolve_or_raise(ref)
+            state_fn = _require(obj, "state")
+            stopped = scoped(QtCore.QAbstractAnimation).State.Stopped
+            while True:
+                app.processEvents()
+                if state_fn() == stopped:
+                    return self._ok(start)
+                if time.monotonic() >= deadline:
+                    break
+                QThread.msleep(WAIT_UNTIL_POLL_MS)
+
+        elif condition == "event_loop_idle":
+            quiet_target = max(0, idle_ms) / 1000.0
+            quiet_since = time.monotonic()
+            has_pending = getattr(app, "hasPendingEvents", None)
+            while True:
+                app.processEvents()
+                pending = bool(has_pending()) if callable(has_pending) else False
+                now = time.monotonic()
+                if pending:
+                    quiet_since = now
+                elif now - quiet_since >= quiet_target:
+                    return self._ok(start)
+                if now >= deadline:
+                    break
+                QThread.msleep(5)
+
+        elif condition == "signal_emitted":
+            if not ref or not signal_name:
+                raise ValueError("ref and signal_name are required for condition='signal_emitted'")
+            obj = self._registry.resolve_or_raise(ref)
+            signal = getattr(obj, signal_name, None)
+            if signal is None or not hasattr(signal, "connect"):
+                raise ValueError(f"{type(obj).__name__} has no signal {signal_name!r}")
+            fired: list[tuple[Any, ...]] = []
+
+            def _on(*args: Any) -> None:
+                fired.append(args)
+
+            signal.connect(_on)
+            try:
+                while True:
+                    app.processEvents()
+                    if fired:
+                        return self._ok(start, args=[repr(a) for a in fired[0]])
+                    if time.monotonic() >= deadline:
+                        break
+                    QThread.msleep(WAIT_UNTIL_POLL_MS)
+            finally:
+                with contextlib.suppress(RuntimeError, TypeError):
+                    signal.disconnect(_on)
+
+        raise WaitTimeout(f"Timed out after {timeout_ms}ms waiting for condition={condition!r}")
+
+    @staticmethod
+    def _ok(start: float, **extra: Any) -> dict[str, Any]:
+        elapsed = int((time.monotonic() - start) * 1000)
+        return {"ok": True, "elapsed_ms": elapsed, **extra}

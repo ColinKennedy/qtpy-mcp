@@ -122,7 +122,7 @@ def pid_alive(pid: int) -> bool:
     """Whether a process exists. Never signals the process (unsafe on Windows)."""
     if pid <= 0:
         return False
-    if platform.system() == "Windows":
+    if os.name == "nt":
         import ctypes
 
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
