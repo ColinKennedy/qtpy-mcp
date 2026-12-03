@@ -1,37 +1,43 @@
 # qtpy-mcp
 
-MCP server that lets an AI agent **find, screenshot, GIF-record and drive Qt widgets** in
-running applications and DCCs (Houdini, Blender, Maya, Nuke, ...), built on
-[Qt.py](https://github.com/mottosso/Qt.py) so it works with PySide6, PyQt6, PySide2 and PyQt5.
+An MCP server that lets an AI agent **see, find, drive and test Qt applications**: any app that
+uses PySide6, PyQt6, PySide2 or PyQt5 (through [Qt.py](https://github.com/mottosso/Qt.py)),
+including ones embedded in Houdini, Blender, Maya or Nuke.
 
-It is a fork of [0xCarbon/qt-mcp](https://github.com/0xCarbon/qt-mcp) (MIT OR Apache-2.0):
-same tool set, plus Qt.py, many-apps-at-once routing, semantic widget search and GIFs.
+Think "Playwright, but for Qt widgets". It is a fork of
+[0xCarbon/qt-mcp](https://github.com/0xCarbon/qt-mcp) (MIT OR Apache-2.0).
 
-```
- "screenshot the PIPE-1234 window's docked Render Queue"      ┌────────────────────┐
- "now the widget labelled 'Name goes here:' in DEV-1515"  ──► │  Houdini  pid 4121 │ probe
- "record a GIF of Houdini process 1252151's 'Foo bar'"        ├────────────────────┤
-        │                                                      │  Houdini  pid 1252 │ probe
-   MCP client ──stdio──► qtpy-mcp ── registry + JSON-RPC ───► ├────────────────────┤
-                         (routes)    (127.0.0.1, token)        │  Blender  pid 7770 │ probe
-                                                               └────────────────────┘
-```
+> **Status:** see [What works today and what does not](#what-works-today-and-what-does-not).
+> The full wish list for end-to-end testing is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## What you can ask for
+## What an agent can do
 
-- **Find by meaning**, not by ref: text, window title, class, `objectName`, placeholder,
-  **tooltip, whatsThis, statusTip**, accessible name, tab text, dynamic properties, even
-  **style sheet**. Fuzzy-ranked; each hit says which field matched.
-- **Screenshot** a whole window, a dialog, or any sub-widget such as a docked panel. A match on a
-  label like `Name goes here:` captures the form around it (`expand="auto"`; also `self`,
-  `parent`, `buddy`, `window`).
-- **Record a GIF** (`qt_record_gif`, or `qt_record_start` / `qt_record_stop` while you interact).
-  The probe grabs frames with `QWidget.grab()` and Pillow encodes them, so it behaves the same
-  on Windows, Linux and macOS: no ffmpeg or screen-capture APIs.
-- **Many applications at once.** Several Houdinis, Blender and Maya can be open together; one
-  agent connection addresses any of them (see below).
-- Everything upstream provides: widget tree snapshots, properties, click / type / keys,
-  menus, signals, layout checks, QGraphicsScene and VTK inspection.
+| Goal | Tools |
+|---|---|
+| **Find a widget by meaning**: text, title, class, `objectName`, placeholder, tooltip, whatsThis, statusTip, accessible name, tab text, dynamic properties, style sheet. Fuzzy-ranked; each hit says which field matched. | `qt_find_widget`, `qt_find_anywhere` |
+| **Read the UI**: widget tree, one widget's properties, geometry and parent chain, text, menus, open popups. | `qt_snapshot`, `qt_object_tree`, `qt_widget_details`, `qt_get_text`, `qt_menu_items`, `qt_active_popup`, `qt_list_windows` |
+| **Take pictures**: a window, a dialog or any sub-widget. A match on a label like `Name goes here:` can capture the form around it. | `qt_screenshot`, `qt_vtk_screenshot` |
+| **Record a GIF** of a window or widget, using `QWidget.grab()` and Pillow (no ffmpeg). | `qt_record_gif`, `qt_record_start`, `qt_record_stop` |
+| **Act**: click, type, press keys, trigger menu actions, set properties, call slots, wait for a condition, run several steps at once. | `qt_click`, `qt_type`, `qt_key_press`, `qt_trigger_action`, `qt_set_property`, `qt_invoke_slot`, `qt_wait_for`, `qt_batch` |
+| **Debug**: signals, layout problems (overlaps, zero-size, clipped), thread misuse, Qt log messages, `QGraphicsScene` and VTK contents. | `qt_signals`, `qt_layout_check`, `qt_thread_check`, `qt_messages`, `qt_scene_snapshot`, `qt_vtk_scene_info` |
+| **Work with many apps at once** by process id, window title or app name. | `qt_list_instances`, `qt_select_instance` |
+
+## What works today and what does not
+
+Being straight about the limits:
+
+- **"The widget above X" / "left of Y":** *not supported yet as a query.* `qt_snapshot` returns
+  the widget **tree** (who contains whom), and each widget's size and position **relative to its
+  parent**. There are no window or screen coordinates and no above / below / left-of /
+  inside / overlapping queries. An agent can only answer these by taking a screenshot and
+  looking at it. Closing this gap is the first item in the roadmap.
+- **Connecting to a running process:** *requires the probe.* A small piece of code
+  (`install()` or `QTPY_MCP_PROBE=1`) must run inside the target app. You cannot yet point
+  the server at an arbitrary pid and drive it. The roadmap describes how to remove this
+  requirement.
+- **Input is simulated inside Qt**, not sent through the operating system. Clicks and keys
+  reach widgets as Qt events. Real drag and drop, window resizing and mouse hover/cursor
+  effects are not covered yet.
 
 ## Install
 
@@ -61,7 +67,7 @@ MCP client config:
 ```python
 from qtpy_mcp.probe import install
 
-install(name="houdini")  # after the QApplication exists
+install(name="myapp")  # after the QApplication exists
 ```
 
 or set `QTPY_MCP_PROBE=1` in the environment before launching (no code change).
@@ -78,7 +84,6 @@ registry, so apps may start and stop at any time. A reference can be any of:
 | a window title or part of one | `"PIPE-1234"`, `"DEV-1515"` |
 | a process id | `1252151`, `"1252151"`, `"pid:1252151"`, `"houdini-1252151"` |
 | an app name (if unique) | `"blender"` |
-| the instance id | `"houdini-1252151"` |
 
 If a reference matches more than one app, the tool errors with the candidates (pid, name,
 window titles) rather than guessing. With one app running, `instance` can be omitted.
