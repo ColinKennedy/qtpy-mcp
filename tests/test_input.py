@@ -106,9 +106,7 @@ def test_double_click_selects_word(qapp: Any, registry: Any, inputs: InputContro
     edit.close()
 
 
-def test_press_then_release_separately(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_press_then_release_separately(qapp: Any, registry: Any, inputs: InputController) -> None:
     rec = _show(qapp, Recorder())
     ref = _ref(registry, rec)
     inputs.mouse.mouse(ref, action="press", button="right")
@@ -127,9 +125,7 @@ def test_hover_sends_enter_and_move(qapp: Any, registry: Any, inputs: InputContr
     rec.close()
 
 
-def test_move_reports_target_and_point(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_move_reports_target_and_point(qapp: Any, registry: Any, inputs: InputController) -> None:
     rec = _show(qapp, Recorder())
     result = inputs.mouse.mouse(_ref(registry, rec), action="move", position=[12, 34])
     assert result["target"]["point"] == [12, 34]
@@ -137,9 +133,7 @@ def test_move_reports_target_and_point(
     rec.close()
 
 
-def test_bad_action_and_button_rejected(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_bad_action_and_button_rejected(qapp: Any, registry: Any, inputs: InputController) -> None:
     rec = _show(qapp, Recorder())
     ref = _ref(registry, rec)
     with pytest.raises(ValueError, match="action"):
@@ -267,18 +261,14 @@ def test_scroll_into_view_child_of_scroll_area(
     area.close()
 
 
-def test_scroll_requires_something_to_do(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_scroll_requires_something_to_do(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = _tall_list(qapp)
     with pytest.raises(ValueError, match="dx/dy"):
         inputs.mouse.scroll(_ref(registry, lw))
     lw.close()
 
 
-def test_horizontal_wheel_reaches_widget(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_horizontal_wheel_reaches_widget(qapp: Any, registry: Any, inputs: InputController) -> None:
     rec = _show(qapp, Recorder())
     inputs.mouse.scroll(_ref(registry, rec), dx=2)
     wheels = [v for k, v in rec.events if k == "wheel"]
@@ -380,9 +370,7 @@ def test_drag_between_lists_copies_by_default(
     right.close()
 
 
-def test_drag_between_lists_moves_item(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_drag_between_lists_moves_item(qapp: Any, registry: Any, inputs: InputController) -> None:
     left = _numbered_list(qapp, QtWidgets.QAbstractItemView.DragDropMode.DragDrop)
     left.setDefaultDropAction(Qt.DropAction.MoveAction)
     right = QListWidget()
@@ -535,9 +523,7 @@ def test_drag_validation(qapp: Any, registry: Any, inputs: InputController) -> N
 
 
 # --------------------------------------------------------------------------- keyboard
-def test_chord_triggers_window_shortcut(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_chord_triggers_window_shortcut(qapp: Any, registry: Any, inputs: InputController) -> None:
     win = QWidget()
     edit = QLineEdit(win)
     fired: list[int] = []
@@ -554,9 +540,7 @@ def test_chord_triggers_window_shortcut(
     win.close()
 
 
-def test_key_down_up_and_modifier_state(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_key_down_up_and_modifier_state(qapp: Any, registry: Any, inputs: InputController) -> None:
     seen: list[tuple[str, int, bool]] = []
 
     def _shift(e: Any) -> bool:
@@ -607,9 +591,7 @@ def test_paste_restores_clipboard(qapp: Any, registry: Any, inputs: InputControl
     edit.close()
 
 
-def test_multiline_paste_into_text_edit(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_multiline_paste_into_text_edit(qapp: Any, registry: Any, inputs: InputController) -> None:
     edit = _show(qapp, QPlainTextEdit())
     inputs.keyboard.keys(ref=_ref(registry, edit), text="a\nb\nc", method="paste")
     assert edit.toPlainText() == "a\nb\nc"
@@ -744,9 +726,7 @@ def test_os_scroll_keys_and_text(
     lw.close()
 
 
-def test_os_mode_unavailable_offscreen(
-    qapp: Any, registry: Any, inputs: InputController
-) -> None:
+def test_os_mode_unavailable_offscreen(qapp: Any, registry: Any, inputs: InputController) -> None:
     os_input.set_backend(None)
     rec = _show(qapp, Recorder())
     with pytest.raises(os_input.OsInputError, match="real desktop"):
