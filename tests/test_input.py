@@ -282,6 +282,45 @@ def _texts(lw) -> list[str]:
     return [lw.item(i).text() for i in range(lw.count())]
 
 
+def test_drag_default_mode_never_runs_the_real_gesture(qapp, registry, inputs, monkeypatch):
+    """Regression: kind="drag" with the default mode="auto", input_mode="qt" must never call
+    the real press/move/release gesture. On a real display that gesture can trigger a native
+    QDrag.exec() that a synthetic release cannot satisfy, permanently blocking the probe's
+    whole event loop (confirmed via real on-screen and in-Blender verification — every later
+    call, even unrelated ones, hung forever). The synthetic MIME drop is always used instead.
+    """
+    from qtpy_mcp.probe.dragdrop import DragDrop
+
+    called = []
+    monkeypatch.setattr(DragDrop, "_gesture", lambda self, *a, **k: called.append(True))
+
+    lw = _numbered_list(qapp)
+    ref = _ref(registry, lw)
+    result = inputs.drag.drag(
+        {"ref": ref, "text": "a"}, {"ref": ref, "text": "c"}, drop_position="after"
+    )
+    assert called == [], "the real gesture must not run for mode='auto', input_mode='qt'"
+    assert result["method"] == "synthetic-drop"
+    assert _texts(lw) == ["b", "c", "a", "d"]
+    lw.close()
+
+
+def test_drag_mouse_mode_opts_into_the_real_gesture(qapp, registry, inputs, monkeypatch):
+    """mode="mouse" is an explicit opt-in to the real gesture (and its risk)."""
+    from qtpy_mcp.probe.dragdrop import DragDrop
+
+    called = []
+    monkeypatch.setattr(DragDrop, "_gesture", lambda self, *a, **k: called.append(True))
+
+    lw = _numbered_list(qapp)
+    ref = _ref(registry, lw)
+    inputs.drag.drag(
+        {"ref": ref, "text": "a"}, {"ref": ref, "text": "c"}, drop_position="after", mode="mouse"
+    )
+    assert called == [True]
+    lw.close()
+
+
 def test_reorder_list_items(qapp, registry, inputs):
     lw = _numbered_list(qapp)
     ref = _ref(registry, lw)

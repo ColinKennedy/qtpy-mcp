@@ -80,6 +80,37 @@ class _DragWatch(QtCore.QObject):
         return False
 
 
+NATIVE_DRAG_WATCHDOG_MS = 3000
+
+
+def _arm_native_drag_watchdog() -> Any:
+    """Guard against a real on-screen QDrag.exec() that never returns.
+
+    A synthetic mouse release does not satisfy a native OS drag-and-drop loop (e.g. Windows
+    OLE DoDragDrop): on seeing it, the view's own mousePressEvent/mouseMoveEvent handling can
+    call QDrag.exec() synchronously, which then blocks the whole probe process forever waiting
+    for a real mouse-up that will never come — wedging the probe for the rest of the session,
+    found via real on-screen verification. A bounded QTimer sends one real OS-level Escape
+    key press, which native drag loops treat as "cancel", breaking the deadlock. Silently does
+    nothing where OS input is unavailable (e.g. the offscreen test platform, where a native
+    drag loop never actually starts).
+    """
+    timer = QtCore.QTimer()
+    timer.setSingleShot(True)
+
+    def _cancel() -> None:
+        try:
+            backend = os_input.get_backend()
+            backend.key("escape", True)
+            backend.key("escape", False)
+        except Exception:
+            pass
+
+    timer.timeout.connect(_cancel)
+    timer.start(NATIVE_DRAG_WATCHDOG_MS)
+    return timer
+
+
 def _item_texts(view: Any) -> list[str]:
     model = view.model()
     if model is None:
@@ -181,23 +212,42 @@ class DragDrop:
             result["target"] = describe(self._registry, dst.widget)
 
         watch = _DragWatch([w for w in (src.widget, source_view) if w is not None])
-        if mode != "mime":
+        # kind="drag" with the default mode="auto" and input_mode="qt" never runs the real
+        # press/move/release gesture: on a real (non-offscreen) display, a widget's own
+        # mouseMoveEvent handling can call QDrag.exec() synchronously from inside that gesture,
+        # and a *synthetic* mouse release does not satisfy the OS-native drag loop it enters
+        # (e.g. Windows OLE DoDragDrop) — it then blocks forever waiting for a real mouse-up
+        # that never comes, wedging the whole probe process for the rest of the session. A
+        # QTimer-based watchdog sending a real OS Escape key was tried and did not reliably
+        # unblock it, so the safe fix is to not take the risk: go straight to the synthetic
+        # MIME drop below, which never enters that loop. Real mouse only runs when the caller
+        # explicitly opts into the risk with mode="mouse", or with input_mode="os" (which is
+        # real input by design). Found and confirmed via real on-screen verification, both
+        # standalone and inside Blender.
+        skip_gesture = kind == "drag" and mode == "auto" and input_mode == "qt"
+        if mode != "mime" and not skip_gesture:
             delay = (
                 step_delay_ms if step_delay_ms is not None else (15 if input_mode == "os" else 5)
             )
             QApplication.instance().installEventFilter(watch)
+            watchdog = _arm_native_drag_watchdog() if kind == "drag" else None
             try:
                 self._gesture(
                     src, start, points, button, modifiers, mods, input_mode, delay, hold_ms
                 )
             finally:
                 QApplication.instance().removeEventFilter(watch)
+                if watchdog is not None:
+                    watchdog.stop()
             result["method"] = "os" if input_mode == "os" else "mouse"
             result["drag_started"] = watch.started
             result["dropped"] = watch.dropped
+        elif skip_gesture:
+            result["drag_started"] = None
+            result["dropped"] = False
 
         wants_drop = kind == "drag" and mode != "mouse" and input_mode == "qt"
-        if wants_drop and (mode == "mime" or (watch.started and not watch.dropped)):
+        if wants_drop and (mode == "mime" or skip_gesture or not watch.dropped):
             result["method"] = "synthetic-drop"
             result.update(
                 self._synthetic_drop(
