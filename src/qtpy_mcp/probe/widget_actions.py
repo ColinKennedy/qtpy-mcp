@@ -1,0 +1,409 @@
+"""Widget-specific actions: set values, containers (tabs, pages...), menus by path, hints."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+QApplication = QtWidgets.QApplication
+QWidget = QtWidgets.QWidget
+QComboBox = QtWidgets.QComboBox
+QAbstractSpinBox = QtWidgets.QAbstractSpinBox
+QAbstractSlider = QtWidgets.QAbstractSlider
+QDateTimeEdit = QtWidgets.QDateTimeEdit
+QCheckBox = QtWidgets.QCheckBox
+QGroupBox = QtWidgets.QGroupBox
+QTabWidget = QtWidgets.QTabWidget
+QTabBar = QtWidgets.QTabBar
+QStackedWidget = QtWidgets.QStackedWidget
+QToolBox = QtWidgets.QToolBox
+QAbstractScrollArea = QtWidgets.QAbstractScrollArea
+QScrollArea = QtWidgets.QScrollArea
+QMenu = QtWidgets.QMenu
+QMenuBar = QtWidgets.QMenuBar
+QMainWindow = QtWidgets.QMainWindow
+QToolButton = QtWidgets.QToolButton
+QToolTip = QtWidgets.QToolTip
+QDate = QtCore.QDate
+QTime = QtCore.QTime
+QDateTime = QtCore.QDateTime
+QPoint = QtCore.QPoint
+QEvent = scoped(QtCore.QEvent)
+QHelpEvent = QtGui.QHelpEvent
+Qt = scoped(QtCore.Qt)
+
+
+def _clean(text: str) -> str:
+    return text.replace("&", "").strip()
+
+
+def _norm(text: str) -> str:
+    return _clean(text).casefold()
+
+
+class WidgetActions:
+    """Higher-level actions that know about specific Qt widget classes."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        self._registry = registry
+
+    # ------------------------------------------------------------------ helpers
+
+    def _widget(self, ref: str) -> Any:
+        obj = self._registry.resolve_or_raise(ref)
+        if not isinstance(obj, QWidget):
+            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget")
+        return obj
+
+    # --------------------------------------------------------------- set_value
+
+    def set_value(self, ref: str, value: Any = None, step: int | None = None) -> dict[str, Any]:
+        """Set (or step) the value of a combo box, spin box, slider, dial, date/time edit.
+
+        ``value`` meaning depends on the widget: combo box takes item text (str) or index
+        (int); spin box/slider/dial a number; date/time edits an ISO string
+        (``2024-05-01``, ``13:45:00``, ``2024-05-01T13:45:00``); check boxes a bool.
+        ``step`` instead moves relative to the current value by that many steps.
+        """
+        if value is None and step is None:
+            raise ValueError("Provide value or step")
+        widget = self._widget(ref)
+        cls = type(widget).__name__
+
+        if isinstance(widget, QComboBox):
+            old = widget.currentText()
+            if step is not None and value is None:
+                count = widget.count()
+                if count == 0:
+                    raise ValueError("Combo box has no items")
+                widget.setCurrentIndex(max(0, min(count - 1, widget.currentIndex() + int(step))))
+            else:
+                widget.setCurrentIndex(self._combo_index(widget, value))
+            new: Any = widget.currentText()
+            extra = {"index": widget.currentIndex()}
+        elif isinstance(widget, QDateTimeEdit):
+            old = widget.dateTime().toString(Qt.DateFormat.ISODate)
+            if value is not None:
+                self._set_datetime(widget, str(value))
+            else:
+                widget.stepBy(int(step or 0))
+            new = widget.dateTime().toString(Qt.DateFormat.ISODate)
+            extra = {}
+        elif isinstance(widget, QAbstractSpinBox):
+            old = widget.value()
+            if value is not None:
+                widget.setValue(value)
+            else:
+                widget.stepBy(int(step or 0))
+            new = widget.value()
+            extra = {"min": widget.minimum(), "max": widget.maximum()}
+        elif isinstance(widget, QAbstractSlider):
+            old = widget.value()
+            if value is not None:
+                widget.setValue(int(value))
+            else:
+                widget.setValue(widget.value() + int(step or 0) * widget.singleStep())
+            new = widget.value()
+            extra = {"min": widget.minimum(), "max": widget.maximum()}
+        elif isinstance(widget, (QCheckBox, QtWidgets.QAbstractButton)) and widget.isCheckable():
+            old = widget.isChecked()
+            widget.setChecked(bool(value))
+            new = widget.isChecked()
+            extra = {}
+        else:
+            raise ValueError(f"qt_set_value does not support {cls}")
+
+        QApplication.processEvents()
+        return {"ok": True, "class": cls, "old": _plain(old), "new": _plain(new), **extra}
+
+    @staticmethod
+    def _combo_index(combo: Any, value: Any) -> int:
+        if isinstance(value, int) and not isinstance(value, bool):
+            if value < 0 or value >= combo.count():
+                raise ValueError(f"index {value} out of range (0..{combo.count() - 1})")
+            return value
+        wanted = str(value)
+        index = combo.findText(wanted)
+        if index < 0:
+            lowered = wanted.casefold()
+            for i in range(combo.count()):
+                if combo.itemText(i).casefold() == lowered:
+                    index = i
+                    break
+        if index < 0:
+            index = combo.findData(value)
+        if index < 0:
+            items = [combo.itemText(i) for i in range(combo.count())]
+            raise ValueError(f"No combo item {wanted!r}. Items: {items}")
+        return int(index)
+
+    @staticmethod
+    def _set_datetime(edit: Any, text: str) -> None:
+        iso = Qt.DateFormat.ISODate
+        dt = QDateTime.fromString(text, iso)
+        if dt.isValid():
+            edit.setDateTime(dt)
+            return
+        date = QDate.fromString(text, iso)
+        if date.isValid():
+            edit.setDate(date)
+            return
+        time = QTime.fromString(text, iso)
+        if time.isValid():
+            edit.setTime(time)
+            return
+        raise ValueError(f"Cannot parse {text!r}; use ISO format (2024-05-01, 13:45:00)")
+
+    # --------------------------------------------------------------- container
+
+    def container(
+        self,
+        ref: str,
+        action: str = "info",
+        target: Any = None,
+        checked: bool | None = None,
+        x: int | None = None,
+        y: int | None = None,
+        child_ref: str | None = None,
+    ) -> dict[str, Any]:
+        """Tabs, stacked pages, tool boxes, group boxes and scroll areas.
+
+        ``action``: ``info`` (state), ``select`` (page ``target`` by text/index/objectName),
+        ``toggle`` (group box checked, optional ``checked``), ``scroll`` (to ``x``/``y`` or
+        so ``child_ref`` becomes visible).
+        """
+        widget = self._widget(ref)
+        if action == "info":
+            return self._container_info(widget)
+        if action == "select":
+            return self._container_select(widget, target)
+        if action == "toggle":
+            if not isinstance(widget, QGroupBox):
+                raise ValueError(f"toggle needs a QGroupBox, got {type(widget).__name__}")
+            if not widget.isCheckable():
+                raise ValueError("Group box is not checkable")
+            widget.setChecked(not widget.isChecked() if checked is None else bool(checked))
+            QApplication.processEvents()
+            return {"ok": True, "checked": widget.isChecked()}
+        if action == "scroll":
+            return self._container_scroll(widget, x, y, child_ref)
+        raise ValueError(f"Unknown action {action!r} (info, select, toggle, scroll)")
+
+    def _container_info(self, widget: Any) -> dict[str, Any]:
+        cls = type(widget).__name__
+        if isinstance(widget, QTabWidget):
+            tabs = [widget.tabText(i) for i in range(widget.count())]
+            return {"class": cls, "tabs": tabs, "current": widget.currentIndex()}
+        if isinstance(widget, QTabBar):
+            tabs = [widget.tabText(i) for i in range(widget.count())]
+            return {"class": cls, "tabs": tabs, "current": widget.currentIndex()}
+        if isinstance(widget, QToolBox):
+            pages = [widget.itemText(i) for i in range(widget.count())]
+            return {"class": cls, "pages": pages, "current": widget.currentIndex()}
+        if isinstance(widget, QStackedWidget):
+            pages = [widget.widget(i).objectName() for i in range(widget.count())]
+            return {"class": cls, "pages": pages, "current": widget.currentIndex()}
+        if isinstance(widget, QGroupBox):
+            return {
+                "class": cls,
+                "title": widget.title(),
+                "checkable": widget.isCheckable(),
+                "checked": widget.isChecked(),
+            }
+        if isinstance(widget, QAbstractScrollArea):
+            h, v = widget.horizontalScrollBar(), widget.verticalScrollBar()
+            return {
+                "class": cls,
+                "h": {"value": h.value(), "min": h.minimum(), "max": h.maximum()},
+                "v": {"value": v.value(), "min": v.minimum(), "max": v.maximum()},
+            }
+        raise ValueError(f"{cls} is not a tab/stack/toolbox/group box/scroll area")
+
+    def _container_select(self, widget: Any, target: Any) -> dict[str, Any]:
+        if target is None:
+            raise ValueError("select needs target (text, index or objectName)")
+        if isinstance(widget, (QTabWidget, QTabBar)):
+            labels = [widget.tabText(i) for i in range(widget.count())]
+        elif isinstance(widget, QToolBox):
+            labels = [widget.itemText(i) for i in range(widget.count())]
+        elif isinstance(widget, QStackedWidget):
+            labels = [widget.widget(i).objectName() for i in range(widget.count())]
+        else:
+            raise ValueError(f"select not supported on {type(widget).__name__}")
+        if isinstance(target, int) and not isinstance(target, bool):
+            index = target
+        else:
+            wanted = _norm(str(target))
+            matches = [i for i, t in enumerate(labels) if _norm(t) == wanted]
+            index = matches[0] if matches else -1
+        if index < 0 or index >= len(labels):
+            raise ValueError(f"No page {target!r}. Pages: {labels}")
+        widget.setCurrentIndex(index)
+        QApplication.processEvents()
+        return {"ok": True, "current": widget.currentIndex(), "label": labels[index]}
+
+    def _container_scroll(
+        self, widget: Any, x: int | None, y: int | None, child_ref: str | None
+    ) -> dict[str, Any]:
+        if not isinstance(widget, QAbstractScrollArea):
+            raise ValueError(f"scroll needs a scroll area, got {type(widget).__name__}")
+        if child_ref is not None:
+            child = self._widget(child_ref)
+            if isinstance(widget, QScrollArea):
+                widget.ensureWidgetVisible(child)
+            else:
+                raise ValueError("child_ref needs a QScrollArea; use x/y instead")
+        if x is not None:
+            widget.horizontalScrollBar().setValue(int(x))
+        if y is not None:
+            widget.verticalScrollBar().setValue(int(y))
+        QApplication.processEvents()
+        return {
+            "ok": True,
+            "x": widget.horizontalScrollBar().value(),
+            "y": widget.verticalScrollBar().value(),
+        }
+
+    # -------------------------------------------------------------------- menus
+
+    def menu_path(
+        self, path: str = "", ref: str | None = None, action: str = "trigger"
+    ) -> dict[str, Any]:
+        """Walk ``File > Export > PNG`` from a menu bar, menu or tool button.
+
+        ``ref`` may be a QMainWindow, QMenuBar, QMenu or QToolButton with a menu; default
+        is the active (or first visible) main window's menu bar. ``action`` is ``trigger``
+        (default), ``list`` (items at that path) or ``check`` (state of the action).
+        """
+        root = self._menu_root(ref)
+        segments = [s.strip() for s in path.split(">") if s.strip()]
+        current = root
+        found: Any = None
+        walked: list[str] = []
+        for segment in segments:
+            candidate = self._find_action(current, segment)
+            if candidate is None:
+                raise ValueError(
+                    f"No menu item {segment!r} after {' > '.join(walked) or '(root)'}. "
+                    f"Available: {self._action_labels(current)}"
+                )
+            found = candidate
+            walked.append(_clean(candidate.text()))
+            sub = candidate.menu()
+            if sub is not None:
+                current = sub
+        if action == "list" or (found is None) or (found.menu() is not None and action != "check"):
+            menu = current
+            return {"ok": True, "path": walked, "items": self._describe_actions(menu)}
+        if action == "check":
+            return {"ok": True, "path": walked, **self._describe_action(found)}
+        if action != "trigger":
+            raise ValueError(f"Unknown action {action!r} (trigger, list, check)")
+        if not found.isEnabled():
+            raise ValueError(f"Menu item {' > '.join(walked)!r} is disabled")
+        found.trigger()
+        QApplication.processEvents()
+        return {"ok": True, "path": walked, **self._describe_action(found)}
+
+    def _menu_root(self, ref: str | None) -> Any:
+        if ref is not None:
+            obj = self._registry.resolve_or_raise(ref)
+            if isinstance(obj, QMainWindow):
+                return obj.menuBar()
+            if isinstance(obj, QToolButton):
+                menu = obj.menu()
+                if menu is None:
+                    raise ValueError("Tool button has no menu")
+                return menu
+            if isinstance(obj, (QMenu, QMenuBar)):
+                return obj
+            raise ValueError(f"{type(obj).__name__} is not a window, menu bar, menu or tool button")
+        app = QApplication.instance()
+        active = app.activeWindow() if app is not None else None
+        windows = [active] if isinstance(active, QMainWindow) else []
+        if app is not None:
+            windows += [w for w in app.topLevelWidgets() if isinstance(w, QMainWindow)]
+        for window in windows:
+            if window.isVisible() and window.menuBar() is not None:
+                return window.menuBar()
+        raise ValueError("No visible main window with a menu bar; pass ref")
+
+    @staticmethod
+    def _find_action(container: Any, label: str) -> Any:
+        wanted = _norm(label)
+        for act in container.actions():
+            if not act.isSeparator() and _norm(act.text()) == wanted:
+                return act
+        return None
+
+    @staticmethod
+    def _action_labels(container: Any) -> list[str]:
+        return [_clean(a.text()) for a in container.actions() if not a.isSeparator()]
+
+    @staticmethod
+    def _describe_action(act: Any) -> dict[str, Any]:
+        return {
+            "text": _clean(act.text()),
+            "enabled": act.isEnabled(),
+            "checkable": act.isCheckable(),
+            "checked": act.isChecked(),
+            "submenu": act.menu() is not None,
+            "shortcut": act.shortcut().toString(),
+        }
+
+    def _describe_actions(self, container: Any) -> list[dict[str, Any]]:
+        return [self._describe_action(a) for a in container.actions() if not a.isSeparator()]
+
+    # -------------------------------------------------------------------- hints
+
+    def read_hint(self, kind: str = "status", ref: str | None = None) -> dict[str, Any]:
+        """Read the status bar (``kind=status``) or a widget's tooltip (``kind=tooltip``).
+
+        Tooltip reading sends a real tooltip event to the widget first, so dynamic
+        tooltips (``event()`` overrides) are honoured; falls back to ``toolTip()``.
+        """
+        if kind == "status":
+            return self._status(ref)
+        if kind == "tooltip":
+            if ref is None:
+                raise ValueError("tooltip needs ref")
+            widget = self._widget(ref)
+            text = widget.toolTip()
+            shown = ""
+            try:
+                pos = widget.rect().center()
+                event = QHelpEvent(QEvent.Type.ToolTip, pos, widget.mapToGlobal(pos))
+                QApplication.sendEvent(widget, event)
+                QApplication.processEvents()
+                shown = QToolTip.text() if hasattr(QToolTip, "text") else ""
+                QToolTip.hideText()
+            except (RuntimeError, TypeError):
+                pass
+            return {"text": shown or text, "tooltip": text, "status_tip": widget.statusTip()}
+        raise ValueError(f"Unknown kind {kind!r} (status, tooltip)")
+
+    def _status(self, ref: str | None) -> dict[str, Any]:
+        window = self._widget(ref).window() if ref is not None else self._menu_window()
+        bar = window.statusBar() if isinstance(window, QMainWindow) else None
+        if bar is None:
+            raise ValueError("Window has no status bar")
+        labels = [lbl.text() for lbl in bar.findChildren(QtWidgets.QLabel) if lbl.text()]
+        return {"text": bar.currentMessage(), "widgets": labels, "visible": bar.isVisible()}
+
+    def _menu_window(self) -> Any:
+        app = QApplication.instance()
+        active = app.activeWindow() if app is not None else None
+        if isinstance(active, QMainWindow):
+            return active
+        for w in app.topLevelWidgets() if app is not None else []:
+            if isinstance(w, QMainWindow) and w.isVisible():
+                return w
+        raise ValueError("No visible main window; pass ref")
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+    return str(value)
