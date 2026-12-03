@@ -2028,6 +2028,147 @@ async def qt_wait_until(
     return json.dumps(result, indent=2, default=str)
 
 
+@mcp.tool()
+async def qt_visual_diff(
+    name: str,
+    ref: str | None = None,
+    full_window: bool = False,
+    tolerance: float = 0.01,
+    pixel_threshold: int = 30,
+    ignore_regions: list[list[int]] | None = None,
+    update_baseline: bool = False,
+    instance: str | int | None = None,
+) -> list[Any]:
+    """Compare the current screenshot with a named visual-regression baseline."""
+    params: dict[str, Any] = {
+        "name": name,
+        "full_window": full_window,
+        "tolerance": tolerance,
+        "pixel_threshold": pixel_threshold,
+        "update_baseline": update_baseline,
+    }
+    if ref:
+        params["ref"] = ref
+    if ignore_regions:
+        params["ignore_regions"] = ignore_regions
+    result = await (await _ensure_connected(instance)).call("visual_diff", params)
+    text = f"Match: {result['match']}"
+    return (
+        [
+            ImageContent(type="image", data=result["diff_image"], mime_type="image/png"),
+            TextContent(type="text", text=text),
+        ]
+        if result.get("diff_image")
+        else [TextContent(type="text", text=text)]
+    )
+
+
+@mcp.tool()
+async def qt_trace(
+    action: str,
+    trace_id: str | None = None,
+    name: str | None = None,
+    label: str | None = None,
+    phase: str = "manual",
+    ref: str | None = None,
+    full_window: bool = False,
+    include_tree: bool = True,
+    instance: str | int | None = None,
+) -> str:
+    """Start, capture, or stop an on-disk visual evidence trace."""
+    if action == "start":
+        instance_id, client = await _target(instance)
+        result = await client.call("trace_start", {"name": name} if name else {})
+        return f"trace_id={instance_id}:{result['trace_id']}\ndir={result['dir']}"
+    if action not in ("capture", "stop"):
+        raise ToolError(f"Unknown action {action!r}")
+    if not trace_id:
+        raise ToolError("trace_id is required for action='capture' and action='stop'")
+    instance_id, separator, probe_trace_id = trace_id.rpartition(":")
+    if not separator or not instance_id or not probe_trace_id:
+        raise ToolError("trace_id must be returned by qt_trace(action='start')")
+    client = await _ensure_connected(instance_id)
+    if action == "stop":
+        result = await client.call("trace_stop", {"trace_id": probe_trace_id})
+        return f"Trace saved: {result['entries']} entrie(s) in {result['dir']}"
+    if not label:
+        raise ToolError("label is required for action='capture'")
+    params: dict[str, Any] = {
+        "trace_id": probe_trace_id,
+        "label": label,
+        "phase": phase,
+        "full_window": full_window,
+        "include_tree": include_tree,
+    }
+    if ref:
+        params["ref"] = ref
+    result = await client.call("trace_capture", params)
+    return f"[{result['seq']:03d}] {result['label']} ({result['phase']}) -> {result['image']}"
+
+
+@mcp.tool()
+async def qt_highlight(
+    ref: str,
+    color: str = "#ff3b30",
+    line_width: int = 3,
+    duration_ms: int = 1500,
+    capture: bool = True,
+    instance: str | int | None = None,
+) -> list[Any]:
+    """Highlight a widget and optionally return an annotated screenshot."""
+    result = await (await _ensure_connected(instance)).call(
+        "highlight",
+        {
+            "ref": ref,
+            "color": color,
+            "line_width": line_width,
+            "duration_ms": duration_ms,
+            "capture": capture,
+        },
+    )
+    return (
+        [
+            ImageContent(type="image", data=result["image"], mime_type="image/png"),
+            TextContent(type="text", text=f"Highlighted {ref}."),
+        ]
+        if capture and "image" in result
+        else [TextContent(type="text", text=f"Highlighted {ref}.")]
+    )
+
+
+@mcp.tool()
+async def qt_accessibility_audit(instance: str | int | None = None) -> str:
+    """Audit visible UI widgets for accessibility problems."""
+    result = await (await _ensure_connected(instance)).call("accessibility_audit", {})
+    return json.dumps(result, indent=2)
+
+
+@mcp.tool()
+async def qt_timing(
+    kind: str,
+    ref: str | None = None,
+    iterations: int = 5,
+    repaints: int = 3,
+    timeout_ms: int = 1000,
+    instance: str | int | None = None,
+) -> str:
+    """Measure best-effort event-loop latency or repaint timing."""
+    client = await _ensure_connected(instance)
+    if kind == "event_loop":
+        result = await client.call(
+            "timing_event_loop_latency", {"iterations": iterations, "timeout_ms": timeout_ms}
+        )
+        return f"Event-loop latency: avg={result['avg_ms']}ms"
+    if kind == "paint":
+        if not ref:
+            raise ToolError("ref is required for kind='paint'")
+        result = await client.call(
+            "timing_paint_time", {"ref": ref, "repaints": repaints, "timeout_ms": timeout_ms}
+        )
+        return str(result.get("note") or f"Paint time: avg={result['avg_ms']}ms")
+    raise ToolError(f"Unknown kind {kind!r}; use 'event_loop' or 'paint'")
+
+
 # --- Application control ---
 
 

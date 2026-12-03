@@ -1,0 +1,159 @@
+"""On-screen highlight: draws a box around a widget.
+
+Two things happen on :meth:`Highlighter.highlight`:
+
+1. A real, frameless, click-through overlay window is shown on screen around the
+   widget's global rect, so a human (or a screen recording) can see what is being
+   reasoned about. It auto-clears after ``duration_ms``.
+2. Optionally (``capture=True``, the default) the same box is drawn onto a screenshot
+   of the widget with Pillow and returned as an image — useful when the real screen
+   isn't visible to whoever is driving the probe (headless CI, a remote app).
+
+:func:`box_rect` is deliberately factored out and tiny: a future ``probe/spatial.py``
+(numbered-box annotated screenshots, see docs/BUILD_PLAN.md PR1) should import it instead
+of re-deriving widget-to-box geometry. No such module exists yet in this codebase.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import itertools
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.screenshotter import Screenshotter
+
+Qt = scoped(QtCore.Qt)
+QRect = QtCore.QRect
+QTimer = QtCore.QTimer
+QColor = QtGui.QColor
+QPainter = QtGui.QPainter
+QPen = QtGui.QPen
+QWidget = QtWidgets.QWidget
+
+__all__ = [
+    "DEFAULT_COLOR",
+    "DEFAULT_DURATION_MS",
+    "DEFAULT_LINE_WIDTH_PX",
+    "Highlighter",
+    "box_rect",
+]
+
+DEFAULT_COLOR = "#ff3b30"
+DEFAULT_LINE_WIDTH_PX = 3
+DEFAULT_DURATION_MS = 1500
+DEFAULT_PADDING_PX = 2
+
+
+def box_rect(
+    x: int, y: int, width: int, height: int, padding: int = DEFAULT_PADDING_PX
+) -> tuple[int, int, int, int]:
+    """``(x, y, width, height)`` of a box padded around a widget's rect."""
+    return (x - padding, y - padding, width + 2 * padding, height + 2 * padding)
+
+
+def _parse_color(color: str) -> tuple[int, int, int]:
+    qcolor = QColor(color)
+    if not qcolor.isValid():
+        raise ValueError(f"Invalid color: {color!r}")
+    return qcolor.red(), qcolor.green(), qcolor.blue()
+
+
+class _Overlay(QWidget):
+    """Frameless, click-through, translucent box drawn over a widget on screen."""
+
+    def __init__(self, rect: Any, color: Any, line_width: int) -> None:
+        flags = (
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        super().__init__(None, flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self._color = color
+        self._line_width = line_width
+        self.setGeometry(rect)
+
+    def paintEvent(self, event: Any) -> None:
+        painter = QPainter(self)
+        pen = QPen(self._color)
+        pen.setWidth(self._line_width)
+        painter.setPen(pen)
+        half = max(1, self._line_width // 2)
+        painter.drawRect(self.rect().adjusted(half, half, -half, -half))
+        painter.end()
+
+
+class Highlighter:
+    """Draws a box around a widget: a real on-screen overlay plus an annotated screenshot."""
+
+    def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+        self._registry = registry
+        self._screenshotter = screenshotter
+        self._overlays: dict[str, _Overlay] = {}
+        self._ids = itertools.count(1)
+
+    def highlight(
+        self,
+        ref: str,
+        color: str = DEFAULT_COLOR,
+        line_width: int = DEFAULT_LINE_WIDTH_PX,
+        duration_ms: int = DEFAULT_DURATION_MS,
+        capture: bool = True,
+    ) -> dict[str, Any]:
+        """Show an on-screen box around ``ref`` and (optionally) return an annotated image."""
+        widget = self._registry.resolve_or_raise(ref)
+        if not isinstance(widget, QWidget):
+            raise ValueError(f"Ref {ref} is not a QWidget")
+        if line_width < 1:
+            raise ValueError("line_width must be >= 1")
+
+        rgb = _parse_color(color)
+        qcolor = QColor(*rgb)
+
+        global_top_left = widget.mapToGlobal(widget.rect().topLeft())
+        x, y, w, h = box_rect(
+            global_top_left.x(), global_top_left.y(), widget.width(), widget.height()
+        )
+        overlay = _Overlay(QRect(x, y, w, h), qcolor, line_width)
+        overlay.show()
+
+        highlight_id = f"h{next(self._ids)}"
+        self._overlays[highlight_id] = overlay
+        if duration_ms > 0:
+            QTimer.singleShot(duration_ms, lambda: self.highlight_stop(highlight_id))
+
+        result: dict[str, Any] = {"highlight_id": highlight_id, "ref": ref}
+
+        if capture:
+            shot = self._screenshotter.screenshot(ref=ref, format="png")
+            image = Image.open(io.BytesIO(base64.b64decode(shot["image"]))).convert("RGB")
+            draw = ImageDraw.Draw(image)
+            inset = max(0, line_width // 2)
+            draw.rectangle(
+                [inset, inset, image.width - 1 - inset, image.height - 1 - inset],
+                outline=rgb,
+                width=line_width,
+            )
+            buf = io.BytesIO()
+            image.save(buf, format="PNG")
+            result["image"] = base64.b64encode(buf.getvalue()).decode("ascii")
+            result["width"] = image.width
+            result["height"] = image.height
+
+        return result
+
+    def highlight_stop(self, highlight_id: str) -> dict[str, Any]:
+        """Close an overlay early (it would otherwise auto-close after ``duration_ms``)."""
+        overlay = self._overlays.pop(highlight_id, None)
+        if overlay is None:
+            return {"ok": False, "error": f"Unknown highlight_id {highlight_id!r}"}
+        overlay.close()
+        overlay.deleteLater()
+        return {"ok": True}
