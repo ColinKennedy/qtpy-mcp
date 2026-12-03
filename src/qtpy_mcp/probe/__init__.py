@@ -30,6 +30,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
 from qtpy_mcp.probe.scene_inspector import SceneInspector
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.probe.spatial import SpatialInspector
 from qtpy_mcp.probe.thread_inspector import ThreadInspector
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
 
@@ -76,6 +77,7 @@ class Probe(QObject):
         self._api_inspector = ApiInspector(self._registry)
         self._finder = SemanticFinder(self._registry)
         self._recorder = RecordingManager(self._registry)
+        self._spatial = SpatialInspector(self._registry, self._finder)
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -226,6 +228,16 @@ class Probe(QObject):
             return self._recorder.record_stop(**params)
         if method == "batch":
             return self._batch(**params)
+        if method == "find_relative":
+            return self._spatial.find_relative(**params)
+        if method == "neighbors":
+            return self._spatial.neighbors(**params)
+        if method == "describe_layout":
+            return self._spatial.describe_layout(**params)
+        if method == "occlusion":
+            return self._spatial.occlusion(**params)
+        if method == "screenshot_annotated":
+            return self._spatial.screenshot_annotated(**params)
         raise ValueError(f"Unknown method: {method}")
 
     def _batch(self, steps: list[Any]) -> dict[str, Any]:

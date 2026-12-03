@@ -18,6 +18,7 @@ from typing import Any
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.spatial import rect_fields
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -110,6 +111,7 @@ def _summary(ref: str, widget: Any) -> dict[str, Any]:
         "geometry": {"x": g.x(), "y": g.y(), "width": g.width(), "height": g.height()},
         "visible": widget.isVisible(),
         "enabled": widget.isEnabled(),
+        **rect_fields(widget),
     }
 
 

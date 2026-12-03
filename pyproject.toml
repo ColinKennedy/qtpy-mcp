@@ -88,6 +88,7 @@ ignore = [
 "examples/**" = ["T20", "E402", "INP001"]
 "src/qtpy_mcp/server/mcp_server.py" = ["A002"]  # `format` is a public tool argument
 "src/qtpy_mcp/probe/screenshotter.py" = ["A002"]
+"src/qtpy_mcp/probe/spatial.py" = ["A002"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["qtpy_mcp"]

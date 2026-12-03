@@ -94,6 +94,7 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 |---|---|
 | Instances | `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
 | Finding | `qt_find_widget` (semantic: `describe`, `window_title`, `class_name`, `object_name`, `search_fields`, `min_score`), `qt_snapshot`, `qt_object_tree`, `qt_list_windows` |
+| Spatial | `qt_find_widget(relation=above\|below\|left_of\|right_of\|inside\|contains\|overlaps\|nearest, to=...)`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_screenshot(annotate=true)` |
 | Pictures | `qt_screenshot` (by ref or by description), `qt_record_gif`, `qt_record_start`, `qt_record_stop`, `qt_vtk_screenshot` |
 | Driving | `qt_click`, `qt_type`, `qt_key_press`, `qt_trigger_action`, `qt_set_property`, `qt_invoke_slot`, `qt_wait_for`, `qt_batch` |
 | Inspecting | `qt_widget_details`, `qt_get_text`, `qt_menu_items`, `qt_active_popup`, `qt_signals`, `qt_layout_check`, `qt_thread_check`, `qt_messages`, `qt_scene_snapshot`, `qt_vtk_scene_info` |

@@ -7,6 +7,7 @@ from typing import Any
 
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.spatial import rect_fields, window_rect
 
 QObject = QtCore.QObject
 QApplication = QtWidgets.QApplication
@@ -201,6 +202,7 @@ class Introspector:
             }
             result["visible"] = obj.isVisible()
             result["enabled"] = obj.isEnabled()
+            result.update(rect_fields(obj))
 
         if isinstance(obj, QWidget):
             # Layout fields — only available on live widgets
@@ -340,6 +342,7 @@ class Introspector:
                         },
                         "visible": widget.isVisible(),
                         "enabled": widget.isEnabled(),
+                        **rect_fields(widget),
                     }
                 )
 
@@ -483,6 +486,8 @@ class Introspector:
 
         g = widget.geometry()
         parts.append(f"[{g.width()}x{g.height()}]")
+        wr = window_rect(widget)
+        parts.append(f"@{wr[0]},{wr[1]}")
 
         hidden = not widget.isVisible()
         if hidden:
