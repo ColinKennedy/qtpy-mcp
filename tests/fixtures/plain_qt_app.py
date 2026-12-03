@@ -15,7 +15,7 @@ def main() -> int:
     win = QtWidgets.QMainWindow()
     win.setWindowTitle("plain-qt-app")
     win.show()
-    return app.exec()
+    return int(app.exec() if hasattr(app, "exec") else app.exec_())
 
 
 if __name__ == "__main__":
