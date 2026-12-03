@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -24,22 +25,22 @@ QWidget = QtWidgets.QWidget
 
 
 @pytest.fixture
-def inputs(registry):
+def inputs(registry: Any) -> InputController:
     return InputController(registry)
 
 
-def _ref(registry, widget) -> str:
-    return registry.register(widget)
+def _ref(registry: Any, widget: Any) -> str:
+    return str(registry.register(widget))
 
 
-def _show(qapp, widget):
+def _show(qapp: Any, widget: Any) -> Any:
     widget.show()
     qapp.processEvents()
     return widget
 
 
 @pytest.fixture
-def host(qapp):
+def host(qapp: Any) -> Iterator[Any]:
     """A plain top-level window for building ad-hoc widgets."""
     win = QWidget()
     win.resize(400, 400)
@@ -58,25 +59,25 @@ class Recorder(QWidget):
         self.setMouseTracking(True)
         self.resize(100, 100)
 
-    def mousePressEvent(self, e):
+    def mousePressEvent(self, e: Any) -> None:
         self.events.append(("press", e.button()))
 
-    def mouseReleaseEvent(self, e):
+    def mouseReleaseEvent(self, e: Any) -> None:
         self.events.append(("release", e.button()))
 
-    def mouseDoubleClickEvent(self, e):
+    def mouseDoubleClickEvent(self, e: Any) -> None:
         self.events.append(("double", e.button()))
 
-    def mouseMoveEvent(self, e):
+    def mouseMoveEvent(self, e: Any) -> None:
         self.events.append(("move", e.buttons()))
 
-    def wheelEvent(self, e):
+    def wheelEvent(self, e: Any) -> None:
         self.events.append(("wheel", (e.angleDelta().x(), e.angleDelta().y())))
 
-    def enterEvent(self, e):
+    def enterEvent(self, e: Any) -> None:
         self.events.append(("enter", None))
 
-    def leaveEvent(self, e):
+    def leaveEvent(self, e: Any) -> None:
         self.events.append(("leave", None))
 
     def kinds(self) -> list[str]:
@@ -84,28 +85,30 @@ class Recorder(QWidget):
 
 
 # ------------------------------------------------------------------------------- mouse
-def test_double_click_event_sequence(qapp, registry, inputs):
+def test_double_click_event_sequence(qapp: Any, registry: Any, inputs: InputController) -> None:
     rec = _show(qapp, Recorder())
     inputs.mouse.mouse(_ref(registry, rec), action="double_click")
     assert rec.kinds() == ["press", "release", "double", "release"]
     rec.close()
 
 
-def test_triple_click_selects_line(qapp, registry, inputs):
+def test_triple_click_selects_line(qapp: Any, registry: Any, inputs: InputController) -> None:
     edit = _show(qapp, QLineEdit("one two three"))
     inputs.mouse.mouse(_ref(registry, edit), action="triple_click", position=[10, 5])
     assert edit.selectedText() == "one two three"
     edit.close()
 
 
-def test_double_click_selects_word(qapp, registry, inputs):
+def test_double_click_selects_word(qapp: Any, registry: Any, inputs: InputController) -> None:
     edit = _show(qapp, QLineEdit("alpha beta"))
     inputs.mouse.mouse(_ref(registry, edit), action="double_click", position=[8, 8])
     assert edit.selectedText().strip() == "alpha"
     edit.close()
 
 
-def test_press_then_release_separately(qapp, registry, inputs):
+def test_press_then_release_separately(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     rec = _show(qapp, Recorder())
     ref = _ref(registry, rec)
     inputs.mouse.mouse(ref, action="press", button="right")
@@ -117,14 +120,16 @@ def test_press_then_release_separately(qapp, registry, inputs):
     rec.close()
 
 
-def test_hover_sends_enter_and_move(qapp, registry, inputs):
+def test_hover_sends_enter_and_move(qapp: Any, registry: Any, inputs: InputController) -> None:
     rec = _show(qapp, Recorder())
     inputs.mouse.mouse(_ref(registry, rec), action="hover", position=[30, 30])
     assert "move" in rec.kinds()
     rec.close()
 
 
-def test_move_reports_target_and_point(qapp, registry, inputs):
+def test_move_reports_target_and_point(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     rec = _show(qapp, Recorder())
     result = inputs.mouse.mouse(_ref(registry, rec), action="move", position=[12, 34])
     assert result["target"]["point"] == [12, 34]
@@ -132,7 +137,9 @@ def test_move_reports_target_and_point(qapp, registry, inputs):
     rec.close()
 
 
-def test_bad_action_and_button_rejected(qapp, registry, inputs):
+def test_bad_action_and_button_rejected(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     rec = _show(qapp, Recorder())
     ref = _ref(registry, rec)
     with pytest.raises(ValueError, match="action"):
@@ -144,7 +151,7 @@ def test_bad_action_and_button_rejected(qapp, registry, inputs):
     rec.close()
 
 
-def test_click_row_and_tab_targets(qapp, registry, inputs):
+def test_click_row_and_tab_targets(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = QListWidget()
     lw.addItems(["a", "b", "c"])
     _show(qapp, lw)
@@ -163,12 +170,14 @@ def test_click_row_and_tab_targets(qapp, registry, inputs):
     bar.close()
 
 
-def test_context_menu_choose_nested_entry(qapp, registry, inputs):
+def test_context_menu_choose_nested_entry(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     widget = _show(qapp, QWidget())
     widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     chosen: list[str] = []
 
-    def show(_pos):
+    def show(_pos: Any) -> None:
         menu = QMenu(widget)
         menu.addAction("Open").triggered.connect(lambda: chosen.append("Open"))
         sub = menu.addMenu("Export")
@@ -184,11 +193,13 @@ def test_context_menu_choose_nested_entry(qapp, registry, inputs):
     widget.close()
 
 
-def test_context_menu_unknown_entry_errors_and_closes(qapp, registry, inputs):
+def test_context_menu_unknown_entry_errors_and_closes(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     widget = _show(qapp, QWidget())
     widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
-    def show(_pos):
+    def show(_pos: Any) -> None:
         menu = QMenu(widget)
         menu.addAction("Open")
         menu.exec(QtGui.QCursor.pos())
@@ -203,14 +214,14 @@ def test_context_menu_unknown_entry_errors_and_closes(qapp, registry, inputs):
 
 
 # ------------------------------------------------------------------------------ scroll
-def _tall_list(qapp):
+def _tall_list(qapp: Any) -> Any:
     lw = QListWidget()
     lw.addItems([f"item {i}" for i in range(100)])
     lw.resize(200, 150)
     return _show(qapp, lw)
 
 
-def test_scroll_wheel_down_and_up(qapp, registry, inputs):
+def test_scroll_wheel_down_and_up(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = _tall_list(qapp)
     ref = _ref(registry, lw)
     result = inputs.mouse.scroll(ref, dy=3)
@@ -221,7 +232,7 @@ def test_scroll_wheel_down_and_up(qapp, registry, inputs):
     lw.close()
 
 
-def test_scroll_to_end_and_top(qapp, registry, inputs):
+def test_scroll_to_end_and_top(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = _tall_list(qapp)
     ref = _ref(registry, lw)
     end = inputs.mouse.scroll(ref, to="bottom")
@@ -231,7 +242,7 @@ def test_scroll_to_end_and_top(qapp, registry, inputs):
     lw.close()
 
 
-def test_scroll_into_view_row(qapp, registry, inputs):
+def test_scroll_into_view_row(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = _tall_list(qapp)
     inputs.mouse.scroll(_ref(registry, lw), into_view=True, row=80)
     rect = lw.visualItemRect(lw.item(80))
@@ -239,7 +250,9 @@ def test_scroll_into_view_row(qapp, registry, inputs):
     lw.close()
 
 
-def test_scroll_into_view_child_of_scroll_area(qapp, registry, inputs):
+def test_scroll_into_view_child_of_scroll_area(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     area = QtWidgets.QScrollArea()
     inner = QWidget()
     layout = QVBoxLayout(inner)
@@ -254,14 +267,18 @@ def test_scroll_into_view_child_of_scroll_area(qapp, registry, inputs):
     area.close()
 
 
-def test_scroll_requires_something_to_do(qapp, registry, inputs):
+def test_scroll_requires_something_to_do(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     lw = _tall_list(qapp)
     with pytest.raises(ValueError, match="dx/dy"):
         inputs.mouse.scroll(_ref(registry, lw))
     lw.close()
 
 
-def test_horizontal_wheel_reaches_widget(qapp, registry, inputs):
+def test_horizontal_wheel_reaches_widget(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     rec = _show(qapp, Recorder())
     inputs.mouse.scroll(_ref(registry, rec), dx=2)
     wheels = [v for k, v in rec.events if k == "wheel"]
@@ -270,7 +287,7 @@ def test_horizontal_wheel_reaches_widget(qapp, registry, inputs):
 
 
 # ---------------------------------------------------------------------------- drag/drop
-def _numbered_list(qapp, mode=None):
+def _numbered_list(qapp: Any, mode: Any = None) -> Any:
     lw = QListWidget()
     lw.addItems(["a", "b", "c", "d"])
     lw.setDragDropMode(mode or QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
@@ -278,11 +295,13 @@ def _numbered_list(qapp, mode=None):
     return _show(qapp, lw)
 
 
-def _texts(lw) -> list[str]:
+def _texts(lw: Any) -> list[str]:
     return [lw.item(i).text() for i in range(lw.count())]
 
 
-def test_drag_default_mode_never_runs_the_real_gesture(qapp, registry, inputs, monkeypatch):
+def test_drag_default_mode_never_runs_the_real_gesture(
+    qapp: Any, registry: Any, inputs: InputController, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Regression: kind="drag" with the default mode="auto", input_mode="qt" must never call
     the real press/move/release gesture. On a real display that gesture can trigger a native
     QDrag.exec() that a synthetic release cannot satisfy, permanently blocking the probe's
@@ -291,7 +310,7 @@ def test_drag_default_mode_never_runs_the_real_gesture(qapp, registry, inputs, m
     """
     from qtpy_mcp.probe.dragdrop import DragDrop
 
-    called = []
+    called: list[bool] = []
     monkeypatch.setattr(DragDrop, "_gesture", lambda self, *a, **k: called.append(True))
 
     lw = _numbered_list(qapp)
@@ -305,11 +324,13 @@ def test_drag_default_mode_never_runs_the_real_gesture(qapp, registry, inputs, m
     lw.close()
 
 
-def test_drag_mouse_mode_opts_into_the_real_gesture(qapp, registry, inputs, monkeypatch):
+def test_drag_mouse_mode_opts_into_the_real_gesture(
+    qapp: Any, registry: Any, inputs: InputController, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """mode="mouse" is an explicit opt-in to the real gesture (and its risk)."""
     from qtpy_mcp.probe.dragdrop import DragDrop
 
-    called = []
+    called: list[bool] = []
     monkeypatch.setattr(DragDrop, "_gesture", lambda self, *a, **k: called.append(True))
 
     lw = _numbered_list(qapp)
@@ -321,7 +342,7 @@ def test_drag_mouse_mode_opts_into_the_real_gesture(qapp, registry, inputs, monk
     lw.close()
 
 
-def test_reorder_list_items(qapp, registry, inputs):
+def test_reorder_list_items(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = _numbered_list(qapp)
     ref = _ref(registry, lw)
     result = inputs.drag.drag(
@@ -332,7 +353,7 @@ def test_reorder_list_items(qapp, registry, inputs):
     lw.close()
 
 
-def test_reorder_to_front(qapp, registry, inputs):
+def test_reorder_to_front(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = _numbered_list(qapp)
     ref = _ref(registry, lw)
     inputs.drag.drag({"ref": ref, "row": 3}, {"ref": ref, "row": 0}, drop_position="before")
@@ -340,7 +361,9 @@ def test_reorder_to_front(qapp, registry, inputs):
     lw.close()
 
 
-def test_drag_between_lists_copies_by_default(qapp, registry, inputs):
+def test_drag_between_lists_copies_by_default(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     left = _numbered_list(qapp, QtWidgets.QAbstractItemView.DragDropMode.DragDrop)
     right = QListWidget()
     right.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.DragDrop)
@@ -357,7 +380,9 @@ def test_drag_between_lists_copies_by_default(qapp, registry, inputs):
     right.close()
 
 
-def test_drag_between_lists_moves_item(qapp, registry, inputs):
+def test_drag_between_lists_moves_item(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     left = _numbered_list(qapp, QtWidgets.QAbstractItemView.DragDropMode.DragDrop)
     left.setDefaultDropAction(Qt.DropAction.MoveAction)
     right = QListWidget()
@@ -377,17 +402,22 @@ def test_drag_between_lists_moves_item(qapp, registry, inputs):
     right.close()
 
 
-def test_mime_mode_with_custom_payload_onto_widget(qapp, registry, inputs):
+QLabelBase = QtWidgets.QLabel
+
+
+def test_mime_mode_with_custom_payload_onto_widget(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     received: list[str] = []
 
     class Sink(QLabelBase):
-        def dragEnterEvent(self, e):
+        def dragEnterEvent(self, e: Any) -> None:
             e.acceptProposedAction()
 
-        def dragMoveEvent(self, e):
+        def dragMoveEvent(self, e: Any) -> None:
             e.acceptProposedAction()
 
-        def dropEvent(self, e):
+        def dropEvent(self, e: Any) -> None:
             received.append(e.mimeData().text())
             e.acceptProposedAction()
 
@@ -404,10 +434,9 @@ def test_mime_mode_with_custom_payload_onto_widget(qapp, registry, inputs):
     sink.close()
 
 
-QLabelBase = QtWidgets.QLabel
-
-
-def test_drag_mouse_mode_sends_intermediate_moves(qapp, registry, inputs):
+def test_drag_mouse_mode_sends_intermediate_moves(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     rec = _show(qapp, Recorder())
     rec.resize(200, 200)
     qapp.processEvents()
@@ -424,7 +453,7 @@ def test_drag_mouse_mode_sends_intermediate_moves(qapp, registry, inputs):
     rec.close()
 
 
-def test_rubber_band_selects_items(qapp, registry, inputs):
+def test_rubber_band_selects_items(qapp: Any, registry: Any, inputs: InputController) -> None:
     lw = QListWidget()
     lw.addItems([f"i{i}" for i in range(6)])
     lw.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -441,7 +470,7 @@ def test_rubber_band_selects_items(qapp, registry, inputs):
     lw.close()
 
 
-def test_splitter_handle_drag(qapp, registry, inputs):
+def test_splitter_handle_drag(qapp: Any, registry: Any, inputs: InputController) -> None:
     splitter = QSplitter(Qt.Orientation.Horizontal)
     splitter.addWidget(QPushButton("l"))
     splitter.addWidget(QPushButton("r"))
@@ -454,7 +483,7 @@ def test_splitter_handle_drag(qapp, registry, inputs):
     splitter.close()
 
 
-def test_splitter_bad_handle(qapp, registry, inputs):
+def test_splitter_bad_handle(qapp: Any, registry: Any, inputs: InputController) -> None:
     splitter = QSplitter()
     splitter.addWidget(QPushButton("l"))
     splitter.addWidget(QPushButton("r"))
@@ -464,7 +493,7 @@ def test_splitter_bad_handle(qapp, registry, inputs):
     splitter.close()
 
 
-def test_drag_tab_to_reorder(qapp, registry, inputs):
+def test_drag_tab_to_reorder(qapp: Any, registry: Any, inputs: InputController) -> None:
     bar = QTabBar()
     bar.setMovable(True)
     for name in ("one", "two", "three"):
@@ -476,7 +505,7 @@ def test_drag_tab_to_reorder(qapp, registry, inputs):
     bar.close()
 
 
-def test_drag_dock_separator(qapp, registry, inputs):
+def test_drag_dock_separator(qapp: Any, registry: Any, inputs: InputController) -> None:
     win = QtWidgets.QMainWindow()
     win.setCentralWidget(QPushButton("center"))
     dock = QtWidgets.QDockWidget("dock", win)
@@ -493,7 +522,7 @@ def test_drag_dock_separator(qapp, registry, inputs):
     win.close()
 
 
-def test_drag_validation(qapp, registry, inputs):
+def test_drag_validation(qapp: Any, registry: Any, inputs: InputController) -> None:
     rec = _show(qapp, Recorder())
     ref = _ref(registry, rec)
     with pytest.raises(ValueError, match="target"):
@@ -506,7 +535,9 @@ def test_drag_validation(qapp, registry, inputs):
 
 
 # --------------------------------------------------------------------------- keyboard
-def test_chord_triggers_window_shortcut(qapp, registry, inputs):
+def test_chord_triggers_window_shortcut(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     win = QWidget()
     edit = QLineEdit(win)
     fired: list[int] = []
@@ -523,17 +554,19 @@ def test_chord_triggers_window_shortcut(qapp, registry, inputs):
     win.close()
 
 
-def test_key_down_up_and_modifier_state(qapp, registry, inputs):
+def test_key_down_up_and_modifier_state(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     seen: list[tuple[str, int, bool]] = []
 
-    def _shift(e):
+    def _shift(e: Any) -> bool:
         return bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
 
-    class Keys(QLineEdit):
-        def keyPressEvent(self, e):
+    class Keys(QLineEdit):  # type: ignore[misc,valid-type]
+        def keyPressEvent(self, e: Any) -> None:
             seen.append(("down", int(e.key()), _shift(e)))
 
-        def keyReleaseEvent(self, e):
+        def keyReleaseEvent(self, e: Any) -> None:
             seen.append(("up", int(e.key()), _shift(e)))
 
     edit = _show(qapp, Keys())
@@ -549,14 +582,14 @@ def test_key_down_up_and_modifier_state(qapp, registry, inputs):
     edit.close()
 
 
-def test_key_sequence_in_order(qapp, registry, inputs):
+def test_key_sequence_in_order(qapp: Any, registry: Any, inputs: InputController) -> None:
     edit = _show(qapp, QLineEdit())
     inputs.keyboard.keys(["h", "i", "Left", "x"], ref=_ref(registry, edit))
     assert edit.text() == "hxi"
     edit.close()
 
 
-def test_non_ascii_text_all_methods(qapp, registry, inputs):
+def test_non_ascii_text_all_methods(qapp: Any, registry: Any, inputs: InputController) -> None:
     text = "héllo 日本語 \U0001f642"
     for method in ("keys", "ime", "paste"):
         edit = _show(qapp, QLineEdit())
@@ -565,7 +598,7 @@ def test_non_ascii_text_all_methods(qapp, registry, inputs):
         edit.close()
 
 
-def test_paste_restores_clipboard(qapp, registry, inputs):
+def test_paste_restores_clipboard(qapp: Any, registry: Any, inputs: InputController) -> None:
     QApplication.clipboard().setText("keep me")
     edit = _show(qapp, QLineEdit())
     inputs.keyboard.keys(ref=_ref(registry, edit), text="pasted", method="paste")
@@ -574,21 +607,23 @@ def test_paste_restores_clipboard(qapp, registry, inputs):
     edit.close()
 
 
-def test_multiline_paste_into_text_edit(qapp, registry, inputs):
+def test_multiline_paste_into_text_edit(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     edit = _show(qapp, QPlainTextEdit())
     inputs.keyboard.keys(ref=_ref(registry, edit), text="a\nb\nc", method="paste")
     assert edit.toPlainText() == "a\nb\nc"
     edit.close()
 
 
-def test_clear_first_then_type(qapp, registry, inputs):
+def test_clear_first_then_type(qapp: Any, registry: Any, inputs: InputController) -> None:
     edit = _show(qapp, QLineEdit("old text"))
     inputs.keyboard.keys(ref=_ref(registry, edit), text="new", clear_first=True)
     assert edit.text() == "new"
     edit.close()
 
 
-def test_keys_validation(qapp, registry, inputs):
+def test_keys_validation(qapp: Any, registry: Any, inputs: InputController) -> None:
     edit = _show(qapp, QLineEdit())
     ref = _ref(registry, edit)
     with pytest.raises(ValueError, match="keys"):
@@ -600,7 +635,9 @@ def test_keys_validation(qapp, registry, inputs):
     edit.close()
 
 
-def test_focus_get_set_and_walk(qapp, registry, inputs, host):
+def test_focus_get_set_and_walk(
+    qapp: Any, registry: Any, inputs: InputController, host: Any
+) -> None:
     first, second, third = QLineEdit(), QLineEdit(), QLineEdit()
     for i, w in enumerate((first, second, third)):
         w.setObjectName(f"field{i}")
@@ -618,7 +655,7 @@ def test_focus_get_set_and_walk(qapp, registry, inputs, host):
     assert inputs.keyboard.focus("get")["focus"]["object_name"] == "field1"
 
 
-def test_focus_set_requires_ref(qapp, inputs):
+def test_focus_set_requires_ref(qapp: Any, inputs: InputController) -> None:
     with pytest.raises(ValueError, match="ref"):
         inputs.keyboard.focus("set")
 
@@ -630,31 +667,33 @@ class FakeBackend(os_input.OsBackend):
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
 
-    def move(self, x, y):
+    def move(self, x: int, y: int) -> None:
         self.calls.append(("move", x, y))
 
-    def button(self, button, down):
+    def button(self, button: str, down: bool) -> None:
         self.calls.append(("button", button, down))
 
-    def wheel(self, dx, dy):
+    def wheel(self, dx: int, dy: int) -> None:
         self.calls.append(("wheel", dx, dy))
 
-    def key(self, key, down):
+    def key(self, key: str, down: bool) -> None:
         self.calls.append(("key", key, down))
 
-    def text(self, text):
+    def text(self, text: str) -> None:
         self.calls.append(("text", text))
 
 
 @pytest.fixture
-def fake_os():
+def fake_os() -> Iterator[FakeBackend]:
     backend = FakeBackend()
     os_input.set_backend(backend)
     yield backend
     os_input.set_backend(None)
 
 
-def test_os_click_moves_cursor_and_presses(qapp, registry, inputs, fake_os):
+def test_os_click_moves_cursor_and_presses(
+    qapp: Any, registry: Any, inputs: InputController, fake_os: FakeBackend
+) -> None:
     rec = _show(qapp, Recorder())
     result = inputs.mouse.mouse(_ref(registry, rec), input_mode="os", position=[5, 6])
     gx, gy = result["target"]["global"]
@@ -665,7 +704,9 @@ def test_os_click_moves_cursor_and_presses(qapp, registry, inputs, fake_os):
     rec.close()
 
 
-def test_os_modifiers_wrap_click(qapp, registry, inputs, fake_os):
+def test_os_modifiers_wrap_click(
+    qapp: Any, registry: Any, inputs: InputController, fake_os: FakeBackend
+) -> None:
     rec = _show(qapp, Recorder())
     inputs.mouse.mouse(_ref(registry, rec), input_mode="os", modifiers=["ctrl"])
     assert fake_os.calls[0] == ("key", "ctrl", True)
@@ -673,7 +714,9 @@ def test_os_modifiers_wrap_click(qapp, registry, inputs, fake_os):
     rec.close()
 
 
-def test_os_drag_is_a_real_gesture(qapp, registry, inputs, fake_os):
+def test_os_drag_is_a_real_gesture(
+    qapp: Any, registry: Any, inputs: InputController, fake_os: FakeBackend
+) -> None:
     rec = _show(qapp, Recorder())
     inputs.drag.drag(_ref(registry, rec), delta=[50, 0], steps=4, input_mode="os")
     names = [c[0] for c in fake_os.calls]
@@ -683,7 +726,9 @@ def test_os_drag_is_a_real_gesture(qapp, registry, inputs, fake_os):
     rec.close()
 
 
-def test_os_scroll_keys_and_text(qapp, registry, inputs, fake_os):
+def test_os_scroll_keys_and_text(
+    qapp: Any, registry: Any, inputs: InputController, fake_os: FakeBackend
+) -> None:
     lw = _tall_list(qapp)
     inputs.mouse.scroll(_ref(registry, lw), dy=2, input_mode="os")
     assert ("wheel", 0, 2) in fake_os.calls
@@ -699,7 +744,9 @@ def test_os_scroll_keys_and_text(qapp, registry, inputs, fake_os):
     lw.close()
 
 
-def test_os_mode_unavailable_offscreen(qapp, registry, inputs):
+def test_os_mode_unavailable_offscreen(
+    qapp: Any, registry: Any, inputs: InputController
+) -> None:
     os_input.set_backend(None)
     rec = _show(qapp, Recorder())
     with pytest.raises(os_input.OsInputError, match="real desktop"):
@@ -707,14 +754,14 @@ def test_os_mode_unavailable_offscreen(qapp, registry, inputs):
     rec.close()
 
 
-def test_os_backend_import_is_safe():
+def test_os_backend_import_is_safe() -> None:
     # Importing and constructing nothing must never touch platform libraries.
     assert os_input.get_backend is not None
     assert issubclass(os_input.OsInputError, RuntimeError)
 
 
 # --------------------------------------------------------------------------- dispatch
-def test_chord_parsing():
+def test_chord_parsing() -> None:
     from qtpy_mcp.probe.keyboard import parse_chord
 
     assert parse_chord("Ctrl+Shift+P") == (["ctrl", "shift"], "P")
