@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-04
+
+### Added
+
+- QML coverage audit (`tests/test_qml_coverage.py`): every MCP tool must declare whether it
+  handles Quick refs, rejects them with a documented error, or is not ref-based; adding a tool
+  without a declaration fails the test. `docs/QML_STATUS.md` lists the per-tool state and the
+  open QML gaps; `tests/test_qml_current_behaviour.py` and a `.qml` fixture pin what existing
+  tools do on a Quick window today.
+
 ## [0.10.6] - 2026-12-04
 
 ### Added
