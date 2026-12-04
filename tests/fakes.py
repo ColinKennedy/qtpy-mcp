@@ -45,6 +45,8 @@ class FakeProbe:
         self.titles = list(titles) or [f"{name} main window"]
         self.token = f"token-{name}"
         self.requests: list[dict[str, Any]] = []
+        self.delays: dict[str, float] = {}  # method -> seconds to wait before answering
+        self.typed = ""  # echoed in the snapshot, like a text field would be
         self._server: asyncio.Server | None = None
         self._writers: set[asyncio.StreamWriter] = set()
         self.info: InstanceInfo | None = None
@@ -88,6 +90,7 @@ class FakeProbe:
                         "id": req["id"],
                     }
                 else:
+                    await asyncio.sleep(self.delays.get(req["method"], 0))
                     resp = {"jsonrpc": "2.0", "result": self._result(req), "id": req["id"]}
                 writer.write(json.dumps(resp).encode() + b"\n")
                 await writer.drain()
@@ -102,10 +105,28 @@ class FakeProbe:
         if method == "instance_info":
             return {"windows": self.titles, "active_window": self.titles[0]}
         if method == "snapshot":
-            return {"tree": f"TREE-OF-{self.name}", "widget_count": 1, "generation": 1}
+            return {
+                "tree": f"TREE-OF-{self.name} {self.typed}".rstrip(),
+                "widget_count": 1,
+                "generation": 1,
+            }
         if method == "list_windows":
             return {"windows": [{"title": self.name}]}
         params = req.get("params") or {}
+        if method == "type_text":
+            self.typed = str(params.get("text", ""))
+            return {"ok": True}
+        if method == "batch":
+            steps = params.get("steps", [])
+            for step in steps:
+                if step.get("method") == "type_text":
+                    self.typed = str(step["params"]["text"])
+            return {
+                "results": [{"ok": True, "result": {"ok": True}} for _ in steps],
+                "completed": len(steps),
+            }
+        if method == "wait_for":
+            return {"elapsed_ms": 1}
         if method == "find_semantic":
             wanted = str(params.get("describe", "")).casefold()
             hits = [w for w in self.widgets if wanted and wanted in w.casefold()]

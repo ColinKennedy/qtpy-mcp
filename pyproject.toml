@@ -30,6 +30,7 @@ dependencies = [
     "Qt.py>=2.0.3",
     "mcp>=2.0",
     "pillow>=10.0",
+    "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
