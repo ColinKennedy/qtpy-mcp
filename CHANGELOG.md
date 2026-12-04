@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-04
+
+### Added
+
+- Capability groups (`qtpy_mcp.server.caps`): every tool is tagged with one group
+  (`core`, `input`, `widgets`, `window`, `evidence`, `assert`, `app`, `attach`, `vtk`, and a
+  reserved, empty `eval`) through the `@qt_tool(group=..., read_only=...)` decorator.
+  `--caps` / `QTPY_MCP_CAPS` choose the groups (default: all but `eval`); `--read-only` /
+  `QTPY_MCP_READ_ONLY=1` keep only tools that never change the app. A disabled tool is not
+  listed and is rejected if called; `qt_batch` steps obey the same rules.
+- `scripts/measure_tools.py` prints the size of the tool list a client receives.
+
+### Changed
+
+- Shorter tool descriptions and no auto-generated `title` keys in tool schemas: the tool
+  list went from 71,065 to 58,661 characters (about 17,800 to 14,700 tokens). Tool names
+  are unchanged.
+
 ## [0.10.4] - 2026-12-04
 
 ### Added

@@ -127,11 +127,42 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 | Reliability | Every input/action tool auto-waits for its target to be visible, enabled and positionally stable (per-call timeout `wait_timeout_ms`; a screenshot is attached to the timeout error). `qt_expect` (text, enabled, checked, visible, focused, count, geometry, property, model data; readable diff on mismatch; optional retry `timeout_ms`). `qt_wait_until` (window/dialog appears or closes, busy cursor ends, animation finished, event loop idle, signal emitted) |
 | App control | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations` (best effort, not a global clock), `qt_stub` (file dialogs, network), `qt_host` (Houdini/Blender/Maya/Nuke; untested against real DCCs) |
 
+## Capability groups
+
+Every tool belongs to one group. Expose only what an agent needs: fewer tools cost less
+context and give a prompt-injected agent less to misuse. Tools marked `*` only read state and
+survive `--read-only`.
+
+| Group | Tools |
+|---|---|
+| `core` | `qt_list_instances`*, `qt_select_instance`*, `qt_snapshot`*, `qt_find_widget`*, `qt_screenshot`*, `qt_find_anywhere`*, `qt_widget_details`*, `qt_get_text`*, `qt_wait_for`*, `qt_batch`*, `qt_list_windows`*, `qt_object_tree`*, `qt_active_popup`*, `qt_menu_items`*, `qt_messages`*, `qt_thread_check`*, `qt_signals`*, `qt_layout_check`*, `qt_scene_snapshot`*, `qt_neighbors`*, `qt_describe_layout`*, `qt_check_visible`* |
+| `input` | `qt_click`, `qt_type`, `qt_key_press`, `qt_set_property`, `qt_invoke_slot`, `qt_trigger_action`, `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_keys`, `qt_focus` |
+| `widgets` | `qt_set_value`, `qt_item_view`, `qt_menu`, `qt_read_hint`*, `qt_container`, `qt_dialog`, `qt_graphics`, `qt_qml`* |
+| `window` | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment` |
+| `evidence` | `qt_record_gif`*, `qt_record_start`*, `qt_record_stop`*, `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`*, `qt_timing` |
+| `assert` | `qt_expect`*, `qt_wait_until`* |
+| `app` | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`, `qt_host` |
+| `attach` | `qt_attach` |
+| `eval` | (none yet) |
+| `vtk` | `qt_vtk_scene_info`*, `qt_vtk_screenshot`* |
+
+| Option | Effect |
+|---|---|
+| (default) | every group except `eval` (reserved for code evaluation, off unless asked for) |
+| `--caps core,input` or `QTPY_MCP_CAPS=core,input` | exactly these groups (`core` is always on); `all` = every group |
+| `--caps=-input,-app` or `QTPY_MCP_CAPS=-input,-app` | the default set minus (`-`) or plus (`+`) groups; do not mix with plain names |
+| `--read-only` or `QTPY_MCP_READ_ONLY=1` | only the `*` tools, combined with `--caps` |
+
+A disabled tool is missing from the tool list and a call to it fails with "Unknown tool".
+`qt_batch` steps are checked against the same rules. `scripts/measure_tools.py` prints the
+size of the tool list a client receives (`--caps`, `--read-only`, `--per-tool`).
+
 ## Configuration
 
 | Variable | Meaning |
 |---|---|
 | `QTPY_MCP_PROBE=1` | auto-install the probe when a `QApplication` is created |
+| `QTPY_MCP_CAPS` / `QTPY_MCP_READ_ONLY` | server side: capability groups and read-only mode (see above) |
 | `QTPY_MCP_NAME` | label for this instance (default: application name) |
 | `QTPY_MCP_PORT` | fixed probe port (default: ephemeral); on the server side, connect to this one port and skip the registry |
 | `QTPY_MCP_HOST` | host the server connects to in fixed-port mode |

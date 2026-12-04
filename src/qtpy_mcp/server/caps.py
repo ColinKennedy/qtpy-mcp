@@ -1,0 +1,242 @@
+"""Capability groups: choose which tools the server exposes.
+
+Every tool is registered with :func:`qt_tool`, which tags it with one *group* and says
+whether it only reads state (``read_only=True``). The server then exposes only the tools
+whose group is enabled. A disabled tool is absent from ``tools/list`` and a call to it
+fails with "Unknown tool".
+
+Configuration (CLI flag beats environment variable):
+
+* ``--caps`` / ``QTPY_MCP_CAPS``: comma-separated group names. Plain names replace the
+  default set (``core`` is always on). Names starting with ``+`` or ``-`` change the default
+  set instead, e.g. ``-input,-app`` or ``+eval``. ``all`` means every group.
+* ``--read-only`` / ``QTPY_MCP_READ_ONLY=1``: keep only tools tagged ``read_only``.
+
+Adding a tool from another module::
+
+    from qtpy_mcp.server.caps import qt_tool
+
+    @qt_tool(group="app")
+    async def qt_my_tool(...) -> str: ...
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol, TypeVar
+
+ENV_CAPS = "QTPY_MCP_CAPS"
+ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
+
+#: Group name -> what it holds.
+GROUPS: Mapping[str, str] = {
+    "core": "Find, snapshot, read and screenshot. Always on.",
+    "input": "Click, type, keys, mouse, scroll, drag, focus, set property, invoke slot.",
+    "widgets": "Widget-specific helpers: values, item views, menus, containers, dialogs.",
+    "window": "Window geometry, docks, resize sweeps, DPI and palette.",
+    "evidence": "GIF recording, visual diffs, traces, highlights, accessibility audit, timing.",
+    "assert": "Expectations and waits.",
+    "app": "Signals, QSettings, clipboard, animations, stubs, DCC host commands.",
+    "lifecycle": "Start and close Qt apps (qt_launch, qt_close).",
+    "attach": "Inject the probe into a running process.",
+    "eval": "Run arbitrary code in the app. Off by default.",
+    "vtk": "VTK scene inspection.",
+}
+
+#: Groups that are on unless configured otherwise.
+DEFAULT_GROUPS: frozenset[str] = frozenset(GROUPS) - {"eval"}
+#: Groups that cannot be switched off.
+ALWAYS_ON: frozenset[str] = frozenset({"core"})
+
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+class CapsError(ValueError):
+    """Bad ``--caps`` value."""
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    group: str
+    read_only: bool
+    fn: Callable[..., Any]
+
+
+@dataclass(frozen=True)
+class CapsConfig:
+    groups: frozenset[str] = DEFAULT_GROUPS
+    read_only: bool = False
+
+    def allows(self, group: str, *, read_only: bool) -> bool:
+        return group in self.groups and (read_only or not self.read_only)
+
+    @property
+    def unrestricted(self) -> bool:
+        """True for the default configuration (every group but ``eval``, writes allowed)."""
+        return self.groups == DEFAULT_GROUPS and not self.read_only
+
+
+def parse_caps(value: str | None) -> frozenset[str]:
+    """Turn a ``--caps`` string into a set of group names (see the module docstring)."""
+    if value is None or not value.strip():
+        return DEFAULT_GROUPS
+    tokens = [t.strip() for t in value.split(",") if t.strip()]
+    relative = all(t[0] in "+-" for t in tokens)
+    if not relative and any(t[0] in "+-" for t in tokens):
+        raise CapsError("cannot mix plain group names with +name / -name in one list")
+    groups = set(DEFAULT_GROUPS) if relative else set(ALWAYS_ON)
+    for token in tokens:
+        sign = token[0] if token[0] in "+-" else "+"
+        name = token.lstrip("+-").lower()
+        names = set(GROUPS) if name == "all" else {name}
+        unknown = names - set(GROUPS)
+        if unknown:
+            raise CapsError(f"unknown group {name!r}; choose from: {', '.join(GROUPS)}, all")
+        if sign == "-":
+            groups -= names - ALWAYS_ON
+        else:
+            groups |= names
+    return frozenset(groups | ALWAYS_ON)
+
+
+def _truthy(value: str | None) -> bool:
+    return value is not None and value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def config_from_env(env: Mapping[str, str] | None = None) -> CapsConfig:
+    source = os.environ if env is None else env
+    return CapsConfig(
+        groups=parse_caps(source.get(ENV_CAPS)),
+        read_only=_truthy(source.get(ENV_READ_ONLY)),
+    )
+
+
+def config_from_args(
+    caps: str | None, read_only: bool, env: Mapping[str, str] | None = None
+) -> CapsConfig:
+    """CLI values beat the environment; ``None`` / ``False`` fall back to it."""
+    base = config_from_env(env)
+    return CapsConfig(
+        groups=parse_caps(caps) if caps else base.groups,
+        read_only=read_only or base.read_only,
+    )
+
+
+class _ToolServer(Protocol):
+    def add_tool(self, fn: Callable[..., Any], name: str | None = None) -> None: ...
+    def remove_tool(self, name: str) -> None: ...
+
+
+_SPECS: dict[str, ToolSpec] = {}
+_server: _ToolServer | None = None
+_config: CapsConfig = CapsConfig()
+_exposed: set[str] = set()
+
+
+def current_config() -> CapsConfig:
+    return _config
+
+
+def specs() -> Mapping[str, ToolSpec]:
+    """Every tool registered with :func:`qt_tool`, enabled or not."""
+    return _SPECS
+
+
+def tool_group(name: str) -> str | None:
+    spec = _SPECS.get(name)
+    return spec.group if spec else None
+
+
+def _sync_one(spec: ToolSpec) -> None:
+    if _server is None:
+        return
+    wanted = _config.allows(spec.group, read_only=spec.read_only)
+    if wanted and spec.name not in _exposed:
+        _server.add_tool(spec.fn, name=spec.name)
+        _exposed.add(spec.name)
+    elif not wanted and spec.name in _exposed:
+        _server.remove_tool(spec.name)
+        _exposed.discard(spec.name)
+
+
+def qt_tool(*, group: str, read_only: bool = False) -> Callable[[_F], _F]:
+    """Register a tool under a capability group.
+
+    ``read_only=True`` means the tool never changes the app (so ``--read-only`` keeps it).
+    When unsure, leave it ``False``. The function is returned unchanged, so tests can
+    still call it directly.
+    """
+    if group not in GROUPS:
+        raise CapsError(f"unknown group {group!r}; choose from: {', '.join(GROUPS)}")
+
+    def decorator(fn: _F) -> _F:
+        spec = ToolSpec(fn.__name__, group, read_only, fn)
+        if spec.name in _SPECS:
+            raise CapsError(f"tool {spec.name!r} registered twice")
+        _SPECS[spec.name] = spec
+        _sync_one(spec)
+        return fn
+
+    return decorator
+
+
+def unregister(name: str) -> None:
+    """Remove a tool again (for tests and plugins that add tools temporarily)."""
+    spec = _SPECS.pop(name)
+    if _server is not None and spec.name in _exposed:
+        _server.remove_tool(spec.name)
+        _exposed.discard(spec.name)
+
+
+def bind(server: _ToolServer, config: CapsConfig | None = None) -> None:
+    """Attach the MCP server; tools registered before or after are exposed per ``config``."""
+    global _server, _exposed
+    _server = server
+    _exposed = set()
+    apply(config if config is not None else config_from_env())
+
+
+def apply(config: CapsConfig) -> None:
+    """Switch to ``config``: add newly allowed tools and remove disabled ones."""
+    global _config
+    _config = CapsConfig(groups=config.groups | ALWAYS_ON, read_only=config.read_only)
+    for spec in _SPECS.values():
+        _sync_one(spec)
+
+
+#: Probe RPC method -> (group, read_only), for tools that run other tools' methods
+#: (``qt_batch``). A method missing from this table is refused unless the configuration
+#: is the unrestricted default.
+BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
+    "click": ("input", False),
+    "type_text": ("input", False),
+    "key_press": ("input", False),
+    "set_property": ("input", False),
+    "invoke_slot": ("input", False),
+    "trigger_action": ("input", False),
+    "get_text": ("core", True),
+    "wait_for": ("core", True),
+    "wait": ("core", True),
+    "snapshot": ("core", True),
+    "find_widget": ("core", True),
+    "screenshot": ("core", True),
+    "eval": ("eval", False),
+}
+
+
+def batch_step_error(method: str) -> str | None:
+    """Why ``method`` may not run inside ``qt_batch`` under the current caps, or ``None``."""
+    entry = BATCH_METHODS.get(method)
+    if entry is None:
+        if _config.unrestricted:
+            return None
+        return f"method {method!r} is not allowed in qt_batch with restricted capabilities"
+    group, read_only = entry
+    if _config.allows(group, read_only=read_only):
+        return None
+    if group not in _config.groups:
+        return f"method {method!r} needs the {group!r} capability group, which is disabled"
+    return f"method {method!r} changes the app and the server is in read-only mode"
