@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+### Added
+
+- Attach the qtpy-mcp probe to already-running CPython applications through Frida.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
