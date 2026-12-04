@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+
+- Widget-specific actions: `qt_set_value`, `qt_item_view`, `qt_menu`, `qt_read_hint`, `qt_container`, `qt_dialog`, `qt_graphics` and `qt_qml` (combo/spin/slider/date values, item-view find/select/expand/edit/sort, menus by path, status bar and tooltips, standard dialogs, tabs/pages/scroll areas, QGraphicsView click/drag, QML item tree when QtQuick is installed).
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

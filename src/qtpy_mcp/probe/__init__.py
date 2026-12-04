@@ -21,11 +21,14 @@ from typing import Any
 from qtpy_mcp import registry
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
+from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.finder import SemanticFinder
+from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.inputs import InputController
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
+from qtpy_mcp.probe.itemviews import ItemViewActions
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
 from qtpy_mcp.probe.recording import RecordingManager
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -35,6 +38,7 @@ from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.spatial import SpatialInspector
 from qtpy_mcp.probe.thread_inspector import ThreadInspector
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
+from qtpy_mcp.probe.widget_actions import WidgetActions
 from qtpy_mcp.probe.window_control import WindowControl
 
 QObject = QtCore.QObject
@@ -84,6 +88,10 @@ class Probe(QObject):
         self._input = InputController(self._registry)
         self._windows = WindowControl(self._registry, self._layout_inspector, self._screenshotter)
         self._environment = EnvironmentSimulator()
+        self._widget_actions = WidgetActions(self._registry)
+        self._item_views = ItemViewActions(self._registry)
+        self._dialogs = DialogActions(self._registry)
+        self._graphics_qml = GraphicsQmlActions(self._registry)
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -258,6 +266,22 @@ class Probe(QObject):
             return self._spatial.screenshot_annotated(**params)
         if method in self._input.methods:
             return self._input.methods[method](**params)
+        if method == "set_value":
+            return self._widget_actions.set_value(**params)
+        if method == "container":
+            return self._widget_actions.container(**params)
+        if method == "menu_path":
+            return self._widget_actions.menu_path(**params)
+        if method == "read_hint":
+            return self._widget_actions.read_hint(**params)
+        if method == "item_view":
+            return self._item_views.item_view(**params)
+        if method == "dialog":
+            return self._dialogs.dialog(**params)
+        if method == "graphics":
+            return self._graphics_qml.graphics(**params)
+        if method == "qml_items":
+            return self._graphics_qml.qml_items(**params)
         raise ValueError(f"Unknown method: {method}")
 
     def _batch(self, steps: list[Any]) -> dict[str, Any]:

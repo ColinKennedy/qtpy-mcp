@@ -1659,3 +1659,260 @@ async def qt_environment(
         f"window lightness {result['window_lightness']}, "
         f"device pixel ratio {result['device_pixel_ratio']}{modified}"
     )
+
+
+# --- Widget-specific actions ---
+
+
+def _present(pairs: tuple[tuple[str, Any], ...]) -> dict[str, Any]:
+    return {k: v for k, v in pairs if v is not None}
+
+
+def _json_text(data: Any) -> str:
+    import json
+
+    return json.dumps(data, indent=2, default=str)
+
+
+@mcp.tool()
+async def qt_set_value(
+    ref: str,
+    value: str | int | float | bool | None = None,
+    step: int | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Set or step the value of a combo box, spin box, slider, dial, date/time edit or check box.
+
+    Args:
+        ref: Ref to the widget.
+        value: Combo box: item text or index. Spin box/slider/dial: a number. Date/time
+            edits: ISO text ('2024-05-01', '13:45:00', '2024-05-01T13:45:00'). Check box: bool.
+        step: Move relative to the current value by this many steps (negative = down)
+            instead of setting an absolute value.
+    """
+    if value is None and step is None:
+        raise ToolError("Provide value or step")
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"ref": ref}
+    if value is not None:
+        params["value"] = value
+    if step is not None:
+        params["step"] = step
+    r = await client.call("set_value", params)
+    return f"{r['class']}: {r['old']!r} -> {r['new']!r}"
+
+
+@mcp.tool()
+async def qt_item_view(
+    ref: str,
+    action: str = "read",
+    text: str | None = None,
+    texts: list[str] | None = None,
+    row: int | None = None,
+    path: list[int] | None = None,
+    column: int | None = None,
+    exact: bool = False,
+    value: str | int | float | bool | None = None,
+    mode: str = "replace",
+    order: str = "asc",
+    limit: int = 100,
+    all: bool = False,
+    instance: str | int | None = None,
+) -> str:
+    """Work with a list, table or tree view through its model.
+
+    Args:
+        ref: Ref to a QListView/QTableView/QTreeView (or the *Widget variants).
+        action: count | read | find | select | selected | expand | collapse | edit | sort.
+        text: Row text to find/select/expand (contains; exact=True for equals).
+        texts: Several row texts (select them all).
+        row: Top-level row number. path: row numbers from the root, e.g. [1, 0] = first
+            child of the second top-level row (rows from `find`/`read` carry their path).
+        column: Restrict text matching to a column; the cell for edit; the column for sort.
+        value: New cell value for action=edit.
+        mode: replace | add | toggle (select).
+        order: asc | desc (sort).
+        limit: Max rows returned by read/find.
+        all: expand/collapse every row.
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"ref": ref, "action": action, "exact": exact}
+    params.update(mode=mode, order=order, limit=limit, all=all)
+    params.update(
+        _present(
+            (
+                ("text", text),
+                ("texts", texts),
+                ("row", row),
+                ("path", path),
+                ("column", column),
+                ("value", value),
+            )
+        )
+    )
+    return _json_text(await client.call("item_view", params))
+
+
+@mcp.tool()
+async def qt_menu(
+    path: str = "",
+    ref: str | None = None,
+    action: str = "trigger",
+    instance: str | int | None = None,
+) -> str:
+    """Trigger or list menu items by path, e.g. 'File > Export > PNG'.
+
+    Args:
+        path: Items separated by '>' (ampersands and case ignored). Empty lists the root.
+        ref: A QMainWindow, QMenuBar, QMenu or QToolButton with a menu. Default: the
+            active main window's menu bar.
+        action: trigger (default) | list (items at that path) | check (read action state).
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"path": path, "action": action}
+    if ref:
+        params["ref"] = ref
+    return _json_text(await client.call("menu_path", params))
+
+
+@mcp.tool()
+async def qt_read_hint(
+    kind: str = "status",
+    ref: str | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Read the status bar message (kind='status') or a widget's tooltip (kind='tooltip').
+
+    Args:
+        kind: status | tooltip.
+        ref: Required for tooltip. For status, any widget in the window (default: active one).
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"kind": kind}
+    if ref:
+        params["ref"] = ref
+    return _json_text(await client.call("read_hint", params))
+
+
+@mcp.tool()
+async def qt_container(
+    ref: str,
+    action: str = "info",
+    target: str | int | None = None,
+    checked: bool | None = None,
+    x: int | None = None,
+    y: int | None = None,
+    child_ref: str | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Tabs, stacked pages, tool boxes, group boxes and scroll areas.
+
+    Args:
+        ref: Ref to a QTabWidget/QTabBar/QStackedWidget/QToolBox/QGroupBox/scroll area.
+        action: info | select | toggle | scroll.
+        target: Page to select: tab/page text, index, or (stacked) page objectName.
+        checked: Group box state for toggle (omit to flip).
+        x, y: Scroll bar positions (scroll).
+        child_ref: Scroll so this widget is visible (QScrollArea).
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"ref": ref, "action": action}
+    params.update(
+        _present(
+            (
+                ("target", target),
+                ("checked", checked),
+                ("x", x),
+                ("y", y),
+                ("child_ref", child_ref),
+            )
+        )
+    )
+    return _json_text(await client.call("container", params))
+
+
+@mcp.tool()
+async def qt_dialog(
+    action: str = "detect",
+    ref: str | None = None,
+    button: str | None = None,
+    path: str | list[str] | None = None,
+    color: str | None = None,
+    font_family: str | None = None,
+    font_size: float | None = None,
+    value: str | int | float | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Detect, fill, accept or reject standard dialogs (message, file, colour, font, input).
+
+    Args:
+        action: detect | fill | accept | reject. accept also applies any fill fields.
+        ref: Dialog ref (default: the active modal / top-most open dialog).
+        button: Message box button text to click on accept ('Yes', 'Discard').
+        path: File (or files) for a file dialog.
+        color: '#rrggbb' for a colour dialog.
+        font_family, font_size: For a font dialog.
+        value: Text/number for an input dialog.
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"action": action}
+    params.update(
+        _present(
+            (
+                ("ref", ref),
+                ("button", button),
+                ("path", path),
+                ("color", color),
+                ("font_family", font_family),
+                ("font_size", font_size),
+                ("value", value),
+            )
+        )
+    )
+    return _json_text(await client.call("dialog", params))
+
+
+@mcp.tool()
+async def qt_graphics(
+    ref: str,
+    action: str = "click",
+    item: int | None = None,
+    text: str | None = None,
+    to: list[float] | None = None,
+    to_item: int | None = None,
+    button: str = "left",
+    double: bool = False,
+    instance: str | int | None = None,
+) -> str:
+    """Click or drag items in a QGraphicsView (real mouse events on the viewport).
+
+    Args:
+        ref: Ref to the QGraphicsView.
+        action: click | drag.
+        item: Item index from qt_scene_snapshot. text: alternatively, a text item's text.
+        to: Drag end point in scene coordinates [x, y]. to_item: or drag onto another item.
+        button: left | right. double: double-click.
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"ref": ref, "action": action, "button": button, "double": double}
+    params.update(_present((("item", item), ("text", text), ("to", to), ("to_item", to_item))))
+    return _json_text(await client.call("graphics", params))
+
+
+@mcp.tool()
+async def qt_qml(
+    ref: str | None = None,
+    max_depth: int = 8,
+    instance: str | int | None = None,
+) -> str:
+    """Inspect QML (QQuickItem) trees: class, objectName, geometry, text and other basics.
+
+    Args:
+        ref: A QQuickWidget/QQuickView/QQuickWindow (default: search every open Quick window).
+        max_depth: How deep to descend.
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"max_depth": max_depth}
+    if ref:
+        params["ref"] = ref
+    return _json_text(await client.call("qml_items", params))
