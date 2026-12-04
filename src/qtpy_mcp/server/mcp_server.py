@@ -1619,7 +1619,7 @@ async def qt_dock(
         tabs = f", tabbed with {item['tabbed_with']}" if item.get("tabbed_with") else ""
         lines.append(
             f'{item["kind"]} "{item["title"] or item["object_name"]}" '
-            f'[ref={item["ref"]}]: {flags}{tabs}'
+            f"[ref={item['ref']}]: {flags}{tabs}"
         )
     return "\n".join(lines) or "No docks or toolbars."
 
