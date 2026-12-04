@@ -81,7 +81,7 @@ def _find_node(registry: RefRegistry, name: str) -> dict[str, Any]:
     while stack:
         node = stack.pop()
         if node["objectName"] == name:
-            return node
+            return dict(node)
         stack.extend(node["children"])
     raise AssertionError(f"no QML item named {name!r}")
 
@@ -103,11 +103,6 @@ def test_qt_qml_lists_the_item_tree(registry: RefRegistry, quick_view: object) -
     assert [c["objectName"] for c in root["children"]] == ["box", "label"]
 
 
-@pytest.mark.skipif(
-    QT_BINDING != "PySide6",
-    reason=f"{QT_BINDING}: qt_widget_details on a Quick item corrupts the heap and kills the "
-    "process (seen on PyQt6, Linux and Windows); only PySide6 is verified",
-)
 def test_widget_details_reads_a_quick_item(
     registry: RefRegistry, introspector: Introspector, quick_view: object
 ) -> None:

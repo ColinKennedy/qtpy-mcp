@@ -316,7 +316,7 @@ def _check_kind(
     if kind == "property":
         if not property_name:
             raise ValueError("kind='property' needs property_name")
-        actual = obj.property(property_name)
+        actual = _quick.read_value(obj, property_name)
         return actual, actual == expected
     if kind == "model_data":
         if row is None:

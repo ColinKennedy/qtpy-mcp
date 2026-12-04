@@ -390,9 +390,45 @@ def plain(value: Any) -> Any:
     return str(value)
 
 
-def _safe_property(obj: Any, name: str) -> Any:
+# ``QObject.property()`` must not be called on a ``QQmlListProperty`` property (``data``,
+# ``resources``, ``children``, ``states`` ...): PyQt6 builds a wrapper around the list's
+# internal callbacks that corrupts the heap and kills the process (Windows: 0xc0000374,
+# Linux: abort). The values are read through the QML engine (``name.length``) instead.
+_LIST_PROPERTY = "QQmlListProperty"
+
+
+def is_list_property(obj: Any, name: str) -> bool:
+    """True when the declared type of property ``name`` is a ``QQmlListProperty``."""
+    meta = obj.metaObject()
+    index = meta.indexOfProperty(name)
+    return bool(index >= 0 and str(meta.property(index).typeName()).startswith(_LIST_PROPERTY))
+
+
+def read_value(obj: Any, name: str) -> Any:
+    """``obj.property(name)``, safe for every declared property type.
+
+    List properties are summarised as ``"<list property: N items>"`` (``N`` read through the
+    QML engine) because reading them directly can crash PyQt (see ``_LIST_PROPERTY``).
+    """
+    if is_list_property(obj, name):
+        try:
+            count = qml_eval(obj, f"{name}.length")
+        except ValueError as exc:
+            log.debug("cannot count list property %r of %s: %s", name, type(obj).__name__, exc)
+            return "<list property>"
+        return f"<list property: {count} items>"
     try:
         return obj.property(name)
+    except TypeError as exc:  # PyQt cannot convert some value types (QQuickAnchorLine)
+        meta = obj.metaObject()
+        type_name = str(meta.property(meta.indexOfProperty(name)).typeName())
+        log.debug("property %r of %s is not convertible: %s", name, type(obj).__name__, exc)
+        return f"<unreadable {type_name}>"
+
+
+def _safe_property(obj: Any, name: str) -> Any:
+    try:
+        return read_value(obj, name)
     except RuntimeError:
         log.debug("property %r of a deleted object", name)
         return None
@@ -581,7 +617,7 @@ def read_property(obj: Any, name: str) -> Any:
             f"{type(obj).__name__} has no property {name!r}; "
             f"declared: {sorted(_meta_properties(obj))[:40]}"
         )
-    return obj.property(name)
+    return read_value(obj, name)
 
 
 def write_property(obj: Any, name: str, value: Any) -> Any:
@@ -594,7 +630,7 @@ def write_property(obj: Any, name: str, value: Any) -> Any:
         raise ValueError(f"Property {name!r} of {type(obj).__name__} is read-only")
     if not obj.setProperty(name, value):
         raise ValueError(f"Could not set {name!r} to {value!r} (type mismatch?)")
-    return obj.property(name)
+    return read_value(obj, name)
 
 
 def ref_prefix(obj: object) -> str:

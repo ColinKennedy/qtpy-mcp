@@ -75,7 +75,7 @@ def _read_properties(obj: Any) -> dict[str, Any]:
         if name in _SKIP_PROPS:
             continue
         try:
-            val = obj.property(name)
+            val = _quick.read_value(obj, name)
             if val is None:
                 continue
             if isinstance(val, (str, int, float, bool)):

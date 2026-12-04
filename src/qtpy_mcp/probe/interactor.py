@@ -268,7 +268,7 @@ class Interactor:
         if not isinstance(obj, QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
 
-        old_value = obj.property(property_name)
+        old_value = _quick.read_value(obj, property_name)
         ok = obj.setProperty(property_name, value)
         QApplication.processEvents()
         return {"ok": ok, "old_value": repr(old_value)}
@@ -345,7 +345,7 @@ class Interactor:
             while time.monotonic() < deadline:
                 app.processEvents()
                 try:
-                    current = obj.property(property_name)
+                    current = _quick.read_value(obj, property_name)
                     if current == value:
                         elapsed = int((time.monotonic() - start) * 1000)
                         return {"ok": True, "elapsed_ms": elapsed}

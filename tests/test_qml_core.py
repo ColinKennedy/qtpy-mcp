@@ -88,7 +88,8 @@ def test_item_geometry_matches_window_origin(view: Any) -> None:
     item = named(view, "saveButton")
     x, y, w, h = _quick.item_window_rect(item)
     sx, sy, sw, sh = _quick.item_screen_rect(item)
-    origin = view.mapToGlobal(view.rootObject().position().toPoint())
+    root = view.rootObject()
+    origin = view.mapToGlobal(QtCore.QPoint(int(root.x()), int(root.y())))
     assert (sw, sh) == (w, h) > (0, 0)
     assert (sx - x, sy - y) == (origin.x(), origin.y()) or sx >= x
     assert rect_fields(item)["window_rect"] == {"x": x, "y": y, "width": w, "height": h}

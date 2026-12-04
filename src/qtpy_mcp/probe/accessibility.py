@@ -119,12 +119,23 @@ class AccessibilityAuditor:
     @staticmethod
     def _item_accessible_name(item: Any) -> str:
         """Accessible name from the platform interface; falls back to visible text."""
-        accessible = native("QtGui").QAccessible
-        iface = accessible.queryAccessibleInterface(item)
-        if iface is not None:
-            name = iface.text(scoped(accessible).Text.Name)
-            if name:
-                return str(name)
+        accessible = getattr(native("QtGui"), "QAccessible", None)
+        if accessible is not None:
+            iface = accessible.queryAccessibleInterface(item)
+            if iface is not None:
+                name = iface.text(scoped(accessible).Text.Name)
+                if name:
+                    return str(name)
+        else:
+            # PyQt6 does not wrap QAccessible: read the ``Accessible.name`` attached property
+            # through the QML engine instead.
+            try:
+                name = _quick.qml_eval(item, "Accessible.name")
+            except ValueError as exc:
+                logger.debug("cannot read Accessible.name of %s: %s", type(item).__name__, exc)
+            else:
+                if name:
+                    return str(name)
         return _quick.item_text(item) or str(
             item.property("placeholderText") if _quick.has_property(item, "placeholderText") else ""
         )

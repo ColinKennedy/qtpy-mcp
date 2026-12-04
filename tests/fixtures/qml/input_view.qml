@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import Qt.labs.qmlmodels
 
 Item {
     id: root
@@ -38,22 +37,22 @@ Item {
         objectName: "table"
         x: 10; y: 140; width: 240; height: 120; clip: true
         columnSpacing: 2; rowSpacing: 2
-        model: TableModel {
-            TableModelColumn { display: "name" }
-            TableModelColumn { display: "qty" }
-            rows: [
-                { name: "apple", qty: "3" }, { name: "pear", qty: "5" },
-                { name: "plum", qty: "7" }, { name: "fig", qty: "9" },
-                { name: "kiwi", qty: "11" }, { name: "lime", qty: "13" }
-            ]
+        // ListModel keeps the fixture on core QtQml (Qt.labs.qmlmodels is not in every wheel).
+        model: ListModel {
+            ListElement { name: "apple" }
+            ListElement { name: "pear" }
+            ListElement { name: "plum" }
+            ListElement { name: "fig" }
+            ListElement { name: "kiwi" }
+            ListElement { name: "lime" }
         }
         delegate: Rectangle {
-            required property string display
+            required property string name
             required property int row
             implicitWidth: 100; implicitHeight: 30
             color: "white"
-            Text { text: parent.display; anchors.centerIn: parent }
-            MouseArea { anchors.fill: parent; onClicked: root.picked = parent.display }
+            Text { text: parent.name; anchors.centerIn: parent }
+            MouseArea { anchors.fill: parent; onClicked: root.picked = parent.name }
         }
     }
 }
