@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import socket
 import subprocess
 import sys
-from collections.abc import Awaitable, Callable, Iterator
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -306,9 +309,9 @@ def test_action_timeout_applies_to_requests() -> None:
             client = ProbeClient(port=probe.info.port if probe.info else 0, token=probe.token)
             await client.connect(retries=1)
             try:
-                with pytest.raises(TimeoutError):
+                with pytest.raises(asyncio.TimeoutError):
                     await client.call("snapshot")
-                with pytest.raises(TimeoutError):  # an explicit timeout still wins
+                with pytest.raises(asyncio.TimeoutError):  # an explicit timeout still wins
                     await client.call("snapshot", timeout=0.05)
             finally:
                 await client.close()
@@ -500,13 +503,22 @@ def test_dotenv_parser() -> None:
 # ------------------------------------------------------- idle timeout
 
 
+@asynccontextmanager
+async def _managed(clock: Callable[[], float] = time.monotonic) -> AsyncIterator[InstanceManager]:
+    """An InstanceManager whose connections are closed before the fake probe stops."""
+    manager = InstanceManager(clock=clock)
+    try:
+        yield manager
+    finally:
+        await manager.aclose()
+
+
 def test_idle_timeout_releases_adopted_process_and_connection() -> None:
     clock = [100.0]
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
     async def body() -> tuple[list[str], list[str], str | None]:
-        async with probes(("houdini", 111)):
-            manager = InstanceManager(clock=lambda: clock[0])
+        async with probes(("houdini", 111)), _managed(clock=lambda: clock[0]) as manager:
             info = await manager.resolve()
             await manager.client(info.id)
             manager.select(info)
@@ -532,8 +544,7 @@ def test_idle_timeout_only_disconnects_apps_it_did_not_launch() -> None:
     clock = [0.0]
 
     async def body() -> tuple[list[str], bool]:
-        async with probes(("houdini", 111)):
-            manager = InstanceManager(clock=lambda: clock[0])
+        async with probes(("houdini", 111)), _managed(clock=lambda: clock[0]) as manager:
             await manager.client()
             clock[0] = 100
             reaped = await manager.reap_idle(10)
@@ -547,8 +558,7 @@ def test_use_resets_the_idle_clock() -> None:
     clock = [0.0]
 
     async def body() -> list[str]:
-        async with probes(("houdini", 111)):
-            manager = InstanceManager(clock=lambda: clock[0])
+        async with probes(("houdini", 111)), _managed(clock=lambda: clock[0]) as manager:
             await manager.client()
             clock[0] = 8
             await manager.client()  # used again
@@ -560,8 +570,7 @@ def test_use_resets_the_idle_clock() -> None:
 
 def test_idle_reaper_task_runs_in_the_background() -> None:
     async def body() -> list[str]:
-        async with probes(("houdini", 111)):
-            manager = InstanceManager()
+        async with probes(("houdini", 111)), _managed() as manager:
             await manager.client()
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(lambda: manager.run_idle_reaper(0.05, interval=0.02))
