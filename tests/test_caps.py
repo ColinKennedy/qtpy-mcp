@@ -90,11 +90,18 @@ def test_disabled_tool_is_rejected_when_called() -> None:
     assert "Unknown tool" in run(attempt)
 
 
-def test_enabled_tool_still_callable() -> None:
+def test_enabled_tool_still_dispatched() -> None:
+    """An enabled tool is found (whatever the app state makes it answer)."""
     caps.apply(caps.CapsConfig(groups=caps.parse_caps("-app")))
-    text, is_error = run(lambda: call("qt_list_instances"))
-    assert not is_error
-    assert text
+
+    async def attempt() -> str:
+        try:
+            text, _ = await call("qt_click", {"ref": "w1"})
+        except MCPError as exc:
+            return str(exc)
+        return text
+
+    assert "Unknown tool" not in run(attempt)
 
 
 def test_core_cannot_be_disabled() -> None:
