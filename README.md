@@ -144,12 +144,12 @@ survive `--read-only`.
 | `app` | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`, `qt_host` |
 | `lifecycle` | `qt_launch`, `qt_close` |
 | `attach` | `qt_attach` |
-| `eval` | (none yet) |
+| `eval` | `qt_eval` (**equivalent to code execution**, see below) |
 | `vtk` | `qt_vtk_scene_info`*, `qt_vtk_screenshot`* |
 
 | Option | Effect |
 |---|---|
-| (default) | every group except `eval` (reserved for code evaluation, off unless asked for) |
+| (default) | every group except `eval` (code evaluation, off unless asked for) |
 | `--capabilities core,input` or `QTPY_MCP_CAPABILITIES=core,input` | exactly these groups (`core` is always on); `all` = every group |
 | `--capabilities=-input,-app` or `QTPY_MCP_CAPABILITIES=-input,-app` | the default set minus (`-`) or plus (`+`) groups; do not mix with plain names |
 | `--read-only` or `QTPY_MCP_READ_ONLY=1` | only the `*` tools, combined with `--capabilities` |
@@ -158,11 +158,41 @@ A disabled tool is missing from the tool list and a call to it fails with "Unkno
 `qt_batch` steps are checked against the same rules. `scripts/measure_tools.py` prints the
 size of the tool list a client receives (`--capabilities`, `--read-only`, `--per-tool`).
 
+## Calling slots and running code
+
+`qt_invoke_slot(ref, method_name, args=[...])` calls a slot, signal or `Q_INVOKABLE` method
+found in the object's Qt meta-object (never an arbitrary Python attribute). JSON arguments are
+converted to the declared parameter types: `int` (and the other integer types), `double` and
+`float`, `bool`, `QString`, `QStringList`, `QVariantList`, `QVariantMap`, `QVariant`. A value of
+the wrong type is an error (a string is never turned into a number, `true` is not an `int`),
+and other parameter types (widgets, enums, structs) cannot be passed. The return value comes
+back as JSON; if it cannot be expressed in JSON you get its `repr`, marked as inexact. It is in
+the `input` group and on by default.
+
+`qt_eval(code, ref=None)` runs Python inside the app on its GUI thread, with `widget` (the
+object `ref` names), `app`, `Qt`, `QtCore`, `QtGui` and `QtWidgets` in scope. An expression
+returns its value; statements return the variable `result`; `print()` output and tracebacks
+come back too. **This is equivalent to arbitrary code execution as the app's user**: read
+files, start processes, open sockets. Prefer a dedicated tool when one fits. It is off unless
+**both** switches are set:
+
+1. the server exposes the `eval` group: `--capabilities +eval` (or `QTPY_MCP_CAPABILITIES=+eval`), and
+2. the application itself is started with `QTPY_MCP_ALLOW_EVAL=1`.
+
+The second one lives in the app's own environment, so changing the MCP server configuration
+alone cannot turn evaluation on. Limits: `timeout_ms` (default 10 s, at most 120 s; the code
+is interrupted at the next Python bytecode, so a long blocking call into C or Qt code is only
+stopped once it returns, and the GUI is frozen meanwhile) and `max_output_chars` (default
+20,000, at most 200,000) for printed output, the value and the traceback. Not supported yet:
+QML refs (`item` / `engine`, and routing slot calls to `qt_qml_property(call)`) arrive with the
+QML branches.
+
 ## Configuration
 
 | Variable | Meaning |
 |---|---|
 | `QTPY_MCP_PROBE=1` | auto-install the probe when a `QApplication` is created |
+| `QTPY_MCP_ALLOW_EVAL=1` | app side: allow `qt_eval` (also needs `--capabilities +eval` on the server) |
 | `QTPY_MCP_CAPABILITIES` / `QTPY_MCP_READ_ONLY` | server side: capability groups and read-only mode (see above) |
 | `QTPY_MCP_NAME` | label for this instance (default: application name) |
 | `QTPY_MCP_PORT` | fixed probe port (default: ephemeral); on the server side, connect to this one port and skip the registry |

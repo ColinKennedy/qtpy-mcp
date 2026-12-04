@@ -154,9 +154,17 @@ class AsyncQtClient:
             "set_property", ref=ref, property_name=property_name, value=value
         )
 
-    async def invoke_slot(self, ref: str, method_name: str) -> dict[str, Any]:
-        """Invoke a slot/method on a QObject by ref; returns ``{"ok": bool}``."""
-        return await self._call_dict("invoke_slot", ref=ref, method_name=method_name)
+    async def invoke_slot(
+        self, ref: str, method_name: str, args: list[Any] | None = None
+    ) -> dict[str, Any]:
+        """Call a slot/method on a QObject by ref with JSON ``args``.
+
+        Returns ``{"ok", "result", "result_type", "lossy"}``.
+        """
+        params: dict[str, Any] = {"ref": ref, "method_name": method_name}
+        if args:
+            params["args"] = args
+        return await self._call_dict("invoke_slot", **params)
 
     async def trigger_action(
         self, ref: str, action_text: str | None = None, action_index: int | None = None

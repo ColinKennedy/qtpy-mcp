@@ -5,11 +5,13 @@ from __future__ import annotations
 import time
 from typing import Any, cast
 
-from qtpy_mcp.probe._qt import Q_ARG, QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._json import JsonValue
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.slots import InvokeResult
+from qtpy_mcp.probe.slots import invoke as invoke_method
 
 QEvent = scoped(QtCore.QEvent)
-QMetaObject = QtCore.QMetaObject
 QObject = QtCore.QObject
 QPointF = QtCore.QPointF
 Qt = scoped(QtCore.Qt)
@@ -242,36 +244,17 @@ class Interactor:
         return {"ok": ok, "old_value": repr(old_value)}
 
     def invoke_slot(
-        self, ref: str, method_name: str, args: list[Any] | None = None
-    ) -> dict[str, Any]:
-        """Invoke a slot/method on a QObject using QMetaObject.invokeMethod."""
+        self, ref: str, method_name: str, args: list[JsonValue] | None = None
+    ) -> InvokeResult:
+        """Call a slot, signal or ``Q_INVOKABLE`` with JSON ``args`` converted to its types."""
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
         if not isinstance(obj, QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
-
-        if args and Q_ARG is None:
-            # PySide2 has no Q_ARG: call the Python-visible method directly instead.
-            method = getattr(obj, method_name, None)
-            if not callable(method):
-                raise ValueError(f"{type(obj).__name__} has no callable {method_name!r}")
-            method(*args)
-            QApplication.processEvents()
-            return {"ok": True}
-
-        qt_args = [Q_ARG(type(value), value) for value in (args or [])]
-        # The explicit connection type is required by PyQt (PySide accepts it too).
-        direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
-        # PySide returns a success bool; PyQt returns the slot's own return value (None for
-        # void slots) and raises when the method cannot be found.
-        # The stubs only declare fixed-arity overloads; Q_ARG pairs are forwarded variadically.
-        result = QMetaObject.invokeMethod(  # type: ignore[call-overload]
-            obj, method_name, direct, *qt_args
-        )
-        ok = result is not False
+        result = invoke_method(obj, method_name, args)
         QApplication.processEvents()
-        return {"ok": ok}
+        return result
 
     def wait_for(
         self,

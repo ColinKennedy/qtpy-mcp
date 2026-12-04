@@ -40,7 +40,7 @@ def test_every_group_is_known_and_every_tool_is_tagged() -> None:
     registered = set(capabilities.specs())
     assert registered, "no tools registered"
     assert {spec.group for spec in capabilities.specs().values()} <= set(capabilities.GROUPS)
-    assert registered == names()  # default exposes everything (no eval tools yet)
+    assert registered - tools_in("eval") == names()  # default exposes everything but eval
 
 
 def test_default_is_all_but_eval() -> None:
@@ -78,7 +78,7 @@ def test_disabled_group_absent_from_tool_list() -> None:
     assert not listed & tools_in("app", "vtk")
     assert "qt_settings" not in listed
     assert "qt_click" in listed
-    assert listed == set(capabilities.specs()) - tools_in("app", "vtk")
+    assert listed == set(capabilities.specs()) - tools_in("app", "vtk", "eval")
 
 
 def test_disabled_tool_is_rejected_when_called() -> None:
@@ -124,7 +124,7 @@ def test_regrouping_adds_tools_back() -> None:
     )
     assert names() == tools_in("core")
     capabilities.apply(capabilities.CapabilitiesConfig())
-    assert names() == set(capabilities.specs())
+    assert names() == set(capabilities.specs()) - tools_in("eval")
 
 
 def test_read_only_keeps_only_read_only_tools() -> None:

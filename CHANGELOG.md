@@ -18,9 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `QTPY_MCP_READ_ONLY=1` keep only tools that never change the app. A disabled tool is not
   listed and is rejected if called; `qt_batch` steps obey the same rules.
 - `scripts/measure_tools.py` prints the size of the tool list a client receives.
+- `qt_invoke_slot` takes `args`: JSON values converted to the slot's declared parameter types
+  (integers, `double`, `bool`, `QString`, `QStringList`, `QVariantList`, `QVariantMap`,
+  `QVariant`) and returns the slot's result as JSON. Wrong types are errors. Only methods in
+  the Qt meta-object can be called. The client's `invoke_slot` takes `args` too.
+- `qt_eval` (group `eval`, **off by default**): run Python in the app on the GUI thread with
+  `widget`, `app` and the Qt modules in scope; returns the value, printed output or a
+  traceback, with a timeout and output-size limits. It is equivalent to code execution and
+  needs both `--capabilities +eval` on the server and `QTPY_MCP_ALLOW_EVAL=1` in the app.
 
 ### Changed
 
+- `qt_invoke_slot` on a name that is not a slot, signal or invokable now raises an error
+  instead of returning `failed`.
 - Shorter tool descriptions and no auto-generated `title` keys in tool schemas: the tool
   list went from 71,065 to 58,661 characters (about 17,800 to 14,700 tokens). Tool names
   are unchanged.
