@@ -12,6 +12,10 @@ import pytest
 TEST_TOKEN = "qtpy-mcp-test-token"
 os.environ["QTPY_MCP_TOKEN"] = TEST_TOKEN
 
+# Qt Quick on Qt 5 aborts the process when a QQuickView is shown without OpenGL (CI runners);
+# the software scene-graph backend needs none. Harmless for Qt 6 (it also honours it).
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
 # Force offscreen before any Qt import
 if "-platform" not in sys.argv:
     sys.argv += ["-platform", "offscreen"]
@@ -139,3 +143,16 @@ def timing_probe(registry):
     from qtpy_mcp.probe.timing import TimingProbe
 
     return TimingProbe(registry)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """With QTPY_MCP_REQUIRE_QUICK=1 (CI), a binding without Qt Quick fails the run."""
+    if os.environ.get("QTPY_MCP_REQUIRE_QUICK") != "1":
+        return
+    from qtpy_mcp.probe._qt import QT_BINDING, native
+
+    for name in ("QtQuick", "QtQml", "QtQuickWidgets", "QtTest"):
+        try:
+            native(name)
+        except ImportError as exc:
+            pytest.exit(f"{QT_BINDING}.{name} is required for the QML tests: {exc}", returncode=3)

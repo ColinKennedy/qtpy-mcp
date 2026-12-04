@@ -20,7 +20,7 @@ try:
 except ImportError:  # only when the binding has no QtQuick at all; CI installs it
     pytest.skip("QtQuick is not installed", allow_module_level=True)
 
-from qtpy_mcp.probe._qt import QtCore
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore
 from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.dragdrop import DragDrop
@@ -72,7 +72,7 @@ def _destroy(qapp: Any, *objects: Any) -> None:
         if hasattr(obj, "close"):
             obj.close()
         obj.deleteLater()
-    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete.value)
+    QtCore.QCoreApplication.sendPostedEvents(None, int(QtCore.QEvent.Type.DeferredDelete))
     qapp.processEvents()
 
 
@@ -359,6 +359,10 @@ def test_qquickview_window_ref_and_text_input(view_scene: Any) -> None:
     assert view.rootObject().property("taps") == 1
 
 
+@pytest.mark.skipif(
+    QT_BINDING in ("PySide2", "PyQt5"),
+    reason="TableView.itemAtCell is Qt 6 only: qt_item_view on a TableView needs Qt 6",
+)
 def test_tableview_cells(view_scene: Any) -> None:
     view, reg, mouse = view_scene
     views = ItemViewActions(reg)

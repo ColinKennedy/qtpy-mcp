@@ -28,13 +28,13 @@ REQUIRED = os.environ.get("QTPY_MCP_REQUIRE_QUICK") == "1"
 pytestmark = [
     pytest.mark.qt,
     pytest.mark.skipif(
-        not has_quick() and not REQUIRED, reason="binding has no QtQuick/QtQml/QtQuickControls2"
+        not has_quick() and not REQUIRED, reason="binding has no QtQuick/QtQml/QtQuickWidgets"
     ),
 ]
 
 
 def test_quick_is_installed() -> None:
-    assert has_quick(), "QtQuick, QtQml, QtQuickWidgets and QtQuickControls2 are required"
+    assert has_quick(), "QtQuick, QtQml and QtQuickWidgets are required"
 
 
 @pytest.fixture

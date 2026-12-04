@@ -39,17 +39,9 @@ def _quick_module() -> object | None:
         return None
 
 
-QT5_BINDINGS = ("PySide2", "PyQt5")
-
-pytestmark = [
-    pytest.mark.skipif(_quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"),
-    # CI (PySide2 and PyQt5, offscreen, no OpenGL) aborts the whole process when a QQuickView is
-    # shown. A crash cannot be an xfail, so Qt 5 is skipped until a software backend is verified.
-    pytest.mark.skipif(
-        QT_BINDING in QT5_BINDINGS,
-        reason=f"{QT_BINDING}: showing a QQuickView aborts offscreen in CI (Qt 5, no OpenGL)",
-    ),
-]
+pytestmark = pytest.mark.skipif(
+    _quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"
+)
 
 
 @pytest.fixture

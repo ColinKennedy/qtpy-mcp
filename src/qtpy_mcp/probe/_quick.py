@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -640,6 +641,29 @@ def ref_prefix(obj: object) -> str:
     )
 
 
+def grab_window_image(window: Any, timeout_ms: int = 500) -> Any:
+    """``QQuickWindow.grabWindow()`` with a fallback for Qt 5's software backend.
+
+    Qt 5's software scene-graph backend (what offscreen CI uses) returns a null image from
+    ``grabWindow()`` even for an exposed window. After a short wait for the first frame this
+    falls back to ``QScreen.grabWindow(winId)``, which does return the rendered pixels there.
+    Returns the null image when both fail; callers raise their own error.
+    """
+    app = QtGui.QGuiApplication.instance()
+    deadline = time.monotonic() + timeout_ms / 1000.0
+    image = window.grabWindow()
+    while image.isNull() and time.monotonic() < deadline and app is not None:
+        app.processEvents()
+        QtCore.QThread.msleep(10)
+        image = window.grabWindow()
+    if image.isNull():
+        screen = window.screen()
+        if screen is not None:
+            log.debug("grabWindow() returned a null image; falling back to QScreen.grabWindow")
+            image = screen.grabWindow(window.winId()).toImage()
+    return image
+
+
 def grab_item(target: Any) -> Any:
     """Pixmap of a QML item, Quick window or QQuickWidget (items are cropped from the window)."""
     window = owning_window(target)
@@ -649,8 +673,7 @@ def grab_item(target: Any) -> Any:
     if hosting is not None:
         pixmap = hosting.grab()
     else:
-        image = window.grabWindow()
-        pixmap = QtGui.QPixmap.fromImage(image)
+        pixmap = QtGui.QPixmap.fromImage(grab_window_image(window))
     if pixmap.isNull():
         raise ValueError("grab returned a null image")
     if not is_item(target):

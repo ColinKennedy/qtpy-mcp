@@ -51,8 +51,8 @@ def default_quick_window() -> Any | None:
 
 def _window_pixmap(window: Any) -> Any:
     if _quick.is_quick_window(window):
-        image = window.grabWindow()  # renders the scene graph; works offscreen
-        return QtGui.QPixmap.fromImage(image)
+        # renders the scene graph; works offscreen
+        return QtGui.QPixmap.fromImage(_quick.grab_window_image(window))
     screen = window.screen()
     if screen is None:
         raise ValueError("The window is not on a screen, so it cannot be grabbed.")

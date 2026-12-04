@@ -12,7 +12,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
 
 def has_quick() -> bool:
-    for name in ("QtQuick", "QtQml", "QtQuickWidgets", "QtQuickControls2"):
+    for name in ("QtQuick", "QtQml", "QtQuickWidgets"):
         try:
             importlib.import_module(f"{QT_BINDING}.{name}")
         except ImportError:
