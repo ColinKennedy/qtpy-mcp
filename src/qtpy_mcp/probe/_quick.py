@@ -138,7 +138,7 @@ def owning_window(obj: Any) -> Any | None:
             return None
     if isinstance(obj, QtWidgets.QWidget):
         if is_quick_widget(obj):
-            return obj.quickWindow()
+            return obj.quickWindow()  # type: ignore[attr-defined]
         return obj.window().windowHandle()
     return None
 
@@ -154,8 +154,6 @@ def quick_widget_for(obj: Any) -> Any | None:
     if window is None:
         return None
     app = QtWidgets.QApplication.instance()
-    if app is None:
-        return None
     for widget in app.allWidgets():
         if isinstance(widget, qw.QQuickWidget) and widget.quickWindow() is window:
             return widget
@@ -472,7 +470,9 @@ def quick_windows() -> list[Any]:
     if quick is None or app is None:
         return []
     backing = {
-        id(w.quickWindow()) for w in QtWidgets.QApplication.allWidgets() if is_quick_widget(w)
+        id(w.quickWindow())  # type: ignore[attr-defined]
+        for w in QtWidgets.QApplication.allWidgets()
+        if is_quick_widget(w)
     }
     return [
         w for w in app.allWindows() if isinstance(w, quick.QQuickWindow) and id(w) not in backing

@@ -583,9 +583,9 @@ class Introspector:
         if result["popup"] is None and popups:
             result["popup"] = popups[0]
         if result["modal"] is None:
-            modal = [p for p in popups if p["modal"]]
-            if modal:
-                result["modal"] = modal[0]
+            modal_popups = [p for p in popups if p["modal"]]
+            if modal_popups:
+                result["modal"] = modal_popups[0]
         return result
 
     def menu_items(self, ref: str) -> dict[str, Any]:

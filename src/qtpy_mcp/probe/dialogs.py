@@ -88,9 +88,8 @@ class DialogActions:
         if ref is not None:
             return _quick_widgets.is_popup(self._registry.resolve(ref))
         app = QApplication.instance()
-        widget_dialog = app is not None and (
-            isinstance(app.activeModalWidget(), QDialog)
-            or any(isinstance(w, QDialog) and w.isVisible() for w in app.topLevelWidgets())
+        widget_dialog = isinstance(app.activeModalWidget(), QDialog) or any(
+            isinstance(w, QDialog) and w.isVisible() for w in app.topLevelWidgets()
         )
         return not widget_dialog and _quick_widgets.has_open_popup()
 

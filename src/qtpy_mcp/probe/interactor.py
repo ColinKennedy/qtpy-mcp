@@ -5,9 +5,9 @@ from __future__ import annotations
 import time
 from typing import Any, cast
 
-from qtpy_mcp.probe._json import JsonValue
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._qt import Q_ARG, QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._json import JsonValue
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import InvokeResult

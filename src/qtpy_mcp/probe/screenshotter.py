@@ -42,7 +42,7 @@ class Screenshotter:
         quality: int = DEFAULT_JPEG_QUALITY,
     ) -> dict[str, Any]:
         """Grab a widget (or full window) as a base64 image."""
-        widget: QtWidgets.QWidget
+        widget: Any
         if ref:
             obj = self._registry.resolve_or_raise(ref)
             if not supported_target(obj):

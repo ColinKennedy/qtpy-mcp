@@ -574,7 +574,7 @@ class SpatialInspector:
         if window_title:
             needle = window_title.casefold()
             for w in windows:
-                title = w.window().title() if _quick.is_item(w) else w.windowTitle()
+                title = w.window().title() if _quick.is_item(w) else w.windowTitle()  # type: ignore[attr-defined]
                 if needle in title.casefold():
                     return w
             raise ValueError(f"No visible window with title containing {window_title!r}")

@@ -240,5 +240,5 @@ class GraphicsQmlActions:
         ret = q_return("QVariant") if q_return is not None else None
         call_args = [Q_ARG("QVariant", a) for a in args]
         if ret is not None:
-            return meta_object.invokeMethod(obj, name, direct, ret, *call_args)
-        return meta_object.invokeMethod(obj, name, direct, *call_args)
+            return meta_object.invokeMethod(obj, name, direct, ret, *call_args)  # type: ignore[call-overload]
+        return meta_object.invokeMethod(obj, name, direct, *call_args)  # type: ignore[call-overload]
