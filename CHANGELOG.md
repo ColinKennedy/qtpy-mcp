@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   light/dark palette, right-to-left, locale; DPI is best-effort via a font scale).
   `qt_layout_check` also reports `text_overflow` and `text_elided`.
 
+## [0.2.0] - 2026-12-03
+
+### Changed
+
+- Every merge to `main` now requires a version bump and changelog entry, then automatically
+  builds, publishes to PyPI, tags, and creates a GitHub release.
+
+### Added
+
+- Spatial understanding: `window_rect`/`screen_rect` on widgets; `qt_find_widget(relation=, to=)`; `qt_neighbors` (pixel gaps); `qt_describe_layout` (rows, columns, tab order, label buddies); `qt_screenshot(annotate=true)` numbered boxes; `qt_check_visible` (occlusion, clipping, z-order).
+- Input tools: `qt_mouse` (double/triple click, press/release, move, hover, context menu), `qt_scroll`, `qt_drag` (drag and drop with real MIME events, list/tab/dock reordering, rubber band, splitter handles), `qt_keys` (chords, sequences, key down/up, Unicode text, paste, IME commit) and `qt_focus` (get/set/Tab walk). `input_mode="os"` sends real OS input (Windows SendInput, X11 XTest, macOS CGEvent); the default stays Qt-synthesized.
+
 ## [0.1.0] - 2026-10-22
 
 First release of `qtpy-mcp`, a fork of [0xCarbon/qt-mcp](https://github.com/0xCarbon/qt-mcp)

@@ -23,6 +23,7 @@ from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.finder import SemanticFinder
+from qtpy_mcp.probe.inputs import InputController
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
@@ -31,6 +32,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
 from qtpy_mcp.probe.scene_inspector import SceneInspector
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.probe.spatial import SpatialInspector
 from qtpy_mcp.probe.thread_inspector import ThreadInspector
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
 from qtpy_mcp.probe.window_control import WindowControl
@@ -78,6 +80,8 @@ class Probe(QObject):
         self._api_inspector = ApiInspector(self._registry)
         self._finder = SemanticFinder(self._registry)
         self._recorder = RecordingManager(self._registry)
+        self._spatial = SpatialInspector(self._registry, self._finder)
+        self._input = InputController(self._registry)
         self._windows = WindowControl(self._registry, self._layout_inspector, self._screenshotter)
         self._environment = EnvironmentSimulator()
 
@@ -242,6 +246,18 @@ class Probe(QObject):
             return self._environment.state()
         if method == "batch":
             return self._batch(**params)
+        if method == "find_relative":
+            return self._spatial.find_relative(**params)
+        if method == "neighbors":
+            return self._spatial.neighbors(**params)
+        if method == "describe_layout":
+            return self._spatial.describe_layout(**params)
+        if method == "occlusion":
+            return self._spatial.occlusion(**params)
+        if method == "screenshot_annotated":
+            return self._spatial.screenshot_annotated(**params)
+        if method in self._input.methods:
+            return self._input.methods[method](**params)
         raise ValueError(f"Unknown method: {method}")
 
     def _batch(self, steps: list[Any]) -> dict[str, Any]:

@@ -94,9 +94,11 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 |---|---|
 | Instances | `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
 | Finding | `qt_find_widget` (semantic: `describe`, `window_title`, `class_name`, `object_name`, `search_fields`, `min_score`), `qt_snapshot`, `qt_object_tree`, `qt_list_windows` |
+| Spatial | `qt_find_widget(relation=above\|below\|left_of\|right_of\|inside\|contains\|overlaps\|nearest, to=...)`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_screenshot(annotate=true)` |
 | Pictures | `qt_screenshot` (by ref or by description), `qt_record_gif`, `qt_record_start`, `qt_record_stop`, `qt_vtk_screenshot` |
 | Driving | `qt_click`, `qt_type`, `qt_key_press`, `qt_trigger_action`, `qt_set_property`, `qt_invoke_slot`, `qt_wait_for`, `qt_batch` |
 | Windows | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment` (DPI is best-effort: scales the application font, because Qt reads `QT_SCALE_FACTOR` only at startup) |
+| Input | `qt_mouse` (click, double/triple click, press/release, move, hover, context menu with `choose="File > Export"`), `qt_scroll` (wheel, to an end, into view), `qt_drag` (drag and drop with real QDrag/MIME, reorder, rubber band, splitter and dock handles), `qt_keys` (chords, sequences, key down/up, Unicode text, paste), `qt_focus` (get, set, Tab walk). All take `input_mode="os"` for real cursor and key events (best effort; needs a real desktop) |
 | Inspecting | `qt_widget_details`, `qt_get_text`, `qt_menu_items`, `qt_active_popup`, `qt_signals`, `qt_layout_check`, `qt_thread_check`, `qt_messages`, `qt_scene_snapshot`, `qt_vtk_scene_info` |
 
 ## Configuration
@@ -122,7 +124,8 @@ file readable only by your user. See [SECURITY.md](SECURITY.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Quality gates in CI: `ruff`, `mypy --strict`, tests on
 PySide6 / PyQt6 / PyQt5 (Linux, Windows, macOS), a Blender smoke test, build checks and
-`pip-audit`. Pushing a `vX.Y.Z` tag publishes to PyPI.
+`pip-audit`. Every merge to `main` creates a GitHub release and publishes the version
+declared in that merge to PyPI.
 
 ## License
 

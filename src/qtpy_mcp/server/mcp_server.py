@@ -102,7 +102,21 @@ def _format_widgets(result: dict[str, Any], *, header: str = "") -> str:
         why = ""
         if w.get("matched_field"):
             why = f" (score {w.get('score')}, {w['matched_field']}: {w.get('matched_value', '')!r})"
-        lines.append(f"  - {w['class']}{name} [ref={w['ref']}] {size}{text_val}{flag_str}{why}")
+        near = ""
+        if "gap" in w:
+            near = f" gap={w['gap']}px" + ("" if w.get("aligned", True) else " (offset)")
+        lines.append(
+            f"  - {w['class']}{name} [ref={w['ref']}] {size}{text_val}{flag_str}{why}{near}"
+        )
+    return "\n".join(lines)
+
+
+def _format_legend(legend: list[dict[str, Any]]) -> str:
+    lines = ["Numbered boxes:"]
+    for e in legend:
+        name = f' "{e["objectName"]}"' if e.get("objectName") else ""
+        text = f" text={e['text']!r}" if e.get("text") else ""
+        lines.append(f"  {e['n']}: {e['class']}{name}{text} [ref={e['ref']}]")
     return "\n".join(lines)
 
 
@@ -195,6 +209,8 @@ async def qt_find_widget(
     search_fields: list[str] | None = None,
     min_score: float = 0.5,
     instance: str | int | None = None,
+    relation: str = "",
+    to: str = "",
 ) -> str:
     """Search the widget tree for widgets matching criteria. Prefer over qt_snapshot.
 
@@ -224,11 +240,29 @@ async def qt_find_widget(
             whats_this, status_tip, accessible_name, accessible_description, object_name,
             window_title, tab_text, properties, class_name, style_sheet.
         min_score: Minimum semantic match score 0-1 (default 0.5).
+        relation: Spatial search instead: above, below, left_of, right_of, inside,
+            contains, overlaps or nearest. Needs `to`. Results are nearest first, with the
+            pixel `gap`. `describe`/`class_name`/`object_name` then only FILTER the
+            candidates (e.g. relation='below', to='Name:', class_name='QLineEdit').
+        to: The reference for `relation`: a ref (w12) or a description of the widget.
 
     At least one of pattern, class_name, object_name, text, describe or window_title
     must be provided.
     """
     client = await _ensure_connected(instance)
+    if relation:
+        spatial = _selector_params(
+            describe, window_title, class_name, object_name, search_fields, min_score, visible_only
+        )
+        spatial.update(relation=relation, to=to, max_results=max_results)
+        if root_ref:
+            spatial["root_ref"] = root_ref
+        found = await client.call("find_relative", spatial)
+        ref_w = found["reference"]
+        return _format_widgets(
+            found,
+            header=f"{found['count']} widget(s) {relation} {ref_w['class']} [ref={ref_w['ref']}]:",
+        )
     if describe or window_title or search_fields:
         sem = _selector_params(
             describe, window_title, class_name, object_name, search_fields, min_score, visible_only
@@ -267,6 +301,7 @@ async def qt_screenshot(
     index: int = 0,
     min_score: float = 0.5,
     instance: str | int | None = None,
+    annotate: bool = False,
 ) -> list[Any]:
     """Take a screenshot of a window or any widget, identified by ref OR by description.
 
@@ -295,6 +330,8 @@ async def qt_screenshot(
             (the label's field) or 'window'.
         index: Which ranked match to use (0 = best).
         min_score: Minimum semantic match score 0-1.
+        annotate: Draw a numbered box on every widget; the note lists number -> ref so the
+            picture and the widget tree line up.
 
     Returns an image plus a note saying what was captured.
     """
@@ -327,7 +364,11 @@ async def qt_screenshot(
         params["ref"] = ref
     if full_window:
         params["full_window"] = full_window
-    result = await client.call("screenshot", params)
+    if annotate:
+        result = await client.call("screenshot_annotated", params)
+        notes.append(_format_legend(result.get("legend", [])))
+    else:
+        result = await client.call("screenshot", params)
     fmt = result.get("format", "png")
     mime = "image/jpeg" if fmt == "jpeg" else "image/png"
     notes.insert(0, f"Size: {result['width']}x{result['height']}")
@@ -1136,6 +1177,321 @@ async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> list
     ]
 
 
+# --- Spatial understanding ---
+
+
+@mcp.tool()
+async def qt_neighbors(
+    ref: str, include_containers: bool = False, instance: str | int | None = None
+) -> str:
+    """Closest widget above, below, left and right of `ref`, with the gap in pixels.
+
+    Prefers widgets that line up with `ref` (marked "(offset)" when they do not). Panels and
+    other plain containers are skipped unless include_containers=True.
+    """
+    client = await _ensure_connected(instance)
+    result = await client.call("neighbors", {"ref": ref, "include_containers": include_containers})
+    ref_w = result["reference"]
+    lines = [f"Neighbors of {ref_w['class']} [ref={ref_w['ref']}]:"]
+    for direction in ("above", "below", "left_of", "right_of"):
+        w = result.get(direction)
+        if w is None:
+            lines.append(f"  {direction}: none")
+            continue
+        name = f' "{w["objectName"]}"' if w.get("objectName") else ""
+        text = f' text="{w["text"]}"' if w.get("text") else ""
+        offset = "" if w.get("aligned", True) else " (offset)"
+        lines.append(
+            f"  {direction}: {w['class']}{name}{text} [ref={w['ref']}] gap={w['gap']}px{offset}"
+        )
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def qt_describe_layout(
+    ref: str | None = None, window_title: str = "", instance: str | int | None = None
+) -> str:
+    """Text map of a window: widgets by row (top to bottom), columns, tab order, label buddies.
+
+    Read the UI structure without a screenshot. Coordinates are relative to the window.
+    `ref` is any widget in the window; otherwise `window_title` (substring) or the active
+    window is used.
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"window_title": window_title}
+    if ref:
+        params["ref"] = ref
+    result = await client.call("describe_layout", params)
+    return str(result["text"])
+
+
+@mcp.tool()
+async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
+    """Is the widget really visible: not hidden, not clipped by a parent, not covered?
+
+    Samples a grid of points and reports the visible, covered and clipped fractions plus
+    the widgets on top of it (z_index is the sibling stacking position; higher is on top).
+    """
+    client = await _ensure_connected(instance)
+    r = await client.call("occlusion", {"ref": ref})
+    if not r.get("visible"):
+        why = r.get("reason", "fully covered or clipped")
+        return f"{r['class']} [ref={ref}] is NOT visible: {why}."
+    state = "fully visible" if r.get("fully_visible") else "partly visible"
+    lines = [
+        f"{r['class']} [ref={ref}] is {state}: {r['visible_fraction']:.0%} visible, "
+        f"{r['covered_fraction']:.0%} covered, {r['clipped_fraction']:.0%} clipped "
+        f"(z_index {r['z_index']})."
+    ]
+    for o in r.get("occluders", []):
+        lines.append(f"  covered by {o['class']} [ref={o['ref']}]")
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ input (mouse, drag, keys)
+def _input_summary(label: str, result: dict[str, Any]) -> str:
+    """One readable line for an input tool result (details the agent may need, no noise)."""
+    parts = [label]
+    target = result.get("target")
+    if isinstance(target, dict):
+        name = target.get("object_name") or target.get("class", "?")
+        parts.append(f"on {name} ({target.get('ref', '?')}) at {target.get('point')}")
+    for key in ("method", "chose", "sizes", "keys", "typed", "scrolled", "accepted"):
+        if key in result:
+            parts.append(f"{key}={result[key]}")
+    if result.get("after") is not None:
+        parts.append(f"scroll={result['after']}")
+    if result.get("items"):
+        parts.append(f"items={result['items']}")
+    if result.get("pending"):
+        parts.append(str(result.get("note", "pending")))
+    if result.get("input_mode") == "os":
+        parts.append("(real OS input)")
+    return " ".join(parts)
+
+
+def _optional(params: dict[str, Any], **values: Any) -> dict[str, Any]:
+    """Add the given values to ``params`` unless they are None."""
+    params.update({k: v for k, v in values.items() if v is not None})
+    return params
+
+
+@mcp.tool()
+async def qt_mouse(
+    ref: str,
+    action: str = "click",
+    button: str = "left",
+    modifiers: list[str] | None = None,
+    position: list[int] | None = None,
+    row: int | None = None,
+    text: str | None = None,
+    tab: int | str | None = None,
+    choose: str | None = None,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Mouse action on a widget, item-view row, tab or point.
+
+    Args:
+        ref: Widget ref from qt_snapshot.
+        action: click, double_click, triple_click, press, release, move, hover, or
+            context_menu. press/release can be split across calls (hold, then release).
+        button: left, right or middle.
+        modifiers: shift, ctrl, alt, meta held during the action.
+        position: [x, y] inside the widget. Default: center.
+        row / text: target an item-view row (top level) or the first item containing text,
+            scrolled into view first. tab: tab index or title (QTabBar / QTabWidget).
+        choose: with action=context_menu, pick an entry by path, e.g. "Export > PNG".
+            Without it the menu is left open (see qt_active_popup).
+        input_mode: "qt" (default) sends synthesized Qt events; "os" moves the real cursor
+            and clicks with real OS input (needs a real desktop, not offscreen).
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {"ref": ref, "action": action, "button": button},
+        modifiers=modifiers,
+        position=position,
+        row=row,
+        text=text,
+        tab=tab,
+        choose=choose,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    return _input_summary(action, await client.call("mouse", params))
+
+
+@mcp.tool()
+async def qt_scroll(
+    ref: str,
+    dy: int = 0,
+    dx: int = 0,
+    to: str | None = None,
+    into_view: bool = False,
+    row: int | None = None,
+    text: str | None = None,
+    position: list[int] | None = None,
+    modifiers: list[str] | None = None,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Scroll with the mouse wheel, jump to an end, or scroll something into view.
+
+    Args:
+        ref: A scrollable widget (list, tree, text, scroll area) or a widget inside one.
+        dy: Wheel notches vertically; positive scrolls down, negative up.
+        dx: Wheel notches horizontally; positive scrolls right.
+        to: Jump to "top", "bottom", "left" or "right" (no wheel events).
+        into_view: Scroll the ref widget (inside a QScrollArea), or the row/text item of an
+            item view, into the visible area.
+        row / text: Item-view row or text to scroll to or wheel over.
+        input_mode: "qt" (default) or "os" (real wheel events).
+    Returns the scroll position before and after, so you can tell whether it moved.
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {"ref": ref, "dx": dx, "dy": dy, "into_view": into_view},
+        to=to,
+        row=row,
+        text=text,
+        position=position,
+        modifiers=modifiers,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    return _input_summary("scrolled", await client.call("scroll", params))
+
+
+@mcp.tool()
+async def qt_drag(
+    source: str | dict[str, Any],
+    target: str | dict[str, Any] | None = None,
+    delta: list[int] | None = None,
+    kind: str = "drag",
+    handle: int | None = None,
+    steps: int = 10,
+    mode: str = "auto",
+    mime: dict[str, str] | None = None,
+    drop_position: str = "on",
+    button: str = "left",
+    modifiers: list[str] | None = None,
+    hold_ms: int = 0,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Drag from one place to another: drag and drop, reorder, rubber band, splitter, dock.
+
+    Args:
+        source: Widget ref, or {"ref", plus one of "position":[x,y] | "row":n | "text":"..." |
+            "tab":n_or_title}. Use the item-view or tab form to grab one item.
+        target: Same form as source (where to release). Or give delta instead.
+        delta: [dx, dy] pixels from the source point (drag a handle or dock separator: use a
+            source point on the separator and a delta).
+        kind: "drag" (default; drop, reorder lists/trees/tabs), "rubber_band" (select by
+            dragging a box on a view), or "splitter" (source = the QSplitter, handle = which
+            handle, 1 = between the first two panes, delta = how far to pull it).
+        steps: Intermediate mouse moves, so drop targets highlight on the way.
+        mode: "auto" sends real mouse events and, where the platform cannot run a QDrag from
+            synthesized events (offscreen, Windows), delivers the drop as real
+            QDragEnter/Move/Drop events carrying the source's MIME data. "mouse" never does
+            that; "mime" skips the mouse and only delivers the drop (use `mime`
+            {"text/plain": "..."} to set the payload).
+        drop_position: For row targets: "before" or "after" the row inserts between rows;
+            "on" drops onto it.
+        hold_ms: Pause before releasing (to look at hover feedback).
+        input_mode: "qt" (default) or "os": the real cursor performs the drag, so native
+            QDrag works.
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {
+            "source": source,
+            "kind": kind,
+            "steps": steps,
+            "mode": mode,
+            "drop_position": drop_position,
+            "button": button,
+            "hold_ms": hold_ms,
+        },
+        target=target,
+        delta=delta,
+        handle=handle,
+        mime=mime,
+        modifiers=modifiers,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    return _input_summary(f"dragged ({kind})", await client.call("drag", params))
+
+
+@mcp.tool()
+async def qt_keys(
+    keys: str | list[str] | None = None,
+    ref: str | None = None,
+    action: str = "press",
+    text: str | None = None,
+    method: str = "keys",
+    clear_first: bool = False,
+    delay_ms: int = 0,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Keyboard input: chords, sequences, key down/up, Unicode text, clipboard paste.
+
+    Args:
+        keys: One chord ("Ctrl+Shift+P", "Alt+F", "Return", "a") or a list sent in order
+            (a key sequence: ["Ctrl+K", "Ctrl+C"]). Shortcuts and mnemonics fire.
+        ref: Widget to focus and send to. Default: the focused widget.
+        action: "press" (down then up), "down" (hold; modifiers stay held) or "up" (release).
+        text: Text to enter; any Unicode ("héllo 日本語"). Combine with clear_first.
+        method: How text is entered: "keys" (one key event per character), "paste" (via the
+            clipboard, restored afterwards; best for multi-line text) or "ime" (committed
+            like an input method).
+        clear_first: Select all and delete before typing.
+        delay_ms: Pause between chords of a sequence.
+        input_mode: "qt" (default) or "os" (real OS key events to the focused window).
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {"action": action, "method": method, "clear_first": clear_first, "delay_ms": delay_ms},
+        keys=keys,
+        ref=ref,
+        text=text,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    result = await client.call("keys", params)
+    focus = result.get("focus")
+    suffix = f" focus={focus.get('class')}:{focus.get('object_name')}" if focus else ""
+    return _input_summary("keys", result) + suffix
+
+
+@mcp.tool()
+async def qt_focus(
+    action: str = "get",
+    ref: str | None = None,
+    steps: int = 1,
+    instance: str | int | None = None,
+) -> str:
+    """Read or move keyboard focus.
+
+    Args:
+        action: "get" (which widget has focus), "set" (focus `ref`), "next" (Tab) or
+            "prev" (Shift+Tab); next/prev walk `steps` widgets and list each one.
+        ref: Widget for action=set (or the start for next/prev when nothing is focused).
+        steps: How many Tab presses for next/prev.
+    """
+    client = await _ensure_connected(instance)
+    result = await client.call("focus", _optional({"action": action, "steps": steps}, ref=ref))
+    focus = result.get("focus")
+    lines = [
+        f"Focus: {focus['class']} name={focus['object_name']!r} ref={focus['ref']}"
+        if focus
+        else "Focus: none"
+    ]
+    for hop in result.get("path", []):
+        lines.append(f"  -> {hop['class']} name={hop['object_name']!r} ref={hop['ref']}")
+    if result.get("active_window"):
+        lines.append(f"Active window: {result['active_window']}")
+    return "\n".join(lines)
+
+
 # --- Windows and responsive layout ---
 
 
@@ -1156,16 +1512,7 @@ async def qt_window(
     y: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Control a top-level window.
-
-    Args:
-        action: One of get, resize, move, maximize, minimize, restore, fullscreen, close.
-        ref: Any widget in the window (default: the active window).
-        width: New width for resize.
-        height: New height for resize.
-        x: New x position for move.
-        y: New y position for move.
-    """
+    """Control a top-level window."""
     client = await _ensure_connected(instance)
     given = {"width": width, "height": height, "x": x, "y": y}
     params: dict[str, Any] = {"action": action, "ref": ref}
@@ -1184,15 +1531,7 @@ async def qt_resize_sweep(
     screenshots: bool = True,
     instance: str | int | None = None,
 ) -> list[Any]:
-    """Resize a window through a list of sizes; report layout issues (and a screenshot) at each.
-
-    The window is restored to its original size afterwards.
-
-    Args:
-        sizes: List of [width, height] pairs, e.g. [[1280, 800], [800, 600], [400, 700]].
-        ref: Any widget in the window (default: the active window).
-        screenshots: Include a screenshot at each size.
-    """
+    """Resize a window through sizes and report layout issues at each size."""
     client = await _ensure_connected(instance)
     result = await client.call(
         "resize_sweep", {"sizes": sizes, "ref": ref, "screenshot": screenshots}
@@ -1225,28 +1564,21 @@ async def qt_find_min_size(
     start_height: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Find the smallest window size at which no new clipping appears.
-
-    Shrinks the window (binary search) and re-runs the layout check. Issues already present
-    at the start size are ignored. The window is restored afterwards.
-
-    Args:
-        ref: Any widget in the window (default: the active window).
-        start_width: Known-good width to start from (default: max(current, 800)).
-        start_height: Known-good height to start from (default: max(current, 600)).
-    """
+    """Find the smallest window size at which no new clipping appears."""
     client = await _ensure_connected(instance)
     params: dict[str, Any] = {"ref": ref}
     if start_width is not None:
         params["start_width"] = start_width
     if start_height is not None:
         params["start_height"] = start_height
-    r = await client.call("find_min_size", params)
-    note = "" if r["verified"] else " (could not be verified; the window may enforce a minimum)"
+    result = await client.call("find_min_size", params)
+    note = (
+        "" if result["verified"] else " (could not be verified; the window may enforce a minimum)"
+    )
     return (
-        f"Smallest clean size: {r['min_width']}x{r['min_height']}{note}. "
-        f"Started from {r['start'][0]}x{r['start'][1]}, "
-        f"ignored {r['preexisting_issues']} pre-existing issue(s)."
+        f"Smallest clean size: {result['min_width']}x{result['min_height']}{note}. "
+        f"Started from {result['start'][0]}x{result['start'][1]}, "
+        f"ignored {result['preexisting_issues']} pre-existing issue(s)."
     )
 
 
@@ -1264,20 +1596,7 @@ async def qt_dock(
     state: str | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Control dock widgets and toolbars of a QMainWindow.
-
-    Args:
-        action: list, float, dock, tab, move, resize, save_state, restore_state.
-        ref: A QDockWidget, QToolBar or the QMainWindow (for list/save_state/restore_state).
-        area: left, right, top or bottom (for dock, and for moving a toolbar).
-        other_ref: Dock to tab with (action tab).
-        x: x for moving a floating dock.
-        y: y for moving a floating dock.
-        width: Width for resize.
-        height: Height for resize.
-        name: Name to save or restore a layout under (default "default").
-        state: Base64 layout from an earlier save_state (restore_state).
-    """
+    """Control dock widgets and toolbars of a QMainWindow."""
     client = await _ensure_connected(instance)
     given = {
         "area": area,
@@ -1290,16 +1609,17 @@ async def qt_dock(
     }
     params: dict[str, Any] = {"action": action, "ref": ref, "name": name}
     params.update({k: v for k, v in given.items() if v is not None})
-    r = await client.call("dock_control", params)
-    if "state" in r:
-        return f'Saved layout "{r["name"]}" ({r["bytes"]} bytes). state={r["state"]}'
-    items = r.get("items", [r])
+    result = await client.call("dock_control", params)
+    if "state" in result:
+        return f'Saved layout "{result["name"]}" ({result["bytes"]} bytes). state={result["state"]}'
+    items = result.get("items", [result])
     lines = []
-    for it in items:
-        flags = "floating" if it["floating"] else it["area"]
-        tabs = f", tabbed with {it['tabbed_with']}" if it.get("tabbed_with") else ""
+    for item in items:
+        flags = "floating" if item["floating"] else item["area"]
+        tabs = f", tabbed with {item['tabbed_with']}" if item.get("tabbed_with") else ""
         lines.append(
-            f'{it["kind"]} "{it["title"] or it["object_name"]}" [ref={it["ref"]}]: {flags}{tabs}'
+            f'{item["kind"]} "{item["title"] or item["object_name"]}" '
+            f'[ref={item["ref"]}]: {flags}{tabs}'
         )
     return "\n".join(lines) or "No docks or toolbars."
 
@@ -1315,21 +1635,7 @@ async def qt_environment(
     reset: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Simulate a different user environment for the whole application.
-
-    Call with no arguments to read the current state; reset=True restores the original.
-    DPI is best-effort: Qt reads QT_SCALE_FACTOR only at startup, so `scale` multiplies the
-    application font size instead. Fixed pixel sizes do not scale.
-
-    Args:
-        font_family: Application font family.
-        font_size: Application font size in points.
-        palette: "light" or "dark".
-        direction: "ltr" or "rtl" (right-to-left layouts).
-        locale: Locale name such as de_DE, ar_SA, ja_JP.
-        scale: Font scale factor (0.25 to 8) as a stand-in for DPI scaling.
-        reset: Restore the original font, palette, direction and locale.
-    """
+    """Simulate a different user environment for the whole application."""
     client = await _ensure_connected(instance)
     given = {
         "font_family": font_family,
@@ -1339,17 +1645,17 @@ async def qt_environment(
         "locale": locale,
         "scale": scale,
     }
-    params: dict[str, Any] = {k: v for k, v in given.items() if v is not None}
+    params: dict[str, Any] = {key: value for key, value in given.items() if value is not None}
     method = "environment"
     if not params and not reset:
         method = "environment_state"
     else:
         params["reset"] = reset
-    r = await client.call(method, params)
-    modified = " (modified)" if r["modified"] else ""
+    result = await client.call(method, params)
+    modified = " (modified)" if result["modified"] else ""
     return (
-        f"Environment: font {r['font_family']} {r['font_point_size']}pt, "
-        f"direction {r['direction']}, locale {r['locale']}, "
-        f"window lightness {r['window_lightness']}, "
-        f"device pixel ratio {r['device_pixel_ratio']}{modified}"
+        f"Environment: font {result['font_family']} {result['font_point_size']}pt, "
+        f"direction {result['direction']}, locale {result['locale']}, "
+        f"window lightness {result['window_lightness']}, "
+        f"device pixel ratio {result['device_pixel_ratio']}{modified}"
     )
