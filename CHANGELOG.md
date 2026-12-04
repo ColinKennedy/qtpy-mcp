@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Releases are now tag-driven. Merging to `main` no longer publishes; pushing a `vX.Y.Z` tag
+  that matches `__version__` (on a commit on `main`) does. The PR check that demanded a version
+  bump is replaced by a check that `CHANGELOG.md` changed (label `skip-changelog` opts out).
+- CI reports coverage and fails the Linux/PySide6/3.12 job below 60% (currently about 73%).
+- README: relative links are now absolute so they work on PyPI, and `pyproject.toml` gains
+  `[project.urls]`.
+
+### Added
+
+- README stability table (stable, beta, experimental per tool group), release checklist,
+  deprecation policy and written 1.0 criteria in `CONTRIBUTING.md`.
+
 ## [0.14.0] - 2026-12-04
 
 ### Added
@@ -121,6 +135,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and close it again (graceful quit, `force=True` terminates). Launched apps are stopped
   when the server exits. A crashed or never-registering app returns an error with its
   captured output. Supersedes PR #12. The `qml=` option followed in 0.10.1.
+
 
 ## [0.9.0] - 2026-12-03
 
