@@ -163,6 +163,14 @@ class InstanceManager:
                 raise InstanceError(f"Could not reach {info.id}: {exc}") from exc
         return client
 
+    async def drop(self, instance_id: str) -> None:
+        """Close and forget the cached connection to one instance (it exited)."""
+        client = self._clients.pop(instance_id, None)
+        if client is not None:
+            await client.close()
+        if self._selected == instance_id:
+            self._selected = None
+
     async def aclose(self) -> None:
         """Close every cached probe connection."""
         clients, self._clients = list(self._clients.values()), {}

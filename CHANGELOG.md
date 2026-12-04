@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `qt_launch` and `qt_close`: start a Qt app with the probe enabled (waits until it registers,
+  options `args`, `cwd`, `env`, `startup_timeout`, `binding`, `offscreen`, `keep_alive`),
+  and close it again (graceful quit, `force=True` terminates). Launched apps are stopped
+  when the server exits. A crashed or never-registering app returns an error with its
+  captured output. Supersedes PR #12. The `qml=` option is not included yet.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

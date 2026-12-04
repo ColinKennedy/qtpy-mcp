@@ -12,8 +12,10 @@ mirroring ``tests/test_multiprocess.py``'s ``_wait_registered``.
 
 from __future__ import annotations
 
+import collections
 import os
 import subprocess
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -21,10 +23,40 @@ from dataclasses import dataclass
 from qtpy_mcp import registry
 from qtpy_mcp.client.errors import QtClientError
 
-__all__ = ["LaunchResult", "launch_and_wait", "terminate"]
+__all__ = ["CapturedOutput", "LaunchResult", "launch_and_wait", "terminate"]
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 POLL_INTERVAL_SECONDS = 0.2
+
+
+OUTPUT_MAX_LINES = 500
+OUTPUT_TAIL_LINES = 40
+
+
+class CapturedOutput:
+    """The last ``OUTPUT_MAX_LINES`` lines a child wrote to stdout and stderr (merged).
+
+    A background thread drains the pipe, so a chatty app can never block on a full pipe.
+    """
+
+    def __init__(self, process: subprocess.Popen[bytes]) -> None:
+        self._lines: collections.deque[str] = collections.deque(maxlen=OUTPUT_MAX_LINES)
+        self._thread = threading.Thread(
+            target=self._drain, args=(process,), name="qtpy-mcp-output", daemon=True
+        )
+        self._thread.start()
+
+    def _drain(self, process: subprocess.Popen[bytes]) -> None:
+        stream = process.stdout
+        if stream is None:
+            return
+        for raw in stream:
+            self._lines.append(raw.decode(errors="replace").rstrip("\r\n"))
+
+    def tail(self, lines: int = OUTPUT_TAIL_LINES, settle: float = 1.0) -> str:
+        """The last ``lines`` lines; waits up to ``settle`` s for a finished child's pipe."""
+        self._thread.join(timeout=settle)
+        return "\n".join(list(self._lines)[-lines:])
 
 
 @dataclass
@@ -35,6 +67,8 @@ class LaunchResult:
     process: subprocess.Popen[bytes]
     """The process this call started (its pid may differ from ``instance.pid`` if the
     command is a shim, e.g. a Windows venv launcher around the real interpreter)."""
+    output: CapturedOutput
+    """Captured stdout and stderr of the process."""
 
 
 def launch_and_wait(
@@ -73,29 +107,32 @@ def launch_and_wait(
             cwd=cwd,
             env=full_env,
             shell=shell,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
         )
     except OSError as exc:
         raise QtClientError(f"Could not start {args!r}: {exc}") from exc
+    output = CapturedOutput(proc)
 
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:
-            stderr = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
             raise QtClientError(
-                f"{args!r} exited (code {proc.returncode}) before a probe registered.\n{stderr}"
+                f"{args!r} exited (code {proc.returncode}) before a probe registered.\n"
+                f"Output:\n{output.tail()}"
             )
         for info in registry.list_instances():
             if info.id not in before and info.name == watch_name and registry.pid_alive(info.pid):
-                return LaunchResult(instance=info, process=proc)
+                return LaunchResult(instance=info, process=proc, output=output)
         time.sleep(POLL_INTERVAL_SECONDS)
 
     terminate(proc)
     raise QtClientError(
         f"{args!r} started (pid {proc.pid}) but no probe named {watch_name!r} registered "
         f"within {timeout}s. It may not create a QApplication, may need QT_PREFERRED_BINDING "
-        f"set, or qtpy-mcp's .pth hook is not installed in its Python environment."
+        f"set, or qtpy-mcp's .pth hook is not installed in its Python environment.\n"
+        f"Output:\n{output.tail()}"
     )
 
 

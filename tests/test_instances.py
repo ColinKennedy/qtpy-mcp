@@ -203,6 +203,7 @@ def test_every_tool_accepts_an_instance_argument() -> None:
                 if t.name
                 not in (
                     "qt_attach",
+                    "qt_launch",
                     "qt_list_instances",
                     "qt_find_anywhere",
                     "qt_record_stop",

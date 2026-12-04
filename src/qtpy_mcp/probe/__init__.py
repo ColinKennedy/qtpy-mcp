@@ -73,6 +73,7 @@ _LEVEL_SEVERITY = {"debug": 0, "info": 1, "warning": 2, "critical": 3}
 
 _APP_CONTROL_METHODS = frozenset(
     {
+        "app_quit",
         "emit_signal",
         "spy_start",
         "spy_read",
