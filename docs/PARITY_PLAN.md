@@ -216,7 +216,7 @@ redaction, and HTTP transport.
 
 **Do**
 - Config file (`qtpy-mcp.toml`, path via `--config`): capabilities, instance defaults, timeouts
-  (action, wait, screenshot), output directory, screenshot size caps, redaction rules.
+  (action, wait, screenshot), output directory, screenshot size limits, redaction rules.
   Precedence: CLI flag > env var > config file > default. One schema, documented in the README.
 - `--output-dir`: where screenshots, GIFs, traces and visual diffs are written; tools return
   paths relative to it (`--file-paths relative|absolute`).
