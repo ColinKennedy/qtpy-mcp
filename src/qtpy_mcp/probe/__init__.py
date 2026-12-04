@@ -21,12 +21,11 @@ from typing import Any
 from qtpy_mcp import registry
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
+from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.finder import SemanticFinder
-from qtpy_mcp.probe.inputs import InputController
-from qtpy_mcp.probe.dialogs import DialogActions
-from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
+from qtpy_mcp.probe.inputs import InputController
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.itemviews import ItemViewActions
@@ -39,8 +38,8 @@ from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.spatial import SpatialInspector
 from qtpy_mcp.probe.thread_inspector import ThreadInspector
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
-from qtpy_mcp.probe.window_control import WindowControl
 from qtpy_mcp.probe.widget_actions import WidgetActions
+from qtpy_mcp.probe.window_control import WindowControl
 
 QObject = QtCore.QObject
 QThread = QtCore.QThread
