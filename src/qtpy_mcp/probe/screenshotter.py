@@ -6,7 +6,7 @@ import base64
 import os
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QBuffer = QtCore.QBuffer
@@ -41,13 +41,14 @@ class Screenshotter:
         quality: int = DEFAULT_JPEG_QUALITY,
     ) -> dict[str, Any]:
         """Grab a widget (or full window) as a base64 image."""
+        widget: QtWidgets.QWidget
         if ref:
             obj = self._registry.resolve_or_raise(ref)
             if not isinstance(obj, QWidget):
                 raise ValueError(f"Ref {ref} is not a QWidget")
             widget = obj
         elif full_window:
-            app = QApplication.instance()
+            app = running_app()
             if app is None:
                 raise ValueError("No QApplication running")
             windows = [w for w in app.topLevelWidgets() if w.isVisible()]
@@ -55,11 +56,13 @@ class Screenshotter:
                 raise ValueError("No visible top-level window")
             widget = windows[0]
         else:
-            app = QApplication.instance()
+            app = running_app()
             if app is None:
                 raise ValueError("No QApplication running")
-            widget = app.activeWindow()
-            if widget is None:
+            active = app.activeWindow()
+            if active is not None:
+                widget = active
+            else:
                 windows = [w for w in app.topLevelWidgets() if w.isVisible()]
                 if not windows:
                     raise ValueError("No visible window")

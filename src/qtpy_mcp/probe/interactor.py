@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, cast
 
-from qtpy_mcp.probe._qt import Q_ARG, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import Q_ARG, QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QEvent = scoped(QtCore.QEvent)
@@ -101,15 +101,16 @@ def _parse_key(key_str: str) -> tuple[int, Any, str]:
 
 def _find_widget_by_name(name: str) -> QWidget | None:
     """Find a visible widget by objectName across all top-level widgets."""
-    app = QApplication.instance()
+    app = running_app()
     if app is None:
         return None
     for tlw in app.topLevelWidgets():
         if tlw.objectName() == name and tlw.isVisible():
-            return cast("QWidget", tlw)
-        found = tlw.findChild(QWidget, name)
-        if found and found.isVisible():
-            return cast("QWidget", found)
+            return tlw
+        # The stubs say findChild() never returns None; it does when nothing matches.
+        found = cast("QWidget | None", tlw.findChild(QWidget, name))
+        if found is not None and found.isVisible():
+            return found
     return None
 
 
@@ -213,9 +214,10 @@ class Interactor:
         if ref:
             widget = self._resolve_widget(ref)
         else:
-            widget = QApplication.focusWidget()
-            if widget is None:
+            focused = QApplication.focusWidget()
+            if focused is None:
                 raise ValueError("No focused widget and no ref provided")
+            widget = focused
 
         qt_key, qt_mods, text = _parse_key(key)
         press = QKeyEvent(QEvent.Type.KeyPress, qt_key, qt_mods, text)
@@ -263,7 +265,11 @@ class Interactor:
         direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
         # PySide returns a success bool; PyQt returns the slot's own return value (None for
         # void slots) and raises when the method cannot be found.
-        ok = QMetaObject.invokeMethod(obj, method_name, direct, *qt_args) is not False
+        # The stubs only declare fixed-arity overloads; Q_ARG pairs are forwarded variadically.
+        result = QMetaObject.invokeMethod(  # type: ignore[call-overload]
+            obj, method_name, direct, *qt_args
+        )
+        ok = result is not False
         QApplication.processEvents()
         return {"ok": ok}
 
@@ -277,7 +283,7 @@ class Interactor:
         value: Any = None,
     ) -> dict[str, Any]:
         """Poll for a UI condition within the Qt event loop."""
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             raise ValueError("No QApplication running")
 

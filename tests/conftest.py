@@ -43,12 +43,11 @@ def _skip_requires_socket(request):
 def qapp():
     """Session-scoped QApplication (one per test run)."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
+    from qtpy_mcp.probe._qt import running_app
 
-    QApplication = _QtWidgets.QApplication
-
-    app = QApplication.instance()
+    app = running_app()
     if app is None:
-        app = QApplication(sys.argv)
+        app = _QtWidgets.QApplication(sys.argv)
     return app
 
 

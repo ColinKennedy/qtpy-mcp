@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import rect_fields, window_rect
 
@@ -137,7 +137,7 @@ class Introspector:
         skip_hidden: bool = False,
     ) -> dict[str, Any]:
         """Build widget tree snapshot from all top-level windows."""
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {"tree": "(no QApplication)", "widget_count": 0, "generation": 0}
 
@@ -275,7 +275,7 @@ class Introspector:
         if not (pattern or class_name or object_name or text):
             raise ValueError("At least one of pattern, class_name, object_name, or text required")
 
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {"widgets": [], "count": 0}
 
@@ -359,7 +359,7 @@ class Introspector:
 
     def list_windows(self, skip_hidden: bool = True) -> dict[str, Any]:
         """List all top-level windows."""
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {"windows": []}
 
@@ -392,7 +392,7 @@ class Introspector:
             return {"tree": "\n".join(lines), "count": count}
 
         # From QApplication: walk top-level widgets (they aren't QApplication children)
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {"tree": "(no QApplication)", "count": 0}
 
@@ -412,7 +412,7 @@ class Introspector:
 
     def active_popup(self) -> dict[str, Any]:
         """Check for active popup/modal widgets."""
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {"popup": None, "modal": None}
 

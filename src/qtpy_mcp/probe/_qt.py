@@ -17,7 +17,7 @@ Usage::
 from __future__ import annotations
 
 import importlib
-from typing import Any
+from typing import Any, cast
 
 import Qt
 from Qt import QtCore, QtGui, QtNetwork, QtWidgets
@@ -30,6 +30,7 @@ __all__ = [
     "QtNetwork",
     "QtWidgets",
     "native",
+    "running_app",
     "scoped",
 ]
 
@@ -42,6 +43,15 @@ def native(module: str) -> Any:
     Qt.py does not re-export everything (``Q_ARG`` is one example); this reaches past it.
     """
     return importlib.import_module(f"{QT_BINDING}.{module}")
+
+
+def running_app() -> QtWidgets.QApplication | None:
+    """The live ``QApplication``, or ``None`` when no application exists yet.
+
+    The PySide6 stubs declare ``QApplication.instance()`` as never ``None``, but at runtime
+    it returns ``None`` before the application is created (and after it is destroyed).
+    """
+    return cast("QtWidgets.QApplication | None", QtWidgets.QApplication.instance())
 
 
 # PySide2 does not provide Q_ARG; callers fall back to calling the method directly.

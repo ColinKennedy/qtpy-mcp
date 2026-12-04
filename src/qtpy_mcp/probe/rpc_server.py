@@ -5,7 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, scoped
 
@@ -53,7 +53,8 @@ class JsonRpcServer(QObject):
 
     @Slot()
     def _on_connection(self) -> None:
-        sock = self._server.nextPendingConnection()
+        # The stubs declare a non-optional socket, but Qt returns None when none is pending.
+        sock = cast("QtNetwork.QTcpSocket | None", self._server.nextPendingConnection())
         if sock is None:
             return
         self._buffers[sock] = b""

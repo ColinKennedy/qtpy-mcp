@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from qtpy_mcp.probe._qt import QtGui, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -159,9 +159,12 @@ class DialogActions:
             dialog.selectFile(paths[0])
             # selectFile ignores files the (asynchronous) model has not listed yet, so
             # type the name too, which is what accept() reads.
-            edit = dialog.findChild(QtWidgets.QLineEdit, "fileNameEdit") or dialog.findChild(
-                QtWidgets.QLineEdit
+            # The stubs say findChild() never returns None; it does when nothing matches.
+            edit = cast(
+                "QtWidgets.QLineEdit | None", dialog.findChild(QtWidgets.QLineEdit, "fileNameEdit")
             )
+            if edit is None:
+                edit = cast("QtWidgets.QLineEdit | None", dialog.findChild(QtWidgets.QLineEdit))
             if edit is not None:
                 edit.setText(paths[0] if len(paths) == 1 else " ".join(f'"{p}"' for p in paths))
         if color is not None:

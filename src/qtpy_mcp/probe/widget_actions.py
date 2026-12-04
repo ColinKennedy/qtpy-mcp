@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
 QComboBox = QtWidgets.QComboBox
-QAbstractSpinBox = QtWidgets.QAbstractSpinBox
+QSpinBox = QtWidgets.QSpinBox
+QDoubleSpinBox = QtWidgets.QDoubleSpinBox
 QAbstractSlider = QtWidgets.QAbstractSlider
 QDateTimeEdit = QtWidgets.QDateTimeEdit
 QCheckBox = QtWidgets.QCheckBox
@@ -43,6 +44,12 @@ def _norm(text: str) -> str:
     return _clean(text).casefold()
 
 
+def _page_names(stack: QtWidgets.QStackedWidget) -> list[str]:
+    """``objectName`` of every page of a stacked widget (empty string for a missing page)."""
+    pages = (stack.widget(i) for i in range(stack.count()))
+    return [page.objectName() if page is not None else "" for page in pages]
+
+
 class WidgetActions:
     """Higher-level actions that know about specific Qt widget classes."""
 
@@ -71,6 +78,8 @@ class WidgetActions:
             raise ValueError("Provide value or step")
         widget = self._widget(ref)
         cls = type(widget).__name__
+        old: Any
+        extra: dict[str, Any]
 
         if isinstance(widget, QComboBox):
             old = widget.currentText()
@@ -91,7 +100,7 @@ class WidgetActions:
                 widget.stepBy(int(step or 0))
             new = widget.dateTime().toString(Qt.DateFormat.ISODate)
             extra = {}
-        elif isinstance(widget, QAbstractSpinBox):
+        elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
             old = widget.value()
             if value is not None:
                 widget.setValue(value)
@@ -203,7 +212,7 @@ class WidgetActions:
             pages = [widget.itemText(i) for i in range(widget.count())]
             return {"class": cls, "pages": pages, "current": widget.currentIndex()}
         if isinstance(widget, QStackedWidget):
-            pages = [widget.widget(i).objectName() for i in range(widget.count())]
+            pages = _page_names(widget)
             return {"class": cls, "pages": pages, "current": widget.currentIndex()}
         if isinstance(widget, QGroupBox):
             return {
@@ -229,7 +238,7 @@ class WidgetActions:
         elif isinstance(widget, QToolBox):
             labels = [widget.itemText(i) for i in range(widget.count())]
         elif isinstance(widget, QStackedWidget):
-            labels = [widget.widget(i).objectName() for i in range(widget.count())]
+            labels = _page_names(widget)
         else:
             raise ValueError(f"select not supported on {type(widget).__name__}")
         if isinstance(target, int) and not isinstance(target, bool):
@@ -320,7 +329,7 @@ class WidgetActions:
             if isinstance(obj, (QMenu, QMenuBar)):
                 return obj
             raise ValueError(f"{type(obj).__name__} is not a window, menu bar, menu or tool button")
-        app = QApplication.instance()
+        app = running_app()
         active = app.activeWindow() if app is not None else None
         windows = [active] if isinstance(active, QMainWindow) else []
         if app is not None:
@@ -393,7 +402,7 @@ class WidgetActions:
         return {"text": bar.currentMessage(), "widgets": labels, "visible": bar.isVisible()}
 
     def _menu_window(self) -> Any:
-        app = QApplication.instance()
+        app = running_app()
         active = app.activeWindow() if app is not None else None
         if isinstance(active, QMainWindow):
             return active

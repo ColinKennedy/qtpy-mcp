@@ -27,7 +27,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "Qt.py>=2.0",
+    "Qt.py>=2.0.3",
     "mcp>=2.0",
     "pillow>=10.0",
 ]
@@ -73,7 +73,6 @@ packages = ["src/qtpy_mcp"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
-extend-exclude = ["stubs"]
 line-length = 100
 target-version = "py310"
 src = ["src", "tests"]
@@ -106,13 +105,13 @@ known-first-party = ["qtpy_mcp"]
 python_version = "3.10"
 strict = true
 files = ["src", "tests"]
-mypy_path = "stubs"
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
 [[tool.mypy.overrides]]
 # VTK/PyVista ship no type information: everything from them is Any.
-# Qt.py has none either, so permissive local stubs live in ./stubs/Qt.
+# Qt.py does not need an entry here: since 2.0.3 it ships PEP 561 `Qt-stubs` and depends on
+# types-PySide6, so mypy sees the real Qt types without any extra install.
 module = ["vtk", "vtk.*", "vtkmodules", "vtkmodules.*", "pyvista", "pyvista.*", "pyvistaqt", "pyvistaqt.*"]
 ignore_missing_imports = true
 
@@ -136,7 +135,6 @@ disallow_untyped_calls = false
 disallow_untyped_decorators = false
 disallow_any_generics = false
 warn_return_any = false
-disable_error_code = ["attr-defined", "valid-type", "union-attr", "var-annotated", "no-any-return", "unused-ignore"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]

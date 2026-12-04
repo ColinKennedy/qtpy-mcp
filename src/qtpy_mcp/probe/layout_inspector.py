@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
@@ -46,7 +46,7 @@ class LayoutInspector:
         self._registry = registry
 
     def layout_check(self) -> dict[str, Any]:
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {"issues": [], "scanned": 0}
 

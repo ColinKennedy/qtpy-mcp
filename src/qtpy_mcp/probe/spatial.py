@@ -15,7 +15,7 @@ import math
 import re
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QWidget = QtWidgets.QWidget
@@ -445,7 +445,7 @@ class SpatialInspector:
     def _pick_window(self, ref: str | None, window_title: str) -> Any:
         if ref:
             return self._widget(ref).window()
-        app = QtWidgets.QApplication.instance()
+        app = running_app()
         windows = [w for w in (app.topLevelWidgets() if app else []) if w.isVisible()]
         if window_title:
             needle = window_title.casefold()
@@ -570,7 +570,7 @@ class SpatialInspector:
         if ref:
             root = self._widget(ref)
         else:
-            app = QtWidgets.QApplication.instance()
+            app = running_app()
             if app is None:
                 raise ValueError("No QApplication running")
             root = app.activeWindow() if not full_window else None

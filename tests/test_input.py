@@ -529,7 +529,10 @@ def test_chord_triggers_window_shortcut(qapp: Any, registry: Any, inputs: InputC
     win = QWidget()
     edit = QLineEdit(win)
     fired: list[int] = []
-    action = QtGui.QAction("go", win) if hasattr(QtGui, "QAction") else QtWidgets.QAction("go", win)
+    # Qt5 bindings keep QAction in QtWidgets (the stubs only know the Qt6 location).
+    action = (
+        QtGui.QAction("go", win) if hasattr(QtGui, "QAction") else QtWidgets.QAction("go", win)  # type: ignore[attr-defined]
+    )
     action.setShortcut(QtGui.QKeySequence("Ctrl+Shift+P"))
     action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
     action.triggered.connect(lambda: fired.append(1))
@@ -548,7 +551,7 @@ def test_key_down_up_and_modifier_state(qapp: Any, registry: Any, inputs: InputC
     def _shift(e: Any) -> bool:
         return bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
 
-    class Keys(QLineEdit):  # type: ignore[misc,valid-type]
+    class Keys(QLineEdit):
         def keyPressEvent(self, e: Any) -> None:
             seen.append(("down", int(e.key()), _shift(e)))
 
