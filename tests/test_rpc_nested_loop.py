@@ -1,0 +1,68 @@
+"""Regression: a handler that runs a nested event loop must not stall the connection.
+
+A click that opens a modal dialog does exactly that. Qt does not emit ``readyRead`` again
+while a slot for it is running, so when the server ran handlers inside that slot, a second
+request on the same connection went unanswered until the dialog closed.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+import time
+from typing import Any
+
+import pytest
+
+from qtpy_mcp.probe._qt import QtCore
+from qtpy_mcp.probe.rpc_server import JsonRpcServer
+
+pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
+
+
+def test_second_request_is_answered_while_the_first_runs_a_nested_loop(qapp: Any) -> None:
+    release = {"flag": False}
+
+    def handler(method: str, params: dict[str, Any]) -> str:
+        if method == "block":  # like QMessageBox.exec(): returns only when told to
+            loop = QtCore.QEventLoop()
+            ticker = QtCore.QTimer()
+            ticker.timeout.connect(lambda: loop.quit() if release["flag"] else None)
+            ticker.start(10)
+            loop.exec() if hasattr(loop, "exec") else loop.exec_()
+            ticker.stop()
+            return "unblocked"
+        if method == "release":
+            release["flag"] = True
+        return method
+
+    server = JsonRpcServer(handler)
+    assert server.start(0)
+    port = server.port()
+    replies: list[dict[str, Any]] = []
+    errors: list[BaseException] = []
+
+    def client() -> None:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+                reader = conn.makefile("rb")
+                for request_id, method in ((1, "block"), (2, "ping"), (3, "release")):
+                    payload = {"jsonrpc": "2.0", "method": method, "id": request_id}
+                    conn.sendall(json.dumps(payload).encode() + b"\n")
+                    time.sleep(0.2)
+                for _ in range(3):
+                    replies.append(json.loads(reader.readline()))
+        except OSError as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=client, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while thread.is_alive() and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.005)
+    assert not errors, errors
+    by_id = {r["id"]: r["result"] for r in replies}
+    assert by_id == {1: "unblocked", 2: "ping", 3: "release"}
+    assert [r["id"] for r in replies][0] == 2, "ping should be answered before the dialog closes"

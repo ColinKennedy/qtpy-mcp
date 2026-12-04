@@ -10,6 +10,7 @@ from typing import Any, cast
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, scoped
 
 QObject = QtCore.QObject
+QTimer = QtCore.QTimer
 Slot = QtCore.Slot
 QHostAddress = QtNetwork.QHostAddress
 QTcpServer = QtNetwork.QTcpServer
@@ -75,6 +76,14 @@ class JsonRpcServer(QObject):
                 req = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            # Run the handler from the event loop, not from inside readyRead: Qt does not emit
+            # readyRead again while a slot for it is running, so a handler that spins a nested
+            # event loop (a modal dialog opened by a click) would otherwise leave every other
+            # request on this connection unanswered until the dialog closed.
+            QTimer.singleShot(0, lambda s=sock, r=req: self._dispatch_later(s, r))
+
+    def _dispatch_later(self, sock: Any, req: Any) -> None:
+        if sock in self._buffers:  # not disconnected in the meantime
             self._dispatch(sock, req)
 
     def _write_response(self, sock: Any, resp: dict[str, Any]) -> None:
