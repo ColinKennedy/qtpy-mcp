@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-04
+
+### Added
+
+- QML / Qt Quick implementation and coverage suites built on one shared resolver
+  (`probe/_quick.py`). The verified scenarios are listed in `docs/QML_STATUS.md`; unsupported
+  or unverified integrations remain explicitly listed there rather than implied to work.
+
+### Fixed
+
+- `qt_widget_details` (and every property read) on a Quick item no longer corrupts the heap on
+  PyQt6: `QQmlListProperty` properties are summarised through the QML engine instead of being
+  read with `QObject.property()`.
+
 ## [0.11.0] - 2026-12-04
 
 ### Added

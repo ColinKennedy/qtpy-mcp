@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from qtpy_mcp.probe import os_input
+from qtpy_mcp.probe import _quick, os_input
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import check_mode, describe, pump, resolve_widget
 from qtpy_mcp.probe.interactor import _KEY_MAP, _MODIFIER_MAP
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -100,6 +101,16 @@ class KeyboardInput:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        self._quick = QuickInput(registry)
+
+    def _is_quick_focus(self, ref: str | None) -> bool:
+        """Keys go to Qt Quick: the ref is a QQuickItem/QQuickWindow, or (no ref) the focus
+        window is a Qt Quick window and no widget has focus."""
+        if ref:
+            return self._quick.wants(ref)
+        return QApplication.focusWidget() is None and _quick.is_quick_window(
+            QtGui.QGuiApplication.focusWindow()
+        )
 
     # ------------------------------------------------------------------ keys
     def keys(
@@ -128,12 +139,19 @@ class KeyboardInput:
         if keys is None and text is None and not clear_first:
             raise ValueError("Give keys= and/or text=")
 
-        widget = self._target(ref)
-        if widget is None:
-            raise ValueError("No focused widget and no ref provided")
-        if ref:
-            widget.setFocus()
-            pump(0)
+        widget: Any = None
+        if self._is_quick_focus(ref):
+            if input_mode == "qt":
+                return self._quick.keys(ref, keys, action, text, method, clear_first, delay_ms)
+            if ref:  # real keys still need the item focused first
+                self._quick.focus_item(self._quick.resolve(ref))
+        else:
+            widget = self._target(ref)
+            if widget is None:
+                raise ValueError("No focused widget and no ref provided")
+            if ref:
+                widget.setFocus()
+                pump(0)
         result: dict[str, Any] = {"ok": True, "input_mode": input_mode}
         sent: list[str] = []
 
@@ -248,6 +266,8 @@ class KeyboardInput:
         if action not in FOCUS_ACTIONS:
             raise ValueError(f"action must be one of {FOCUS_ACTIONS}, got {action!r}")
         path: list[dict[str, Any]] = []
+        if self._is_quick_focus(ref) and input_mode == "qt":
+            return self._quick.focus(action, ref, steps)
         if action == "set":
             if not ref:
                 raise ValueError("action='set' needs ref")

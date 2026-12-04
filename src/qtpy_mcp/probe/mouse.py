@@ -12,6 +12,7 @@ from typing import Any
 
 from qtpy_mcp.probe import os_input
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import (
     Target,
     check_mode,
@@ -186,6 +187,7 @@ class MouseInput:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        self._quick = QuickInput(registry)
         self._pointer: Any = None  # held-button state for press/release across calls
         self._hovered: Any = None
 
@@ -203,13 +205,25 @@ class MouseInput:
         input_mode: str = "qt",
         choose: str | None = None,
         timeout_ms: int = 3000,
+        force: bool = False,
     ) -> dict[str, Any]:
-        """One mouse action on a widget, row, tab or point (see MOUSE_ACTIONS)."""
+        """One mouse action on a widget, QQuickItem, row/delegate, tab or point.
+
+        For Qt Quick targets the event goes to the owning QQuickWindow at the item's scene
+        position after an actionability check (visible, enabled, opaque, on-screen, not covered
+        by another item); ``force=True`` skips the check. ``position`` is item-local.
+        """
         if action not in MOUSE_ACTIONS:
             raise ValueError(f"action must be one of {MOUSE_ACTIONS}, got {action!r}")
         if button not in _BUTTON_MAP:
             raise ValueError(f"button must be one of {sorted(_BUTTON_MAP)}, got {button!r}")
         mods = modifier_names(modifiers)
+        if self._quick.wants(ref):
+            check_mode(input_mode)
+            return self._quick.mouse(
+                ref, action, button, modifiers, position, row, text, tab, force, choose,
+                timeout_ms, input_mode,
+            )  # fmt: skip
         widget = resolve_widget(self._registry, ref)
         target = resolve_target(widget, position=position, row=row, text=text, tab=tab)
         gpt = target.global_point
@@ -415,6 +429,10 @@ class MouseInput:
     ) -> dict[str, Any]:
         """Wheel scroll by notches (dy>0 down, dx>0 right), scroll to an end, or into view."""
         check_mode(input_mode)
+        if self._quick.wants(ref):
+            return self._quick.scroll(
+                ref, dx, dy, to, into_view, position, row, text, modifiers, input_mode
+            )
         widget = resolve_widget(self._registry, ref)
         area = scroll_area_of(widget)
         before = self._scroll_values(area)

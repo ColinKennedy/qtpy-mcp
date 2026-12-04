@@ -124,6 +124,8 @@ jobs:
           # test module is skipped here; every other test runs.
           - { os: ubuntu-latest, python-version: "3.10", binding: pyside2, extra: pyside2, pytest_args: "--ignore=tests/test_multiprocess.py" }
     env:
+      # A missing QtQuick must fail the QML tests, not skip them.
+      QTPY_MCP_REQUIRE_QUICK: "1"
       QT_PREFERRED_BINDING: ${{ matrix.binding == 'pyside6' && 'PySide6' || matrix.binding == 'pyqt6' && 'PyQt6' || matrix.binding == 'pyqt5' && 'PyQt5' || 'PySide2' }}
     steps:
       - uses: actions/checkout@v7

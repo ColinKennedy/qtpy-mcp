@@ -329,6 +329,8 @@ class Probe(QObject):
             return self._graphics_qml.graphics(**params)
         if method == "qml_items":
             return self._graphics_qml.qml_items(**params)
+        if method == "qml_property":
+            return self._graphics_qml.qml_property(**params)
         if method == "expect":
             return self._expectations.expect(**params)
         if method == "wait_until":

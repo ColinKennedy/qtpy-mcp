@@ -20,6 +20,7 @@ from typing import Any
 
 from qtpy_mcp.probe import os_input
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import (
     Target,
     as_spec,
@@ -149,6 +150,7 @@ class DragDrop:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        self._quick = QuickInput(registry)
 
     def drag(
         self,
@@ -166,8 +168,15 @@ class DragDrop:
         input_mode: str = "qt",
         step_delay_ms: float | None = None,
         hold_ms: int = 0,
+        force: bool = False,
     ) -> dict[str, Any]:
-        """Press at ``source``, move in ``steps`` and release at ``target`` (or ``delta``)."""
+        """Press at ``source``, move in ``steps`` and release at ``target`` (or ``delta``).
+
+        A ``source`` that is a QQuickItem is dragged with real pointer events delivered to its
+        QQuickWindow (Flickable flicks, Slider handles, MouseArea/DragHandler drags, ``Drag``
+        attached properties); ``kind``/``mode`` are ignored there and ``force`` skips the
+        actionability check.
+        """
         check_mode(input_mode)
         if kind not in DRAG_KINDS:
             raise ValueError(f"kind must be one of {DRAG_KINDS}, got {kind!r}")
@@ -180,6 +189,13 @@ class DragDrop:
         mods = modifier_names(modifiers)
 
         spec = as_spec(source)
+        if self._quick.wants(str(spec.get("ref"))):
+            if input_mode != "qt":
+                raise ValueError("input_mode='os' drag is not supported for QML targets yet")
+            return self._quick.drag(
+                spec, as_spec(target) if target is not None else None, delta, button,
+                modifiers, steps, hold_ms, force,
+            )  # fmt: skip
         src, splitter = self._source(spec, kind, handle)
         start = src.global_point
         dst = self._destination(target, delta, start, drop_position)

@@ -1,0 +1,215 @@
+"""Screenshots, GIF frames, highlight, visual diff and annotation for QML targets."""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+
+os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, native
+from qtpy_mcp.probe._quick import quick_module
+from qtpy_mcp.probe.evidence import VisualRegression
+from qtpy_mcp.probe.highlight import Highlighter
+from qtpy_mcp.probe.recording import RecordingManager, grab_png
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.probe.spatial import SpatialInspector
+
+FIXTURES = Path(__file__).parent / "fixtures" / "qml"
+
+pytestmark = pytest.mark.skipif(
+    quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"
+)
+
+
+def _pump(qapp: Any, ms: int = 50) -> None:
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(ms, loop.quit)
+    loop.exec() if hasattr(loop, "exec") else loop.exec_()
+    qapp.processEvents()
+
+
+def _decode(shot: dict[str, Any]) -> Image.Image:
+    return Image.open(io.BytesIO(base64.b64decode(shot["image"]))).convert("RGB")
+
+
+def _find(root: Any, name: str) -> Any:
+    found = root.findChild(QtCore.QObject, name)
+    assert found is not None, name
+    return found
+
+
+@pytest.fixture
+def registry() -> RefRegistry:
+    return RefRegistry()
+
+
+@pytest.fixture
+def scene(qapp: Any) -> Any:
+    """The ApplicationWindow fixture, shown (QQuickWindow root)."""
+    qml = native("QtQml")
+    engine = qml.QQmlApplicationEngine()
+    engine.load(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_scene.qml")))
+    _pump(qapp, 150)
+    roots = engine.rootObjects()
+    assert roots, "capture_scene.qml failed to load"
+    window = roots[0]
+    window.show()
+    _pump(qapp, 150)
+    yield window
+    window.close()
+    engine.deleteLater()
+    _pump(qapp)
+
+
+@pytest.fixture
+def quick_widget(qapp: Any) -> Any:
+    qw = native("QtQuickWidgets").QQuickWidget()
+    qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
+    qw.show()
+    _pump(qapp, 150)
+    assert qw.rootObject() is not None, "capture_item_root.qml failed to load"
+    yield qw
+    qw.close()
+    qw.deleteLater()
+
+
+@pytest.fixture
+def quick_view(qapp: Any) -> Any:
+    view = native("QtQuick").QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
+    view.show()
+    _pump(qapp, 150)
+    assert view.rootObject() is not None
+    yield view
+    view.close()
+
+
+def _center(img: Image.Image) -> tuple[int, int, int]:
+    return img.getpixel((img.width // 2, img.height // 2))  # type: ignore[return-value]
+
+
+def test_screenshot_quick_item_is_cropped_and_correct(registry: Any, scene: Any, qapp: Any) -> None:
+    ref = registry.register(_find(scene, "redBox"), "q")
+    shot = Screenshotter(registry).screenshot(ref=ref)
+    assert (shot["width"], shot["height"]) == (100, 80)
+    r, g, b = _center(_decode(shot))
+    assert r > 200 and g < 60 and b < 60
+
+
+def test_screenshot_quick_window_ref(registry: Any, scene: Any) -> None:
+    ref = registry.register(scene)
+    shot = Screenshotter(registry).screenshot(ref=ref)
+    assert (shot["width"], shot["height"]) == (320, 240)
+
+
+def test_screenshot_default_target_is_quick_window(registry: Any, scene: Any) -> None:
+    # No widgets are visible: the default must fall back to the visible Quick window.
+    shot = Screenshotter(registry).screenshot()
+    assert shot["width"] > 0
+    shot = Screenshotter(registry).screenshot(full_window=True, format="jpeg")
+    assert shot["format"] == "jpeg"
+
+
+def test_screenshot_quick_widget_and_view(
+    registry: Any, quick_widget: Any, quick_view: Any
+) -> None:
+    shots = Screenshotter(registry)
+    w = shots.screenshot(ref=registry.register(quick_widget))
+    v = shots.screenshot(ref=registry.register(quick_view))
+    assert (w["width"], w["height"]) == (200, 120)
+    assert (v["width"], v["height"]) == (200, 120)
+    item = shots.screenshot(ref=registry.register(quick_widget.rootObject(), "q"))
+    assert (item["width"], item["height"]) == (200, 120)
+
+
+def test_screenshot_rejects_non_visual_ref(registry: Any, scene: Any) -> None:
+    ref = registry.register(QtCore.QObject())
+    with pytest.raises(ValueError, match="not a widget, QML item or window"):
+        Screenshotter(registry).screenshot(ref=ref)
+
+
+def test_screenshot_hidden_window_errors(registry: Any, scene: Any) -> None:
+    ref = registry.register(_find(scene, "redBox"), "q")
+    scene.hide()
+    with pytest.raises(ValueError, match="not visible"):
+        Screenshotter(registry).screenshot(ref=ref)
+
+
+def test_gif_frames_from_quick_item_show_animation(registry: Any, scene: Any, qapp: Any) -> None:
+    box = _find(scene, "animBox")
+    first, w, h = grab_png(box)
+    assert first[:4] == b"\x89PNG" and (w, h) == (60, 60)
+    mgr = RecordingManager(registry)
+    started = mgr.record_start(ref=registry.register(scene), fps=20, max_seconds=2, max_width=320)
+    _pump(qapp, 400)
+    result = mgr.record_stop(started["recording_id"])
+    assert len(result["frames"]) >= 3
+    assert result["error"] == ""
+    frames = [
+        Image.open(io.BytesIO(base64.b64decode(f["png"]))).convert("RGB") for f in result["frames"]
+    ]
+    assert any(f.tobytes() != frames[0].tobytes() for f in frames[1:]), "animation not captured"
+
+
+def test_record_default_target_uses_quick_window(registry: Any, scene: Any, qapp: Any) -> None:
+    mgr = RecordingManager(registry)
+    started = mgr.record_start(fps=10, max_seconds=1)
+    result = mgr.record_stop(started["recording_id"])
+    assert result["frames"] and result["width"] > 0
+
+
+def test_highlight_quick_item_boxes_the_item(registry: Any, scene: Any, qapp: Any) -> None:
+    hl = Highlighter(registry, Screenshotter(registry))
+    ref = registry.register(_find(scene, "blueBox"), "q")
+    result = hl.highlight(ref, color="#00ff00", line_width=4, duration_ms=0)
+    img = _decode(result)
+    assert (img.width, img.height) == (100, 80)
+    assert img.getpixel((3, 40)) == (0, 255, 0)  # border drawn on the left edge
+    assert hl.highlight_stop(result["highlight_id"]) == {"ok": True}
+
+
+def test_visual_diff_quick_item(
+    registry: Any, scene: Any, qapp: Any, tmp_path: Any, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", str(tmp_path))
+    vr = VisualRegression(registry, Screenshotter(registry))
+    ref = registry.register(_find(scene, "redBox"), "q")
+    assert vr.visual_diff("red", ref=ref)["baseline_created"] is True
+    assert vr.visual_diff("red", ref=ref)["match"] is True
+    _find(scene, "redBox").setProperty("color", "#00ff00")
+    _pump(qapp, 100)
+    again = vr.visual_diff("red", ref=ref)
+    assert again["match"] is False
+    assert again["diff_ratio"] > 0.9
+
+
+def test_annotated_quick_window_lists_items(registry: Any, scene: Any) -> None:
+    spatial = SpatialInspector(registry, finder=None)
+    result = spatial.screenshot_annotated(ref=registry.register(scene))
+    assert result["width"] == 320 and result["height"] == 240
+    classes = {e["objectName"] for e in result["legend"]}
+    assert {"redBox", "okButton", "blueLabel"} <= classes
+    assert all(e["ref"].startswith("q") for e in result["legend"])
+    texts = {e["text"] for e in result["legend"]}
+    assert {"OK", "Blue"} <= texts
+
+
+def test_annotated_quick_widget_skips_hidden(registry: Any, quick_widget: Any) -> None:
+    spatial = SpatialInspector(registry, finder=None)
+    result = spatial.screenshot_annotated(ref=registry.register(quick_widget))
+    names = {e["objectName"] for e in result["legend"]}
+    assert names == {"greenBox", "caption"}
+
+
+def test_annotated_default_falls_back_to_quick_window(registry: Any, quick_view: Any) -> None:
+    spatial = SpatialInspector(registry, finder=None)
+    result = spatial.screenshot_annotated()
+    assert {e["objectName"] for e in result["legend"]} == {"greenBox", "caption"}

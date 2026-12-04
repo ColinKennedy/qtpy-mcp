@@ -9,17 +9,20 @@ from __future__ import annotations
 
 import base64
 import itertools
+import logging
 import time
 from typing import Any
 
+from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
 QBuffer = QtCore.QBuffer
 QIODevice = scoped(QtCore.QIODevice)
 QTimer = QtCore.QTimer
+
+log = logging.getLogger(__name__)
 
 MAX_FPS = 30.0
 MAX_SECONDS = 60.0
@@ -28,11 +31,8 @@ MAX_RECORDINGS = 8
 
 
 def grab_png(widget: Any, max_width: int | None = None) -> tuple[bytes, int, int]:
-    """Render a widget to PNG bytes, downscaled to ``max_width`` if wider."""
-    layout = widget.layout()
-    if layout is not None:
-        layout.activate()
-    pixmap = widget.grab()
+    """Render a widget, QML item or window to PNG bytes, downscaled to ``max_width`` if wider."""
+    pixmap = grab_target(widget)
     if pixmap.isNull() or pixmap.width() == 0 or pixmap.height() == 0:
         raise ValueError("The widget has no size yet (not shown or laid out).")
     if max_width and pixmap.width() > max_width:
@@ -79,7 +79,8 @@ class _Recording:
             return
         try:
             self.capture()
-        except Exception as exc:
+        except (ValueError, RuntimeError) as exc:
+            log.warning("recording %s stopped early: %s", self.ref, exc)
             self.error = f"recording stopped early: {exc}"
             self.halt()
 
@@ -109,7 +110,10 @@ class RecordingManager:
             return active
         windows = [w for w in app.topLevelWidgets() if w.isVisible() and w.isWindow()]
         if not windows:
-            raise ValueError("No visible window to record")
+            quick = default_quick_window()
+            if quick is None:
+                raise ValueError("No visible window to record")
+            return quick
         return max(windows, key=lambda w: int(w.width()) * int(w.height()))
 
     def record_start(
@@ -127,8 +131,10 @@ class RecordingManager:
             raise ValueError("Too many recordings in progress; stop some with qt_record_stop.")
         if ref:
             widget = self._registry.resolve_or_raise(ref)
-            if not isinstance(widget, QWidget):
-                raise ValueError(f"Ref {ref} is not a QWidget")
+            if not supported_target(widget):
+                raise ValueError(
+                    f"Ref {ref} ({type(widget).__name__}) is not a widget, QML item or window"
+                )
         else:
             widget = self._default_window()
             ref = self._registry.register(widget, prefix="w")
@@ -151,7 +157,8 @@ class RecordingManager:
         if was_running:
             try:
                 rec.capture()
-            except Exception as exc:
+            except (ValueError, RuntimeError) as exc:
+                log.warning("recording %s final frame failed: %s", rec.ref, exc)
                 rec.error = rec.error or f"final frame failed: {exc}"
         return {
             "frames": [

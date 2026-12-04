@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from qtpy_mcp.probe import _quick, _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -55,6 +56,7 @@ class WidgetActions:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        self._quick = _quick_input.QuickInput(registry)
 
     # ------------------------------------------------------------------ helpers
 
@@ -76,6 +78,10 @@ class WidgetActions:
         """
         if value is None and step is None:
             raise ValueError("Provide value or step")
+        if self._quick.wants(ref):
+            return _quick_widgets.set_value(
+                self._quick, self._registry, self._quick.resolve(ref), value, step
+            )
         widget = self._widget(ref)
         cls = type(widget).__name__
         old: Any
@@ -183,6 +189,8 @@ class WidgetActions:
         ``toggle`` (group box checked, optional ``checked``), ``scroll`` (to ``x``/``y`` or
         so ``child_ref`` becomes visible).
         """
+        if self._quick.wants(ref):
+            return self._quick_container(ref, action, target, x, y, child_ref)
         widget = self._widget(ref)
         if action == "info":
             return self._container_info(widget)
@@ -199,6 +207,30 @@ class WidgetActions:
         if action == "scroll":
             return self._container_scroll(widget, x, y, child_ref)
         raise ValueError(f"Unknown action {action!r} (info, select, toggle, scroll)")
+
+    def _quick_container(
+        self, ref: str, action: str, target: Any, x: Any, y: Any, child_ref: str | None
+    ) -> dict[str, Any]:
+        obj = self._quick.resolve(ref)
+        if action == "scroll":
+            flick = _quick_widgets.flickable_of(obj)
+            if flick is None:
+                raise ValueError(f"{_quick.qml_type(obj)} is not a Flickable/ListView")
+            if child_ref is not None:
+                child = self._quick.resolve(child_ref)
+                _quick_widgets.flick_into_view(flick, child, None, None)
+            if x is not None:
+                flick.setProperty("contentX", float(x))
+            if y is not None:
+                flick.setProperty("contentY", float(y))
+            _quick_input.pump(30)
+            return {"ok": True, "qml": True, **(_quick_widgets.flick_values(flick) or {})}
+        if action == "toggle":
+            if not _quick.is_item(obj) or not obj.property("checkable"):
+                raise ValueError("toggle needs a checkable QML control")
+            want = (not obj.property("checked")) if x is None else bool(x)
+            return _quick_widgets.set_value(self._quick, self._registry, obj, want, None)
+        return _quick_widgets.container(self._quick, obj, action, target)
 
     def _container_info(self, widget: Any) -> dict[str, Any]:
         cls = type(widget).__name__

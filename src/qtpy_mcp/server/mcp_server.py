@@ -1518,9 +1518,15 @@ async def qt_mouse(
     tab: int | str | None = None,
     choose: str | None = None,
     input_mode: str = "qt",
+    force: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Mouse action on a widget, item-view row, tab or point.
+    """Mouse action on a widget or QML item, item-view/ListView row, tab or point.
+
+    QML (QQuickItem / QQuickWindow refs): the event goes to the item's QQuickWindow at its
+    scene position. The item must be actionable (visible, enabled, opaque, on screen, not
+    covered by another item) or the call fails naming the problem; force=true skips that.
+    row/text target ListView/GridView/TableView delegates; tab targets a TabBar button.
 
     Args:
         ref: Widget ref from qt_snapshot.
@@ -1535,10 +1541,12 @@ async def qt_mouse(
             Without it the menu is left open (see qt_active_popup).
         input_mode: "qt" (default) sends synthesized Qt events; "os" moves the real cursor
             and clicks with real OS input (needs a real desktop, not offscreen).
+        force: QML only: skip the actionability check.
     """
     client = await _ensure_connected(instance)
     params = _optional(
         {"ref": ref, "action": action, "button": button},
+        force=True if force else None,
         modifiers=modifiers,
         position=position,
         row=row,
@@ -1605,9 +1613,13 @@ async def qt_drag(
     modifiers: list[str] | None = None,
     hold_ms: int = 0,
     input_mode: str = "qt",
+    force: bool = False,
     instance: str | int | None = None,
 ) -> str:
     """Drag from one place to another: drag and drop, reorder, rubber band, splitter, dock.
+
+    QML: a source that is a QQuickItem is dragged with real pointer events (Flickable flick,
+    Slider handle, MouseArea/DragHandler); force=true skips the actionability check.
 
     Args:
         source: Widget ref, or {"ref", plus one of "position":[x,y] | "row":n | "text":"..." |
@@ -1645,6 +1657,7 @@ async def qt_drag(
         mime=mime,
         modifiers=modifiers,
         input_mode=None if input_mode == "qt" else input_mode,
+        force=True if force else None,
     )
     return _input_summary(f"dragged ({kind})", await client.call("drag", params))
 
@@ -2146,6 +2159,33 @@ async def qt_qml(
     return _json_text(await client.call("qml_items", params))
 
 
+@qt_tool(group="widgets")
+async def qt_qml_property(
+    ref: str,
+    action: str = "get",
+    name: str = "",
+    value: Any = None,
+    args: list[Any] | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Read/write QML properties and list or call members of a QML item, window or any object.
+
+    Args:
+        ref: A QML item/window ref (q...) or any other ref (a Popup, a QQuickWidget's root).
+        action: get | set | list (all properties) | signals | methods | call.
+        name: Property (get/set) or method (call) name.
+        value: New value for ``set``.
+        args: Arguments for ``call`` (QML functions take plain values).
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"ref": ref, "action": action, "name": name}
+    if value is not None:
+        params["value"] = value
+    if args:
+        params["args"] = args
+    return _json_text(await client.call("qml_property", params))
+
+
 # --- Reliability and assertions ---
 
 
@@ -2170,7 +2210,7 @@ async def qt_expect(
     Args:
         ref: Widget ref from qt_snapshot/qt_find_widget.
         kind: text | enabled | checked | visible | focused | count | geometry | property
-            | model_data.
+            | model_data | actionable (QML items: visible, enabled, opaque, on screen, uncovered).
         expected: Expected value. text/property/model_data compare to this; enabled/checked/
             visible/focused default to True when omitted; geometry takes a dict with any of
             x/y/width/height; count takes an int.

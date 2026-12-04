@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import importlib
 from typing import Any
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._qt import Q_ARG, QT_BINDING, QtCore, QtGui, QtWidgets, native, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
@@ -17,20 +17,6 @@ QMouseEvent = QtGui.QMouseEvent
 
 DRAG_STEPS = 6
 MAX_QML_NODES = 500
-
-
-def _quick() -> Any | None:
-    """The binding's QtQuick module, or ``None`` when it is not installed."""
-    try:
-        return importlib.import_module(f"{QT_BINDING}.QtQuick")
-    except ImportError:
-        return None
-
-
-def _plain(value: Any) -> Any:
-    if isinstance(value, (bool, int, float, str)) or value is None:
-        return value
-    return str(value)
 
 
 class GraphicsQmlActions:
@@ -147,60 +133,32 @@ class GraphicsQmlActions:
     def qml_items(self, ref: str | None = None, max_depth: int = 8) -> dict[str, Any]:
         """List the QQuickItem tree of a QQuickWidget / QQuickView / QQuickWindow.
 
-        Without ``ref`` every open Quick window is searched. Returns
+        Without ``ref`` every open Quick window is searched (popups included). Returns
         ``{"available": False}`` when the binding has no QtQuick.
         """
-        quick = _quick()
-        if quick is None:
+        if _quick.quick_module() is None:
             return {"available": False, "reason": f"{QT_BINDING}.QtQuick is not installed"}
 
         roots: list[Any] = []
         if ref is not None:
             obj = self._registry.resolve_or_raise(ref)
-            root = self._root_item(obj, quick)
+            root = _quick.root_item(obj)
             if root is None:
                 raise ValueError(f"Ref {ref} ({type(obj).__name__}) has no QML root item")
             roots.append(root)
         else:
-            roots.extend(self._discover_roots(quick))
+            roots.extend(_quick.content_roots())
         counter = [0]
-        trees = [self._item(r, quick, max_depth, counter) for r in roots]
+        trees = [self._item(r, max_depth, counter) for r in roots]
         return {"available": True, "roots": trees, "truncated": counter[0] >= MAX_QML_NODES}
 
-    @staticmethod
-    def _root_item(obj: Any, quick: Any) -> Any:
-        if isinstance(obj, quick.QQuickItem):
-            return obj
-        if hasattr(obj, "rootObject"):  # QQuickView / QQuickWidget
-            return obj.rootObject()
-        if isinstance(obj, quick.QQuickWindow):
-            return obj.contentItem()
-        return None
-
-    def _discover_roots(self, quick: Any) -> list[Any]:
-        roots: list[Any] = []
-        for window in QApplication.allWindows():
-            if isinstance(window, quick.QQuickWindow):
-                root = self._root_item(window, quick)
-                if root is not None:
-                    roots.append(root)
-        try:
-            qw = importlib.import_module(f"{QT_BINDING}.QtQuickWidgets").QQuickWidget
-        except ImportError:
-            return roots
-        for widget in QApplication.allWidgets():
-            if isinstance(widget, qw) and widget.rootObject() is not None:
-                roots.append(widget.rootObject())
-        return roots
-
-    def _item(self, item: Any, quick: Any, depth: int, counter: list[int]) -> dict[str, Any]:
+    def _item(self, item: Any, depth: int, counter: list[int]) -> dict[str, Any]:
         counter[0] += 1
-        meta = item.metaObject()
-        class_name = str(meta.className()) if meta is not None else type(item).__name__
         info: dict[str, Any] = {
             "ref": self._registry.register(item, "q"),
-            "class": class_name.split("_QML_")[0],
+            "class": _quick.item_class_name(item),
             "objectName": item.objectName(),
+            "id": _quick.item_id(item),
             "x": item.x(),
             "y": item.y(),
             "width": item.width(),
@@ -209,16 +167,78 @@ class GraphicsQmlActions:
             "enabled": item.isEnabled(),
         }
         for prop in ("text", "source", "color", "checked", "value", "currentIndex"):
-            val = item.property(prop)
-            if val is not None:
-                info[prop] = _plain(val)
-        children = list(item.childItems())
+            if _quick.has_property(item, prop):
+                info[prop] = _quick.plain(item.property(prop))
+        children = _quick.child_items(item)
         if depth > 0 and counter[0] < MAX_QML_NODES:
             info["children"] = [
-                self._item(c, quick, depth - 1, counter)
-                for c in children
-                if counter[0] < MAX_QML_NODES
+                self._item(c, depth - 1, counter) for c in children if counter[0] < MAX_QML_NODES
             ]
         elif children:
             info["children_hidden"] = len(children)
         return info
+
+    def qml_property(
+        self,
+        ref: str,
+        action: str = "get",
+        name: str = "",
+        value: Any = None,
+        args: list[Any] | None = None,
+    ) -> dict[str, Any]:
+        """Read/write properties and list members of a QML item, window or any QObject.
+
+        ``action``: ``get`` / ``set`` (need ``name``; ``set`` also ``value``), ``list``
+        (declared properties with values), ``signals``, ``methods`` (invokable), ``call``
+        (invoke method ``name`` with ``args``; QML functions take and return plain values).
+        """
+        obj = self._registry.resolve_or_raise(ref)
+        if _quick.is_quick_widget(obj):
+            obj = _quick.root_item(obj) or obj
+        info: dict[str, Any] = {"ref": ref, "class": self._class(obj)}
+        if action == "list":
+            info["properties"] = _quick.list_properties(obj)
+        elif action == "signals":
+            info["signals"] = _quick.list_signals(obj)
+        elif action == "methods":
+            info["methods"] = _quick.list_methods(obj)
+        elif action == "get":
+            self._need_name(name, action)
+            info.update(name=name, value=_quick.plain(_quick.read_property(obj, name)))
+        elif action == "set":
+            self._need_name(name, action)
+            info.update(name=name, value=_quick.plain(_quick.write_property(obj, name, value)))
+            QApplication.processEvents()
+        elif action == "call":
+            self._need_name(name, action)
+            info.update(name=name, result=_quick.plain(self._call(obj, name, args or [])))
+            QApplication.processEvents()
+        else:
+            raise ValueError(f"Unknown action {action!r} (get, set, list, signals, methods, call)")
+        return info
+
+    @staticmethod
+    def _class(obj: Any) -> str:
+        return _quick.item_class_name(obj) if _quick.is_item(obj) else type(obj).__name__
+
+    @staticmethod
+    def _need_name(name: str, action: str) -> None:
+        if not name:
+            raise ValueError(f"action {action!r} needs name")
+
+    @staticmethod
+    def _call(obj: Any, name: str, args: list[Any]) -> Any:
+        """Invoke a QML function / ``Q_INVOKABLE`` / slot by name with plain-value arguments."""
+        known = {m["name"] for m in _quick.list_methods(obj, include_base=True)}
+        if name not in known:
+            raise ValueError(f"{type(obj).__name__} has no invokable method {name!r}")
+        if Q_ARG is None:
+            raise ValueError(f"call needs Q_ARG, which {QT_BINDING} does not provide")
+        meta_object = QtCore.QMetaObject
+        direct = Qt.ConnectionType.DirectConnection
+        q_return = getattr(native("QtCore"), "Q_RETURN_ARG", None)
+        ret = q_return("QVariant") if q_return is not None else None
+        call_args = [Q_ARG("QVariant", a) for a in args]
+        if ret is not None:
+            return meta_object.invokeMethod(obj, name, direct, ret, *call_args)  # type: ignore[call-overload]
+        return meta_object.invokeMethod(obj, name, direct, *call_args)  # type: ignore[call-overload]

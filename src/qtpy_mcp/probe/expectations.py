@@ -26,6 +26,7 @@ import contextlib
 import time
 from typing import Any
 
+from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -126,7 +127,13 @@ class AutoWaiter:
             try:
                 visible = bool(widget.isVisible())
                 enabled = bool(widget.isEnabled())
-                rect = window_rect(widget)
+                if _quick.is_item(widget):
+                    # Qt Quick: visible + enabled + effectively opaque, rect in scene coordinates.
+                    visible = visible and _quick.effective_opacity(widget) > 0.0
+                    qx, qy, qw, qh = _quick.item_scene_rect(widget)
+                    rect = (round(qx), round(qy), round(qw), round(qh))
+                else:
+                    rect = window_rect(widget)
             except RuntimeError:
                 return  # the widget died underneath us; let the real call report "not found"
 
@@ -154,13 +161,13 @@ class AutoWaiter:
             if ref is None:
                 continue
             obj = self._registry.resolve(ref)
-            if isinstance(obj, QWidget):
+            if isinstance(obj, QWidget) or _quick.is_item(obj):
                 return obj
         return None
 
     def _timeout_message(self, method: str, widget: Any, reason: str, timeout_ms: int) -> str:
         ref = self._registry.register(widget, prefix="w")
-        cls = type(widget).__name__
+        cls = _quick.qml_type(widget) if _quick.is_item(widget) else type(widget).__name__
         name = widget.objectName()
         message = (
             f"Timed out after {timeout_ms}ms auto-waiting for {ref} ({cls} {name!r}) to be "
@@ -191,6 +198,7 @@ EXPECT_KINDS = (
     "geometry",
     "property",
     "model_data",
+    "actionable",
 )
 EXPECT_MODES = ("equals", "contains")
 EXPECT_POLL_MS = 25
@@ -267,6 +275,15 @@ def _check_kind(
     tolerance: int,
 ) -> tuple[Any, bool]:
     want_bool = True if expected is None else bool(expected)
+    if _quick.is_quick(obj) and kind not in ("property", "model_data"):
+        got = _quick_widgets.expect_value(obj, kind, property_name)
+        if got is not None:
+            return _check_quick(kind, got[0], expected, mode, want_bool, tolerance)
+    elif kind == "actionable":
+        raise ValueError("kind='actionable' is only for Qt Quick items")
+    if kind == "model_data" and _quick.is_quick(obj):
+        actual = _quick_widgets.model_data(obj, int(row if row is not None else -1), column)
+        return actual, _text_matches(str(actual), expected, mode)
     if kind == "text":
         text_actual = _widget_text(obj)
         return text_actual, _text_matches(text_actual, expected, mode)
@@ -299,7 +316,7 @@ def _check_kind(
     if kind == "property":
         if not property_name:
             raise ValueError("kind='property' needs property_name")
-        actual = obj.property(property_name)
+        actual = _quick.read_value(obj, property_name)
         return actual, actual == expected
     if kind == "model_data":
         if row is None:
@@ -307,6 +324,25 @@ def _check_kind(
         actual = _model_data(obj, row, column)
         return actual, _text_matches(str(actual), expected, mode)
     raise ValueError(f"Unknown kind: {kind}")
+
+
+def _check_quick(
+    kind: str, actual: Any, expected: Any, mode: str, want_bool: bool, tolerance: int
+) -> tuple[Any, bool]:
+    if kind == "text":
+        return actual, _text_matches(actual, expected, mode)
+    if kind == "count":
+        if expected is None:
+            raise ValueError("kind='count' needs expected=<int>")
+        return actual, actual == int(expected)
+    if kind == "geometry":
+        if not isinstance(expected, dict):
+            raise ValueError(
+                "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
+            )
+        ok = all(abs(actual[k] - int(v)) <= tolerance for k, v in expected.items() if k in actual)
+        return actual, ok
+    return actual, bool(actual) == want_bool
 
 
 def _diff_message(
@@ -417,9 +453,17 @@ class WaitTimeout(TimeoutError):
 
 
 def _matches_window(window: Any, window_title: str, class_name: str) -> bool:
-    if window_title and window_title.casefold() not in str(window.windowTitle()).casefold():
+    title = (
+        window.property("title")
+        if _quick.is_quick(window) or not hasattr(window, "windowTitle")
+        else window.windowTitle()
+    )
+    if window_title and window_title.casefold() not in str(title or "").casefold():
         return False
-    if class_name:
+    if class_name and (_quick.is_quick(window) or not hasattr(window, "windowTitle")):
+        if class_name.casefold() not in {n.casefold() for n in _quick.type_chain(window)}:
+            return False
+    elif class_name:
         names = {c.__name__.casefold() for c in type(window).__mro__}
         if class_name.casefold() not in names:
             return False
@@ -443,7 +487,8 @@ class Waiter:
             if dialogs_only and not isinstance(widget, QDialog):
                 continue
             out.append(widget)
-        return out
+        # Qt Quick: top-level QQuickWindows and open QML Popup/Dialog objects.
+        return out + _quick_widgets.windows_matching("", "", popups=dialogs_only)
 
     def wait_until(
         self,
@@ -512,6 +557,17 @@ class Waiter:
             if not ref:
                 raise ValueError("ref is required for condition='animation_finished'")
             obj = self._registry.resolve_or_raise(ref)
+            if "AbstractAnimation" in _quick.type_chain(obj) and not hasattr(obj, "state"):
+                while True:
+                    app.processEvents()
+                    if not _quick_widgets.animation_running(obj):
+                        return self._ok(start)
+                    if time.monotonic() >= deadline:
+                        break
+                    QThread.msleep(WAIT_UNTIL_POLL_MS)
+                raise WaitTimeout(
+                    f"Timed out after {timeout_ms}ms waiting for condition={condition!r}"
+                )
             state_fn = _require(obj, "state")
             stopped = scoped(QtCore.QAbstractAnimation).State.Stopped
             while True:
@@ -543,6 +599,13 @@ class Waiter:
                 raise ValueError("ref and signal_name are required for condition='signal_emitted'")
             obj = self._registry.resolve_or_raise(ref)
             signal = getattr(obj, signal_name, None)
+            if signal is None and _quick.is_quick(obj):
+                got = _quick_widgets.wait_signal(obj, signal_name, timeout_ms)
+                if got is None:
+                    raise WaitTimeout(
+                        f"Timed out after {timeout_ms}ms waiting for condition={condition!r}"
+                    )
+                return self._ok(start, args=got)
             if signal is None or not hasattr(signal, "connect"):
                 raise ValueError(f"{type(obj).__name__} has no signal {signal_name!r}")
             fired: list[tuple[Any, ...]] = []

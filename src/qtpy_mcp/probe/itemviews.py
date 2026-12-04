@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -37,6 +38,7 @@ class ItemViewActions:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        self._quick = _quick_input.QuickInput(registry)
 
     def item_view(
         self,
@@ -72,6 +74,11 @@ class ItemViewActions:
         (``[1, 0]`` = first child of the second top-level row), or by ``row`` for
         top-level rows.
         """
+        if self._quick.wants(ref):
+            return _quick_widgets.item_view(
+                self._quick, self._registry, self._quick.resolve(ref), action, text, row,
+                column, exact, value, limit,
+            )  # fmt: skip
         view = self._view(ref)
         model = view.model()
         if model is None:
