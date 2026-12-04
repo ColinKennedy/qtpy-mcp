@@ -1,0 +1,101 @@
+# Real-world FOSS QML apps used by the opt-in `realapps` suite (URLs and pins only).
+# Nothing here is vendored: tests/realapps/fetch.py clones each repo (sparse, pinned) into
+# a cache outside the source tree and the suite only loads the QML entry file.
+#
+# [[repo]]  : what to fetch. `commit` is the pinned revision the tag must resolve to.
+# [[app]]   : one launchable QML entry point inside a repo.
+#   mode        "engine" -> QQmlApplicationEngine.load, "view" -> QQuickView
+#   initial     JSON initial properties (what the app's C++ main() would pass)
+#   context     Name=file.qml singletons exposed as context objects
+#   hints       class-name substrings (QML type names) used to find interaction targets;
+#               an empty string means the app has no such target in its start screen.
+
+[[repo]]
+name = "qtdeclarative"
+url = "https://github.com/qt/qtdeclarative.git"
+tag = "v6.12.1"
+commit = "935c3c01bc74fee3b8725ae502cd67bb99e3b7e2"
+license = "BSD-3-Clause (examples; dual-licensed LicenseRef-Qt-Commercial OR BSD-3-Clause)"
+sparse = ["examples/quickcontrols/gallery", "examples/quickcontrols/ios",
+          "examples/quick/views", "examples/quick/animation", "examples/quick/draganddrop",
+          "examples/quick/tutorials/samegame", "LICENSES"]
+
+[[app]]
+name = "controls-gallery"
+repo = "qtdeclarative"
+entry = "examples/quickcontrols/gallery/gallery.qml"
+mode = "engine"
+style = "Material"
+initial = '{"builtInStyles": ["Basic", "Fusion", "Imagine", "Material", "Universal"]}'
+context = ["GalleryConfig=pages/GalleryConfig.qml"]
+features = "StackView, Drawer, ListView, ScrollView, ComboBox, TextField, Popup, SwipeView, TableView, TreeView"
+[app.hints]
+click = "ToolButton"
+input = ""
+scroll = "ListView"
+text = "Label"
+
+[[app]]
+name = "ios-todolist"
+repo = "qtdeclarative"
+entry = "examples/quickcontrols/ios/todolist/main.qml"
+mode = "engine"
+style = "Basic"
+features = "StackView, ListView, Loader, Popup, TextField, Dialog, LocalStorage"
+[app.hints]
+click = "Button"
+input = "TextField"
+scroll = "ListView"
+text = "Label"
+
+[[app]]
+name = "views"
+repo = "qtdeclarative"
+entry = "examples/quick/views/views.qml"
+mode = "engine"
+style = "Basic"
+features = "ListView, GridView, PathView, Loader, Repeater, delegates"
+[app.hints]
+click = "Rectangle"
+input = ""
+scroll = "ListView"
+text = "Text"
+
+[[app]]
+name = "animation"
+repo = "qtdeclarative"
+entry = "examples/quick/animation/animation.qml"
+mode = "engine"
+style = "Basic"
+features = "ListView, Loader, Behavior, Transition, State"
+[app.hints]
+click = "Rectangle"
+input = ""
+scroll = "ListView"
+text = "Text"
+
+[[app]]
+name = "draganddrop"
+repo = "qtdeclarative"
+entry = "examples/quick/draganddrop/draganddrop.qml"
+mode = "engine"
+style = "Basic"
+features = "DragHandler, DropArea, Loader, ListView, Repeater"
+[app.hints]
+click = "Rectangle"
+input = ""
+scroll = "ListView"
+text = "Text"
+
+[[app]]
+name = "samegame"
+repo = "qtdeclarative"
+entry = "examples/quick/tutorials/samegame/samegame4/samegame.qml"
+mode = "view"
+style = "Basic"
+features = "QQuickView, Repeater-less dynamic Component.createObject, JS logic, Particles, state machine"
+[app.hints]
+click = "BoomBlock"
+input = ""
+scroll = ""
+text = "Text"
