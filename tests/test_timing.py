@@ -1,0 +1,70 @@
+"""Tests for the timing module: best-effort paint time and event-loop latency."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.timing import TimingProbe
+
+
+def test_event_loop_latency_returns_stats(qapp: Any, registry: RefRegistry) -> None:
+    probe = TimingProbe(registry)
+
+    result = probe.event_loop_latency(iterations=3, timeout_ms=1000)
+
+    assert result["iterations"] == 3
+    assert len(result["samples_ms"]) == 3
+    assert result["avg_ms"] >= 0.0
+    assert result["min_ms"] <= result["avg_ms"] <= result["max_ms"]
+
+
+def test_event_loop_latency_rejects_zero_iterations(qapp: Any, registry: RefRegistry) -> None:
+    probe = TimingProbe(registry)
+
+    with pytest.raises(ValueError, match="iterations"):
+        probe.event_loop_latency(iterations=0)
+
+
+def test_paint_time_returns_stats_or_note(
+    qapp: Any, sample_window: Any, registry: RefRegistry
+) -> None:
+    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
+
+    QPushButton = _QtWidgets.QPushButton
+    button = sample_window.findChild(QPushButton, "IncrementButton")
+    ref = registry.register(button, prefix="w")
+
+    probe = TimingProbe(registry)
+    result = probe.paint_time(ref, repaints=2, timeout_ms=1000)
+
+    assert result["ref"] == ref
+    if result["samples_ms"]:
+        assert result["avg_ms"] >= 0.0
+        assert "note" not in result
+    else:
+        assert "note" in result
+
+
+def test_paint_time_rejects_non_widget_ref(registry: RefRegistry) -> None:
+    probe = TimingProbe(registry)
+    ref = registry.register(object(), prefix="w")
+
+    with pytest.raises(ValueError, match="is not a QWidget"):
+        probe.paint_time(ref)
+
+
+def test_paint_time_rejects_zero_repaints(
+    qapp: Any, sample_window: Any, registry: RefRegistry
+) -> None:
+    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
+
+    QPushButton = _QtWidgets.QPushButton
+    button = sample_window.findChild(QPushButton, "IncrementButton")
+    ref = registry.register(button, prefix="w")
+
+    probe = TimingProbe(registry)
+    with pytest.raises(ValueError, match="repaints"):
+        probe.paint_time(ref, repaints=0)

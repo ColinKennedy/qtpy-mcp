@@ -98,3 +98,45 @@ def scene_inspector(registry):
     from qtpy_mcp.probe.scene_inspector import SceneInspector
 
     return SceneInspector(registry)
+
+
+@pytest.fixture
+def evidence_dir(tmp_path, monkeypatch):
+    """Isolated QTPY_MCP_EVIDENCE_DIR for a single test (baselines, traces)."""
+    monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", str(tmp_path))
+    return tmp_path
+
+
+@pytest.fixture
+def visual_regression(registry, screenshotter):
+    from qtpy_mcp.probe.evidence import VisualRegression
+
+    return VisualRegression(registry, screenshotter)
+
+
+@pytest.fixture
+def trace_recorder(registry, screenshotter, introspector):
+    from qtpy_mcp.probe.trace import TraceRecorder
+
+    return TraceRecorder(registry, screenshotter, introspector)
+
+
+@pytest.fixture
+def highlighter(registry, screenshotter):
+    from qtpy_mcp.probe.highlight import Highlighter
+
+    return Highlighter(registry, screenshotter)
+
+
+@pytest.fixture
+def accessibility_auditor(registry):
+    from qtpy_mcp.probe.accessibility import AccessibilityAuditor
+
+    return AccessibilityAuditor(registry)
+
+
+@pytest.fixture
+def timing_probe(registry):
+    from qtpy_mcp.probe.timing import TimingProbe
+
+    return TimingProbe(registry)

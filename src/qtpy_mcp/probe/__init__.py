@@ -21,13 +21,16 @@ from typing import Any
 from qtpy_mcp import registry
 from qtpy_mcp.probe import dcc
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
+from qtpy_mcp.probe.accessibility import AccessibilityAuditor
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.environment import EnvironmentSimulator
+from qtpy_mcp.probe.evidence import VisualRegression
 from qtpy_mcp.probe.expectations import AutoWaiter, Expectations, Waiter
 from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
+from qtpy_mcp.probe.highlight import Highlighter
 from qtpy_mcp.probe.inputs import InputController
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
@@ -40,6 +43,8 @@ from qtpy_mcp.probe.scene_inspector import SceneInspector
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.spatial import SpatialInspector
 from qtpy_mcp.probe.thread_inspector import ThreadInspector
+from qtpy_mcp.probe.timing import TimingProbe
+from qtpy_mcp.probe.trace import TraceRecorder
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
 from qtpy_mcp.probe.widget_actions import WidgetActions
 from qtpy_mcp.probe.window_control import WindowControl
@@ -124,6 +129,13 @@ class Probe(QObject):
         self._waiter = Waiter(self._registry)
         self._auto_waiter = AutoWaiter(self._registry, self._screenshotter)
         self._app_control = AppControl(self._registry)
+        self._visual_regression = VisualRegression(self._registry, self._screenshotter)
+        self._trace_recorder = TraceRecorder(
+            self._registry, self._screenshotter, self._introspector
+        )
+        self._highlighter = Highlighter(self._registry, self._screenshotter)
+        self._accessibility_auditor = AccessibilityAuditor(self._registry)
+        self._timing_probe = TimingProbe(self._registry)
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -318,6 +330,24 @@ class Probe(QObject):
             return self._expectations.expect(**params)
         if method == "wait_until":
             return self._waiter.wait_until(**params)
+        if method == "visual_diff":
+            return self._visual_regression.visual_diff(**params)
+        if method == "trace_start":
+            return self._trace_recorder.trace_start(**params)
+        if method == "trace_capture":
+            return self._trace_recorder.trace_capture(**params)
+        if method == "trace_stop":
+            return self._trace_recorder.trace_stop(**params)
+        if method == "highlight":
+            return self._highlighter.highlight(**params)
+        if method == "highlight_stop":
+            return self._highlighter.highlight_stop(**params)
+        if method == "accessibility_audit":
+            return self._accessibility_auditor.audit()
+        if method == "timing_event_loop_latency":
+            return self._timing_probe.event_loop_latency(**params)
+        if method == "timing_paint_time":
+            return self._timing_probe.paint_time(**params)
         if method in _APP_CONTROL_METHODS:
             return getattr(self._app_control, method)(**params)
         if method in _DCC_METHODS:

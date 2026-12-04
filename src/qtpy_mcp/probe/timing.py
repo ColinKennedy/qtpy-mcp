@@ -1,0 +1,132 @@
+"""Best-effort paint and event-loop timing diagnostics.
+
+These are wall-clock measurements taken from Python around Qt event-loop round trips —
+subject to OS scheduling, the GIL, and whatever else is running on the machine. Treat
+them as directional (did this get much slower?), not as a precise profiler.
+"""
+
+from __future__ import annotations
+
+import statistics
+import time
+from typing import Any
+
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+QEvent = scoped(QtCore.QEvent)
+QObject = QtCore.QObject
+QTimer = QtCore.QTimer
+QApplication = QtWidgets.QApplication
+QWidget = QtWidgets.QWidget
+
+__all__ = ["DEFAULT_ITERATIONS", "DEFAULT_TIMEOUT_MS", "TimingProbe"]
+
+DEFAULT_ITERATIONS = 5
+DEFAULT_TIMEOUT_MS = 1000
+
+
+class _PaintWatcher(QObject):
+    """Event filter: records when a ``QEvent.Paint`` reaches the watched widget."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.painted = False
+
+    def eventFilter(self, watched: Any, event: Any) -> bool:
+        if event.type() == QEvent.Type.Paint:
+            self.painted = True
+        return False
+
+
+class TimingProbe:
+    """Best-effort paint time and event-loop latency measurements."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        self._registry = registry
+
+    def event_loop_latency(
+        self, iterations: int = DEFAULT_ITERATIONS, timeout_ms: int = DEFAULT_TIMEOUT_MS
+    ) -> dict[str, Any]:
+        """Time how long a zero-delay ``QTimer`` takes to fire — a proxy for event-loop lag."""
+        app = QApplication.instance()
+        if app is None:
+            raise ValueError("No QApplication running")
+        if iterations < 1:
+            raise ValueError("iterations must be >= 1")
+
+        samples_ms: list[float] = []
+        for _ in range(iterations):
+            fired = {"value": False}
+
+            def _mark(_fired: dict[str, bool] = fired) -> None:
+                _fired["value"] = True
+
+            start = time.perf_counter()
+            QTimer.singleShot(0, _mark)
+            deadline = start + timeout_ms / 1000.0
+            while not fired["value"] and time.perf_counter() < deadline:
+                app.processEvents()
+            if fired["value"]:
+                samples_ms.append((time.perf_counter() - start) * 1000.0)
+
+        if not samples_ms:
+            raise TimeoutError(
+                f"Event loop did not respond within {timeout_ms}ms in any of "
+                f"{iterations} attempt(s) — it may be blocked."
+            )
+
+        return _stats(samples_ms)
+
+    def paint_time(
+        self,
+        ref: str,
+        repaints: int = 3,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> dict[str, Any]:
+        """Best-effort time from requesting a repaint to the widget's ``QEvent.Paint``."""
+        app = QApplication.instance()
+        if app is None:
+            raise ValueError("No QApplication running")
+        widget = self._registry.resolve_or_raise(ref)
+        if not isinstance(widget, QWidget):
+            raise ValueError(f"Ref {ref} is not a QWidget")
+        if repaints < 1:
+            raise ValueError("repaints must be >= 1")
+
+        samples_ms: list[float] = []
+        for _ in range(repaints):
+            watcher = _PaintWatcher()
+            widget.installEventFilter(watcher)
+            try:
+                start = time.perf_counter()
+                widget.update()
+                deadline = start + timeout_ms / 1000.0
+                while not watcher.painted and time.perf_counter() < deadline:
+                    app.processEvents()
+                if watcher.painted:
+                    samples_ms.append((time.perf_counter() - start) * 1000.0)
+            finally:
+                widget.removeEventFilter(watcher)
+
+        if not samples_ms:
+            return {
+                "ref": ref,
+                "samples_ms": [],
+                "note": (
+                    "No paint event observed — the widget may be hidden, offscreen, or "
+                    "already fully painted with nothing to repaint."
+                ),
+            }
+
+        return {"ref": ref, **_stats(samples_ms)}
+
+
+def _stats(samples_ms: list[float]) -> dict[str, Any]:
+    return {
+        "samples_ms": [round(s, 3) for s in samples_ms],
+        "avg_ms": round(statistics.fmean(samples_ms), 3),
+        "max_ms": round(max(samples_ms), 3),
+        "min_ms": round(min(samples_ms), 3),
+        "iterations": len(samples_ms),
+    }

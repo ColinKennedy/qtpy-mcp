@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+### Added
+
+- Evidence and diagnostics: visual regression (`qt_visual_diff`), trace folders
+  (`qt_trace`), widget highlighting (`qt_highlight`), accessibility audits
+  (`qt_accessibility_audit`), and event-loop or paint timing (`qt_timing`).
+
 ## [0.8.0] - 2026-12-03
 
 ### Added
