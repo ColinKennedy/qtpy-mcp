@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, ClassVar, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -20,8 +20,26 @@ class ProbeError(ToolError, ValueError):
     """The probe reported an error (message is shown to the model)."""
 
 
+class CallObserver(Protocol):
+    """Sees every request a :class:`ProbeClient` sends (used by ``qt_codegen`` to record).
+
+    ``before_call`` runs before the request goes out, so it can still ask the probe about the
+    widgets involved (it may call ``client.call``; those nested calls are observed too, so
+    an observer must ignore the methods it uses itself). It returns a token, or ``None`` to
+    ignore this call. ``after_call`` then reports the outcome for a token.
+    """
+
+    async def before_call(
+        self, client: ProbeClient, method: str, params: dict[str, Any]
+    ) -> int | None: ...
+
+    def after_call(self, token: int, result: object, ok: bool) -> None: ...
+
+
 class ProbeClient:
     """Connects to the probe's JSON-RPC TCP server and sends requests."""
+
+    observer: ClassVar[CallObserver | None] = None
 
     def __init__(self, host: str = "127.0.0.1", port: int = 0, token: str = "") -> None:
         self._host = host
@@ -63,6 +81,21 @@ class ProbeClient:
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Send a JSON-RPC request and wait for the response."""
+        observer = ProbeClient.observer
+        if observer is None:
+            return await self._send(method, params)
+        token = await observer.before_call(self, method, dict(params or {}))
+        try:
+            result = await self._send(method, params)
+        except ToolError:
+            if token is not None:
+                observer.after_call(token, None, ok=False)
+            raise
+        if token is not None:
+            observer.after_call(token, result, ok=True)
+        return result
+
+    async def _send(self, method: str, params: dict[str, Any] | None = None) -> Any:
         if not self.connected:
             raise ProbeConnectionError("Not connected to probe")
 
