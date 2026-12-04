@@ -11,6 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ImageContent, TextContent
 
+from qtpy_mcp.attach import AttachError, attach
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
@@ -122,6 +123,16 @@ def _format_legend(legend: list[dict[str, Any]]) -> str:
 
 
 # --- Instances (several Qt apps at once) ---
+
+
+@mcp.tool()
+async def qt_attach(pid: int, name: str = "", timeout: float = 10.0) -> str:
+    """Retroactively install the probe into a running local CPython/Qt process via Frida."""
+    try:
+        result = await asyncio.to_thread(attach, pid, name=name or None, timeout=timeout)
+    except AttachError as exc:
+        raise ToolError(str(exc)) from exc
+    return f"Attached to pid {result.pid}: {result.message}. Use qt_list_instances to confirm it."
 
 
 @mcp.tool()

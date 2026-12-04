@@ -74,6 +74,19 @@ or set `QTPY_MCP_PROBE=1` in the environment before launching (no code change).
 Working examples: [`examples/houdini`](examples/houdini/qt_in_houdini.py),
 [`examples/blender`](examples/blender/qt_in_blender.py).
 
+### Attach after launch
+
+Install `qtpy-mcp[frida]`, then call `qt_attach(pid=<application pid>, name="",
+timeout=10)`. It injects a small bootstrap into an existing local CPython process and
+queues the normal authenticated probe on the application thread. Use `qt_list_instances`
+afterwards. Blender is supported through its main-thread timer (Blender itself does not use
+Qt for its own UI).
+
+This works on Windows, macOS, and Linux when Frida is allowed to attach to the local target,
+the target exposes CPython's C API, and its application event loop is running. Platform
+security controls, attach permissions, protected processes, or statically/hidden-symbol
+Python builds can prevent injection.
+
 ## Talking to several apps
 
 Every tool takes an optional `instance`. The server finds running apps through a per-user
