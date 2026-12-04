@@ -46,6 +46,7 @@ needs_quick = pytest.mark.skipif(_NO_QUICK is not None, reason=_NO_QUICK or "")
 def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("QT_QUICK_BACKEND", "software")  # CI runners have no OpenGL
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
     monkeypatch.delenv("QTPY_MCP_TOKEN", raising=False)
     monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
