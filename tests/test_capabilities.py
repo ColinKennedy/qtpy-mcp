@@ -1,4 +1,4 @@
-"""Capability groups: ``--caps``, ``QTPY_MCP_CAPABILITIES``, ``--read-only``, and the tool list."""
+"""Capability groups, ``--capabilities``, ``QTPY_MCP_CAPABILITIES`` and ``--read-only``."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from tests.fakes import call, run
 
 
 @pytest.fixture(autouse=True)
-def _default_caps() -> Iterator[None]:
+def _default_capabilities() -> Iterator[None]:
     """Every test starts and ends with the default configuration."""
     capabilities.apply(capabilities.CapabilitiesConfig())
     yield
@@ -64,7 +64,7 @@ def test_plus_minus_edit_the_default() -> None:
     assert "core" in capabilities.parse_capabilities("-core")
 
 
-def test_bad_caps_rejected() -> None:
+def test_bad_capabilities_rejected() -> None:
     with pytest.raises(capabilities.CapabilitiesError, match="unknown group 'nope'"):
         capabilities.parse_capabilities("input,nope")
     with pytest.raises(capabilities.CapabilitiesError, match="cannot mix"):

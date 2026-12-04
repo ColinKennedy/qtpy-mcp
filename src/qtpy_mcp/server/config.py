@@ -7,7 +7,7 @@ names). Unknown keys in the config file are an error, so a typo cannot silently 
 
 Config file (``qtpy-mcp.toml``, chosen with ``--config`` / ``QTPY_MCP_CONFIG``)::
 
-    caps = ["core", "input"]        # same syntax as --caps (string or list)
+    capabilities = ["core", "input"]  # same syntax as --capabilities (string or list)
     read_only = false
     instance = "houdini"            # default target when several apps run
     output_dir = "out"              # relative paths are relative to this file

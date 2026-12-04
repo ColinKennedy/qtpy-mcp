@@ -10,14 +10,13 @@ import anyio
 from mcp.server.transport_security import TransportSecuritySettings
 
 from qtpy_mcp import __version__
-from qtpy_mcp.server import capabilities as caps
-from qtpy_mcp.server import config
+from qtpy_mcp.server import capabilities, config
 
 logger = logging.getLogger("qtpy_mcp.server")
 
 
 def _parser() -> argparse.ArgumentParser:
-    groups = "\n".join(f"  {name:9} {text}" for name, text in caps.GROUPS.items())
+    groups = "\n".join(f"  {name:9} {text}" for name, text in capabilities.GROUPS.items())
     parser = argparse.ArgumentParser(
         prog="qtpy-mcp",
         formatter_class=argparse.RawDescriptionHelpFormatter,

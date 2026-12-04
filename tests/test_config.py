@@ -21,8 +21,7 @@ from mcp import Client
 from qtpy_mcp import registry
 from qtpy_mcp.client.launcher import launch_and_wait, terminate
 from qtpy_mcp.server import __main__ as main_module
-from qtpy_mcp.server import capabilities as caps
-from qtpy_mcp.server import config, mcp_server
+from qtpy_mcp.server import capabilities, config, mcp_server
 from qtpy_mcp.server.__main__ import main
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient
@@ -198,7 +197,7 @@ def test_defaults() -> None:
     settings = config.resolve({}, {})
     assert settings.transport == "stdio"
     assert settings.host == "127.0.0.1"
-    assert settings.capabilities == caps.CapabilitiesConfig()
+    assert settings.capabilities == capabilities.CapabilitiesConfig()
     assert settings.action_timeout == 30
     assert settings.idle_timeout == 0
     assert settings.file_paths == "relative"
@@ -223,7 +222,7 @@ def test_bad_values_name_the_source(tmp_path: Path) -> None:
     with pytest.raises(config.ConfigError, match=r"config file \[timeouts.wait\]"):
         config.resolve({}, {}, path)
     with pytest.raises(config.ConfigError, match="unknown group"):
-        config.resolve({"caps": "bogus"}, {})
+        config.resolve({"capabilities": "bogus"}, {})
     with pytest.raises(config.ConfigError, match="invalid regular expression"):
         config.resolve({"redact": ["("]}, {})
 
@@ -245,7 +244,7 @@ def test_port_selects_http_and_conflicts_with_stdio() -> None:
 
 
 def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = write_config(tmp_path, 'caps = ["core"]\nread_only = true')
+    path = write_config(tmp_path, 'capabilities = ["core"]\nread_only = true')
     seen: list[set[str]] = []
 
     async def fake_serve(settings: config.Settings) -> None:
@@ -254,7 +253,7 @@ def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.Mo
 
     monkeypatch.setattr(main_module, "serve", fake_serve)
     main(["--config", str(path)])
-    expected = {n for n, s in caps.specs().items() if s.group == "core" and s.read_only}
+    expected = {n for n, s in capabilities.specs().items() if s.group == "core" and s.read_only}
     assert seen == [expected]
 
 
@@ -346,7 +345,7 @@ def test_screenshot_timeout_applies_to_screenshots_only() -> None:
     assert not snap[1]  # other requests keep the action timeout
 
 
-def test_screenshot_size_caps_limit_every_request() -> None:
+def test_screenshot_size_limits_every_request() -> None:
     async def body() -> list[tuple[object, object]]:
         async with probes(("houdini", 111)) as (probe,):
             use(screenshot_max_width=640, screenshot_max_height=480)
@@ -619,7 +618,7 @@ def test_http_client_lists_tools_and_calls_one() -> None:
     async def body(url: str) -> None:
         async with probes(("houdini", 111)), Client(url) as client:
             names = {t.name for t in (await client.list_tools()).tools}
-            assert names == set(caps.specs())
+            assert names == set(capabilities.specs())
             result = await client.call_tool("qt_snapshot", {})
             assert "TREE-OF-houdini" in "".join(getattr(c, "text", "") for c in result.content)
 
@@ -627,13 +626,13 @@ def test_http_client_lists_tools_and_calls_one() -> None:
 
 
 @pytest.mark.requires_socket
-def test_http_server_respects_caps() -> None:
+def test_http_server_respects_capabilities() -> None:
     settings = replace(
         config.Settings(),
         transport="http",
         port=free_port(),
-        capabilities=caps.CapabilitiesConfig(
-            groups=caps.parse_capabilities("core"), read_only=True
+        capabilities=capabilities.CapabilitiesConfig(
+            groups=capabilities.parse_capabilities("core"), read_only=True
         ),
     )
 
