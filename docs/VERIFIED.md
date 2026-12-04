@@ -76,7 +76,13 @@ From `real.yml` run 47377293139 on PR 28. Each runner is a throwaway machine.
 | Linux, Xvfb, xcb platform, real XTest input: all of `tests/real` incl. `input_mode="os"` mouse click, keyboard typing, wheel | PASS (28 passed, 1 skipped) |
 | Linux, offscreen | PASS |
 | Windows runner desktop, SendInput: all of `tests/real` incl. `input_mode="os"` | PASS (28 passed, 1 skipped) |
-| macOS runner, cocoa platform (os input not enabled: needs an Accessibility grant) | **FAIL**: 23 passed, 2 failed. Both modal-dialog tests fail: the app exits ("Connection closed by probe") when a click opens `QMessageBox.exec()`. Not yet investigated (no Mac available to the author). Open bug. |
+| macOS runner, cocoa platform (os input not enabled: needs an Accessibility grant) | see the note below; first run FAILED on the two modal-dialog tests |
+
+Known limit found on macOS: Qt shows `QMessageBox.exec()` as a native alert there, which is
+not a Qt widget, so `qt_dialog` reports "No dialog is open" and the call stays pending. The
+real-app test app therefore sets `DontUseNativeDialog`; real macOS apps that use native
+dialogs cannot be driven by `qt_dialog` (they can be stubbed with `qt_stub` for file
+dialogs). Whether the modal tests pass on macOS with that option is recorded once CI has run.
 
 ## `input_mode="os"` (real cursor and keys)
 

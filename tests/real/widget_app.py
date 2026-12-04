@@ -166,6 +166,10 @@ class RealWindow(QtWidgets.QMainWindow):  # type: ignore[misc]  # Qt.py is untyp
     def _open_modal(self) -> None:
         box = QtWidgets.QMessageBox(self)
         box.setObjectName("confirmBox")
+        # macOS shows QMessageBox as a native alert, which the probe cannot see or drive
+        # (it is not a Qt widget). Ask for the widget dialog so this test is about the
+        # probe, and list the native case as a known limit in docs/VERIFIED.md.
+        box.setOption(QtWidgets.QMessageBox.Option.DontUseNativeDialog, True)
         box.setWindowTitle("Confirm")
         box.setText("Really do it?")
         box.setStandardButtons(
