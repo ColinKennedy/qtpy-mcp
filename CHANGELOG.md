@@ -7,17 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.10.5] - 2026-12-04
+## [0.10.6] - 2026-12-04
 
 ### Added
 
-- Capability groups (`qtpy_mcp.server.capabilities`): every tool is tagged with one group
-  (`core`, `input`, `widgets`, `window`, `evidence`, `assert`, `app`, `lifecycle`, `attach`, `vtk`, and
-  `eval`, which is off by default) through the `@qt_tool(group=..., read_only=...)` decorator.
-  `--capabilities` / `QTPY_MCP_CAPABILITIES` choose the groups (default: all but `eval`); `--read-only` /
-  `QTPY_MCP_READ_ONLY=1` keep only tools that never change the app. A disabled tool is not
-  listed and is rejected if called; `qt_batch` steps obey the same rules.
-- `scripts/measure_tools.py` prints the size of the tool list a client receives.
 - `qt_invoke_slot` takes `args`: JSON values converted to the slot's declared parameter types
   (integers, `double`, `bool`, `QString`, `QStringList`, `QVariantList`, `QVariantMap`,
   `QVariant`) and returns the slot's result as JSON. Wrong types are errors. Only methods in
@@ -31,6 +24,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `qt_invoke_slot` on a name that is not a slot, signal or invokable now raises an error
   instead of returning `failed`.
+- The `eval` capability group is no longer empty: it holds `qt_eval` (still off by default).
+
+## [0.10.5] - 2026-12-04
+
+### Added
+
+- Capability groups (`qtpy_mcp.server.capabilities`): every tool is tagged with one group
+  (`core`, `input`, `widgets`, `window`, `evidence`, `assert`, `app`, `lifecycle`, `attach`, `vtk`, and a
+  reserved, empty `eval`) through the `@qt_tool(group=..., read_only=...)` decorator.
+  `--capabilities` / `QTPY_MCP_CAPABILITIES` choose the groups (default: all but `eval`); `--read-only` /
+  `QTPY_MCP_READ_ONLY=1` keep only tools that never change the app. A disabled tool is not
+  listed and is rejected if called; `qt_batch` steps obey the same rules.
+- `scripts/measure_tools.py` prints the size of the tool list a client receives.
+
+### Changed
+
 - Shorter tool descriptions and no auto-generated `title` keys in tool schemas: the tool
   list went from 71,065 to 58,661 characters (about 17,800 to 14,700 tokens). Tool names
   are unchanged.

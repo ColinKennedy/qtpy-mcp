@@ -110,7 +110,11 @@ def _call(
         # path cannot return a value.
         direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
         qt_args = [Q_ARG(type(v), v) for v in converted]
-        if QMetaObject.invokeMethod(obj, method_name, direct, *qt_args) is False:
+        # The stubs only declare fixed-arity overloads; Q_ARG pairs are forwarded variadically.
+        invoked = QMetaObject.invokeMethod(  # type: ignore[call-overload]
+            obj, method_name, direct, *qt_args
+        )
+        if invoked is False:
             raise ValueError(f"Qt could not invoke {method_name!r}")
     else:
         raise ValueError(f"{method_name!r} is not callable from Python in this binding")
