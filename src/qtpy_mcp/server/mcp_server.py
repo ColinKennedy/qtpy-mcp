@@ -102,7 +102,21 @@ def _format_widgets(result: dict[str, Any], *, header: str = "") -> str:
         why = ""
         if w.get("matched_field"):
             why = f" (score {w.get('score')}, {w['matched_field']}: {w.get('matched_value', '')!r})"
-        lines.append(f"  - {w['class']}{name} [ref={w['ref']}] {size}{text_val}{flag_str}{why}")
+        near = ""
+        if "gap" in w:
+            near = f" gap={w['gap']}px" + ("" if w.get("aligned", True) else " (offset)")
+        lines.append(
+            f"  - {w['class']}{name} [ref={w['ref']}] {size}{text_val}{flag_str}{why}{near}"
+        )
+    return "\n".join(lines)
+
+
+def _format_legend(legend: list[dict[str, Any]]) -> str:
+    lines = ["Numbered boxes:"]
+    for e in legend:
+        name = f' "{e["objectName"]}"' if e.get("objectName") else ""
+        text = f" text={e['text']!r}" if e.get("text") else ""
+        lines.append(f"  {e['n']}: {e['class']}{name}{text} [ref={e['ref']}]")
     return "\n".join(lines)
 
 
@@ -195,6 +209,8 @@ async def qt_find_widget(
     search_fields: list[str] | None = None,
     min_score: float = 0.5,
     instance: str | int | None = None,
+    relation: str = "",
+    to: str = "",
 ) -> str:
     """Search the widget tree for widgets matching criteria. Prefer over qt_snapshot.
 
@@ -224,11 +240,29 @@ async def qt_find_widget(
             whats_this, status_tip, accessible_name, accessible_description, object_name,
             window_title, tab_text, properties, class_name, style_sheet.
         min_score: Minimum semantic match score 0-1 (default 0.5).
+        relation: Spatial search instead: above, below, left_of, right_of, inside,
+            contains, overlaps or nearest. Needs `to`. Results are nearest first, with the
+            pixel `gap`. `describe`/`class_name`/`object_name` then only FILTER the
+            candidates (e.g. relation='below', to='Name:', class_name='QLineEdit').
+        to: The reference for `relation`: a ref (w12) or a description of the widget.
 
     At least one of pattern, class_name, object_name, text, describe or window_title
     must be provided.
     """
     client = await _ensure_connected(instance)
+    if relation:
+        spatial = _selector_params(
+            describe, window_title, class_name, object_name, search_fields, min_score, visible_only
+        )
+        spatial.update(relation=relation, to=to, max_results=max_results)
+        if root_ref:
+            spatial["root_ref"] = root_ref
+        found = await client.call("find_relative", spatial)
+        ref_w = found["reference"]
+        return _format_widgets(
+            found,
+            header=f"{found['count']} widget(s) {relation} {ref_w['class']} [ref={ref_w['ref']}]:",
+        )
     if describe or window_title or search_fields:
         sem = _selector_params(
             describe, window_title, class_name, object_name, search_fields, min_score, visible_only
@@ -267,6 +301,7 @@ async def qt_screenshot(
     index: int = 0,
     min_score: float = 0.5,
     instance: str | int | None = None,
+    annotate: bool = False,
 ) -> list[Any]:
     """Take a screenshot of a window or any widget, identified by ref OR by description.
 
@@ -295,6 +330,8 @@ async def qt_screenshot(
             (the label's field) or 'window'.
         index: Which ranked match to use (0 = best).
         min_score: Minimum semantic match score 0-1.
+        annotate: Draw a numbered box on every widget; the note lists number -> ref so the
+            picture and the widget tree line up.
 
     Returns an image plus a note saying what was captured.
     """
@@ -327,7 +364,11 @@ async def qt_screenshot(
         params["ref"] = ref
     if full_window:
         params["full_window"] = full_window
-    result = await client.call("screenshot", params)
+    if annotate:
+        result = await client.call("screenshot_annotated", params)
+        notes.append(_format_legend(result.get("legend", [])))
+    else:
+        result = await client.call("screenshot", params)
     fmt = result.get("format", "png")
     mime = "image/jpeg" if fmt == "jpeg" else "image/png"
     notes.insert(0, f"Size: {result['width']}x{result['height']}")
@@ -1134,3 +1175,74 @@ async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> list
         ImageContent(type="image", data=result["image"], mime_type="image/png"),
         TextContent(type="text", text=f"Size: {result['width']}x{result['height']}"),
     ]
+
+
+# --- Spatial understanding ---
+
+
+@mcp.tool()
+async def qt_neighbors(
+    ref: str, include_containers: bool = False, instance: str | int | None = None
+) -> str:
+    """Closest widget above, below, left and right of `ref`, with the gap in pixels.
+
+    Prefers widgets that line up with `ref` (marked "(offset)" when they do not). Panels and
+    other plain containers are skipped unless include_containers=True.
+    """
+    client = await _ensure_connected(instance)
+    result = await client.call("neighbors", {"ref": ref, "include_containers": include_containers})
+    ref_w = result["reference"]
+    lines = [f"Neighbors of {ref_w['class']} [ref={ref_w['ref']}]:"]
+    for direction in ("above", "below", "left_of", "right_of"):
+        w = result.get(direction)
+        if w is None:
+            lines.append(f"  {direction}: none")
+            continue
+        name = f' "{w["objectName"]}"' if w.get("objectName") else ""
+        text = f' text="{w["text"]}"' if w.get("text") else ""
+        offset = "" if w.get("aligned", True) else " (offset)"
+        lines.append(
+            f"  {direction}: {w['class']}{name}{text} [ref={w['ref']}] gap={w['gap']}px{offset}"
+        )
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def qt_describe_layout(
+    ref: str | None = None, window_title: str = "", instance: str | int | None = None
+) -> str:
+    """Text map of a window: widgets by row (top to bottom), columns, tab order, label buddies.
+
+    Read the UI structure without a screenshot. Coordinates are relative to the window.
+    `ref` is any widget in the window; otherwise `window_title` (substring) or the active
+    window is used.
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"window_title": window_title}
+    if ref:
+        params["ref"] = ref
+    result = await client.call("describe_layout", params)
+    return str(result["text"])
+
+
+@mcp.tool()
+async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
+    """Is the widget really visible: not hidden, not clipped by a parent, not covered?
+
+    Samples a grid of points and reports the visible, covered and clipped fractions plus
+    the widgets on top of it (z_index is the sibling stacking position; higher is on top).
+    """
+    client = await _ensure_connected(instance)
+    r = await client.call("occlusion", {"ref": ref})
+    if not r.get("visible"):
+        why = r.get("reason", "fully covered or clipped")
+        return f"{r['class']} [ref={ref}] is NOT visible: {why}."
+    state = "fully visible" if r.get("fully_visible") else "partly visible"
+    lines = [
+        f"{r['class']} [ref={ref}] is {state}: {r['visible_fraction']:.0%} visible, "
+        f"{r['covered_fraction']:.0%} covered, {r['clipped_fraction']:.0%} clipped "
+        f"(z_index {r['z_index']})."
+    ]
+    for o in r.get("occluders", []):
+        lines.append(f"  covered by {o['class']} [ref={o['ref']}]")
+    return "\n".join(lines)

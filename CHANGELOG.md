@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Spatial understanding: `window_rect`/`screen_rect` on widgets; `qt_find_widget(relation=, to=)`; `qt_neighbors` (pixel gaps); `qt_describe_layout` (rows, columns, tab order, label buddies); `qt_screenshot(annotate=true)` numbered boxes; `qt_check_visible` (occlusion, clipping, z-order).
+
 ## [0.1.0] - 2026-10-22
 
 First release of `qtpy-mcp`, a fork of [0xCarbon/qt-mcp](https://github.com/0xCarbon/qt-mcp)

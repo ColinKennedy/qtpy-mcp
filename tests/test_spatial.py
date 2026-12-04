@@ -1,0 +1,217 @@
+"""Spatial understanding against real widgets (needs a Qt binding; offscreen)."""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+pytestmark = pytest.mark.qt
+
+
+@pytest.fixture
+def ui(qapp: Any) -> Iterator[dict[str, Any]]:
+    from qtpy_mcp.probe._qt import QtWidgets
+
+    win = QtWidgets.QWidget()
+    win.setWindowTitle("Spatial Test")
+    grid = QtWidgets.QGridLayout(win)
+    name_label = QtWidgets.QLabel("Name:")
+    name_edit = QtWidgets.QLineEdit()
+    name_edit.setObjectName("nameEdit")
+    name_label.setBuddy(name_edit)
+    mail_label = QtWidgets.QLabel("Email:")
+    mail_edit = QtWidgets.QLineEdit()
+    mail_edit.setObjectName("mailEdit")
+    mail_label.setBuddy(mail_edit)
+    ok = QtWidgets.QPushButton("OK")
+    ok.setObjectName("okButton")
+    cancel = QtWidgets.QPushButton("Cancel")
+    cancel.setObjectName("cancelButton")
+    grid.addWidget(name_label, 0, 0)
+    grid.addWidget(name_edit, 0, 1)
+    grid.addWidget(mail_label, 1, 0)
+    grid.addWidget(mail_edit, 1, 1)
+    grid.addWidget(ok, 2, 0)
+    grid.addWidget(cancel, 2, 1)
+    win.resize(400, 200)
+    win.show()
+    qapp.processEvents()
+    yield {
+        "win": win,
+        "name_label": name_label,
+        "name_edit": name_edit,
+        "mail_edit": mail_edit,
+        "ok": ok,
+        "cancel": cancel,
+    }
+    win.close()
+    qapp.processEvents()
+
+
+def _spatial() -> tuple[Any, Any]:
+    from qtpy_mcp.probe.finder import SemanticFinder
+    from qtpy_mcp.probe.ref_registry import RefRegistry
+    from qtpy_mcp.probe.spatial import SpatialInspector
+
+    reg = RefRegistry()
+    return SpatialInspector(reg, SemanticFinder(reg)), reg
+
+
+def _plain_png(widget: Any) -> str:
+    from qtpy_mcp.probe.ref_registry import RefRegistry
+    from qtpy_mcp.probe.screenshotter import Screenshotter
+
+    reg = RefRegistry()
+    return str(Screenshotter(reg).screenshot(ref=reg.register(widget))["image"])
+
+
+def test_rect_fields_in_summary(ui: dict[str, Any]) -> None:
+    from qtpy_mcp.probe.finder import SemanticFinder
+    from qtpy_mcp.probe.ref_registry import RefRegistry
+
+    hit = SemanticFinder(RefRegistry()).find(object_name="okButton")["widgets"][0]
+    ok = ui["ok"]
+    assert hit["window_rect"]["x"] == ok.mapTo(ui["win"], ok.rect().topLeft()).x()
+    assert hit["window_rect"]["width"] == ok.width()
+    assert hit["screen_rect"]["y"] == ok.mapToGlobal(ok.rect().topLeft()).y()
+
+
+def test_widget_details_and_snapshot_have_rects(ui: dict[str, Any]) -> None:
+    from qtpy_mcp.probe.introspector import Introspector
+    from qtpy_mcp.probe.ref_registry import RefRegistry
+
+    reg = RefRegistry()
+    intro = Introspector(reg)
+    snap = intro.snapshot()["tree"]
+    assert "@" in snap.splitlines()[0]
+    details = intro.widget_details(reg.register(ui["ok"]))
+    assert set(details["window_rect"]) == {"x", "y", "width", "height"}
+    assert "screen_rect" in details
+
+
+def test_below_and_above(ui: dict[str, Any]) -> None:
+    sp, reg = _spatial()
+    below = sp.find_relative("below", reg.register(ui["name_edit"]))["widgets"]
+    assert below[0]["objectName"] == "mailEdit"
+    assert below[0]["gap"] >= 0 and below[0]["aligned"]
+    above = sp.find_relative("above", reg.register(ui["ok"]))["widgets"]
+    assert above[0]["text"] in ("Name:", "Email:")
+    assert all(w["gap"] >= 0 for w in above)
+
+
+def test_left_right_with_class_filter_and_description(ui: dict[str, Any]) -> None:
+    sp, _ = _spatial()
+    out = sp.find_relative("right_of", "Name:", class_name="QLineEdit")
+    assert out["widgets"][0]["objectName"] == "nameEdit"
+    left = sp.find_relative("left_of", "nameEdit", class_name="QLabel")
+    assert left["widgets"][0]["text"] == "Name:"
+
+
+def test_contains_inside_overlaps_nearest(ui: dict[str, Any]) -> None:
+    sp, reg = _spatial()
+    ref = reg.register(ui["ok"])
+    assert sp.find_relative("contains", ref)["widgets"][0]["class"] == "QWidget"
+    assert sp.find_relative("inside", reg.register(ui["win"]))["count"] >= 6
+    assert sp.find_relative("overlaps", ref)["count"] == 0
+    ui["cancel"].move(ui["ok"].x() + 5, ui["ok"].y())
+    assert sp.find_relative("overlaps", ref)["widgets"][0]["objectName"] == "cancelButton"
+    near = sp.find_relative("nearest", reg.register(ui["name_edit"]))["widgets"]
+    assert near[0]["gap"] <= near[-1]["gap"]
+
+
+def test_bad_relation_and_missing_reference(ui: dict[str, Any]) -> None:
+    sp, _ = _spatial()
+    with pytest.raises(ValueError, match="relation"):
+        sp.find_relative("sideways", "w1")
+    with pytest.raises(ValueError, match="No widget matched"):
+        sp.find_relative("below", "zzzzqqqq nothing like this")
+
+
+def test_neighbors_have_gaps(ui: dict[str, Any]) -> None:
+    sp, reg = _spatial()
+    n = sp.neighbors(reg.register(ui["mail_edit"]))
+    assert n["above"]["objectName"] == "nameEdit"
+    assert n["below"]["objectName"] == "cancelButton"
+    assert n["right_of"] is None
+    assert n["left_of"]["text"] == "Email:"
+    expected = ui["mail_edit"].y() - (ui["name_edit"].y() + ui["name_edit"].height())
+    assert n["above"]["gap"] == expected
+
+
+def test_describe_layout(ui: dict[str, Any]) -> None:
+    sp, reg = _spatial()
+    out = sp.describe_layout(ref=reg.register(ui["ok"]))
+    text = out["text"]
+    assert out["rows"] == 3
+    assert "Row 1" in text and "Row 3" in text
+    assert "Columns" in text
+    assert "Label -> buddy" in text and "'Name:'" in text
+    assert len(out["tab_order"]) >= 4
+    assert len(out["buddies"]) == 2
+    assert sp.describe_layout(window_title="spatial")["rows"] == 3
+    with pytest.raises(ValueError, match="No visible window"):
+        sp.describe_layout(window_title="nope")
+
+
+def test_occlusion(ui: dict[str, Any]) -> None:
+    from qtpy_mcp.probe._qt import QtWidgets
+
+    sp, reg = _spatial()
+    ref = reg.register(ui["ok"])
+    clear = sp.occlusion(ref)
+    assert clear["visible"] and clear["fully_visible"]
+
+    cover = QtWidgets.QFrame(ui["win"])
+    cover.setGeometry(ui["ok"].geometry())
+    cover.show()
+    cover.raise_()
+    covered = sp.occlusion(ref)
+    assert covered["covered_fraction"] > 0.9
+    assert covered["visible_fraction"] < 0.1
+    assert covered["occluders"][0]["class"] == "QFrame"
+    cover.deleteLater()
+
+    ui["ok"].hide()
+    assert sp.occlusion(ref)["visible"] is False
+
+
+def test_occlusion_clipped_by_parent(ui: dict[str, Any]) -> None:
+    sp, reg = _spatial()
+    ref = reg.register(ui["ok"])
+    ui["ok"].move(ui["win"].width() - 10, ui["ok"].y())  # mostly outside the window
+    out = sp.occlusion(ref)
+    assert out["clipped_fraction"] > 0.5
+    assert not out["fully_visible"]
+
+
+def test_annotated_screenshot(ui: dict[str, Any]) -> None:
+    sp, reg = _spatial()
+    plain = _plain_png(ui["win"])
+    out = sp.screenshot_annotated(ref=reg.register(ui["win"]))
+    assert out["format"] == "png"
+    assert base64.b64decode(out["image"])[:4] == b"\x89PNG"
+    assert out["image"] != plain
+    legend = out["legend"]
+    assert [e["n"] for e in legend] == list(range(1, len(legend) + 1))
+    assert {e["objectName"] for e in legend} >= {"nameEdit", "okButton"}
+    assert legend[0]["text"] == "Name:"  # reading order: first row first
+    assert legend[-1]["objectName"] == "cancelButton"
+    for e in legend:
+        assert reg.resolve(e["ref"]) is not None
+
+
+def test_probe_dispatch(ui: dict[str, Any], qapp: Any) -> None:
+    from qtpy_mcp.probe import Probe
+
+    probe = Probe(qapp, 0)
+    found = probe._dispatch("find_relative", {"relation": "below", "to": "Name:"})
+    ref = found["reference"]["ref"]  # type: ignore[index]
+    assert found["count"] >= 1  # type: ignore[index]
+    assert "above" in probe._dispatch("neighbors", {"ref": ref})  # type: ignore[operator]
+    assert "text" in probe._dispatch("describe_layout", {})  # type: ignore[operator]
+    assert "visible" in probe._dispatch("occlusion", {"ref": ref})  # type: ignore[operator]
+    assert probe._dispatch("screenshot_annotated", {})["legend"]  # type: ignore[index]
+    probe.setParent(None)
