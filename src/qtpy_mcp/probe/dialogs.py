@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtGui, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -40,6 +41,7 @@ class DialogActions:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        self._quick = _quick_input.QuickInput(registry)
 
     def dialog(
         self,
@@ -60,6 +62,10 @@ class DialogActions:
         and applies them first; for message boxes ``button`` clicks the button with that
         text (``Yes``, ``Discard``...). ``reject`` cancels.
         """
+        if self._wants_quick(ref):
+            return _quick_widgets.popup_action(
+                self._quick, self._registry, action, ref, button, value
+            )
         dialog = self._resolve(ref)
         if action == "detect":
             return self._describe(dialog)
@@ -76,6 +82,17 @@ class DialogActions:
         raise ValueError(f"Unknown action {action!r} (detect, fill, accept, reject)")
 
     # ---------------------------------------------------------------- resolve
+
+    def _wants_quick(self, ref: str | None) -> bool:
+        """QML Popup/Dialog/Menu refs, or no ref while only a QML popup is open."""
+        if ref is not None:
+            return _quick_widgets.is_popup(self._registry.resolve(ref))
+        app = QApplication.instance()
+        widget_dialog = app is not None and (
+            isinstance(app.activeModalWidget(), QDialog)
+            or any(isinstance(w, QDialog) and w.isVisible() for w in app.topLevelWidgets())
+        )
+        return not widget_dialog and _quick_widgets.has_open_popup()
 
     def _resolve(self, ref: str | None) -> Any:
         if ref is not None:

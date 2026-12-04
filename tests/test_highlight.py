@@ -107,5 +107,5 @@ def test_highlight_non_widget_ref_raises(registry: RefRegistry) -> None:
     highlighter = Highlighter(registry, screenshotter)
     ref = registry.register(object(), prefix="w")
 
-    with pytest.raises(ValueError, match="is not a QWidget"):
+    with pytest.raises(ValueError, match="not a widget, QML item or window"):
         highlighter.highlight(ref, duration_ms=0)

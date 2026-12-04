@@ -6,7 +6,9 @@ import time
 from typing import Any, cast
 
 from qtpy_mcp.probe._json import JsonValue
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe import _quick, _quick_widgets
+from qtpy_mcp.probe._qt import Q_ARG, QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import InvokeResult
 from qtpy_mcp.probe.slots import invoke as invoke_method
@@ -69,6 +71,24 @@ _KEY_MAP: dict[str, int] = {
 }
 
 
+def _ref_condition(registry: RefRegistry, ref: str, condition: str) -> bool:
+    """``visible`` / ``enabled`` / ``exists`` for a widget or QQuickItem ref (False once gone)."""
+    obj = cast("Any", registry.resolve(ref))
+    if obj is None:
+        if condition == "exists":
+            return False
+        raise ValueError(f"Ref not found: {ref}")
+    if _quick.is_quick(obj) and not _quick.is_alive(obj):
+        return False
+    if condition == "exists":
+        return True
+    if condition == "enabled":
+        return bool(obj.isEnabled())
+    if _quick.is_item(obj):
+        return bool(_quick.effective_visible(obj))
+    return bool(obj.isVisible())
+
+
 def _parse_modifiers(modifiers: list[str] | None) -> Any:
     result = Qt.KeyboardModifier.NoModifier
     for m in modifiers or []:
@@ -121,6 +141,7 @@ class Interactor:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        self._quick = QuickInput(registry)
 
     def click(
         self,
@@ -129,7 +150,9 @@ class Interactor:
         modifiers: list[str] | None = None,
         position: list[int] | None = None,
     ) -> dict[str, Any]:
-        """Synthesize a mouse click on a widget."""
+        """Synthesize a mouse click on a widget or QQuickItem (position is item-local)."""
+        if self._quick.wants(ref):
+            return self._quick.mouse(ref, "click", button, modifiers, position, force=False)
         widget = self._resolve_widget(ref)
 
         qt_button = _BUTTON_MAP.get(button, Qt.MouseButton.LeftButton)
@@ -173,6 +196,9 @@ class Interactor:
                 Use this for multi-line text to prevent each newline from acting as
                 a submit (e.g. in IPython/terminal widgets).
         """
+        if self._quick.wants(ref):
+            method = "paste" if use_clipboard else "keys"
+            return self._quick.keys(ref, None, "press", text, method, clear_first, 0)
         widget = self._resolve_widget(ref)
         widget.setFocus()
         QApplication.processEvents()
@@ -213,11 +239,15 @@ class Interactor:
 
     def key_press(self, key: str, ref: str | None = None) -> dict[str, Any]:
         """Send a key event to a widget or the focused widget."""
+        if ref and self._quick.wants(ref):
+            return self._quick.keys(ref, key, "press", None, "keys", False, 0)
         if ref:
             widget = self._resolve_widget(ref)
         else:
             focused = QApplication.focusWidget()
             if focused is None:
+                if _quick.quick_module() is not None:
+                    return self._quick.keys(None, key, "press", None, "keys", False, 0)
                 raise ValueError("No focused widget and no ref provided")
             widget = focused
 
@@ -278,21 +308,31 @@ class Interactor:
                 raise ValueError("object_name required for widget_visible condition")
             while time.monotonic() < deadline:
                 app.processEvents()
-                if _find_widget_by_name(object_name):
+                if _find_widget_by_name(object_name) or _quick_widgets.find_item(object_name):
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
                 QThread.msleep(WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
         elif condition == "window_count_changed":
-            initial = len(app.topLevelWidgets())
+            initial = len(app.topLevelWidgets()) + _quick_widgets.window_count()
             while time.monotonic() < deadline:
                 app.processEvents()
-                if len(app.topLevelWidgets()) != initial:
+                if len(app.topLevelWidgets()) + _quick_widgets.window_count() != initial:
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
                 QThread.msleep(WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
+
+        elif condition in ("visible", "enabled", "exists"):
+            if not ref:
+                raise ValueError(f"ref required for {condition} condition")
+            while time.monotonic() < deadline:
+                app.processEvents()
+                if _ref_condition(self._registry, ref, condition):
+                    elapsed = int((time.monotonic() - start) * 1000)
+                    return {"ok": True, "elapsed_ms": elapsed}
+                QThread.msleep(WAIT_POLL_INTERVAL_MS)
 
         elif condition == "property_equals":
             if not ref or not property_name:
@@ -325,6 +365,15 @@ class Interactor:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+        if _quick.is_quick(obj):
+            qml_text = _quick_widgets.read_text(cast("Any", obj))
+            return {
+                "text": qml_text,
+                "length": len(qml_text),
+                "line_count": qml_text.count(chr(10)) + 1,
+                "read_only": bool(cast("Any", obj).property("readOnly")),
+                "qml": True,
+            }
 
         text = None
         document = None

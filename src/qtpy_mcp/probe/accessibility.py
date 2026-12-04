@@ -11,8 +11,10 @@ import itertools
 import logging
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.spatial import SpatialInspector, _item_is_internal, window_rect
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +83,9 @@ class AccessibilityAuditor:
             return {"issues": [], "scanned": 0}
 
         windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+        quick_roots = [
+            r for r in _quick.content_roots(visible_only=True) if _quick.quick_widget_for(r) is None
+        ]
 
         buddies: set[int] = set()
         for window in windows:
@@ -92,8 +97,118 @@ class AccessibilityAuditor:
             scanned += self._check_widget(window, issues, buddies)
         for window in windows:
             issues.extend(self._check_tab_order(window))
+        # QML: Quick windows plus the scenes inside any QQuickWidget
+        for root in [*quick_roots, *self._hosted_roots(windows)]:
+            scanned += self._check_item(root, root, issues)
+            issues.extend(self._check_item_tab_order(root))
 
         return {"issues": issues, "scanned": scanned}
+
+    @staticmethod
+    def _hosted_roots(windows: list[Any]) -> list[Any]:
+        roots: list[Any] = []
+        for window in windows:
+            for widget in [window, *window.findChildren(QWidget)]:
+                if _quick.is_quick_widget(widget) and widget.isVisible():
+                    content = _quick.content_item(widget)
+                    if content is not None:
+                        roots.append(content)
+        return roots
+
+    # ------------------------------------------------------------------ QML
+    @staticmethod
+    def _item_accessible_name(item: Any) -> str:
+        """Accessible name from the platform interface; falls back to visible text."""
+        accessible = native("QtGui").QAccessible
+        iface = accessible.queryAccessibleInterface(item)
+        if iface is not None:
+            name = iface.text(scoped(accessible).Text.Name)
+            if name:
+                return str(name)
+        return _quick.item_text(item) or str(
+            item.property("placeholderText") if _quick.has_property(item, "placeholderText") else ""
+        )
+
+    def _check_item(self, root: Any, top: Any, issues: list[dict[str, Any]]) -> int:
+        scanned = 0
+        for item in _quick.iter_items(root):
+            if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
+                continue
+            scanned += 1
+            chain = _quick.class_chain(item)
+            interactive = any(c in chain for c in ("QQuickControl", "QQuickTextInput"))
+            if interactive and _item_is_internal(item, top) and not item.objectName():
+                continue
+            ref = self._registry.register(item, prefix="q")
+            cls = _quick.item_class_name(item)
+            if interactive and not self._item_accessible_name(item):
+                issues.append(
+                    {
+                        "type": "missing_accessible_name",
+                        "ref": ref,
+                        "widget_class": cls,
+                        "object_name": item.objectName(),
+                        "severity": "warning",
+                        "detail": (
+                            "Interactive QML item has no Accessible.name, text, or "
+                            "placeholder — a screen reader will announce it as unlabeled"
+                        ),
+                    }
+                )
+            if "QQuickText" in chain and item.property("text"):
+                ratio = self._item_contrast(item)
+                if ratio is not None and ratio < WCAG_AA_RATIO:
+                    issues.append(
+                        {
+                            "type": "low_contrast",
+                            "ref": ref,
+                            "widget_class": cls,
+                            "object_name": item.objectName(),
+                            "severity": "error" if ratio < WCAG_FAIL_RATIO else "warning",
+                            "detail": (
+                                f"Contrast ratio {ratio:.2f}:1 between text and "
+                                f"background (WCAG AA needs {WCAG_AA_RATIO}:1)"
+                            ),
+                        }
+                    )
+        return scanned
+
+    @staticmethod
+    def _item_contrast(item: Any) -> float | None:
+        """Text colour against the nearest opaque ``Rectangle`` ancestor, if there is one."""
+        foreground = item.property("color")
+        if foreground is None or not hasattr(foreground, "red"):
+            return None
+        parent = item.parentItem()
+        while parent is not None:
+            if "QQuickRectangle" in _quick.class_chain(parent):
+                color = parent.property("color")
+                if color is not None and color.alpha() == 255:
+                    return contrast_ratio(foreground, color)
+            parent = parent.parentItem()
+        return None
+
+    def _check_item_tab_order(self, root: Any) -> list[dict[str, Any]]:
+        chain = SpatialInspector._item_tab_order(root)
+        issues: list[dict[str, Any]] = []
+        for a, b in itertools.pairwise(chain):
+            ay, by = window_rect(a)[1], window_rect(b)[1]
+            if by < ay - max(a.height(), b.height()):
+                issues.append(
+                    {
+                        "type": "tab_order",
+                        "ref": self._registry.register(b, prefix="q"),
+                        "widget_class": _quick.item_class_name(b),
+                        "object_name": b.objectName(),
+                        "severity": "warning",
+                        "detail": (
+                            f"Tab order moves from {_quick.item_class_name(a)} "
+                            f'"{a.objectName()}" upward on screen — likely does not follow '
+                            f"the visual top-to-bottom reading order"
+                        ),
+                    }
+                )
+        return issues
 
     def _collect_buddies(self, widget: Any, buddies: set[int]) -> None:
         if isinstance(widget, QLabel):

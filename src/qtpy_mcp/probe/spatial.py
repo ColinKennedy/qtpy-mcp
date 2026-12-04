@@ -15,6 +15,7 @@ import math
 import re
 from typing import Any
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -51,13 +52,21 @@ def _rect_dict(rect: Rect) -> dict[str, int]:
 
 
 def window_rect(widget: Any) -> Rect:
-    """Rect relative to the widget's top-level window's client area."""
+    """Rect relative to the top-level window's client area (widgets, QML items, QWindows)."""
+    if _quick.is_item(widget):
+        return _quick.item_window_rect(widget)
+    if _quick.is_window(widget):
+        return (0, 0, widget.width(), widget.height())
     top = widget.mapTo(widget.window(), QtCore.QPoint(0, 0))
     return (top.x(), top.y(), widget.width(), widget.height())
 
 
 def screen_rect(widget: Any) -> Rect:
-    """Rect in screen (global) coordinates."""
+    """Rect in screen (global) coordinates (widgets, QML items, QWindows)."""
+    if _quick.is_item(widget):
+        return _quick.item_screen_rect(widget)
+    if _quick.is_window(widget):
+        return _quick.window_screen_rect(widget)
     top = widget.mapToGlobal(QtCore.QPoint(0, 0))
     return (top.x(), top.y(), widget.width(), widget.height())
 
@@ -120,6 +129,8 @@ def _directional(relation: str, ref: Rect, cand: Rect) -> tuple[int, int] | None
 
 # --------------------------------------------------------------------- widgets
 def _text(widget: Any) -> str:
+    if _quick.is_item(widget):
+        return _quick.item_text(widget)[:60]
     for method in ("text", "title", "currentText"):
         fn = getattr(widget, method, None)
         if callable(fn):
@@ -132,10 +143,14 @@ def _text(widget: Any) -> str:
     return ""
 
 
+def _class_name(widget: Any) -> str:
+    return _quick.item_class_name(widget) if _quick.is_item(widget) else type(widget).__name__
+
+
 def _label(widget: Any) -> str:
     name = widget.objectName()
     text = _text(widget)
-    out = type(widget).__name__
+    out = _class_name(widget)
     if name:
         out += f' "{name}"'
     if text:
@@ -173,6 +188,12 @@ def _is_container(widget: Any) -> bool:
 
 def _ancestors(widget: Any) -> set[int]:
     out: set[int] = set()
+    if _quick.is_item(widget):
+        item = widget.parentItem()
+        while item is not None:
+            out.add(id(item))
+            item = item.parentItem()
+        return out
     parent = widget.parentWidget()
     while parent is not None:
         out.add(id(parent))
@@ -180,8 +201,78 @@ def _ancestors(widget: Any) -> set[int]:
     return out
 
 
+_STYLE_INTERNALS = (
+    "QQuickStyleItem",
+    "QQuickIconLabel",
+    "QQuickMnemonicLabel",
+    "QQuickPlaceholderText",
+    "QQuickDefaultBusyIndicator",
+)
+
+
+_COMPOSITE = ("QQuickContainer", "QQuickPage", "QQuickPopupItem", "QQuickPanel")
+
+
+def _item_is_internal(item: Any, stop: Any) -> bool:
+    """Parts of a compound control: style backgrounds, content labels, indicators.
+
+    Unnamed items inside a leaf control (Button, TextField...) count as internal; items
+    inside containers/popups/pages do not, and neither does anything with an objectName.
+    """
+    chain = _quick.class_chain(item)
+    if any(c.startswith(_STYLE_INTERNALS) for c in chain[:2]):
+        return True
+    if item.objectName():
+        return False
+    parent = item.parentItem()
+    while parent is not None and parent is not stop:
+        parent_chain = _quick.class_chain(parent)
+        if "QQuickControl" in parent_chain and not any(c in parent_chain for c in _COMPOSITE):
+            return True
+        parent = parent.parentItem()
+    return False
+
+
+def _covers_pixels(item: Any) -> bool:
+    """Does the item paint opaque-ish pixels (so it can hide what is under it)?"""
+    if item.opacity() < 0.5:
+        return False
+    chain = _quick.class_chain(item)
+    if "QQuickRectangle" in chain:
+        color = item.property("color")
+        return bool(color is not None and hasattr(color, "alpha") and color.alpha() >= 230)
+    return any(c in chain for c in ("QQuickImage", "QQuickText", "QQuickControl"))
+
+
+def _item_is_container(item: Any) -> bool:
+    chain = _quick.class_chain(item)
+    if "QQuickControl" in chain or "QQuickMouseArea" in chain:
+        return False
+    leaves = ("QQuickText", "QQuickTextInput", "QQuickTextEdit", "QQuickImage")
+    if any(c in chain for c in leaves):
+        return False
+    # A plain Rectangle/Item with nothing visible inside is a leaf, not a container.
+    return any(c.isVisible() and c.width() > 0 and c.height() > 0 for c in _quick.child_items(item))
+
+
+def _item_candidates(root: Any, *, include_containers: bool, skip_self: bool) -> list[Any]:
+    start = _quick.root_item(root) if not _quick.is_item(root) else root
+    out: list[Any] = []
+    for item in _quick.iter_items(start, include_root=not skip_self):
+        if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
+            continue
+        if item is not start and _item_is_internal(item, start):
+            continue
+        if not include_containers and _item_is_container(item):
+            continue
+        out.append(item)
+    return out
+
+
 def _candidates(root: Any, *, include_containers: bool, skip_self: bool = True) -> list[Any]:
-    """Visible, non-empty widgets under ``root`` (and optionally ``root`` itself)."""
+    """Visible, non-empty widgets/items under ``root`` (and optionally ``root`` itself)."""
+    if _quick.is_quick_target(root):
+        return _item_candidates(root, include_containers=include_containers, skip_self=skip_self)
     out: list[Any] = []
     for widget in root.findChildren(QWidget):
         if not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
@@ -242,9 +333,28 @@ class SpatialInspector:
     # --------------------------------------------------------------- helpers
     def _widget(self, ref: str) -> Any:
         obj = self._registry.resolve_or_raise(ref)
-        if not isinstance(obj, QWidget):
-            raise ValueError(f"Ref {ref} is not a QWidget")
+        if not isinstance(obj, QWidget) and not _quick.is_item(obj):
+            if _quick.is_window(obj):
+                root = _quick.root_item(obj)
+                if root is not None:
+                    return root
+            raise ValueError(f"Ref {ref} is not a QWidget or QML item")
         return obj
+
+    @staticmethod
+    def _top(widget: Any) -> Any:
+        """The top-level container: ``widget.window()`` or a QML item's window root item."""
+        if _quick.is_item(widget):
+            window = widget.window()
+            root = _quick.root_item(window) if window is not None else None
+            return root if root is not None else widget
+        return widget.window()
+
+    @staticmethod
+    def _descendants(top: Any) -> list[Any]:
+        if _quick.is_item(top):
+            return list(_quick.iter_items(top, include_root=False))
+        return list(top.findChildren(QWidget))
 
     def _resolve_to(self, to: str) -> Any:
         """``to`` is a ref (w12) or a free-text description of the reference widget."""
@@ -269,7 +379,7 @@ class SpatialInspector:
     def _summary(self, widget: Any) -> dict[str, Any]:
         from qtpy_mcp.probe.finder import _summary
 
-        return _summary(self._registry.register(widget, prefix="w"), widget)
+        return _summary(self._registry.register(widget, prefix=_quick.ref_prefix(widget)), widget)
 
     # ------------------------------------------------------------- relations
     def find_relative(
@@ -292,7 +402,7 @@ class SpatialInspector:
             raise ValueError(f"relation must be one of {RELATIONS}")
         ref_widget = self._resolve_to(to)
         ref_rect = screen_rect(ref_widget)
-        window = ref_widget.window()
+        window = self._top(ref_widget)
         filtered = bool(describe or window_title or class_name or object_name)
 
         if filtered:
@@ -306,10 +416,11 @@ class SpatialInspector:
                     search_fields=search_fields,
                     min_score=min_score,
                     visible_only=visible_only,
-                    root_ref=root_ref or self._registry.register(window, prefix="w"),
+                    root_ref=root_ref
+                    or self._registry.register(window, prefix=_quick.ref_prefix(window)),
                 )
             }
-            pool = [w for w in [window, *window.findChildren(QWidget)] if id(w) in allowed]
+            pool = [w for w in [window, *self._descendants(window)] if id(w) in allowed]
         else:
             containers = include_containers or relation == "contains"
             pool = _candidates(window, include_containers=containers, skip_self=False)
@@ -390,8 +501,16 @@ class SpatialInspector:
         reg = self._registry
         rows = _group_rows([(w, window_rect(w)) for w in widgets])
 
-        title = window.windowTitle()
-        lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
+        if _quick.is_item(window):
+            qwin = window.window()
+            title = qwin.title() if qwin is not None else ""
+            lines = [
+                f'Window {_class_name(window)} "{title}" '
+                f"{round(window.width())}x{round(window.height())} (QML)"
+            ]
+        else:
+            title = window.windowTitle()
+            lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
         lines.append(f"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:")
         for i, row in enumerate(rows, 1):
             top = min(r[1] for _w, r in row)
@@ -400,7 +519,7 @@ class SpatialInspector:
             for w, r in row:
                 flags = "" if w.isEnabled() else " [disabled]"
                 lines.append(
-                    f"    [{reg.register(w, prefix='w')}] {_label(w)} "
+                    f"    [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)} "
                     f"@{r[0]},{r[1]} {r[2]}x{r[3]}{flags}"
                 )
 
@@ -408,26 +527,27 @@ class SpatialInspector:
         if columns:
             lines.append("Columns (widgets sharing a left edge):")
             for x, members in columns:
-                refs = ", ".join(reg.register(w, prefix="w") for w in members)
+                refs = ", ".join(reg.register(w, prefix=_quick.ref_prefix(w)) for w in members)
                 lines.append(f"  x={x}: {refs}")
 
-        tab = self._tab_order(window)
+        tab = self._item_tab_order(window) if _quick.is_item(window) else self._tab_order(window)
         if tab:
             lines.append("Tab order:")
             for n, w in enumerate(tab, 1):
-                lines.append(f"  {n}. [{reg.register(w, prefix='w')}] {_label(w)}")
+                lines.append(f"  {n}. [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)}")
 
         buddies = []
-        for w in window.findChildren(QLabel):
+        for w in [] if _quick.is_item(window) else window.findChildren(QLabel):
             buddy = w.buddy()
             if buddy is not None and w.isVisible():
                 buddies.append((w, buddy))
         if buddies:
             lines.append("Label -> buddy:")
             for label, buddy in buddies:
+                label_ref = reg.register(label, prefix=_quick.ref_prefix(label))
                 lines.append(
-                    f"  [{reg.register(label, prefix='w')}] {_text(label)!r} -> "
-                    f"[{reg.register(buddy, prefix='w')}] {_label(buddy)}"
+                    f"  [{label_ref}] {_text(label)!r} -> "
+                    f"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}"
                 )
         if truncated:
             lines.append(f"(only the first {MAX_LAYOUT_WIDGETS} widgets are listed)")
@@ -435,9 +555,12 @@ class SpatialInspector:
             "text": "\n".join(lines),
             "rows": len(rows),
             "widgets": len(widgets),
-            "tab_order": [reg.register(w, prefix="w") for w in tab],
+            "tab_order": [reg.register(w, prefix=_quick.ref_prefix(w)) for w in tab],
             "buddies": [
-                {"label": reg.register(a, prefix="w"), "buddy": reg.register(b, prefix="w")}
+                {
+                    "label": reg.register(a, prefix=_quick.ref_prefix(a)),
+                    "buddy": reg.register(b, prefix=_quick.ref_prefix(b)),
+                }
                 for a, b in buddies
             ],
         }
@@ -447,10 +570,12 @@ class SpatialInspector:
             return self._widget(ref).window()
         app = running_app()
         windows = [w for w in (app.topLevelWidgets() if app else []) if w.isVisible()]
+        windows += _quick.quick_roots(visible_only=True)
         if window_title:
             needle = window_title.casefold()
             for w in windows:
-                if needle in w.windowTitle().casefold():
+                title = w.window().title() if _quick.is_item(w) else w.windowTitle()
+                if needle in title.casefold():
                     return w
             raise ValueError(f"No visible window with title containing {window_title!r}")
         active = app.activeWindow() if app else None
@@ -472,6 +597,19 @@ class SpatialInspector:
                 else:
                     by_x.append((r[0], [w]))
         return sorted((e for e in by_x if len(e[1]) > 1), key=lambda e: e[0])
+
+    @staticmethod
+    def _item_tab_order(root: Any) -> list[Any]:
+        """Items reachable with Tab: follows ``nextItemInFocusChain`` from the root."""
+        order: list[Any] = []
+        seen: set[int] = set()
+        current = root.nextItemInFocusChain(True)
+        while current is not None and id(current) not in seen and len(seen) < 5000:
+            seen.add(id(current))
+            if current.isVisible() and current.isEnabled() and current.activeFocusOnTab():
+                order.append(current)
+            current = current.nextItemInFocusChain(True)
+        return order
 
     @staticmethod
     def _tab_order(window: Any) -> list[Any]:
@@ -499,6 +637,8 @@ class SpatialInspector:
     def occlusion(self, ref: str, grid: int = 7) -> dict[str, Any]:
         """Is the widget actually visible: not hidden, not clipped, not covered?"""
         widget = self._widget(ref)
+        if _quick.is_item(widget):
+            return self._item_occlusion(widget, ref, grid)
         info: dict[str, Any] = {"ref": ref, "class": type(widget).__name__}
         parent = widget.parentWidget()
         info["z_index"] = (
@@ -555,6 +695,71 @@ class SpatialInspector:
         )
         return info
 
+    def _item_occlusion(self, item: Any, ref: str, grid: int) -> dict[str, Any]:
+        """Occlusion for a QML item: ancestor ``clip``, window bounds, later-painted items."""
+        info: dict[str, Any] = {"ref": ref, "class": _class_name(item)}
+        parent = item.parentItem()
+        info["z_index"] = list(parent.childItems()).index(item) if parent is not None else 0
+        if not _quick.effective_visible(item) or item.width() <= 0 or item.height() <= 0:
+            info.update(visible=False, reason="hidden or zero size", visible_fraction=0.0)
+            return info
+
+        window = item.window()
+        w_rect = window_rect(item)
+        shown: Rect | None = w_rect
+        anc = item.parentItem()
+        while anc is not None and shown is not None:
+            if anc.clip():
+                shown = _intersection(shown, window_rect(anc))
+            anc = anc.parentItem()
+        shown = _intersection(shown, (0, 0, window.width(), window.height())) if shown else None
+
+        # items painted after ``item`` (DFS order = stacking order) that could cover it
+        order = list(_quick.iter_items(_quick.root_item(window)))
+        position = {id(i): n for n, i in enumerate(order)}
+        mine = position.get(id(item), 0)
+        ancestors = _ancestors(item)
+        descendants = {id(i) for i in _quick.iter_items(item, include_root=False)}
+        covers = [
+            (i, window_rect(i))
+            for i in order[mine + 1 :]
+            if id(i) not in descendants
+            and id(i) not in ancestors
+            and _covers_pixels(i)
+            and _quick.effective_visible(i)
+        ]
+
+        total = hidden = clipped = 0
+        occluders: dict[int, Any] = {}
+        n = max(2, grid)
+        for ix in range(n):
+            for iy in range(n):
+                px = w_rect[0] + int((ix + 0.5) * w_rect[2] / n)
+                py = w_rect[1] + int((iy + 0.5) * w_rect[3] / n)
+                total += 1
+                if shown is None or not (
+                    shown[0] <= px < shown[0] + shown[2] and shown[1] <= py < shown[1] + shown[3]
+                ):
+                    clipped += 1
+                    continue
+                for cand, r in reversed(covers):
+                    if r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]:
+                        hidden += 1
+                        occluders[id(cand)] = cand
+                        break
+        covered = hidden / total
+        clipped_fraction = clipped / total
+        fraction = 1.0 - covered - clipped_fraction
+        info.update(
+            visible=fraction > 0,
+            fully_visible=hidden == 0 and clipped == 0,
+            visible_fraction=round(fraction, 3),
+            covered_fraction=round(covered, 3),
+            clipped_fraction=round(clipped_fraction, 3),
+            occluders=[self._summary(o) for o in list(occluders.values())[:5]],
+        )
+        return info
+
     # ----------------------------------------------------------- screenshots
     def screenshot_annotated(
         self,
@@ -576,18 +781,27 @@ class SpatialInspector:
             root = app.activeWindow() if not full_window else None
             if root is None:
                 windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+                windows += _quick.quick_roots(visible_only=True)
                 if not windows:
                     raise ValueError("No visible window")
                 root = windows[0]
-        pixmap = root.grab()
+        if _quick.is_quick_target(root):
+            root = _quick.root_item(root) or root
+            pixmap = _quick.grab_item(root)
+            rx, ry, rw, rh = window_rect(root)
+            origin = QtCore.QPoint(rx, ry)
+            root_w, root_h = rw, rh
+        else:
+            pixmap = root.grab()
+            origin = root.mapTo(root.window(), QtCore.QPoint(0, 0))
+            root_w, root_h = root.width(), root.height()
         if pixmap.isNull():
             raise ValueError("grab() returned null pixmap")
 
-        origin = root.mapTo(root.window(), QtCore.QPoint(0, 0))
         found = _candidates(root, include_containers=include_containers)
         widgets = _reading_order(found)[:MAX_ANNOTATIONS]
-        sx = pixmap.width() / max(1, root.width())
-        sy = pixmap.height() / max(1, root.height())
+        sx = pixmap.width() / max(1, root_w)
+        sy = pixmap.height() / max(1, root_h)
 
         painter = QtGui.QPainter(pixmap)
         legend = []
@@ -613,8 +827,8 @@ class SpatialInspector:
                 legend.append(
                     {
                         "n": n,
-                        "ref": self._registry.register(w, prefix="w"),
-                        "class": type(w).__name__,
+                        "ref": self._registry.register(w, prefix=_quick.ref_prefix(w)),
+                        "class": _class_name(w),
                         "objectName": w.objectName(),
                         "text": _text(w),
                     }

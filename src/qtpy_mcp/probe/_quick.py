@@ -1,0 +1,646 @@
+"""Shared QML / Qt Quick helpers: resolve refs to items/windows, geometry, property access.
+
+Every import of QtQuick is lazy so the probe still works in hosts without it. Nothing here
+imports other probe tools; they import this module.
+
+Coordinates: an item's *window rect* is relative to its ``QQuickWindow`` content item; its
+*screen rect* is in global coordinates (for an item inside a ``QQuickWidget`` the widget's
+position is added).
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+from collections.abc import Iterator
+from typing import Any
+
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+log = logging.getLogger(__name__)
+
+QWindow = QtGui.QWindow
+QMetaMethod = QtCore.QMetaMethod
+_MethodType = scoped(QMetaMethod).MethodType
+
+Rect = tuple[int, int, int, int]
+
+_modules: dict[str, Any] = {}
+_MISSING = object()
+
+
+def _optional(name: str) -> Any | None:
+    cached = _modules.get(name, _MISSING)
+    if cached is not _MISSING:
+        return cached
+    try:
+        module = importlib.import_module(f"{QT_BINDING}.{name}")
+    except ImportError:
+        log.debug("%s.%s is not installed; QML support for it is disabled", QT_BINDING, name)
+        module = None
+    _modules[name] = module
+    return module
+
+
+def quick_module() -> Any | None:
+    """The binding's ``QtQuick`` module, or ``None`` when it is not installed."""
+    return _optional("QtQuick")
+
+
+def qml_module() -> Any | None:
+    """The binding's ``QtQml`` module, or ``None``."""
+    return _optional("QtQml")
+
+
+def quickwidgets_module() -> Any | None:
+    """The binding's ``QtQuickWidgets`` module, or ``None``."""
+    return _optional("QtQuickWidgets")
+
+
+# ----------------------------------------------------------------- type tests
+def is_item(obj: object) -> bool:
+    quick = quick_module()
+    return quick is not None and isinstance(obj, quick.QQuickItem)
+
+
+def is_quick_window(obj: object) -> bool:
+    quick = quick_module()
+    return quick is not None and isinstance(obj, quick.QQuickWindow)
+
+
+def is_quick_widget(obj: object) -> bool:
+    qw = quickwidgets_module()
+    return qw is not None and isinstance(obj, qw.QQuickWidget)
+
+
+def is_window(obj: object) -> bool:
+    """Any ``QWindow`` (QQuickWindow, QQuickView, plain QWindow)."""
+    return isinstance(obj, QWindow)
+
+
+def is_quick_target(obj: object) -> bool:
+    """An item, a QWindow or a QQuickWidget: anything QML-related rather than a plain widget."""
+    return is_item(obj) or is_window(obj) or is_quick_widget(obj)
+
+
+# ------------------------------------------------------------------ resolving
+def root_item(obj: Any) -> Any | None:
+    """The item for ``obj``: the item itself, a window's content/root item, a widget's root."""
+    if is_item(obj):
+        return obj
+    if is_quick_widget(obj):
+        root = obj.rootObject()
+        return root if root is not None else obj.quickWindow().contentItem()
+    if hasattr(obj, "rootObject") and callable(obj.rootObject) and is_quick_window(obj):
+        root = obj.rootObject()  # QQuickView
+        return root if root is not None else obj.contentItem()
+    if is_quick_window(obj):
+        return obj.contentItem()
+    return None
+
+
+def resolve_item(registry: RefRegistry, ref: str) -> Any:
+    """Ref -> ``QQuickItem`` (windows and QQuickWidgets resolve to their root item)."""
+    obj = registry.resolve_or_raise(ref)
+    item = root_item(obj)
+    if item is None:
+        raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QML item or Quick window")
+    return item
+
+
+def resolve_window(registry: RefRegistry, ref: str) -> Any:
+    """Ref -> the ``QWindow`` that shows the target (item, window or widget)."""
+    obj = registry.resolve_or_raise(ref)
+    window = owning_window(obj)
+    if window is None:
+        raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not shown in a window")
+    return window
+
+
+def resolve_target(registry: RefRegistry, ref: str) -> Any:
+    """Ref -> the registered object, whatever it is (widget, item, window)."""
+    return registry.resolve_or_raise(ref)
+
+
+def owning_window(obj: Any) -> Any | None:
+    """The ``QWindow`` showing ``obj`` (for a QQuickWidget item: its internal QQuickWindow)."""
+    if is_window(obj):
+        return obj
+    if is_item(obj):
+        try:
+            return obj.window()
+        except RuntimeError:
+            log.debug(
+                "owning_window: %s was deleted by QML while being inspected", type(obj).__name__
+            )
+            return None
+    if isinstance(obj, QtWidgets.QWidget):
+        if is_quick_widget(obj):
+            return obj.quickWindow()
+        return obj.window().windowHandle()
+    return None
+
+
+def quick_widget_for(obj: Any) -> Any | None:
+    """The ``QQuickWidget`` hosting an item or its internal window, if any."""
+    qw = quickwidgets_module()
+    if qw is None:
+        return None
+    if is_quick_widget(obj):
+        return obj
+    window = owning_window(obj)
+    if window is None:
+        return None
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return None
+    for widget in app.allWidgets():
+        if isinstance(widget, qw.QQuickWidget) and widget.quickWindow() is window:
+            return widget
+    return None
+
+
+def host_widget(obj: Any) -> Any | None:
+    """The ``QWidget`` that shows ``obj``: itself, or the QQuickWidget bridging an item."""
+    if isinstance(obj, QtWidgets.QWidget):
+        return obj
+    return quick_widget_for(obj)
+
+
+# ------------------------------------------------------------------ QML types
+def type_chain(obj: Any) -> list[str]:
+    """Class names from the QML type up to ``QObject``, with QQuick prefixes/QML suffixes cut."""
+    names: list[str] = []
+    meta = obj.metaObject()
+    while meta is not None:
+        raw = (
+            bytes(meta.className()).decode()
+            if not isinstance(meta.className(), str)
+            else (meta.className())
+        )
+        name = raw.split("_QML")[0]
+        if name.startswith("QQuick"):
+            name = name[len("QQuick") :]
+        names.append(name)
+        meta = meta.superClass()
+    return names
+
+
+def is_type(obj: Any, *names: str) -> bool:
+    chain = type_chain(obj)
+    return any(n in chain for n in names)
+
+
+def qml_type(obj: Any) -> str:
+    return type_chain(obj)[0]
+
+
+def qml_eval(scope: Any, expression: str) -> Any:
+    """Evaluate a JS ``expression`` with ``scope`` as the scope object (``itemAt(2)``)."""
+    qml_mod = qml_module()
+    if qml_mod is None:
+        raise ValueError("QtQml is not available")
+    ctx = None
+    probe = scope
+    while probe is not None and ctx is None:
+        ctx = qml_mod.QQmlEngine.contextForObject(probe)
+        parent = probe.parentItem() if is_item(probe) else probe.parent()
+        probe = parent if parent is not probe else None
+    if ctx is None:
+        raise ValueError(f"{type(scope).__name__} does not belong to a QML engine")
+    expr = qml_mod.QQmlExpression(ctx, scope, expression)
+    value = expr.evaluate()
+    if expr.hasError():
+        raise ValueError(f"QML expression {expression!r} failed: {expr.error().toString()}")
+    return value[0]
+
+
+def enum_value(obj: Any, enum_name: str, key: str) -> int:
+    meta = obj.metaObject()
+    for i in range(meta.enumeratorCount()):
+        enum = meta.enumerator(i)
+        if enum.name() == enum_name:
+            value = enum.keyToValue(key)
+            if isinstance(value, tuple):  # PySide returns (value, ok)
+                value = value[0] if value[1] else -1
+            if value >= 0:
+                return int(value)
+    raise ValueError(f"{type(obj).__name__} has no enum {enum_name}.{key}")
+
+
+def item_scene_rect(item: Any) -> tuple[float, float, float, float]:
+    """Float rect of ``item`` in window (scene) coordinates."""
+    top = item.mapToScene(QtCore.QPointF(0, 0))
+    return (top.x(), top.y(), item.width(), item.height())
+
+
+def effective_opacity(item: Any) -> float:
+    """Product of the item's and all its ancestors' ``opacity``."""
+    value = 1.0
+    current = item
+    while current is not None:
+        value *= float(current.opacity())
+        current = current.parentItem()
+    return value
+
+
+def quick_window_of(obj: Any) -> Any:
+    """The ``QQuickWindow`` that owns ``obj`` (an item or the window itself)."""
+    window = obj if is_quick_window(obj) else obj.window()
+    if window is None:
+        raise ValueError(f"{qml_type(obj)} is not attached to a window")
+    return window
+
+
+def is_quick(obj: object) -> bool:
+    """True for a ``QQuickItem`` or ``QQuickWindow`` (what the QML input paths operate on)."""
+    return is_item(obj) or is_quick_window(obj)
+
+
+# ------------------------------------------------------------------- geometry
+def _round(value: float) -> int:
+    return round(value)
+
+
+def item_window_rect(item: Any) -> Rect:
+    """Rect of ``item`` relative to its window's content item."""
+    pos = item.mapToScene(QtCore.QPointF(0.0, 0.0))
+    return (_round(pos.x()), _round(pos.y()), _round(item.width()), _round(item.height()))
+
+
+def item_screen_rect(item: Any) -> Rect:
+    """Rect of ``item`` in global (screen) coordinates, QQuickWidget aware."""
+    x, y, w, h = item_window_rect(item)
+    hosting = quick_widget_for(item)
+    if hosting is not None:
+        origin = hosting.mapToGlobal(QtCore.QPoint(0, 0))
+        return (origin.x() + x, origin.y() + y, w, h)
+    window = item.window()
+    if window is None:
+        return (x, y, w, h)
+    origin = window.mapToGlobal(QtCore.QPoint(0, 0))
+    return (origin.x() + x, origin.y() + y, w, h)
+
+
+def item_center_in_window(item: Any) -> Any:
+    """Centre of ``item`` as a ``QPointF`` in window (scene) coordinates."""
+    return item.mapToScene(QtCore.QPointF(item.width() / 2.0, item.height() / 2.0))
+
+
+def item_center_global(item: Any) -> Any:
+    """Centre of ``item`` as a ``QPoint`` in screen coordinates."""
+    x, y, w, h = item_screen_rect(item)
+    return QtCore.QPoint(x + w // 2, y + h // 2)
+
+
+def window_screen_rect(window: Any) -> Rect:
+    """Rect of a ``QWindow`` (or of the QQuickWidget holding a QQuickWindow) on screen."""
+    hosting = quick_widget_for(window)
+    if hosting is not None:
+        origin = hosting.mapToGlobal(QtCore.QPoint(0, 0))
+        return (origin.x(), origin.y(), hosting.width(), hosting.height())
+    geo = window.geometry()
+    return (geo.x(), geo.y(), geo.width(), geo.height())
+
+
+def item_geometry(item: Any) -> dict[str, int]:
+    """Parent-relative geometry as ``{"x", "y", "width", "height"}``."""
+    return {
+        "x": _round(item.x()),
+        "y": _round(item.y()),
+        "width": _round(item.width()),
+        "height": _round(item.height()),
+    }
+
+
+def effective_visible(item: Any) -> bool:
+    """Visible *and* on a visible window (``QQuickItem.isVisible`` ignores the window)."""
+    if not is_alive(item) or not item.isVisible():
+        return False
+    hosting = quick_widget_for(item)
+    if hosting is not None:  # the internal window of a QQuickWidget is never "visible"
+        return bool(hosting.isVisible())
+    window = item.window()
+    return window is not None and bool(window.isVisible())
+
+
+# ---------------------------------------------------------------- description
+def item_class_name(item: Any) -> str:
+    """The QML type name (``Rectangle``), without ``_QMLTYPE_n`` / ``_QML_n`` suffixes."""
+    meta = item.metaObject()
+    name = str(meta.className()) if meta is not None else type(item).__name__
+    return name.split("_QMLTYPE_")[0].split("_QML_")[0]
+
+
+def class_chain(item: Any) -> list[str]:
+    """Class names from the item's type up to QObject (as reported by the meta-object)."""
+    names: list[str] = []
+    meta = item.metaObject()
+    while meta is not None:
+        names.append(str(meta.className()).split("_QMLTYPE_")[0].split("_QML_")[0])
+        meta = meta.superClass()
+    return names
+
+
+def class_matches(item: Any, wanted: str) -> bool:
+    """Case-insensitive match against any class in the chain, ``Column`` == ``QQuickColumn``."""
+    name = wanted.casefold()
+    for cls in class_chain(item):
+        low = cls.casefold()
+        if low == name or low == f"qquick{name}":
+            return True
+    return False
+
+
+def item_id(item: Any) -> str:
+    """The QML ``id`` the item was declared with in its context, or ``""``."""
+    qml = qml_module()
+    if qml is None:
+        return ""
+    context = qml.QQmlEngine.contextForObject(item)
+    if context is None:
+        return ""
+    return str(context.nameForObject(item) or "")
+
+
+def item_text(item: Any) -> str:
+    """Best human-visible text of an item (``text``, ``title``, ``placeholderText``)."""
+    for prop in ("text", "title", "label"):
+        value = _safe_property(item, prop)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def plain(value: Any) -> Any:
+    """JSON-friendly rendering of a property value."""
+    if isinstance(value, bool | int | float | str) or value is None:
+        return value
+    for attr in ("x", "y", "width", "height"):
+        if not hasattr(value, attr):
+            break
+    else:
+        return [value.x(), value.y(), value.width(), value.height()]
+    if hasattr(value, "name") and callable(value.name):
+        try:
+            return str(value.name())
+        except TypeError:
+            log.debug("name() of %s needs arguments", type(value).__name__)
+    return str(value)
+
+
+def _safe_property(obj: Any, name: str) -> Any:
+    try:
+        return obj.property(name)
+    except RuntimeError:
+        log.debug("property %r of a deleted object", name)
+        return None
+
+
+# ------------------------------------------------------------------ traversal
+def is_alive(obj: Any) -> bool:
+    """False once the C++ object behind a wrapper is deleted (QML destroys items freely)."""
+    try:
+        # objectName() alone does not always raise for a half-destroyed QQuickItem wrapper;
+        # isVisible()/window() on the same object then do.
+        if is_item(obj):
+            obj.isVisible()
+        else:
+            obj.objectName()
+    except RuntimeError:
+        log.debug("skipping a deleted %s", type(obj).__name__)
+        return False
+    return True
+
+
+def child_items(item: Any) -> list[Any]:
+    """Visual children (what the user sees nested), in stacking order; dead ones skipped."""
+    return [c for c in item.childItems() if is_alive(c)]
+
+
+def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
+    """Depth-first over ``root``'s visual item tree."""
+    stack = [root] if include_root else list(reversed(child_items(root)))
+    while stack:
+        item = stack.pop()
+        yield item
+        stack.extend(reversed(child_items(item)))
+
+
+def quick_windows() -> list[Any]:
+    """Every ``QQuickWindow`` in the app, excluding ones that only back a QQuickWidget."""
+    quick = quick_module()
+    app = QtGui.QGuiApplication.instance()
+    if quick is None or app is None:
+        return []
+    backing = {
+        id(w.quickWindow()) for w in QtWidgets.QApplication.allWidgets() if is_quick_widget(w)
+    }
+    return [
+        w for w in app.allWindows() if isinstance(w, quick.QQuickWindow) and id(w) not in backing
+    ]
+
+
+def quick_widgets() -> list[Any]:
+    qw = quickwidgets_module()
+    if qw is None:
+        return []
+    return [w for w in QtWidgets.QApplication.allWidgets() if isinstance(w, qw.QQuickWidget)]
+
+
+def quick_roots(*, visible_only: bool = False) -> list[Any]:
+    """Root items of every Quick window and QQuickWidget in the app."""
+    roots: list[Any] = []
+    for window in quick_windows():
+        if visible_only and not window.isVisible():
+            continue
+        root = root_item(window)
+        if root is not None:
+            roots.append(root)
+    for widget in quick_widgets():
+        if visible_only and not widget.isVisible():
+            continue
+        root = root_item(widget)
+        if root is not None:
+            roots.append(root)
+    return roots
+
+
+def content_item(obj: Any) -> Any | None:
+    """The window's ``contentItem`` (root item *and* the popup overlay) for a window/widget/item."""
+    window = owning_window(obj)
+    if window is not None and is_quick_window(window):
+        return window.contentItem()
+    return None
+
+
+def content_roots(*, visible_only: bool = False) -> list[Any]:
+    """``contentItem`` of every Quick window and QQuickWidget (so popups are included)."""
+    out: list[Any] = []
+    for window in quick_windows():
+        if not visible_only or window.isVisible():
+            out.append(window.contentItem())
+    for widget in quick_widgets():
+        if not visible_only or widget.isVisible():
+            out.append(widget.quickWindow().contentItem())
+    # A window being torn down can still hand out a wrapper for its deleted content item.
+    return [root for root in out if root is not None and is_alive(root)]
+
+
+def popup_items() -> list[Any]:
+    """Open ``Popup`` content items. They live under the window overlay, not their parent."""
+    found: list[Any] = []
+    for root in content_roots():
+        for item in iter_items(root):
+            if "QQuickPopupItem" in class_chain(item) and item.isVisible():
+                found.append(item)
+    return found
+
+
+# ----------------------------------------------------------------- properties
+def _meta_properties(obj: Any) -> list[str]:
+    meta = obj.metaObject()
+    return [str(meta.property(i).name()) for i in range(meta.propertyCount())]
+
+
+def list_properties(obj: Any, *, values: bool = True) -> list[dict[str, Any]]:
+    """Declared properties (C++ and QML ``property`` declarations) with values."""
+    meta = obj.metaObject()
+    out: list[dict[str, Any]] = []
+    for i in range(meta.propertyCount()):
+        prop = meta.property(i)
+        entry: dict[str, Any] = {
+            "name": str(prop.name()),
+            "type": str(prop.typeName()),
+            "writable": bool(prop.isWritable()),
+        }
+        if values:
+            entry["value"] = plain(_safe_property(obj, entry["name"]))
+        out.append(entry)
+    return out
+
+
+def _method_info(meta: Any, index: int) -> dict[str, Any]:
+    method = meta.method(index)
+    return {
+        "name": bytes(method.name()).decode("utf-8", "replace"),
+        "signature": bytes(method.methodSignature()).decode("utf-8", "replace"),
+        "parameters": [bytes(n).decode("utf-8", "replace") for n in method.parameterNames()],
+        "return_type": str(method.typeName()),
+    }
+
+
+def list_signals(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]]:
+    """Signals; those inherited from ``QQuickItem``/``QObject`` only with ``include_base``."""
+    meta = obj.metaObject()
+    start = 0 if include_base else _base_method_count(obj)
+    return [
+        _method_info(meta, i)
+        for i in range(start, meta.methodCount())
+        if meta.method(i).methodType() == _MethodType.Signal
+    ]
+
+
+def _base_method_count(obj: Any) -> int:
+    """Number of methods inherited from QQuickItem (or QObject) that are not interesting."""
+    quick = quick_module()
+    if quick is not None and isinstance(obj, quick.QQuickItem):
+        return int(quick.QQuickItem.staticMetaObject.methodCount())
+    return int(QtCore.QObject.staticMetaObject.methodCount())
+
+
+def list_methods(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]]:
+    """Invokable methods: QML functions, ``Q_INVOKABLE`` methods and slots.
+
+    Methods inherited from ``QQuickItem``/``QObject`` are left out unless ``include_base``.
+    """
+    meta = obj.metaObject()
+    kinds = (_MethodType.Method, _MethodType.Slot)
+    start = 0 if include_base else _base_method_count(obj)
+    return [
+        _method_info(meta, i)
+        for i in range(start, meta.methodCount())
+        if meta.method(i).methodType() in kinds and not _is_internal_method(meta, i)
+    ]
+
+
+def _is_internal_method(meta: Any, index: int) -> bool:
+    name = bytes(meta.method(index).name()).decode("utf-8", "replace")
+    return name.startswith("_q_") or name in ("deleteLater", "destroyed")
+
+
+def has_property(obj: Any, name: str) -> bool:
+    return name in _meta_properties(obj)
+
+
+def read_property(obj: Any, name: str) -> Any:
+    """Read a declared property; raise ``ValueError`` if the object has no such property."""
+    if not has_property(obj, name):
+        raise ValueError(
+            f"{type(obj).__name__} has no property {name!r}; "
+            f"declared: {sorted(_meta_properties(obj))[:40]}"
+        )
+    return obj.property(name)
+
+
+def write_property(obj: Any, name: str, value: Any) -> Any:
+    """Set a declared, writable property and return the value read back."""
+    meta = obj.metaObject()
+    index = meta.indexOfProperty(name)
+    if index < 0:
+        raise ValueError(f"{type(obj).__name__} has no property {name!r}")
+    if not meta.property(index).isWritable():
+        raise ValueError(f"Property {name!r} of {type(obj).__name__} is read-only")
+    if not obj.setProperty(name, value):
+        raise ValueError(f"Could not set {name!r} to {value!r} (type mismatch?)")
+    return obj.property(name)
+
+
+def ref_prefix(obj: object) -> str:
+    """Registry prefix: ``q`` for QML items/windows, ``w`` for widgets."""
+    return (
+        "q" if is_item(obj) or (is_window(obj) and not isinstance(obj, QtWidgets.QWidget)) else "w"
+    )
+
+
+def grab_item(target: Any) -> Any:
+    """Pixmap of a QML item, Quick window or QQuickWidget (items are cropped from the window)."""
+    window = owning_window(target)
+    if window is None or not is_quick_window(window):
+        raise ValueError(f"{type(target).__name__} is not shown in a Quick window")
+    hosting = quick_widget_for(window)
+    if hosting is not None:
+        pixmap = hosting.grab()
+    else:
+        image = window.grabWindow()
+        pixmap = QtGui.QPixmap.fromImage(image)
+    if pixmap.isNull():
+        raise ValueError("grab returned a null image")
+    if not is_item(target):
+        return pixmap
+    x, y, w, h = item_window_rect(target)
+    sx = pixmap.width() / max(1.0, window.width())
+    sy = pixmap.height() / max(1.0, window.height())
+    return pixmap.copy(
+        QtCore.QRect(int(x * sx), int(y * sy), max(1, int(w * sx)), max(1, int(h * sy)))
+    )
+
+
+def declared_properties(obj: Any) -> dict[str, Any]:
+    """Properties declared in QML (``property string title``) above the nearest C++ class."""
+    out: dict[str, Any] = {}
+    meta = obj.metaObject()
+    while meta is not None and not str(meta.className()).startswith("Q"):
+        for i in range(meta.propertyOffset(), meta.propertyCount()):
+            name = str(meta.property(i).name())
+            out.setdefault(name, plain(_safe_property(obj, name)))
+        meta = meta.superClass()
+    return out
+
+
+def popup_object(item: Any) -> Any | None:
+    """The ``Popup`` QObject owning a popup content item (it carries objectName/modal/opened)."""
+    if "QQuickPopupItem" in class_chain(item):
+        return item.parent()
+    return None

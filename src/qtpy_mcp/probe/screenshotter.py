@@ -1,4 +1,4 @@
-"""Widget screenshot capture: QWidget.grab() -> PNG/JPEG -> base64."""
+"""Screenshot capture of widgets, QML items and windows -> PNG/JPEG -> base64."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import base64
 import os
 from typing import Any
 
+from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -44,17 +45,22 @@ class Screenshotter:
         widget: QtWidgets.QWidget
         if ref:
             obj = self._registry.resolve_or_raise(ref)
-            if not isinstance(obj, QWidget):
-                raise ValueError(f"Ref {ref} is not a QWidget")
+            if not supported_target(obj):
+                raise ValueError(
+                    f"Ref {ref} ({type(obj).__name__}) is not a widget, QML item or window"
+                )
             widget = obj
         elif full_window:
             app = running_app()
             if app is None:
                 raise ValueError("No QApplication running")
             windows = [w for w in app.topLevelWidgets() if w.isVisible()]
-            if not windows:
-                raise ValueError("No visible top-level window")
-            widget = windows[0]
+            if windows:
+                widget = windows[0]
+            else:
+                widget = default_quick_window()
+                if widget is None:
+                    raise ValueError("No visible top-level window")
         else:
             app = running_app()
             if app is None:
@@ -64,11 +70,14 @@ class Screenshotter:
                 widget = active
             else:
                 windows = [w for w in app.topLevelWidgets() if w.isVisible()]
-                if not windows:
-                    raise ValueError("No visible window")
-                widget = windows[0]
+                if windows:
+                    widget = windows[0]
+                else:
+                    widget = default_quick_window()
+                    if widget is None:
+                        raise ValueError("No visible window")
 
-        pixmap = widget.grab()
+        pixmap = grab_target(widget)
         if pixmap.isNull():
             raise ValueError("grab() returned null pixmap")
 

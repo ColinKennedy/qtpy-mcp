@@ -1,0 +1,58 @@
+"""Helpers for the core QML tests: load ``tests/fixtures/qml/core_*.qml`` with real QtQuick."""
+
+from __future__ import annotations
+
+import importlib
+from pathlib import Path
+from typing import Any
+
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
+
+FIXTURES = Path(__file__).parent / "fixtures" / "qml"
+
+
+def has_quick() -> bool:
+    for name in ("QtQuick", "QtQml", "QtQuickWidgets", "QtQuickControls2"):
+        try:
+            importlib.import_module(f"{QT_BINDING}.{name}")
+        except ImportError:
+            return False
+    return True
+
+
+def pump(ms: int = 50) -> None:
+    app = QtWidgets.QApplication.instance()
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(ms, loop.quit)
+    loop.exec() if hasattr(loop, "exec") else loop.exec_()
+    app.processEvents()
+
+
+def load_view(name: str = "core_main.qml", *, show: bool = True) -> Any:
+    """A shown ``QQuickView`` for the fixture; raises if the QML has errors."""
+    quick = importlib.import_module(f"{QT_BINDING}.QtQuick")
+    view = quick.QQuickView()
+    view.setResizeMode(quick.QQuickView.ResizeMode.SizeRootObjectToView)
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / name)))
+    if view.status() != quick.QQuickView.Status.Ready:
+        errors = "; ".join(e.toString() for e in view.errors())
+        raise RuntimeError(f"QML failed to load: {errors}")
+    view.resize(500, 740)
+    if show:
+        view.show()
+        pump(100)
+    return view
+
+
+def load_quick_widget(name: str = "core_main.qml") -> Any:
+    qw = importlib.import_module(f"{QT_BINDING}.QtQuickWidgets")
+    widget = qw.QQuickWidget()
+    widget.setResizeMode(qw.QQuickWidget.ResizeMode.SizeRootObjectToView)
+    widget.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / name)))
+    if widget.status() != qw.QQuickWidget.Status.Ready:
+        errors = "; ".join(e.toString() for e in widget.errors())
+        raise RuntimeError(f"QML failed to load: {errors}")
+    widget.resize(500, 740)
+    widget.show()
+    pump(150)
+    return widget

@@ -97,6 +97,7 @@ DECLARATIONS: dict[str, Declaration] = {
         "test_widget_details_reads_a_quick_item",
     ),
     "qt_qml": Declaration(H, "basic QQuickItem tree", "test_qt_qml_lists_the_item_tree"),
+    "qt_qml_property": Declaration(U, _UNVERIFIED),
     "qt_set_property": Declaration(
         H, "generic QObject property write", "test_set_property_writes_a_quick_item_property"
     ),

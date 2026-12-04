@@ -11,6 +11,7 @@ import tempfile
 import time
 from typing import Any
 
+from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -59,11 +60,38 @@ class _Spy:
             self.dropped += 1
         self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
 
+    def sync(self) -> None:
+        return
+
     def stop(self) -> None:
         try:
             getattr(self.obj, self.name).disconnect(self.slot)
         except (RuntimeError, TypeError):
             pass  # the object is already gone
+
+
+class _QmlSpy:
+    """Signal spy for QML objects, whose signals are not Python attributes (QSignalSpy)."""
+
+    def __init__(self, obj: Any, name: str) -> None:
+        self.obj = obj
+        self.name = name
+        self.events: list[dict[str, Any]] = []
+        self.dropped = 0
+        self._spy = _quick_widgets.signal_spy(obj, name)
+        self._seen = 0
+
+    def sync(self) -> None:
+        while self._seen < self._spy.count():
+            args = self._spy.at(self._seen)
+            self._seen += 1
+            if len(self.events) >= SPY_MAX_EVENTS:
+                self.events.pop(0)
+                self.dropped += 1
+            self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
+
+    def stop(self) -> None:
+        self.sync()
 
 
 class _FakeReplyFactory:
@@ -150,6 +178,10 @@ class AppControl:
         obj = self._qobject(ref)
         name = _signal_name(signal)
         sig = getattr(obj, name, None)
+        if sig is None and _quick.is_quick(obj):
+            # QML signals are not Python attributes: emit by calling the signal in QML.
+            _quick_widgets.emit_qml_signal(obj, name, args or [])
+            return {"emitted": name, "args": _plain(args or []), "qml": True}
         if sig is None or not hasattr(sig, "emit"):
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
         sig.emit(*(args or []))
@@ -159,14 +191,18 @@ class AppControl:
         obj = self._qobject(ref)
         name = _signal_name(signal)
         sig = getattr(obj, name, None)
+        spy_id = f"spy{next(self._spy_ids)}"
+        if sig is None and _quick.is_quick(obj):
+            self._spies[spy_id] = _QmlSpy(obj, name)  # type: ignore[assignment]
+            return {"spy_id": spy_id, "signal": name, "qml": True}
         if sig is None or not hasattr(sig, "connect"):
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
-        spy_id = f"spy{next(self._spy_ids)}"
         self._spies[spy_id] = _Spy(obj, name)
         return {"spy_id": spy_id, "signal": name}
 
     def spy_read(self, spy_id: str, clear: bool = False) -> dict[str, Any]:
         spy = self._spy(spy_id)
+        spy.sync()
         events = list(spy.events)
         if clear:
             spy.events.clear()
@@ -252,7 +288,7 @@ class AppControl:
                 for anim in root.findChildren(QtCore.QAbstractAnimation):
                     if not any(anim is seen for seen in found):
                         found.append(anim)
-        out = []
+        out = _quick_widgets.animations(action, ms) if _quick.quick_module() is not None else []
         for anim in found:
             total = int(anim.totalDuration())
             if action != "list" and total >= 0:
@@ -270,7 +306,7 @@ class AppControl:
                     "total_ms": total,
                 }
             )
-        return {"action": action, "count": len(out), "animations": out}
+        return {"action": action, "count": len(out), "animations": out}  # incl. QML animations
 
     # -- stubs ----------------------------------------------------------------------
 

@@ -1,4 +1,4 @@
-"""On-screen highlight: draws a box around a widget.
+"""On-screen highlight: draws a box around a widget, QML item or window.
 
 Two things happen on :meth:`Highlighter.highlight`:
 
@@ -23,6 +23,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
+from qtpy_mcp.probe._capture import global_rect, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -109,18 +110,18 @@ class Highlighter:
     ) -> dict[str, Any]:
         """Show an on-screen box around ``ref`` and (optionally) return an annotated image."""
         widget = self._registry.resolve_or_raise(ref)
-        if not isinstance(widget, QWidget):
-            raise ValueError(f"Ref {ref} is not a QWidget")
+        if not supported_target(widget):
+            raise ValueError(
+                f"Ref {ref} ({type(widget).__name__}) is not a widget, QML item or window"
+            )
         if line_width < 1:
             raise ValueError("line_width must be >= 1")
 
         rgb = _parse_color(color)
         qcolor = QColor(*rgb)
 
-        global_top_left = widget.mapToGlobal(widget.rect().topLeft())
-        x, y, w, h = box_rect(
-            global_top_left.x(), global_top_left.y(), widget.width(), widget.height()
-        )
+        gx, gy, gw, gh = global_rect(widget)
+        x, y, w, h = box_rect(gx, gy, gw, gh)
         overlay = _Overlay(QRect(x, y, w, h), qcolor, line_width)
         overlay.show()
 
