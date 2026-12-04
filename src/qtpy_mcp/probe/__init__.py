@@ -23,6 +23,7 @@ from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.environment import EnvironmentSimulator
+from qtpy_mcp.probe.expectations import AutoWaiter, Expectations, Waiter
 from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.inputs import InputController
@@ -92,6 +93,9 @@ class Probe(QObject):
         self._item_views = ItemViewActions(self._registry)
         self._dialogs = DialogActions(self._registry)
         self._graphics_qml = GraphicsQmlActions(self._registry)
+        self._expectations = Expectations(self._registry)
+        self._waiter = Waiter(self._registry)
+        self._auto_waiter = AutoWaiter(self._registry, self._screenshotter)
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -99,7 +103,7 @@ class Probe(QObject):
         )
         self._previous_handler = QtCore.qInstallMessageHandler(self._message_handler)
 
-        self._rpc = JsonRpcServer(self._dispatch, parent=self, token=self._token)
+        self._rpc = JsonRpcServer(self._dispatch_guarded, parent=self, token=self._token)
         self._port = port
 
     def _message_handler(self, msg_type: Any, context: Any, message: str) -> None:
@@ -282,7 +286,20 @@ class Probe(QObject):
             return self._graphics_qml.graphics(**params)
         if method == "qml_items":
             return self._graphics_qml.qml_items(**params)
+        if method == "expect":
+            return self._expectations.expect(**params)
+        if method == "wait_until":
+            return self._waiter.wait_until(**params)
         raise ValueError(f"Unknown method: {method}")
+
+    def _dispatch_guarded(self, method: str, params: dict[str, Any]) -> object:
+        """Entry point for the RPC server and ``batch()``: auto-wait, then dispatch.
+
+        Keeps the auto-wait wiring (visible/enabled/stable before an input/action method)
+        in one place instead of duplicated per method.
+        """
+        self._auto_waiter.ensure_ready(method, params)
+        return self._dispatch(method, params)
 
     def _batch(self, steps: list[Any]) -> dict[str, Any]:
         """Execute multiple RPC methods sequentially in one round trip."""
@@ -306,7 +323,7 @@ class Probe(QObject):
                     _process_events_for(ms)
                     results.append({"ok": True, "result": {"waited_ms": ms}})
                 else:
-                    results.append({"ok": True, "result": self._dispatch(method, params)})
+                    results.append({"ok": True, "result": self._dispatch_guarded(method, params)})
             except Exception as exc:
                 results.append({"ok": False, "error": str(exc)})
                 return {"results": results, "completed": i, "failed_at": i}

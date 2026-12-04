@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -1916,3 +1917,101 @@ async def qt_qml(
     if ref:
         params["ref"] = ref
     return _json_text(await client.call("qml_items", params))
+
+
+# --- Reliability and assertions ---
+
+
+@mcp.tool()
+async def qt_expect(
+    ref: str,
+    kind: str,
+    expected: str | int | float | bool | dict[str, int] | None = None,
+    mode: str = "equals",
+    property_name: str | None = None,
+    row: int | None = None,
+    column: int = 0,
+    tolerance: int = 0,
+    timeout_ms: int = 0,
+    negate: bool = False,
+    instance: str | int | None = None,
+) -> str:
+    """Assert a widget's state. Raises with a readable diff on mismatch.
+
+    Every input/action tool already auto-waits for its target to be visible, enabled and
+    positionally stable; use this for assertions on the resulting state.
+
+    Args:
+        ref: Widget ref from qt_snapshot/qt_find_widget.
+        kind: text | enabled | checked | visible | focused | count | geometry | property
+            | model_data.
+        expected: Expected value. text/property/model_data compare to this; enabled/checked/
+            visible/focused default to True when omitted; geometry takes a dict with any of
+            x/y/width/height; count takes an int.
+        mode: "equals" or "contains" (kind="text"/"model_data" only).
+        property_name: Qt property name (kind="property").
+        row, column: Model cell to read (kind="model_data"; row is required).
+        tolerance: Pixel tolerance for kind="geometry".
+        timeout_ms: Instead of failing immediately, re-check until this elapses — for
+            state that updates asynchronously right after an action.
+        negate: Assert the opposite (expected does NOT match).
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {
+        "ref": ref,
+        "kind": kind,
+        "mode": mode,
+        "column": column,
+        "tolerance": tolerance,
+        "timeout_ms": timeout_ms,
+        "negate": negate,
+    }
+    if expected is not None:
+        params["expected"] = expected
+    if property_name is not None:
+        params["property_name"] = property_name
+    if row is not None:
+        params["row"] = row
+    result = await client.call("expect", params)
+    return f"OK: {kind} on {ref} matches (actual={result.get('actual')!r})"
+
+
+@mcp.tool()
+async def qt_wait_until(
+    condition: str,
+    timeout_ms: int = 5000,
+    window_title: str = "",
+    class_name: str = "",
+    ref: str | None = None,
+    signal_name: str | None = None,
+    idle_ms: int = 100,
+    instance: str | int | None = None,
+) -> str:
+    """Wait for a higher-level UI event.
+
+    For a named widget becoming visible, a window-count change or a property reaching a
+    value, use qt_wait_for instead.
+
+    Args:
+        condition: window_appears | window_closes | dialog_appears | dialog_closes |
+            busy_cursor_ends | animation_finished | event_loop_idle | signal_emitted.
+        timeout_ms: Max time to wait in milliseconds.
+        window_title, class_name: Narrow which window/dialog to match
+            (window_appears/closes, dialog_appears/closes); substring/exact-class match.
+        ref: Widget/animation/object ref (animation_finished, signal_emitted).
+        signal_name: Signal to wait for, e.g. 'clicked' (signal_emitted).
+        idle_ms: How long nothing may happen before the loop counts as idle
+            (event_loop_idle).
+    """
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"condition": condition, "timeout_ms": timeout_ms, "idle_ms": idle_ms}
+    if window_title:
+        params["window_title"] = window_title
+    if class_name:
+        params["class_name"] = class_name
+    if ref is not None:
+        params["ref"] = ref
+    if signal_name is not None:
+        params["signal_name"] = signal_name
+    result = await client.call("wait_until", params)
+    return json.dumps(result, indent=2, default=str)
