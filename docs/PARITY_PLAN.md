@@ -1,6 +1,6 @@
 # Playwright-parity gap plan
 
-Eight workstreams that close the gaps found when comparing qtpy-mcp 0.9.0 with
+Nine workstreams that close the gaps found when comparing qtpy-mcp 0.9.0 with
 playwright-mcp. Each one is sized for **one git worktree, one branch, one subagent, one PR**
 against `main`.
 
@@ -19,7 +19,33 @@ Baseline: `main` after PR1-PR9 and #19 (Frida attach). `qt_launch` (PR #12) is s
 | 7 | Configuration and transports | `parity/config` | 3 (reads caps) | new `server/config.py`, `server/__main__.py` |
 | 8 | Release and maturity | `parity/release` | 4 | `.github/workflows/`, `CHANGELOG.md`, `CONTRIBUTING.md` |
 
-Suggested merge order: **3 → (1, 4, 5, 6 in parallel) → 2, 7 → 8**.
+| 9 | QML integration and leftovers | `parity/qml-finish` | in-flight QML branches merged | `probe/_quick*.py`, `_capture.py`, QML gaps below |
+
+Suggested merge order: **in-flight typing and QML branches → 3 → (1, 4, 5, 6 in parallel) → 2, 7 → 9 → 8**.
+
+## Already in flight (do not duplicate)
+
+Other agents are working in sibling worktrees under `.claude/worktrees/`. This plan was
+written from reading their files, not their git state, so check each branch before
+starting. Anything marked "gap" is **not** covered by them and is owned by this plan.
+
+| Worktree / branch | What it does | Overlaps workstream |
+|---|---|---|
+| `qml-core` / `qml/core` | QML as a first-class target: `q…` refs, QQuickItem/QQuickWindow/QQuickWidget in `qt_snapshot`, `qt_object_tree`, `qt_find_widget` (id, class, text, properties), `qt_widget_details`, spatial tools, `qt_accessibility_audit`; new `qt_qml_property` (get, set, list, signals, methods, `call`). Shared helpers in `probe/_quick.py`. | 2, 3, 5 |
+| `qml-input` / `qml/input` | Pointer, wheel, key and drag events into Quick items; actionability checks (covered, clipped, transparent); `qt_set_value`, `qt_container`, `qt_item_view`, `qt_dialog`, `qt_expect`, `qt_wait_until`, signal spy and animations for QML. Also adds `AGENTS.md`. | 4, 6 |
+| `qml-capture` (branch not checked) | Screenshots, GIF, highlight and annotation for QML via `probe/_capture.py`. | none |
+| `qml-realapps` (branch not checked) | Opt-in suite that runs real FOSS QML apps (pinned qtdeclarative examples: controls gallery, todolist, views, animation, samegame), nightly on Ubuntu. | **4** |
+| `qml-first-class` (branch not checked) | Earlier base for the QML work. May be superseded by the branches above. | none |
+| `typing/no-any-typeddict` | Removes `Any`, adds TypedDicts across about 72 files. | **all** (merge conflicts) |
+| `typing/no-duck-typing-b` | Removes duck typing. | **all** (merge conflicts) |
+
+Consequences for this plan:
+- **Merge the typing branches first, then rebase every workstream.** They touch most files.
+- The QML branches each carry a private stand-in copy of the "resolve a ref to a Quick item"
+  logic (`_quick.py`, `_quick_input.py`, `_capture.py`). Workstream 9 unifies them.
+- Workstream 4 must reuse `qml-realapps` instead of building a second real-app harness.
+- Workstream 2 must reuse `qt_qml_property.call` for QML and not add a second QML call path.
+- Workstream 3 must count the QML tools (`qt_qml_property`) when it measures tool-list size.
 
 ## Rules for every subagent
 
@@ -33,6 +59,14 @@ Suggested merge order: **3 → (1, 4, 5, 6 in parallel) → 2, 7 → 8**.
 5. Prefer an option on an existing tool over a new tool (tool count is a goal-level risk, see 3).
 6. Anything outward-facing or hard to reverse (release workflow, publishing, injection
    behaviour) is **proposed in the PR description and left for the repo owner to merge**.
+
+7. **QML is first-class** (rule from the in-flight `AGENTS.md`): any new tool, or change to a
+   tool, must accept `QQuickItem` and `QQuickWindow` refs as well as widgets, with a real
+   `.qml` fixture and test, or reject QML with a clear documented error. Keep QtQuick
+   imports lazy.
+8. Follow the typing and error rules from the in-flight branches: no `Any`, TypedDicts for
+   results, no duck typing, no blanket `except` or silent recovery (catch specific
+   exceptions and log them).
 
 Shared hotspots (expect merge conflicts, resolve by keeping both sides):
 `src/qtpy_mcp/server/mcp_server.py`, `README.md`, `CHANGELOG.md`, `pyproject.toml`.
@@ -54,6 +88,9 @@ running with the probe, or Frida attach (CPython only).
   `offscreen` (`QT_QPA_PLATFORM=offscreen`), capture stdout/stderr into `qt_messages`.
 - Launched apps are closed when the MCP server exits (opt out with `keep_alive=True`).
 - Works for non-Python Qt apps only if they load the probe; say so plainly in the docs.
+- **QML:** add `qt_launch(qml="app.qml", mode="engine"|"view", initial=..., style=...)` so a
+  bare `.qml` file can be started without a Python wrapper. Reuse the loader logic in
+  `qml-realapps` (`tests/realapps/qml_launcher.py`) rather than rewriting it.
 
 **Done when:** an agent can launch the sample app, drive it, close it and see it gone from
 `qt_list_instances`, on Linux, macOS and Windows CI. Crashed or never-registering apps return
@@ -76,6 +113,10 @@ parameters unless a built-in tool covers it.
   (workstream 3) and an explicit `QTPY_MCP_ALLOW_EVAL=1` set on the *probe* side too, so a
   compromised server config cannot turn it on alone.
 - Timeout and output-size limits. Name it clearly as equivalent to code execution.
+- **QML:** `qml-core` already adds `qt_qml_property(action="call")` for QML functions and
+  `Q_INVOKABLE`. Do not duplicate it: make `qt_invoke_slot` route QML refs to the same code,
+  and for `qt_eval` on a QML ref expose `item` and the root `engine`. Known limit to keep
+  documenting: `call` needs `Q_ARG`, so it fails on PySide2.
 
 **Done when:** tests prove `qt_eval` is rejected without both switches, works with them, runs
 on the GUI thread, and that `qt_invoke_slot` args round-trip for int, str, bool, float, list.
@@ -115,6 +156,10 @@ backend; `qt_host` is untested for Houdini, Maya and Nuke; DPI and animations ar
 - Houdini and Maya/Nuke: add a runnable checklist script plus a results table in the docs
   (`docs/VERIFIED.md`: tool x environment x date x result). Items needing a licence stay
   marked **unverified** until someone runs the script. Do not mark them verified from stubs.
+- **Reuse `qml-realapps`** (pinned real QML apps, `tests/realapps/`, nightly workflow). Do
+  not build a second harness. What it does not cover, and this workstream adds: real
+  **widget** apps (a pinned open-source PySide/PyQt app), Windows and macOS runs (it is
+  Ubuntu-only), `input_mode="os"`, and DCC hosts.
 - Fix bugs found along the way, one commit each, with a regression test.
 - Test the hard cases: modal dialogs open while a tool runs, apps that block the GUI thread,
   app exit mid-call, multi-monitor and high DPI.
@@ -134,6 +179,9 @@ exists but is a stub and no MCP tool exposes it.
 - Recording: `qt_codegen(action="start"|"stop")` records the agent's tool calls (and optionally
   real user input via an event filter) and emits a runnable pytest file using
   `qtpy_mcp.client` and the plugin fixtures.
+- **QML:** locators for Quick items prefer QML `id`, then `objectName`, then text, then
+  delegate index inside a view (`row`/`text`). Refs start with `q`, and they must not be
+  baked into generated tests (refs are per-session; locators are not).
 - Replay test: record a session on the sample app, run the generated file, assert it passes.
 - Document the client library and pytest plugin in the README (currently missing).
 
@@ -199,6 +247,34 @@ little evidence of testing against real apps.
 
 **Done when:** the release workflow change is reviewed by the repo owner, the stability
 table matches the verified-status document, and 1.0 criteria are written down.
+
+## 9. QML integration and leftovers
+
+**Gap:** the in-flight QML branches cover most tools, but they were built in parallel and
+each has its own stand-in helpers, and they list known gaps. This workstream starts only after
+`qml/core`, `qml/input`, capture and realapps are merged (or abandoned).
+
+**Do**
+- **Unify helpers:** one shared module for "resolve a ref to a QQuickItem/QQuickWindow",
+  QtQuick lazy import and window/screen rects. Delete the copies in `_quick_input.py` and
+  `_capture.py`. Pure refactor, behaviour unchanged, proven by the existing tests.
+- **Coverage audit:** a test that walks every registered tool and fails if a tool neither
+  handles a Quick ref nor rejects it with a documented error (enforces the `AGENTS.md` rule).
+- Close the gaps the branches themselves report:
+  - `input_mode="os"` for dragging QML items.
+  - The "covered" check ignores items driven only by `TapHandler` / `PointerHandler`.
+  - Native (non-QML) file dialogs opened from QML are not stubbed by `qt_stub`.
+  - `qt_qml_property(call)` does not work on PySide2.
+  - Items destroyed by QML mid-walk are silently skipped (log and report them instead).
+- Not seen in any branch, so check and add if missing: `qt_attach` (Frida) into a QML-only
+  app and a `QQmlApplicationEngine` that is created after attach; `qt_visual_diff`,
+  `qt_trace` and `qt_timing` on Quick windows; QML in `qt_host`; `qt_resize_sweep` and
+  `qt_environment` (DPI, palette) on Quick windows; Quick-aware `qt_find_min_size`.
+- Qt 5 versus Qt 6: run the QML suite on PySide2/PyQt5 as well as 6.x and write down what
+  differs.
+
+**Done when:** one shared resolver, the audit test passes, each listed gap is fixed or has
+a documented, tested error, and the README QML section lists remaining limits honestly.
 
 ---
 
