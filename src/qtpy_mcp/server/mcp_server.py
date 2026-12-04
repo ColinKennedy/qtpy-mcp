@@ -2662,7 +2662,7 @@ async def qt_host(
     kwargs: dict[str, Any] | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """DCC helpers (Houdini, Blender, Maya, Nuke; untested against real hosts).
+    """DCC helpers (Houdini, Blender, Maya, Nuke). Houdini, Maya, Nuke: see docs/VERIFIED.md.
 
     action: 'info', 'run' (command; hscript/Tcl/MEL, or a bpy.ops name for Blender),
     'selection', 'open_panel' (name).

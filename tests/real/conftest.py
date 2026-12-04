@@ -1,0 +1,196 @@
+"""Harness for the opt-in real-world suite (``pytest -m real``).
+
+Every test drives a real, separate Qt process (``widget_app.py``) through the actual MCP
+server, the way an agent would. Nothing here fakes the probe, the socket or the app.
+
+Display rules, so a developer's desktop is never poked by accident:
+
+* The app runs on the Qt platform named by ``QTPY_MCP_REAL_PLATFORM`` (default
+  ``offscreen``). CI sets it to ``xcb`` under Xvfb on Linux.
+* Real OS keystrokes and mouse events (``input_mode="os"``) are only sent when
+  ``QTPY_MCP_REAL_OS_INPUT=1`` is set. Only CI sets it, on a throwaway virtual display.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import anyio
+import anyio.from_thread
+import pytest
+from mcp import Client
+from PIL import Image
+
+from qtpy_mcp import registry
+from qtpy_mcp.server import mcp_server
+from qtpy_mcp.server.instances import InstanceManager
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = Path(__file__).resolve().parent / "widget_app.py"
+STARTUP_TIMEOUT = 60.0
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:
+        if "tests/real" in item.nodeid.replace("\\", "/"):
+            item.add_marker(pytest.mark.real)
+
+
+def platform() -> str:
+    return os.environ.get("QTPY_MCP_REAL_PLATFORM", "offscreen")
+
+
+def os_input_allowed() -> bool:
+    return os.environ.get("QTPY_MCP_REAL_OS_INPUT") == "1" and platform() != "offscreen"
+
+
+class RealApp:
+    """One running copy of the widget app plus a way to call MCP tools against it."""
+
+    def __init__(
+        self, harness: Harness, reg_dir: Path, workdir: Path, block_seconds: float = 4.0
+    ) -> None:
+        self.harness = harness
+        self.reg_dir = reg_dir
+        self.pid_file = workdir / f"app-{time.monotonic_ns()}.pid"
+        env = dict(os.environ)
+        env["QTPY_MCP_REGISTRY_DIR"] = str(reg_dir)
+        env["QT_QPA_PLATFORM"] = platform()
+        env["PYTHONPATH"] = os.pathsep.join(
+            [str(ROOT / "src"), str(ROOT), env.get("PYTHONPATH", "")]
+        )
+        self.proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(APP),
+                "--pid-file",
+                str(self.pid_file),
+                "--block-seconds",
+                str(block_seconds),
+            ],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        self.pid = self._wait_registered()
+
+    def _wait_registered(self) -> int:
+        deadline = time.monotonic() + STARTUP_TIMEOUT
+        while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                err = self.proc.stderr.read().decode() if self.proc.stderr else ""
+                pytest.fail(f"widget app exited early ({self.proc.returncode}):\n{err}")
+            if self.pid_file.exists() and self.pid_file.read_text(encoding="utf-8").strip():
+                pid = int(self.pid_file.read_text(encoding="utf-8"))
+                if any(i.pid == pid for i in registry.list_instances()):
+                    return pid
+            time.sleep(0.2)
+        pytest.fail(f"widget app did not register within {STARTUP_TIMEOUT}s")
+
+    def call(self, tool: str, **args: Any) -> Any:
+        """Call an MCP tool addressed to this app (``instance`` is its pid)."""
+        return self.harness.drive(tool, {**args, "instance": self.pid})
+
+    def text(self, tool: str, **args: Any) -> str:
+        result = self.call(tool, **args)
+        assert not result.is_error, f"{tool} failed: {text_of(result)}"
+        return text_of(result)
+
+    def ref(self, object_name: str) -> str:
+        """Ref of the (single) widget with this objectName, through qt_find_widget."""
+        out = self.text("qt_find_widget", object_name=object_name, visible_only=False)
+        match = re.search(r"\[ref=([^\]]+)\]", out)
+        assert match, f"{object_name} not found: {out}"
+        return match.group(1)
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def stop(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=10)
+
+
+class Harness:
+    """Calls MCP tools in-process through the real server, on one shared event loop."""
+
+    def __init__(self) -> None:
+        self._cm = anyio.from_thread.start_blocking_portal()
+        self._portal = self._cm.__enter__()
+
+    def drive(self, tool: str, args: dict[str, Any] | None = None) -> Any:
+        async def main() -> Any:
+            async with Client(mcp_server.mcp) as client:
+                return await client.call_tool(tool, args or {})
+
+        return self._portal.call(main)
+
+    def reset_connections(self) -> None:
+        self._portal.call(mcp_server._instances.aclose)
+
+    def close(self) -> None:
+        self._portal.call(mcp_server._instances.aclose)
+        self._cm.__exit__(None, None, None)
+
+
+def text_of(result: Any) -> str:
+    return "".join(getattr(c, "text", "") for c in result.content)
+
+
+def png_of(result: Any) -> Image.Image:
+    block = next(c for c in result.content if c.type == "image")
+    return Image.open(io.BytesIO(base64.b64decode(block.data))).convert("RGB")
+
+
+@pytest.fixture(scope="session")
+def _registry_env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    reg = tmp_path_factory.mktemp("registry")
+    old = os.environ.get(registry.ENV_DIR)
+    os.environ[registry.ENV_DIR] = str(reg)
+    os.environ.pop("QTPY_MCP_PORT", None)
+    yield reg
+    if old is None:
+        os.environ.pop(registry.ENV_DIR, None)
+    else:
+        os.environ[registry.ENV_DIR] = old
+
+
+@pytest.fixture(scope="session")
+def harness(_registry_env: Path) -> Iterator[Harness]:
+    mcp_server._instances = InstanceManager()
+    h = Harness()
+    yield h
+    h.close()
+
+
+@pytest.fixture(scope="session")
+def real_app(
+    harness: Harness, _registry_env: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[RealApp]:
+    app = RealApp(harness, _registry_env, tmp_path_factory.mktemp("app"))
+    yield app
+    app.stop()
+
+
+@pytest.fixture
+def fresh_app(harness: Harness, tmp_path: Path, _registry_env: Path) -> Iterator[RealApp]:
+    """A private copy of the app for tests that wreck it (hang, crash, exit)."""
+    # Other apps may be registered; tests that use this pass ``instance=app.pid``.
+    app = RealApp(harness, _registry_env, tmp_path, block_seconds=2.0)
+    yield app
+    app.stop()
+    harness.reset_connections()

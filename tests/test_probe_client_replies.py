@@ -32,7 +32,10 @@ async def _serve(
 
     async def answer(req: dict[str, Any]) -> None:
         await asyncio.sleep(delays.get(req["method"], 0))
-        writer.write(json.dumps({"jsonrpc": "2.0", "result": req["method"], "id": req["id"]}).encode() + b"\n")
+        writer.write(
+            json.dumps({"jsonrpc": "2.0", "result": req["method"], "id": req["id"]}).encode()
+            + b"\n"
+        )
         await writer.drain()
 
     tasks = []

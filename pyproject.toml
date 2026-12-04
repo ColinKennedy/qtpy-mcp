@@ -154,11 +154,12 @@ warn_return_any = false
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m 'not real'"
 markers = [
     "requires_socket: requires socket creation support",
     "requires_frida: attaches to a real local Python process using Frida",
     "qt: needs a working Qt binding",
+    "real: end-to-end against a real separate Qt process; skipped unless run with -m real",
 ]
 
 [tool.coverage.run]

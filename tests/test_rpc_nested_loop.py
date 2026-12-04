@@ -62,7 +62,11 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(qapp: Any
     while thread.is_alive() and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.005)
+    server._server.close()  # stop listening, then drop the server before the next test
+    server.setParent(None)
+    server.deleteLater()
+    qapp.processEvents()
     assert not errors, errors
     by_id = {r["id"]: r["result"] for r in replies}
     assert by_id == {1: "unblocked", 2: "ping", 3: "release"}
-    assert [r["id"] for r in replies][0] == 2, "ping should be answered before the dialog closes"
+    assert replies[0]["id"] == 2, "ping should be answered before the dialog closes"

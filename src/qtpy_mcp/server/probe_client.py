@@ -113,7 +113,8 @@ class ProbeClient:
             except json.JSONDecodeError:
                 logger.warning("Dropped a malformed reply from the probe: %r", line[:200])
                 continue
-            waiter = self._pending.pop(resp.get("id"), None) if isinstance(resp, dict) else None
+            reply_id = resp.get("id") if isinstance(resp, dict) else None
+            waiter = self._pending.pop(reply_id, None) if isinstance(reply_id, int) else None
             if waiter is None:
                 logger.debug("Dropped a late reply for an abandoned request: %r", line[:200])
             elif not waiter.done():
