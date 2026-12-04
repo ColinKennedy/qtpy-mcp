@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `qtpy_mcp.client.codegen.locate` and `emit_pytest_source`; `Recorder` calls can carry
   locators and a text assertion.
 - README: documentation of the client library, pytest plugin, locators and codegen.
+- Server configuration files, HTTP transport, secret placeholders, output management and idle
+  instance cleanup.
 
 ## [0.12.0] - 2026-12-04
 

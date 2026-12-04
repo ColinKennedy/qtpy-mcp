@@ -76,17 +76,17 @@ class Case:
 
 
 CASES: dict[str, Case] = {
-    "caps": Case(
-        'caps = ["core", "vtk"]',
+    "capabilities": Case(
+        'capabilities = ["core", "vtk"]',
         "core,input",
         "core,app",
-        lambda s: set(s.caps.groups),
+        lambda s: set(s.capabilities.groups),
         {"core", "vtk"},
         {"core", "input"},
         {"core", "app"},
     ),
     "read_only": Case(
-        "read_only = true", "false", "true", lambda s: s.caps.read_only, True, False, True
+        "read_only = true", "false", "true", lambda s: s.capabilities.read_only, True, False, True
     ),
     "instance": Case('instance = "a"', "b", "c", lambda s: s.instance, "a", "b", "c"),
     "action_timeout": Case(
@@ -632,7 +632,9 @@ def test_http_server_respects_caps() -> None:
         config.Settings(),
         transport="http",
         port=free_port(),
-        caps=caps.CapabilitiesConfig(groups=caps.parse_capabilities("core"), read_only=True),
+        capabilities=caps.CapabilitiesConfig(
+            groups=caps.parse_capabilities("core"), read_only=True
+        ),
     )
 
     async def body(url: str) -> None:
