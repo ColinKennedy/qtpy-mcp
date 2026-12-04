@@ -209,53 +209,61 @@ class LayoutInspector:
                 }
             )
 
-        try:
-            if isinstance(widget, QLabel):
+        if isinstance(widget, QLabel):
+            try:
                 text = widget.text()
-                if not text:
-                    return
-                rect = widget.contentsRect()
-                fm = widget.fontMetrics()
-                if widget.wordWrap():
-                    needed = fm.boundingRect(
-                        0, 0, rect.width(), 100000, int(_TEXT_WRAP_FLAGS), text
-                    ).height()
-                    if rect.width() > 0 and needed > rect.height():
-                        report(
-                            "text_overflow",
-                            f"Wrapped text needs {needed}px height but only {rect.height()}px "
-                            "is available",
-                        )
-                elif "\n" not in text and "<" not in text:
-                    needed = fm.horizontalAdvance(text)
-                    if needed > rect.width():
-                        report(
-                            "text_overflow",
-                            f"Text needs {needed}px but only {rect.width()}px is available "
-                            "inside the margins",
-                        )
-            elif isinstance(widget, QAbstractButton):
-                text = widget.text().replace("&", "")
-                if text:
-                    needed = widget.fontMetrics().horizontalAdvance(text) + BUTTON_TEXT_PADDING
-                    if needed > widget.width():
-                        report(
-                            "text_overflow",
-                            f"Button text needs {needed}px (with padding) but widget is "
-                            f"{widget.width()}px wide",
-                        )
-            elif isinstance(widget, QTabBar):
-                if widget.elideMode() == _ELIDE_NONE:
-                    return
-                fm = widget.fontMetrics()
-                for i in range(widget.count()):
-                    label = widget.tabText(i)
-                    avail = widget.tabRect(i).width() - TAB_TEXT_PADDING
-                    if label and fm.horizontalAdvance(label) > avail:
-                        report(
-                            "text_elided",
-                            f'Tab {i} "{label}" is elided: needs '
-                            f"{fm.horizontalAdvance(label)}px, has {max(avail, 0)}px",
-                        )
-        except (RuntimeError, AttributeError):
-            return
+            except RuntimeError:
+                return  # The underlying Qt object was deleted while walking the widget tree.
+            if not text:
+                return
+            rect = widget.contentsRect()
+            fm = widget.fontMetrics()
+            if widget.wordWrap():
+                needed = fm.boundingRect(
+                    0, 0, rect.width(), 100000, int(_TEXT_WRAP_FLAGS), text
+                ).height()
+                if rect.width() > 0 and needed > rect.height():
+                    report(
+                        "text_overflow",
+                        f"Wrapped text needs {needed}px height but only {rect.height()}px "
+                        "is available",
+                    )
+            elif "\n" not in text and "<" not in text:
+                needed = fm.horizontalAdvance(text)
+                if needed > rect.width():
+                    report(
+                        "text_overflow",
+                        f"Text needs {needed}px but only {rect.width()}px is available "
+                        "inside the margins",
+                    )
+        elif isinstance(widget, QAbstractButton):
+            try:
+                text = widget.text()
+            except RuntimeError:
+                return  # The underlying Qt object was deleted while walking the widget tree.
+            text = text.replace("&", "")
+            if text:
+                needed = widget.fontMetrics().horizontalAdvance(text) + BUTTON_TEXT_PADDING
+                if needed > widget.width():
+                    report(
+                        "text_overflow",
+                        f"Button text needs {needed}px (with padding) but widget is "
+                        f"{widget.width()}px wide",
+                    )
+        elif isinstance(widget, QTabBar):
+            try:
+                elide_mode = widget.elideMode()
+            except RuntimeError:
+                return  # The underlying Qt object was deleted while walking the widget tree.
+            if elide_mode == _ELIDE_NONE:
+                return
+            fm = widget.fontMetrics()
+            for i in range(widget.count()):
+                label = widget.tabText(i)
+                avail = widget.tabRect(i).width() - TAB_TEXT_PADDING
+                if label and fm.horizontalAdvance(label) > avail:
+                    report(
+                        "text_elided",
+                        f'Tab {i} "{label}" is elided: needs '
+                        f"{fm.horizontalAdvance(label)}px, has {max(avail, 0)}px",
+                    )
