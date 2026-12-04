@@ -8,10 +8,13 @@ detail}`` dict.
 from __future__ import annotations
 
 import itertools
+import logging
 from typing import Any
 
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+logger = logging.getLogger(__name__)
 
 Qt = scoped(QtCore.Qt)
 QPalette = scoped(QtGui.QPalette)
@@ -138,35 +141,53 @@ class AccessibilityAuditor:
                     }
                 )
 
-        if text:
-            try:
-                if widget.isEnabled():
-                    palette = widget.palette()
-                    fg = palette.color(QPalette.ColorRole.WindowText)
-                    bg = palette.color(QPalette.ColorRole.Window)
-                    ratio = contrast_ratio(fg, bg)
-                    if ratio < WCAG_AA_RATIO:
-                        issues.append(
-                            {
-                                "type": "low_contrast",
-                                "ref": ref,
-                                "widget_class": cls,
-                                "object_name": name,
-                                "severity": "error" if ratio < WCAG_FAIL_RATIO else "warning",
-                                "detail": (
-                                    f"Contrast ratio {ratio:.2f}:1 between text and "
-                                    f"background (WCAG AA needs {WCAG_AA_RATIO}:1)"
-                                ),
-                            }
-                        )
-            except (RuntimeError, AttributeError):
-                pass
+        if text and self._has_low_contrast(widget, ref):
+            ratio = self._contrast_ratio(widget, ref)
+            if ratio is not None and ratio < WCAG_AA_RATIO:
+                issues.append(
+                    {
+                        "type": "low_contrast",
+                        "ref": ref,
+                        "widget_class": cls,
+                        "object_name": name,
+                        "severity": "error" if ratio < WCAG_FAIL_RATIO else "warning",
+                        "detail": (
+                            f"Contrast ratio {ratio:.2f}:1 between text and "
+                            f"background (WCAG AA needs {WCAG_AA_RATIO}:1)"
+                        ),
+                    }
+                )
 
         for child in widget.children():
             if isinstance(child, QWidget):
                 scanned += self._check_widget(child, issues, buddies)
 
         return scanned
+
+    @staticmethod
+    def _has_low_contrast(widget: Any, ref: str) -> bool:
+        """Check enabled state separately so a deleted Qt object is observable."""
+        try:
+            return bool(widget.isEnabled())
+        except RuntimeError:
+            logger.debug("Skipping contrast check for deleted widget %s", ref, exc_info=True)
+            return False
+
+    @staticmethod
+    def _contrast_ratio(widget: Any, ref: str) -> float | None:
+        """Read each palette value in a narrowly-scoped, logged failure path."""
+        try:
+            palette = widget.palette()
+        except RuntimeError:
+            logger.debug("Could not read palette for widget %s", ref, exc_info=True)
+            return None
+        try:
+            foreground = palette.color(QPalette.ColorRole.WindowText)
+            background = palette.color(QPalette.ColorRole.Window)
+        except (RuntimeError, AttributeError):
+            logger.debug("Could not read palette colors for widget %s", ref, exc_info=True)
+            return None
+        return contrast_ratio(foreground, background)
 
     def _check_tab_order(self, window: Any) -> list[dict[str, Any]]:
         focusable = self._focusable_descendants(window)
