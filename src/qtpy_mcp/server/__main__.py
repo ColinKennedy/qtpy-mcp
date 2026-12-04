@@ -34,7 +34,7 @@ def _parser() -> argparse.ArgumentParser:
             "capability groups:\n"
             f"{groups}\n\n"
             "Default: every group except eval. Plain names replace the default set (core is\n"
-            "always on); +name / -name change it, e.g. --caps=-input,-app."
+            "always on); +name / -name change it, e.g. --capabilities=-input,-app."
         ),
     )
     parser.add_argument("--version", action="store_true", help="print the version and exit")
@@ -53,7 +53,7 @@ def _parser() -> argparse.ArgumentParser:
             parser.add_argument(
                 option.flag, dest=option.key, action="append", metavar="REGEX", help=text
             )
-        elif option.key == "caps":
+        elif option.key == "capabilities":
             parser.add_argument(option.flag, dest=option.key, metavar="GROUPS", help=text)
         else:
             parser.add_argument(

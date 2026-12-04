@@ -21,7 +21,7 @@ from mcp import Client
 from qtpy_mcp import registry
 from qtpy_mcp.client.launcher import launch_and_wait, terminate
 from qtpy_mcp.server import __main__ as main_module
-from qtpy_mcp.server import caps, config, mcp_server
+from qtpy_mcp.server import capabilities as caps, config, mcp_server
 from qtpy_mcp.server.__main__ import main
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient
@@ -197,7 +197,7 @@ def test_defaults() -> None:
     settings = config.resolve({}, {})
     assert settings.transport == "stdio"
     assert settings.host == "127.0.0.1"
-    assert settings.caps == caps.CapsConfig()
+    assert settings.capabilities == caps.CapabilitiesConfig()
     assert settings.action_timeout == 30
     assert settings.idle_timeout == 0
     assert settings.file_paths == "relative"
@@ -631,7 +631,7 @@ def test_http_server_respects_caps() -> None:
         config.Settings(),
         transport="http",
         port=free_port(),
-        caps=caps.CapsConfig(groups=caps.parse_caps("core"), read_only=True),
+        caps=caps.CapabilitiesConfig(groups=caps.parse_capabilities("core"), read_only=True),
     )
 
     async def body(url: str) -> None:

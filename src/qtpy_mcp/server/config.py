@@ -43,7 +43,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, TypeVar
 
-from qtpy_mcp.server import capabilities as caps
+from qtpy_mcp.server import capabilities
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -90,7 +90,7 @@ class Option:
 
 #: The schema. ``key`` is also the argparse ``dest``.
 OPTIONS: tuple[Option, ...] = (
-    Option("caps", "QTPY_MCP_CAPS", ("caps",), "capability groups (see below)"),
+    Option("capabilities", "QTPY_MCP_CAPABILITIES", ("capabilities",), "capability groups (see below)"),
     Option("read_only", "QTPY_MCP_READ_ONLY", ("read_only",), "expose only tools that never write"),
     Option(
         "instance",
@@ -190,7 +190,7 @@ _BY_KEY: Mapping[str, Option] = {o.key: o for o in OPTIONS}
 class Settings:
     """The resolved configuration."""
 
-    caps: caps.CapsConfig = field(default_factory=caps.CapsConfig)
+    capabilities: capabilities.CapabilitiesConfig = field(default_factory=capabilities.CapabilitiesConfig)
     instance: str | None = None
     action_timeout: float = DEFAULT_ACTION_TIMEOUT_S
     wait_timeout: float = DEFAULT_WAIT_TIMEOUT_S
@@ -437,13 +437,13 @@ def resolve(
                 raise ConfigError(f"{label(option)}: {exc}") from exc
         return default
 
-    def parse_caps(raw: object) -> caps.CapsConfig:
+    def parse_capabilities_option(raw: object) -> capabilities.CapabilitiesConfig:
         try:
-            return caps.CapsConfig(groups=caps.parse_caps(",".join(_as_list(raw, sep=","))))
-        except caps.CapsError as exc:
+            return capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities(",".join(_as_list(raw, sep=","))))
+        except capabilities.CapabilitiesError as exc:
             raise ConfigError(str(exc)) from exc
 
-    groups = pick("caps", parse_caps, caps.CapsConfig())
+    groups = pick("capabilities", parse_capabilities_option, capabilities.CapabilitiesConfig())
     read_only = pick("read_only", _as_bool, default=False)
     port_set = any(values.get("port") is not None for _, values in layers)
     transport = pick("transport", lambda r: _as_choice(r, ("stdio", "http")), "")
@@ -455,7 +455,7 @@ def resolve(
     file_paths = pick("file_paths", lambda r: _as_choice(r, ("relative", "absolute")), "relative")
     output_dir = pick("output_dir", lambda r: Path(_as_str(r)).expanduser().resolve(), None)
     return Settings(
-        caps=replace(groups, read_only=read_only),
+        capabilities=replace(groups, read_only=read_only),
         instance=pick("instance", _as_str, None),
         action_timeout=pick("action_timeout", _as_float, DEFAULT_ACTION_TIMEOUT_S),
         wait_timeout=pick("wait_timeout", _as_float, DEFAULT_WAIT_TIMEOUT_S),
@@ -491,7 +491,7 @@ def apply(settings: Settings) -> None:
     """Make ``settings`` the active configuration (also applies the capability groups)."""
     global _current
     _current = settings
-    caps.apply(settings.caps)
+    capabilities.apply(settings.capabilities)
     if settings.output_dir is not None:
         os.environ["QTPY_MCP_EVIDENCE_DIR"] = str(settings.output_dir)
 
