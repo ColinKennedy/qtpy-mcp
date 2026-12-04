@@ -40,13 +40,16 @@ use a new Qt class in `src/`, add it there.
 
 ## Releasing (maintainers)
 
-A release is a tag push; CI does the rest (tests, build, PyPI via trusted publishing, GitHub release).
+A release happens automatically after every merge to `main`; CI does the rest (tests, build,
+PyPI via trusted publishing, Git tag, and GitHub release).
 
-1. Set `__version__` in `src/qtpy_mcp/__init__.py` and add a `## [X.Y.Z] - date` section to `CHANGELOG.md`.
-2. Commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+1. Set a new `__version__` in `src/qtpy_mcp/__init__.py` and add a
+   `## [X.Y.Z] - date` section to `CHANGELOG.md`.
+2. Include those changes in every pull request targeting `main`.
 
-The release workflow refuses to run if the tag and `__version__` differ or the changelog
-section is missing, and runs the full CI matrix before anything is uploaded.
+The PR CI fails unless its version differs from `main` and its changelog section exists. After
+the merge, the release workflow verifies those details again, runs the full CI matrix, builds
+the distributions, publishes to PyPI, and creates the matching `vX.Y.Z` GitHub release.
 
 ### One-time PyPI setup
 
