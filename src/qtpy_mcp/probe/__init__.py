@@ -22,10 +22,10 @@ from qtpy_mcp import registry
 from qtpy_mcp.probe import dcc
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.api_inspector import ApiInspector
+from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.expectations import AutoWaiter, Expectations, Waiter
-from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.inputs import InputController
