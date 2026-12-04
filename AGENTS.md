@@ -20,3 +20,20 @@ handling every application failure and it logs with `exc_info=True`.
   module's `logger`, at `debug` level or higher) with enough context to identify the object or
   operation, and then either return an explicit fallback or re-raise.
 - **Catch the narrowest exception type** the operation can raise.
+
+## QML and Qt Quick are first-class
+
+Complex QML / Qt Quick UIs (`QQuickView`, `QQuickWindow`, `QQuickWidget`,
+`QQmlApplicationEngine`, nested `QQuickItem` trees, `Loader`, `Repeater`, `ListView`
+delegates, `Popup`, custom components) must work with **every** tool, not just widgets.
+Widgets are not the default; any tool that accepts a ref, finds an element, reads or
+writes a property, takes a screenshot or GIF, sends input, waits or asserts must handle
+`QQuickItem` and `QWindow` targets as well as `QWidget`.
+
+- A new tool or a change to an existing tool is not done until its QML behaviour is
+  implemented and tested, or the tool explicitly rejects QML with a clear, documented error.
+- Add real `.qml` fixtures under `tests/fixtures/` and cover QML in tests for each tool.
+  CI must install QtQuick so these tests run rather than skip.
+- Do not special-case QML in a separate tool when a shared code path can resolve both
+  widget and item refs.
+- Keep QtQuick imports lazy so the probe still works in hosts without QtQuick.
