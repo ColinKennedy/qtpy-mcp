@@ -123,7 +123,8 @@ file readable only by your user. See [SECURITY.md](SECURITY.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Quality gates in CI: `ruff`, `mypy --strict`, tests on
 PySide6 / PyQt6 / PyQt5 (Linux, Windows, macOS), a Blender smoke test, build checks and
-`pip-audit`. Pushing a `vX.Y.Z` tag publishes to PyPI.
+`pip-audit`. Every merge to `main` creates a GitHub release and publishes the version
+declared in that merge to PyPI.
 
 ## License
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Changed
+
+- Every merge to `main` now requires a version bump and changelog entry, then automatically
+  builds, publishes to PyPI, tags, and creates a GitHub release.
+
 ### Added
 
 - Spatial understanding: `window_rect`/`screen_rect` on widgets; `qt_find_widget(relation=, to=)`; `qt_neighbors` (pixel gaps); `qt_describe_layout` (rows, columns, tab order, label buddies); `qt_screenshot(annotate=true)` numbered boxes; `qt_check_visible` (occlusion, clipping, z-order).
