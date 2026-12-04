@@ -50,13 +50,19 @@ def quick_view(qapp: object) -> Iterator[object]:
     core = importlib.import_module(f"{QT_BINDING}.QtCore")
     view = quick.QQuickView()
     view.setSource(core.QUrl.fromLocalFile(str(QML_FIXTURE)))
-    assert view.status() == quick.QQuickView.Status.Ready, view.errors()
+    # Qt 6 bindings scope the enum (QQuickView.Status.Ready); Qt 5 bindings do not.
+    status = getattr(quick.QQuickView, "Status", quick.QQuickView)
+    assert view.status() == status.Ready, view.errors()
     view.show()
     app = core.QCoreApplication.instance()
     assert app is not None
     app.processEvents()
     yield view
+    # xfail tracebacks keep this frame alive, so delete the window explicitly: other tests
+    # assume no Quick window is left open.
     view.close()
+    view.deleteLater()
+    app.sendPostedEvents(None, int(core.QEvent.Type.DeferredDelete))
     app.processEvents()
 
 
