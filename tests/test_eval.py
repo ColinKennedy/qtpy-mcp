@@ -508,7 +508,9 @@ def test_e2e_eval_refused_by_probe_when_env_switch_is_off(
     app_without_eval: tuple[str, QtClient], default_capabilities: None
 ) -> None:
     instance, _ = app_without_eval
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("+eval")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("+eval"))
+    )
     text, is_error = _call("qt_eval", {"code": "1 + 1", "instance": instance})
     assert is_error
     assert ENV_ALLOW_EVAL in text
@@ -520,7 +522,9 @@ def test_e2e_eval_works_with_both_switches(
     app_with_eval: tuple[str, QtClient], default_capabilities: None
 ) -> None:
     instance, client = app_with_eval
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("+eval")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("+eval"))
+    )
     label = client.find_widget(object_name="CounterLabel")["widgets"][0]["ref"]
 
     text, is_error = _call("qt_eval", {"code": "1 + 1", "instance": instance})

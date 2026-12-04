@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Capability groups (`qtpy_mcp.server.capabilities`): every tool is tagged with one group
-  (`core`, `input`, `widgets`, `window`, `evidence`, `assert`, `app`, `lifecycle`, `attach`, `vtk`, and a
-  reserved, empty `eval`) through the `@qt_tool(group=..., read_only=...)` decorator.
+  (`core`, `input`, `widgets`, `window`, `evidence`, `assert`, `app`, `lifecycle`, `attach`, `vtk`, and
+  `eval`, which is off by default) through the `@qt_tool(group=..., read_only=...)` decorator.
   `--capabilities` / `QTPY_MCP_CAPABILITIES` choose the groups (default: all but `eval`); `--read-only` /
   `QTPY_MCP_READ_ONLY=1` keep only tools that never change the app. A disabled tool is not
   listed and is rejected if called; `qt_batch` steps obey the same rules.

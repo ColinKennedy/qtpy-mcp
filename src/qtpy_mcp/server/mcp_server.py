@@ -937,7 +937,8 @@ async def qt_eval(
 ) -> str:
     """Run Python inside the app on its GUI thread. THIS IS ARBITRARY CODE EXECUTION.
 
-    Needs the server flag `--capabilities +eval` AND `QTPY_MCP_ALLOW_EVAL=1` in the app's environment.
+    Needs the server flag `--capabilities +eval` AND `QTPY_MCP_ALLOW_EVAL=1` in the app's
+    environment.
     In scope: `widget` (the object `ref` names, else None), `app`, `Qt`, `QtCore`, `QtGui`,
     `QtWidgets`. An expression returns its value; statements return the variable `result`.
     Prefer a dedicated tool (qt_get_text, qt_set_property, qt_invoke_slot) when one fits.
