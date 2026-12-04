@@ -11,12 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- QML / Qt Quick support on one shared resolver (`probe/_quick.py`): `qt_snapshot`,
-  `qt_find_widget`, `qt_list_windows`, `qt_widget_details`, spatial tools and the accessibility
-  audit see Quick items and windows; new `qt_qml_property` (get, set, list, signals, methods,
-  call); pointer, wheel, key, drag, focus, `qt_set_value`, `qt_expect`, `qt_wait_until`, signal
-  spy and animation tools accept Quick targets; screenshots, GIF, highlight, annotation and
-  `qt_visual_diff` capture Quick items, windows and `QQuickWidget`.
+- QML / Qt Quick implementation and coverage suites built on one shared resolver
+  (`probe/_quick.py`). The verified scenarios are listed in `docs/QML_STATUS.md`; unsupported
+  or unverified integrations remain explicitly listed there rather than implied to work.
 
 ### Fixed
 

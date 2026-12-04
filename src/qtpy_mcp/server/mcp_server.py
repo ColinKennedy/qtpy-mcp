@@ -2159,7 +2159,7 @@ async def qt_qml(
     return _json_text(await client.call("qml_items", params))
 
 
-@mcp.tool()
+@qt_tool(group="widgets")
 async def qt_qml_property(
     ref: str,
     action: str = "get",

@@ -1,7 +1,23 @@
 # QML (Qt Quick) status
 
-Where each tool stands on QML, and what is still open. Written for workstream 9 of the
-parity plan, before the QML branches are merged.
+Where each tool stands on QML, and what is still open.
+
+## PR #33: verified scope
+
+PR #33 adds the shared Quick resolver and the QML suites below. These are the support claims
+made for this branch; a tool is not promised beyond the scenarios named here.
+
+| Area | Verified scenarios | Tests |
+|---|---|---|
+| Core | Quick item/window resolution; property get/set/list/signals/methods/call; finding; snapshots; details; window listing; object tree; popups; spatial and accessibility | `tests/test_qml_core.py` |
+| Input | Click/double-click/hover; typing/keys/focus; values; tabs/lists/table cells; scroll/drag; menus/dialogs; assertions/waits; signals and animations | `tests/test_qml_input.py` |
+| Capture | Screenshots of items, windows and `QQuickWidget`; GIF recording; highlight; visual diff and annotation | `tests/test_capture_qml.py` |
+
+The audit below is the baseline taken before #33. Its `unsupported` rows must not be read as
+claims about this branch; they remain a conservative checklist until each row is connected to
+a dedicated proof test. The explicit gaps below are still unsupported or unverified.
+
+## Baseline audit (before PR #33)
 
 How to read it:
 
@@ -62,13 +78,10 @@ How to read it:
 | Qt 5 vs Qt 6 | Unknown, needs check. Only PySide6 6.12 was available when this was written; PySide2/PyQt5 were not run. |
 | One shared resolver (`_quick.py`, `_quick_input.py`, `_capture.py`) | Blocked until the QML branches merge (see below). |
 
-## Blocked until the QML branches merge
+## Follow-up work
 
-1. Merge or abandon `qml/core`, `qml/input`, capture, realapps.
-2. Rebase this work, then flip the rows in `tests/test_qml_coverage.py`. The strict xfail
-   tests in `tests/test_qml_current_behaviour.py` will report unexpected passes
-   for every tool the branches really fix; remove their markers.
-3. Unify the three "resolve a ref to a Quick item" helpers into one module; delete the copies.
-4. Fix each remaining gap above, or give it a documented, tested error.
-5. Re-run on PySide2 / PyQt5 and write down differences.
-6. Update the README QML section with the remaining limits.
+1. Connect every verified PR #33 scenario to its row in `tests/test_qml_coverage.py`; remove
+   obsolete strict xfails from `tests/test_qml_current_behaviour.py` as the corresponding
+   behavior is proved.
+2. Fix each remaining gap above, or give it a documented, tested error.
+3. Re-run the supported Quick scenarios on PySide2 and PyQt5 and document differences.
