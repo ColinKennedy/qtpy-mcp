@@ -200,7 +200,8 @@ def test_every_tool_accepts_an_instance_argument() -> None:
             return [
                 t.name
                 for t in tools
-                if t.name not in ("qt_list_instances", "qt_find_anywhere", "qt_record_stop")
+                if t.name
+                not in ("qt_attach", "qt_list_instances", "qt_find_anywhere", "qt_record_stop")
                 and "instance" not in (t.input_schema.get("properties") or {})
             ]
 

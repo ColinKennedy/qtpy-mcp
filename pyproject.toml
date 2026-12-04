@@ -38,6 +38,8 @@ pyside6 = ["PySide6-Essentials>=6.6"]
 pyqt6 = ["PyQt6>=6.6"]
 pyqt5 = ["PyQt5>=5.15"]
 pyside2 = ["PySide2>=5.15"]
+# Retroactively install the probe into an already-running CPython/Qt process.
+frida = ["frida>=16.0,<18"]
 # Optional integration used by the VTK/PyVista tools.
 vtk = ["pyvista"]
 
@@ -50,6 +52,7 @@ dev = [
     "pip-audit>=2.9",
     "pytest>=8.0",
     "pytest-cov>=5.0",
+    "frida>=16.0,<18",
     "ruff>=0.6",
 ]
 
@@ -137,6 +140,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "requires_socket: requires socket creation support",
+    "requires_frida: attaches to a real local Python process using Frida",
     "qt: needs a working Qt binding",
 ]
 
