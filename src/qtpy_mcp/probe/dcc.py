@@ -69,7 +69,7 @@ def run_command(
 def read_selection(host: str | None = None) -> dict[str, Any]:
     chosen = _resolve(host)
     if chosen == "houdini":
-        import hou  # type: ignore[import-not-found]
+        import hou
 
         items = [n.path() for n in hou.selectedNodes()]
     elif chosen == "maya":
@@ -77,11 +77,11 @@ def read_selection(host: str | None = None) -> dict[str, Any]:
 
         items = list(cmds.ls(selection=True) or [])
     elif chosen == "nuke":
-        import nuke  # type: ignore[import-not-found]
+        import nuke
 
         items = [n.name() for n in nuke.selectedNodes()]
     else:
-        import bpy  # type: ignore[import-not-found]
+        import bpy
 
         items = [o.name for o in bpy.context.selected_objects]
     return {"host": chosen, "selection": items}
@@ -97,29 +97,29 @@ def open_panel(name: str, host: str | None = None) -> dict[str, Any]:
     """
     chosen = _resolve(host)
     if chosen == "houdini":
-        import hou  # type: ignore[import-not-found]
+        import hou
 
         tab_type = getattr(hou.paneTabType, name, None)
         if tab_type is None:
             raise ValueError(f"Unknown hou.paneTabType {name!r}")
         hou.ui.curDesktop().createFloatingPaneTab(tab_type)
     elif chosen == "maya":
-        import maya.cmds as cmds  # type: ignore[import-not-found]
-        import maya.mel as mel  # type: ignore[import-not-found]
+        import maya.cmds as cmds
+        import maya.mel as mel
 
         if cmds.workspaceControl(name, exists=True):
             cmds.workspaceControl(name, edit=True, restore=True)
         else:
             mel.eval(name)
     elif chosen == "nuke":
-        import nuke  # type: ignore[import-not-found]
+        import nuke
 
         item = nuke.menu("Pane").findItem(name)
         if item is None:
             raise ValueError(f"No Pane menu item {name!r}")
         item.invoke()
     else:
-        import bpy  # type: ignore[import-not-found]
+        import bpy
 
         areas = bpy.context.screen.areas
         if not areas:
