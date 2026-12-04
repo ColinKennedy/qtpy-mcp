@@ -1246,3 +1246,247 @@ async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
     for o in r.get("occluders", []):
         lines.append(f"  covered by {o['class']} [ref={o['ref']}]")
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ input (mouse, drag, keys)
+def _input_summary(label: str, result: dict[str, Any]) -> str:
+    """One readable line for an input tool result (details the agent may need, no noise)."""
+    parts = [label]
+    target = result.get("target")
+    if isinstance(target, dict):
+        name = target.get("object_name") or target.get("class", "?")
+        parts.append(f"on {name} ({target.get('ref', '?')}) at {target.get('point')}")
+    for key in ("method", "chose", "sizes", "keys", "typed", "scrolled", "accepted"):
+        if key in result:
+            parts.append(f"{key}={result[key]}")
+    if result.get("after") is not None:
+        parts.append(f"scroll={result['after']}")
+    if result.get("items"):
+        parts.append(f"items={result['items']}")
+    if result.get("pending"):
+        parts.append(str(result.get("note", "pending")))
+    if result.get("input_mode") == "os":
+        parts.append("(real OS input)")
+    return " ".join(parts)
+
+
+def _optional(params: dict[str, Any], **values: Any) -> dict[str, Any]:
+    """Add the given values to ``params`` unless they are None."""
+    params.update({k: v for k, v in values.items() if v is not None})
+    return params
+
+
+@mcp.tool()
+async def qt_mouse(
+    ref: str,
+    action: str = "click",
+    button: str = "left",
+    modifiers: list[str] | None = None,
+    position: list[int] | None = None,
+    row: int | None = None,
+    text: str | None = None,
+    tab: int | str | None = None,
+    choose: str | None = None,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Mouse action on a widget, item-view row, tab or point.
+
+    Args:
+        ref: Widget ref from qt_snapshot.
+        action: click, double_click, triple_click, press, release, move, hover, or
+            context_menu. press/release can be split across calls (hold, then release).
+        button: left, right or middle.
+        modifiers: shift, ctrl, alt, meta held during the action.
+        position: [x, y] inside the widget. Default: center.
+        row / text: target an item-view row (top level) or the first item containing text,
+            scrolled into view first. tab: tab index or title (QTabBar / QTabWidget).
+        choose: with action=context_menu, pick an entry by path, e.g. "Export > PNG".
+            Without it the menu is left open (see qt_active_popup).
+        input_mode: "qt" (default) sends synthesized Qt events; "os" moves the real cursor
+            and clicks with real OS input (needs a real desktop, not offscreen).
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {"ref": ref, "action": action, "button": button},
+        modifiers=modifiers,
+        position=position,
+        row=row,
+        text=text,
+        tab=tab,
+        choose=choose,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    return _input_summary(action, await client.call("mouse", params))
+
+
+@mcp.tool()
+async def qt_scroll(
+    ref: str,
+    dy: int = 0,
+    dx: int = 0,
+    to: str | None = None,
+    into_view: bool = False,
+    row: int | None = None,
+    text: str | None = None,
+    position: list[int] | None = None,
+    modifiers: list[str] | None = None,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Scroll with the mouse wheel, jump to an end, or scroll something into view.
+
+    Args:
+        ref: A scrollable widget (list, tree, text, scroll area) or a widget inside one.
+        dy: Wheel notches vertically; positive scrolls down, negative up.
+        dx: Wheel notches horizontally; positive scrolls right.
+        to: Jump to "top", "bottom", "left" or "right" (no wheel events).
+        into_view: Scroll the ref widget (inside a QScrollArea), or the row/text item of an
+            item view, into the visible area.
+        row / text: Item-view row or text to scroll to or wheel over.
+        input_mode: "qt" (default) or "os" (real wheel events).
+    Returns the scroll position before and after, so you can tell whether it moved.
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {"ref": ref, "dx": dx, "dy": dy, "into_view": into_view},
+        to=to,
+        row=row,
+        text=text,
+        position=position,
+        modifiers=modifiers,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    return _input_summary("scrolled", await client.call("scroll", params))
+
+
+@mcp.tool()
+async def qt_drag(
+    source: str | dict[str, Any],
+    target: str | dict[str, Any] | None = None,
+    delta: list[int] | None = None,
+    kind: str = "drag",
+    handle: int | None = None,
+    steps: int = 10,
+    mode: str = "auto",
+    mime: dict[str, str] | None = None,
+    drop_position: str = "on",
+    button: str = "left",
+    modifiers: list[str] | None = None,
+    hold_ms: int = 0,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Drag from one place to another: drag and drop, reorder, rubber band, splitter, dock.
+
+    Args:
+        source: Widget ref, or {"ref", plus one of "position":[x,y] | "row":n | "text":"..." |
+            "tab":n_or_title}. Use the item-view or tab form to grab one item.
+        target: Same form as source (where to release). Or give delta instead.
+        delta: [dx, dy] pixels from the source point (drag a handle or dock separator: use a
+            source point on the separator and a delta).
+        kind: "drag" (default; drop, reorder lists/trees/tabs), "rubber_band" (select by
+            dragging a box on a view), or "splitter" (source = the QSplitter, handle = which
+            handle, 1 = between the first two panes, delta = how far to pull it).
+        steps: Intermediate mouse moves, so drop targets highlight on the way.
+        mode: "auto" sends real mouse events and, where the platform cannot run a QDrag from
+            synthesized events (offscreen, Windows), delivers the drop as real
+            QDragEnter/Move/Drop events carrying the source's MIME data. "mouse" never does
+            that; "mime" skips the mouse and only delivers the drop (use `mime`
+            {"text/plain": "..."} to set the payload).
+        drop_position: For row targets: "before" or "after" the row inserts between rows;
+            "on" drops onto it.
+        hold_ms: Pause before releasing (to look at hover feedback).
+        input_mode: "qt" (default) or "os": the real cursor performs the drag, so native
+            QDrag works.
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {
+            "source": source,
+            "kind": kind,
+            "steps": steps,
+            "mode": mode,
+            "drop_position": drop_position,
+            "button": button,
+            "hold_ms": hold_ms,
+        },
+        target=target,
+        delta=delta,
+        handle=handle,
+        mime=mime,
+        modifiers=modifiers,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    return _input_summary(f"dragged ({kind})", await client.call("drag", params))
+
+
+@mcp.tool()
+async def qt_keys(
+    keys: str | list[str] | None = None,
+    ref: str | None = None,
+    action: str = "press",
+    text: str | None = None,
+    method: str = "keys",
+    clear_first: bool = False,
+    delay_ms: int = 0,
+    input_mode: str = "qt",
+    instance: str | int | None = None,
+) -> str:
+    """Keyboard input: chords, sequences, key down/up, Unicode text, clipboard paste.
+
+    Args:
+        keys: One chord ("Ctrl+Shift+P", "Alt+F", "Return", "a") or a list sent in order
+            (a key sequence: ["Ctrl+K", "Ctrl+C"]). Shortcuts and mnemonics fire.
+        ref: Widget to focus and send to. Default: the focused widget.
+        action: "press" (down then up), "down" (hold; modifiers stay held) or "up" (release).
+        text: Text to enter; any Unicode ("héllo 日本語"). Combine with clear_first.
+        method: How text is entered: "keys" (one key event per character), "paste" (via the
+            clipboard, restored afterwards; best for multi-line text) or "ime" (committed
+            like an input method).
+        clear_first: Select all and delete before typing.
+        delay_ms: Pause between chords of a sequence.
+        input_mode: "qt" (default) or "os" (real OS key events to the focused window).
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {"action": action, "method": method, "clear_first": clear_first, "delay_ms": delay_ms},
+        keys=keys,
+        ref=ref,
+        text=text,
+        input_mode=None if input_mode == "qt" else input_mode,
+    )
+    result = await client.call("keys", params)
+    focus = result.get("focus")
+    suffix = f" focus={focus.get('class')}:{focus.get('object_name')}" if focus else ""
+    return _input_summary("keys", result) + suffix
+
+
+@mcp.tool()
+async def qt_focus(
+    action: str = "get",
+    ref: str | None = None,
+    steps: int = 1,
+    instance: str | int | None = None,
+) -> str:
+    """Read or move keyboard focus.
+
+    Args:
+        action: "get" (which widget has focus), "set" (focus `ref`), "next" (Tab) or
+            "prev" (Shift+Tab); next/prev walk `steps` widgets and list each one.
+        ref: Widget for action=set (or the start for next/prev when nothing is focused).
+        steps: How many Tab presses for next/prev.
+    """
+    client = await _ensure_connected(instance)
+    result = await client.call("focus", _optional({"action": action, "steps": steps}, ref=ref))
+    focus = result.get("focus")
+    lines = [
+        f"Focus: {focus['class']} name={focus['object_name']!r} ref={focus['ref']}"
+        if focus
+        else "Focus: none"
+    ]
+    for hop in result.get("path", []):
+        lines.append(f"  -> {hop['class']} name={hop['object_name']!r} ref={hop['ref']}")
+    if result.get("active_window"):
+        lines.append(f"Active window: {result['active_window']}")
+    return "\n".join(lines)
