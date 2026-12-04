@@ -322,6 +322,16 @@ def _reading_order(widgets: list[Any]) -> list[Any]:
     return [w for row in rows for w, _r in row]
 
 
+def _window_title(window: Any) -> str:
+    """Return a title from either a QWidget or a Qt Quick window/item."""
+    if _quick.is_item(window):
+        qwin = window.window()
+        return str(qwin.title()) if qwin is not None else ""
+    if _quick.is_window(window):
+        return str(window.title())
+    return str(window.windowTitle())
+
+
 def _group_rows(items: list[tuple[Any, Rect]]) -> list[list[tuple[Any, Rect]]]:
     rows: list[list[tuple[Any, Rect]]] = []
     spans: list[tuple[int, int]] = []  # (top, bottom) of each row
@@ -537,11 +547,8 @@ class SpatialInspector:
                 measured.append((w, r))
         rows = _group_rows(measured)
 
-        if _quick.is_quick(window):
-            # A Quick item or a Quick window (QQuickView/QQuickWindow are QWindows, not
-            # QWidgets: they have title(), not windowTitle(), and no widget focus chain).
-            qwin = _quick.quick_window_of(window)
-            title = qwin.title() if qwin is not None else ""
+        if _quick.is_quick_target(window):
+            title = _window_title(window)
             lines = [
                 f'Window {_class_name(window)} "{title}" '
                 f"{round(window.width())}x{round(window.height())} (QML)"
@@ -581,7 +588,7 @@ class SpatialInspector:
                 lines.append(f"  {n}. [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)}")
 
         buddies = []
-        for w in [] if _quick.is_item(window) else window.findChildren(QLabel):
+        for w in [] if quick_window else window.findChildren(QLabel):
             buddy = w.buddy()
             if buddy is not None and w.isVisible():
                 buddies.append((w, buddy))
@@ -618,10 +625,7 @@ class SpatialInspector:
         if window_title:
             needle = window_title.casefold()
             for w in windows:
-                # QQuickView is a QWindow: it has title(), not windowTitle().
-                title = (
-                    w.windowTitle() if hasattr(w, "windowTitle") else w.window().title()  # type: ignore[attr-defined]
-                )
+                title = _window_title(w)
                 if needle in title.casefold():
                     return w
             raise ValueError(f"No visible window with title containing {window_title!r}")
