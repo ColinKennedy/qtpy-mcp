@@ -14,7 +14,7 @@ import importlib
 import logging
 import time
 from collections.abc import Iterator
-from typing import Any, cast
+from typing import Any
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -515,23 +515,21 @@ def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
 
 
 def quick_windows() -> list[Any]:
-    """Every ``QQuickWindow`` in the app, excluding ones that only back a QQuickWidget."""
+    """Every live ``QQuickWindow`` in the app.
+
+    ``QApplication.allWidgets()`` is unsafe after a QQuickWidget is torn down on some Qt
+    bindings: it can hand Python a wrapper whose C++ object has already gone away.  Do not
+    inspect widgets here merely to exclude their backing windows; callers tolerate a duplicate
+    root, whereas dereferencing a stale widget can crash the host process.
+    """
     quick = quick_module()
     app = QtGui.QGuiApplication.instance()
     if quick is None or app is None:
         return []
-    backing: set[int] = set()
-    for widget in QtWidgets.QApplication.allWidgets():
-        if not is_quick_widget(widget) or not is_alive(widget):
-            continue
-        try:
-            backing.add(id(cast("Any", widget).quickWindow()))
-        except RuntimeError:
-            continue
     return [
         window
         for window in app.allWindows()
-        if isinstance(window, quick.QQuickWindow) and is_alive(window) and id(window) not in backing
+        if isinstance(window, quick.QQuickWindow) and is_alive(window)
     ]
 
 
