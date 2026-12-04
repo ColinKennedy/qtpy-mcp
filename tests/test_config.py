@@ -21,7 +21,8 @@ from mcp import Client
 from qtpy_mcp import registry
 from qtpy_mcp.client.launcher import launch_and_wait, terminate
 from qtpy_mcp.server import __main__ as main_module
-from qtpy_mcp.server import capabilities as caps, config, mcp_server
+from qtpy_mcp.server import capabilities as caps
+from qtpy_mcp.server import config, mcp_server
 from qtpy_mcp.server.__main__ import main
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient

@@ -213,6 +213,16 @@ class InstanceManager:
             logger.info("released idle instance %s", instance_id)
         return idle
 
+    async def drop(self, instance_id: str) -> None:
+        """Close and forget one cached connection after its app exits."""
+        client = self._clients.pop(instance_id, None)
+        if client is not None:
+            await client.close()
+        self._last_used.pop(instance_id, None)
+        self._processes.pop(instance_id, None)
+        if self._selected == instance_id:
+            self._selected = None
+
     @staticmethod
     def _reap_process(instance_id: str, process: subprocess.Popen[bytes]) -> None:
         try:

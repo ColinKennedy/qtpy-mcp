@@ -10,7 +10,8 @@ import anyio
 from mcp.server.transport_security import TransportSecuritySettings
 
 from qtpy_mcp import __version__
-from qtpy_mcp.server import capabilities as caps, config
+from qtpy_mcp.server import capabilities as caps
+from qtpy_mcp.server import config
 
 logger = logging.getLogger("qtpy_mcp.server")
 

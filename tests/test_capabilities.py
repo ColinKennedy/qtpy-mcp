@@ -56,20 +56,25 @@ def test_explicit_list_replaces_default_and_keeps_core() -> None:
 
 
 def test_plus_minus_edit_the_default() -> None:
-    assert capabilities.parse_capabilities("-input,-app") == capabilities.DEFAULT_GROUPS - {"input", "app"}
+    assert capabilities.parse_capabilities("-input,-app") == capabilities.DEFAULT_GROUPS - {
+        "input",
+        "app",
+    }
     assert capabilities.parse_capabilities("+eval") == set(capabilities.GROUPS)
     assert "core" in capabilities.parse_capabilities("-core")
 
 
 def test_bad_caps_rejected() -> None:
-    with pytest.raises(Capabilities.CapabilitiesError, match="unknown group 'nope'"):
+    with pytest.raises(capabilities.CapabilitiesError, match="unknown group 'nope'"):
         capabilities.parse_capabilities("input,nope")
-    with pytest.raises(Capabilities.CapabilitiesError, match="cannot mix"):
+    with pytest.raises(capabilities.CapabilitiesError, match="cannot mix"):
         capabilities.parse_capabilities("input,-app")
 
 
 def test_disabled_group_absent_from_tool_list() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-app,-vtk")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-app,-vtk"))
+    )
     listed = names()
     assert not listed & tools_in("app", "vtk")
     assert "qt_settings" not in listed
@@ -78,7 +83,9 @@ def test_disabled_group_absent_from_tool_list() -> None:
 
 
 def test_disabled_tool_is_rejected_when_called() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-app")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-app"))
+    )
 
     async def attempt() -> str:
         try:
@@ -92,7 +99,9 @@ def test_disabled_tool_is_rejected_when_called() -> None:
 
 
 def test_enabled_tool_still_callable() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-app")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-app"))
+    )
     text, is_error = run(lambda: call("qt_list_instances"))
     assert not is_error
     assert text
@@ -104,7 +113,9 @@ def test_core_cannot_be_disabled() -> None:
 
 
 def test_regrouping_adds_tools_back() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core"))
+    )
     assert names() == tools_in("core")
     capabilities.apply(capabilities.CapabilitiesConfig())
     assert names() == set(capabilities.specs())
@@ -134,7 +145,11 @@ def test_write_tools_rejected_in_read_only_mode() -> None:
 
 
 def test_read_only_combines_with_groups() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core,evidence"), read_only=True))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(
+            groups=capabilities.parse_capabilities("core,evidence"), read_only=True
+        )
+    )
     listed = names()
     assert listed <= tools_in("core", "evidence")
     assert "qt_record_gif" in listed
@@ -142,7 +157,9 @@ def test_read_only_combines_with_groups() -> None:
 
 
 def test_env_vars() -> None:
-    cfg = capabilities.config_from_env({"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "1"})
+    cfg = capabilities.config_from_env(
+        {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "1"}
+    )
     assert cfg.groups == {"core", "input"}
     assert cfg.read_only
     assert not capabilities.config_from_env({}).read_only
@@ -185,7 +202,7 @@ def test_cli_applies_flags_before_serving(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_duplicate_registration_rejected() -> None:
-    with pytest.raises(Capabilities.CapabilitiesError, match="registered twice"):
+    with pytest.raises(capabilities.CapabilitiesError, match="registered twice"):
 
         @capabilities.qt_tool(group="core")
         async def qt_snapshot() -> str:  # same name as an existing tool
@@ -193,12 +210,14 @@ def test_duplicate_registration_rejected() -> None:
 
 
 def test_unknown_group_in_decorator_rejected() -> None:
-    with pytest.raises(Capabilities.CapabilitiesError, match="unknown group"):
+    with pytest.raises(capabilities.CapabilitiesError, match="unknown group"):
         capabilities.qt_tool(group="nope")
 
 
 def test_late_registration_follows_current_config() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core"))
+    )
 
     @capabilities.qt_tool(group="eval")
     async def qt_dummy_eval() -> str:
@@ -206,7 +225,9 @@ def test_late_registration_follows_current_config() -> None:
 
     try:
         assert "qt_dummy_eval" not in names()
-        capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core,eval")))
+        capabilities.apply(
+            capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core,eval"))
+        )
         assert "qt_dummy_eval" in names()
     finally:
         capabilities.unregister("qt_dummy_eval")
@@ -217,7 +238,9 @@ def test_late_registration_follows_current_config() -> None:
 
 
 def test_batch_refuses_steps_from_disabled_groups() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-input")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-input"))
+    )
     assert capabilities.batch_step_error("click") is not None
     assert capabilities.batch_step_error("get_text") is None
     # Methods outside the table are refused as soon as anything is restricted.
@@ -237,7 +260,9 @@ def test_batch_default_allows_everything_but_eval() -> None:
 
 
 def test_qt_batch_tool_raises_before_contacting_the_app() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-input")))
+    capabilities.apply(
+        capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-input"))
+    )
 
     async def attempt() -> str:
         text, is_error = await call(

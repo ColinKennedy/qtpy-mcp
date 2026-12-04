@@ -90,7 +90,9 @@ class Option:
 
 #: The schema. ``key`` is also the argparse ``dest``.
 OPTIONS: tuple[Option, ...] = (
-    Option("capabilities", "QTPY_MCP_CAPABILITIES", ("capabilities",), "capability groups (see below)"),
+    Option(
+        "capabilities", "QTPY_MCP_CAPABILITIES", ("capabilities",), "capability groups (see below)"
+    ),
     Option("read_only", "QTPY_MCP_READ_ONLY", ("read_only",), "expose only tools that never write"),
     Option(
         "instance",
@@ -190,7 +192,9 @@ _BY_KEY: Mapping[str, Option] = {o.key: o for o in OPTIONS}
 class Settings:
     """The resolved configuration."""
 
-    capabilities: capabilities.CapabilitiesConfig = field(default_factory=capabilities.CapabilitiesConfig)
+    capabilities: capabilities.CapabilitiesConfig = field(
+        default_factory=capabilities.CapabilitiesConfig
+    )
     instance: str | None = None
     action_timeout: float = DEFAULT_ACTION_TIMEOUT_S
     wait_timeout: float = DEFAULT_WAIT_TIMEOUT_S
@@ -439,7 +443,9 @@ def resolve(
 
     def parse_capabilities_option(raw: object) -> capabilities.CapabilitiesConfig:
         try:
-            return capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities(",".join(_as_list(raw, sep=","))))
+            return capabilities.CapabilitiesConfig(
+                groups=capabilities.parse_capabilities(",".join(_as_list(raw, sep=",")))
+            )
         except capabilities.CapabilitiesError as exc:
             raise ConfigError(str(exc)) from exc
 
