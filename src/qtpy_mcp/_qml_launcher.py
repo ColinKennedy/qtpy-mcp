@@ -152,7 +152,8 @@ def main(argv: list[str]) -> int:
     if probe.install() is None:
         _err("qtpy-mcp probe could not start, so this app cannot be driven")
         return EXIT_LOAD
-    return int(app.exec())
+    run = getattr(app, "exec", None) or app.exec_  # PySide2 (Qt5) only has exec_
+    return int(run())
 
 
 if __name__ == "__main__":
