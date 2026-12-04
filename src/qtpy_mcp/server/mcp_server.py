@@ -18,8 +18,8 @@ from qtpy_mcp import registry
 from qtpy_mcp.attach import AttachError, attach
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import terminate
-from qtpy_mcp.server import caps, lifecycle
-from qtpy_mcp.server.caps import qt_tool
+from qtpy_mcp.server import capabilities, lifecycle
+from qtpy_mcp.server.capabilities import qt_tool
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
@@ -90,7 +90,9 @@ mcp = _CompactServer(
 )
 
 _instances = InstanceManager()
-caps.bind(mcp)  # tools below are exposed according to QTPY_MCP_CAPS / QTPY_MCP_READ_ONLY
+capabilities.bind(
+    mcp
+)  # tools below are exposed according to QTPY_MCP_CAPABILITIES / QTPY_MCP_READ_ONLY
 
 
 async def _ensure_connected(instance: str | int | None = None) -> ProbeClient:
@@ -1001,7 +1003,7 @@ async def qt_batch(steps: list[dict[str, Any]], instance: str | int | None = Non
               {"method": "get_text", "params": {"ref": "w12"}}]
     """
     for i, step in enumerate(steps):
-        refusal = caps.batch_step_error(str(step.get("method", "")))
+        refusal = capabilities.batch_step_error(str(step.get("method", "")))
         if refusal:
             raise ToolError(f"step {i}: {refusal}")
     client = await _ensure_connected(instance)

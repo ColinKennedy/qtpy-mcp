@@ -2,10 +2,10 @@
 
 Usage::
 
-    python scripts/measure_tools.py [--caps core,input] [--read-only] [--per-tool]
+    python scripts/measure_tools.py [--capabilities core,input] [--read-only] [--per-tool]
 
 Tokens are estimated as characters / 4 (a rough rule of thumb, not a tokenizer).
-``--caps`` and ``--read-only`` are applied through ``QTPY_MCP_CAPS`` /
+``--capabilities`` and ``--read-only`` are applied through ``QTPY_MCP_CAPABILITIES`` /
 ``QTPY_MCP_READ_ONLY`` before the server module is imported. Older versions of the
 server ignore them, which keeps this script usable for before/after comparisons.
 """
@@ -19,12 +19,14 @@ import os
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--caps", default="", help="comma-separated groups (sets QTPY_MCP_CAPS)")
+    parser.add_argument(
+        "--capabilities", default="", help="comma-separated groups (sets QTPY_MCP_CAPABILITIES)"
+    )
     parser.add_argument("--read-only", action="store_true")
     parser.add_argument("--per-tool", action="store_true", help="list the size of each tool")
     args = parser.parse_args()
-    if args.caps:
-        os.environ["QTPY_MCP_CAPS"] = args.caps
+    if args.capabilities:
+        os.environ["QTPY_MCP_CAPABILITIES"] = args.capabilities
     if args.read_only:
         os.environ["QTPY_MCP_READ_ONLY"] = "1"
 

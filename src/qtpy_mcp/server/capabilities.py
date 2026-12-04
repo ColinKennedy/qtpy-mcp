@@ -7,14 +7,14 @@ fails with "Unknown tool".
 
 Configuration (CLI flag beats environment variable):
 
-* ``--caps`` / ``QTPY_MCP_CAPS``: comma-separated group names. Plain names replace the
-  default set (``core`` is always on). Names starting with ``+`` or ``-`` change the default
-  set instead, e.g. ``-input,-app`` or ``+eval``. ``all`` means every group.
+* ``--capabilities`` / ``QTPY_MCP_CAPABILITIES``: comma-separated group names. Plain names
+  replace the default set (``core`` is always on). Names starting with ``+`` or ``-``
+  change the default set instead, e.g. ``-input,-app`` or ``+eval``. ``all`` means every group.
 * ``--read-only`` / ``QTPY_MCP_READ_ONLY=1``: keep only tools tagged ``read_only``.
 
 Adding a tool from another module::
 
-    from qtpy_mcp.server.caps import qt_tool
+    from qtpy_mcp.server.capabilities import qt_tool
 
     @qt_tool(group="app")
     async def qt_my_tool(...) -> str: ...
@@ -27,7 +27,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
-ENV_CAPS = "QTPY_MCP_CAPS"
+ENV_CAPABILITIES = "QTPY_MCP_CAPABILITIES"
 ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
 
 #: Group name -> what it holds.
@@ -53,8 +53,8 @@ ALWAYS_ON: frozenset[str] = frozenset({"core"})
 _F = TypeVar("_F", bound=Callable[..., Any])
 
 
-class CapsError(ValueError):
-    """Bad ``--caps`` value."""
+class CapabilitiesError(ValueError):
+    """Bad ``--capabilities`` value."""
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ class ToolSpec:
 
 
 @dataclass(frozen=True)
-class CapsConfig:
+class CapabilitiesConfig:
     groups: frozenset[str] = DEFAULT_GROUPS
     read_only: bool = False
 
@@ -79,14 +79,14 @@ class CapsConfig:
         return self.groups == DEFAULT_GROUPS and not self.read_only
 
 
-def parse_caps(value: str | None) -> frozenset[str]:
-    """Turn a ``--caps`` string into a set of group names (see the module docstring)."""
+def parse_capabilities(value: str | None) -> frozenset[str]:
+    """Turn a ``--capabilities`` string into a set of group names (see the module docstring)."""
     if value is None or not value.strip():
         return DEFAULT_GROUPS
     tokens = [t.strip() for t in value.split(",") if t.strip()]
     relative = all(t[0] in "+-" for t in tokens)
     if not relative and any(t[0] in "+-" for t in tokens):
-        raise CapsError("cannot mix plain group names with +name / -name in one list")
+        raise CapabilitiesError("cannot mix plain group names with +name / -name in one list")
     groups = set(DEFAULT_GROUPS) if relative else set(ALWAYS_ON)
     for token in tokens:
         sign = token[0] if token[0] in "+-" else "+"
@@ -94,7 +94,9 @@ def parse_caps(value: str | None) -> frozenset[str]:
         names = set(GROUPS) if name == "all" else {name}
         unknown = names - set(GROUPS)
         if unknown:
-            raise CapsError(f"unknown group {name!r}; choose from: {', '.join(GROUPS)}, all")
+            raise CapabilitiesError(
+                f"unknown group {name!r}; choose from: {', '.join(GROUPS)}, all"
+            )
         if sign == "-":
             groups -= names - ALWAYS_ON
         else:
@@ -106,21 +108,21 @@ def _truthy(value: str | None) -> bool:
     return value is not None and value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def config_from_env(env: Mapping[str, str] | None = None) -> CapsConfig:
+def config_from_env(env: Mapping[str, str] | None = None) -> CapabilitiesConfig:
     source = os.environ if env is None else env
-    return CapsConfig(
-        groups=parse_caps(source.get(ENV_CAPS)),
+    return CapabilitiesConfig(
+        groups=parse_capabilities(source.get(ENV_CAPABILITIES)),
         read_only=_truthy(source.get(ENV_READ_ONLY)),
     )
 
 
 def config_from_args(
-    caps: str | None, read_only: bool, env: Mapping[str, str] | None = None
-) -> CapsConfig:
+    capabilities: str | None, read_only: bool, env: Mapping[str, str] | None = None
+) -> CapabilitiesConfig:
     """CLI values beat the environment; ``None`` / ``False`` fall back to it."""
     base = config_from_env(env)
-    return CapsConfig(
-        groups=parse_caps(caps) if caps else base.groups,
+    return CapabilitiesConfig(
+        groups=parse_capabilities(capabilities) if capabilities else base.groups,
         read_only=read_only or base.read_only,
     )
 
@@ -132,11 +134,11 @@ class _ToolServer(Protocol):
 
 _SPECS: dict[str, ToolSpec] = {}
 _server: _ToolServer | None = None
-_config: CapsConfig = CapsConfig()
+_config: CapabilitiesConfig = CapabilitiesConfig()
 _exposed: set[str] = set()
 
 
-def current_config() -> CapsConfig:
+def current_config() -> CapabilitiesConfig:
     return _config
 
 
@@ -170,12 +172,12 @@ def qt_tool(*, group: str, read_only: bool = False) -> Callable[[_F], _F]:
     still call it directly.
     """
     if group not in GROUPS:
-        raise CapsError(f"unknown group {group!r}; choose from: {', '.join(GROUPS)}")
+        raise CapabilitiesError(f"unknown group {group!r}; choose from: {', '.join(GROUPS)}")
 
     def decorator(fn: _F) -> _F:
         spec = ToolSpec(fn.__name__, group, read_only, fn)
         if spec.name in _SPECS:
-            raise CapsError(f"tool {spec.name!r} registered twice")
+            raise CapabilitiesError(f"tool {spec.name!r} registered twice")
         _SPECS[spec.name] = spec
         _sync_one(spec)
         return fn
@@ -191,7 +193,7 @@ def unregister(name: str) -> None:
         _exposed.discard(spec.name)
 
 
-def bind(server: _ToolServer, config: CapsConfig | None = None) -> None:
+def bind(server: _ToolServer, config: CapabilitiesConfig | None = None) -> None:
     """Attach the MCP server; tools registered before or after are exposed per ``config``."""
     global _server, _exposed
     _server = server
@@ -199,10 +201,10 @@ def bind(server: _ToolServer, config: CapsConfig | None = None) -> None:
     apply(config if config is not None else config_from_env())
 
 
-def apply(config: CapsConfig) -> None:
+def apply(config: CapabilitiesConfig) -> None:
     """Switch to ``config``: add newly allowed tools and remove disabled ones."""
     global _config
-    _config = CapsConfig(groups=config.groups | ALWAYS_ON, read_only=config.read_only)
+    _config = CapabilitiesConfig(groups=config.groups | ALWAYS_ON, read_only=config.read_only)
     for spec in _SPECS.values():
         _sync_one(spec)
 
@@ -228,7 +230,7 @@ BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
 
 
 def batch_step_error(method: str) -> str | None:
-    """Why ``method`` may not run inside ``qt_batch`` under the current caps, or ``None``."""
+    """Why ``method`` may not run in ``qt_batch`` under the current capabilities, or ``None``."""
     entry = BATCH_METHODS.get(method)
     if entry is None:
         if _config.unrestricted:

@@ -150,20 +150,20 @@ survive `--read-only`.
 | Option | Effect |
 |---|---|
 | (default) | every group except `eval` (reserved for code evaluation, off unless asked for) |
-| `--caps core,input` or `QTPY_MCP_CAPS=core,input` | exactly these groups (`core` is always on); `all` = every group |
-| `--caps=-input,-app` or `QTPY_MCP_CAPS=-input,-app` | the default set minus (`-`) or plus (`+`) groups; do not mix with plain names |
-| `--read-only` or `QTPY_MCP_READ_ONLY=1` | only the `*` tools, combined with `--caps` |
+| `--capabilities core,input` or `QTPY_MCP_CAPABILITIES=core,input` | exactly these groups (`core` is always on); `all` = every group |
+| `--capabilities=-input,-app` or `QTPY_MCP_CAPABILITIES=-input,-app` | the default set minus (`-`) or plus (`+`) groups; do not mix with plain names |
+| `--read-only` or `QTPY_MCP_READ_ONLY=1` | only the `*` tools, combined with `--capabilities` |
 
 A disabled tool is missing from the tool list and a call to it fails with "Unknown tool".
 `qt_batch` steps are checked against the same rules. `scripts/measure_tools.py` prints the
-size of the tool list a client receives (`--caps`, `--read-only`, `--per-tool`).
+size of the tool list a client receives (`--capabilities`, `--read-only`, `--per-tool`).
 
 ## Configuration
 
 | Variable | Meaning |
 |---|---|
 | `QTPY_MCP_PROBE=1` | auto-install the probe when a `QApplication` is created |
-| `QTPY_MCP_CAPS` / `QTPY_MCP_READ_ONLY` | server side: capability groups and read-only mode (see above) |
+| `QTPY_MCP_CAPABILITIES` / `QTPY_MCP_READ_ONLY` | server side: capability groups and read-only mode (see above) |
 | `QTPY_MCP_NAME` | label for this instance (default: application name) |
 | `QTPY_MCP_PORT` | fixed probe port (default: ephemeral); on the server side, connect to this one port and skip the registry |
 | `QTPY_MCP_HOST` | host the server connects to in fixed-port mode |

@@ -7,14 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.10.5] - 2026-12-04
+## [0.11.0] - 2026-12-04
 
 ### Added
 
-- Capability groups (`qtpy_mcp.server.caps`): every tool is tagged with one group
-  (`core`, `input`, `widgets`, `window`, `evidence`, `assert`, `app`, `attach`, `vtk`, and a
+- Capability groups (`qtpy_mcp.server.capabilities`): every tool is tagged with one group
+  (`core`, `input`, `widgets`, `window`, `evidence`, `assert`, `app`, `lifecycle`, `attach`, `vtk`, and a
   reserved, empty `eval`) through the `@qt_tool(group=..., read_only=...)` decorator.
-  `--caps` / `QTPY_MCP_CAPS` choose the groups (default: all but `eval`); `--read-only` /
+  `--capabilities` / `QTPY_MCP_CAPABILITIES` choose the groups (default: all but `eval`); `--read-only` /
   `QTPY_MCP_READ_ONLY=1` keep only tools that never change the app. A disabled tool is not
   listed and is rejected if called; `qt_batch` steps obey the same rules.
 - `scripts/measure_tools.py` prints the size of the tool list a client receives.
@@ -25,28 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list went from 71,065 to 58,661 characters (about 17,800 to 14,700 tokens). Tool names
   are unchanged.
 
-## [0.10.4] - 2026-12-04
-
-### Added
-
-- `qt_launch(qml=...)`: start a bare `.qml` file with no Python wrapper, with `mode`
-  (`engine` or `view`), `initial` properties, a Quick Controls `style` and `context`
-  singleton files. It is mutually exclusive with `command`. Also available to Python callers
-  as `qtpy_mcp.client.launcher.launch_qml_and_wait`. A QML load error, or a binding without
-  QtQuick, fails the call with the QML messages. Using QML refs in other tools (find, click,
-  ...) depends on the separate QML branches; the launcher only needs the probe to register.
-
-## [0.10.3] - 2026-12-04
-
-### Fixed
-
-- Type checking now uses Qt.py's own `Qt-stubs` and `types-PySide6` instead of permissive local
-  stubs that hid every Qt type behind `Any`. Removed `stubs/Qt/`, `mypy_path`, stale
-  `type: ignore` comments and the tests mypy exemption for `attr-defined` and friends; fixed the
-  `mypy --strict` errors this exposed (no behaviour change). Added `probe._qt.running_app()`
-  for `QApplication.instance()`, which may be `None`.
-- Raised the `Qt.py` lower bound to 2.0.3, the first release whose stubs build on `types-PySide6`.
-
 ## [0.10.0] - 2026-12-04
 
 ### Added
@@ -55,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   options `args`, `cwd`, `env`, `startup_timeout`, `binding`, `offscreen`, `keep_alive`),
   and close it again (graceful quit, `force=True` terminates). Launched apps are stopped
   when the server exits. A crashed or never-registering app returns an error with its
-  captured output. Supersedes PR #12. The `qml=` option followed in 0.10.1.
+  captured output. Supersedes PR #12. The `qml=` option is not included yet.
 
 ## [0.9.0] - 2026-12-03
 
