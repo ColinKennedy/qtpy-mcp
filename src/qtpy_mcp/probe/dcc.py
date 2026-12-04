@@ -13,26 +13,15 @@ Meaning of ``command`` per host:
 
 from __future__ import annotations
 
-import importlib
 import sys
 from typing import Any
 
 _HOST_MODULES = {"houdini": "hou", "blender": "bpy", "maya": "maya.cmds", "nuke": "nuke"}
 
 
-def _module(name: str) -> Any:
-    """The host module if the process is that host, else None (never imports it cold)."""
-    if name.split(".")[0] not in sys.modules:
-        return None
-    try:
-        return importlib.import_module(name)
-    except ImportError:
-        return None
-
-
 def detect_host() -> str | None:
     for host, module in _HOST_MODULES.items():
-        if _module(module) is not None:
+        if module.split(".")[0] in sys.modules:
             return host
     return None
 
@@ -43,7 +32,7 @@ def _resolve(host: str | None) -> str:
         raise ValueError("No supported host found (houdini, blender, maya, nuke)")
     if chosen not in _HOST_MODULES:
         raise ValueError(f"Unknown host {chosen!r}; use one of {sorted(_HOST_MODULES)}")
-    if _module(_HOST_MODULES[chosen]) is None:
+    if _HOST_MODULES[chosen].split(".")[0] not in sys.modules:
         raise ValueError(f"Host {chosen!r} is not running in this process")
     return chosen
 
@@ -57,13 +46,21 @@ def run_command(
 ) -> dict[str, Any]:
     chosen = _resolve(host)
     if chosen == "houdini":
-        out, err = _module("hou").hscript(command)
+        import hou  # type: ignore[import-not-found]
+
+        out, err = hou.hscript(command)
         return {"host": chosen, "output": out, "error": err}
     if chosen == "maya":
-        return {"host": chosen, "output": str(_module("maya.mel").eval(command))}
+        import maya.mel as mel  # type: ignore[import-not-found]
+
+        return {"host": chosen, "output": str(mel.eval(command))}
     if chosen == "nuke":
-        return {"host": chosen, "output": str(_module("nuke").tcl(command))}
-    op: Any = _module("bpy").ops
+        import nuke  # type: ignore[import-not-found]
+
+        return {"host": chosen, "output": str(nuke.tcl(command))}
+    import bpy  # type: ignore[import-not-found]
+
+    op: Any = bpy.ops
     for part in command.split("."):
         op = getattr(op, part)
     return {"host": chosen, "output": sorted(op(**(kwargs or {})))}
@@ -72,13 +69,21 @@ def run_command(
 def read_selection(host: str | None = None) -> dict[str, Any]:
     chosen = _resolve(host)
     if chosen == "houdini":
-        items = [n.path() for n in _module("hou").selectedNodes()]
+        import hou  # type: ignore[import-not-found]
+
+        items = [n.path() for n in hou.selectedNodes()]
     elif chosen == "maya":
-        items = list(_module("maya.cmds").ls(selection=True) or [])
+        import maya.cmds as cmds  # type: ignore[import-not-found]
+
+        items = list(cmds.ls(selection=True) or [])
     elif chosen == "nuke":
-        items = [n.name() for n in _module("nuke").selectedNodes()]
+        import nuke  # type: ignore[import-not-found]
+
+        items = [n.name() for n in nuke.selectedNodes()]
     else:
-        items = [o.name for o in _module("bpy").context.selected_objects]
+        import bpy  # type: ignore[import-not-found]
+
+        items = [o.name for o in bpy.context.selected_objects]
     return {"host": chosen, "selection": items}
 
 
@@ -92,24 +97,31 @@ def open_panel(name: str, host: str | None = None) -> dict[str, Any]:
     """
     chosen = _resolve(host)
     if chosen == "houdini":
-        hou = _module("hou")
+        import hou  # type: ignore[import-not-found]
+
         tab_type = getattr(hou.paneTabType, name, None)
         if tab_type is None:
             raise ValueError(f"Unknown hou.paneTabType {name!r}")
         hou.ui.curDesktop().createFloatingPaneTab(tab_type)
     elif chosen == "maya":
-        cmds = _module("maya.cmds")
+        import maya.cmds as cmds  # type: ignore[import-not-found]
+        import maya.mel as mel  # type: ignore[import-not-found]
+
         if cmds.workspaceControl(name, exists=True):
             cmds.workspaceControl(name, edit=True, restore=True)
         else:
-            _module("maya.mel").eval(name)
+            mel.eval(name)
     elif chosen == "nuke":
-        item = _module("nuke").menu("Pane").findItem(name)
+        import nuke  # type: ignore[import-not-found]
+
+        item = nuke.menu("Pane").findItem(name)
         if item is None:
             raise ValueError(f"No Pane menu item {name!r}")
         item.invoke()
     else:
-        areas = _module("bpy").context.screen.areas
+        import bpy  # type: ignore[import-not-found]
+
+        areas = bpy.context.screen.areas
         if not areas:
             raise ValueError("Blender has no areas to change")
         areas[0].ui_type = name
