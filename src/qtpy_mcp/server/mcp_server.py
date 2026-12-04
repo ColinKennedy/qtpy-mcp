@@ -1659,6 +1659,8 @@ async def qt_environment(
         f"window lightness {result['window_lightness']}, "
         f"device pixel ratio {result['device_pixel_ratio']}{modified}"
     )
+
+
 # --- Widget-specific actions ---
 
 
