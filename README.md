@@ -272,11 +272,17 @@ runnable pytest file built on `qtpy_mcp.client` and the `qtpy_mcp_launch` fixtur
 that succeeded are recorded, and real user input is not recorded. Generated code looks like:
 
 ```python
-SAVE_BUTTON: Locator = {"version": 1, "kind": "widget", "strategy": "object_name", "object_name": "SaveButton"}
+SAVE_BUTTON: Locator = {
+    "version": 1,
+    "kind": "widget",
+    "strategy": "object_name",
+    "object_name": "SaveButton",
+}
+
 
 def test_recorded(qtpy_mcp_launch: Callable[..., QtClient]) -> None:
-    qt = qtpy_mcp_launch(['python', 'app.py'])
-    qt.call('click', ref=locate(qt, SAVE_BUTTON))
+    qt = qtpy_mcp_launch(["python", "app.py"])
+    qt.call("click", ref=locate(qt, SAVE_BUTTON))
 ```
 
 `qtpy_mcp.client.codegen.locate(qt, locator)` waits up to 5 seconds for exactly one match and
