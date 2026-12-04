@@ -57,6 +57,8 @@ DECLARATIONS: dict[str, Declaration] = {
     "qt_attach": Declaration(N, "attaches to a process"),
     "qt_list_instances": Declaration(N, "lists running apps"),
     "qt_select_instance": Declaration(N, "picks an app"),
+    "qt_launch": Declaration(N, "starts an app; qml is a file path, not a UI reference"),
+    "qt_close": Declaration(N, "closes an app by instance id"),
     "qt_record_stop": Declaration(N, "takes a recording id"),
     "qt_messages": Declaration(N, "Qt log messages"),
     "qt_thread_check": Declaration(N, "thread diagnostics"),

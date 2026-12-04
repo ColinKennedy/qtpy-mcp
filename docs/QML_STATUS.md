@@ -41,7 +41,7 @@ How to read it:
 | `qt_stub`, `qt_host` | Unknown, needs check | input: native dialogs from QML not stubbed |
 | `qt_graphics`, `qt_scene_snapshot`, `qt_vtk_*` | Unknown, needs check what a Quick ref does | not mentioned |
 | `qt_qml_property` | Does not exist on main | core: get, set, list, signals, methods, call |
-| Connection tools (`qt_attach`, `qt_list_instances`, `qt_select_instance`, `qt_record_stop`, `qt_messages`, `qt_thread_check`, `qt_settings`, `qt_clipboard`) | Not ref-based | not applicable |
+| Connection and lifecycle tools (`qt_attach`, `qt_list_instances`, `qt_select_instance`, `qt_launch`, `qt_close`, `qt_record_stop`, `qt_messages`, `qt_thread_check`, `qt_settings`, `qt_clipboard`) | Not ref-based | not applicable |
 
 ## Gap list (plan section 9)
 
