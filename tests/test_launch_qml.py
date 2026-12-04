@@ -1,0 +1,256 @@
+"""``qt_launch(qml=...)``: a bare .qml file started with no Python wrapper.
+
+Runs real, separate Qt processes against the files in ``tests/fixtures/qml``. Skipped with a
+reason when the selected binding has no QtQuick. The other tools' support for QML items
+(find, click, ...) comes from separate branches; these tests only need the probe to register.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+import Qt
+
+from qtpy_mcp import registry
+from qtpy_mcp.client.errors import QtClientError
+from qtpy_mcp.client.launcher import launch_qml_and_wait, qml_command, terminate
+from qtpy_mcp.server import lifecycle, mcp_server
+from qtpy_mcp.server.instances import InstanceManager
+from tests.fakes import call, run
+
+QML_DIR = Path(__file__).resolve().parent / "fixtures" / "qml"
+STARTUP = 30.0
+
+
+def _quick_missing_reason() -> str | None:
+    binding = str(Qt.__binding__)
+    try:
+        importlib.import_module(f"{binding}.QtQuick")
+        importlib.import_module(f"{binding}.QtQml")
+    except ImportError as exc:
+        return f"{binding} has no QtQuick: {exc}"
+    return None
+
+
+_NO_QUICK = _quick_missing_reason()
+needs_quick = pytest.mark.skipif(_NO_QUICK is not None, reason=_NO_QUICK or "")
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("QT_QUICK_BACKEND", "software")  # CI runners have no OpenGL
+    monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
+    monkeypatch.delenv("QTPY_MCP_TOKEN", raising=False)
+    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    yield
+    lifecycle.stop_all()
+
+
+# ------------------------------------------------------------ command building (no Qt)
+
+
+def test_qml_command_builds_launcher_argv_and_disables_the_auto_hook() -> None:
+    argv, extra = qml_command(
+        "app.qml",
+        mode="view",
+        initial={"label": "x"},
+        style="Basic",
+        context=["Theme=theme.qml"],
+        cwd=str(QML_DIR),
+    )
+    assert argv[:3] == [sys.executable, "-m", "qtpy_mcp._qml_launcher"]
+    assert argv[3] == "view"
+    assert Path(argv[4]) == QML_DIR / "app.qml"
+    assert json.loads(argv[argv.index("--initial") + 1]) == {"label": "x"}
+    assert argv[argv.index("--context") + 1] == "Theme=theme.qml"
+    assert extra == {
+        "QTPY_MCP_PROBE": "0",
+        "QT_FORCE_STDERR_LOGGING": "1",
+        "QT_QUICK_CONTROLS_STYLE": "Basic",
+    }
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"qml": "missing.qml"}, "QML file not found"),
+        ({"qml": "app.qml", "mode": "window"}, "mode must be"),
+        ({"qml": "app.qml", "initial": "{oops"}, "not valid JSON"),
+        ({"qml": "app.qml", "initial": "[1]"}, "must be a JSON object"),
+        ({"qml": "app.qml", "context": ["Theme"]}, "Name=file.qml"),
+        ({"qml": "app.qml", "context": ["Theme=nope.qml"]}, "not found"),
+    ],
+)
+def test_qml_command_rejects_bad_arguments(
+    kwargs: dict[str, str | list[str]], message: str
+) -> None:
+    with pytest.raises(QtClientError, match=message):
+        qml_command(cwd=str(QML_DIR), **kwargs)  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------ tool argument rules (no Qt)
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ({"command": [sys.executable], "qml": "app.qml"}, "exactly one of"),
+        ({}, "exactly one of"),
+        ({"qml": "app.qml", "args": ["x"]}, "only for `command`"),
+        ({"command": [sys.executable], "style": "Basic"}, "need `qml`"),
+        ({"command": [sys.executable], "mode": "view"}, "need `qml`"),
+        ({"command": [sys.executable], "initial": "{}"}, "need `qml`"),
+    ],
+)
+def test_qt_launch_command_and_qml_are_mutually_exclusive(
+    args: dict[str, str | list[str]], message: str
+) -> None:
+    async def main() -> tuple[str, bool]:
+        return await call("qt_launch", args)
+
+    text, is_error = run(main)
+    assert is_error
+    assert message in text
+    assert lifecycle.launched("anything") is None
+
+
+def test_qt_launch_reports_a_missing_qml_file() -> None:
+    async def main() -> tuple[str, bool]:
+        return await call("qt_launch", {"qml": "nope.qml", "cwd": str(QML_DIR)})
+
+    text, is_error = run(main)
+    assert is_error
+    assert "QML file not found" in text
+
+
+def test_launcher_reports_missing_quicktype_with_a_clear_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from qtpy_mcp import _qml_launcher
+
+    real_import = importlib.import_module
+
+    def fake_import(name: str, package: str | None = None) -> ModuleType:
+        if name.endswith(".QtQuick"):
+            raise ImportError(f"No module named {name!r}")
+        return real_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+    code = _qml_launcher.main(["engine", str(QML_DIR / "app.qml")])
+    assert code == _qml_launcher.EXIT_NO_QUICK
+    assert "QtQuick is not installed" in capsys.readouterr().err
+
+
+def test_launcher_rejects_a_missing_file_and_bad_initial(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from qtpy_mcp import _qml_launcher
+
+    assert _qml_launcher.main(["engine", str(QML_DIR / "nope.qml")]) == _qml_launcher.EXIT_USAGE
+    assert "QML file not found" in capsys.readouterr().err
+    code = _qml_launcher.main(["engine", str(QML_DIR / "app.qml"), "--initial", "[1]"])
+    assert code == _qml_launcher.EXIT_USAGE
+    assert "JSON object" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------ real processes
+
+
+@pytest.mark.requires_socket
+@pytest.mark.qt
+@needs_quick
+def test_engine_mode_launch_through_the_tool_then_close() -> None:
+    async def main() -> tuple[str, str, str, str]:
+        started, err = await call(
+            "qt_launch", {"qml": "app.qml", "cwd": str(QML_DIR), "startup_timeout": STARTUP}
+        )
+        assert not err, started
+        listed, _ = await call("qt_list_instances")
+        closed, err = await call("qt_close", {"instance": started.split()[1]})
+        assert not err, closed
+        after, _ = await call("qt_list_instances")
+        return started, listed, closed, after
+
+    started, listed, closed, after = run(main)
+    instance_id = started.split()[1]
+    assert instance_id in listed
+    assert "engine-loaded" in closed  # the QML's console.log, from the launcher's output
+    assert instance_id not in after
+
+
+@pytest.mark.requires_socket
+@pytest.mark.qt
+@needs_quick
+def test_view_mode_with_initial_properties_and_style() -> None:
+    result = launch_qml_and_wait(
+        "view.qml",
+        mode="view",
+        initial={"label": "set-by-initial"},
+        style="Basic",
+        cwd=str(QML_DIR),
+        timeout=STARTUP,
+    )
+    try:
+        assert result.instance.pid > 0
+    finally:
+        terminate(result.process)
+    assert "label=set-by-initial" in result.output.tail()
+
+
+@pytest.mark.requires_socket
+@pytest.mark.qt
+@needs_quick
+def test_context_singleton_file_is_exposed_to_the_qml() -> None:
+    result = launch_qml_and_wait(
+        "context_app.qml", context=["Theme=theme.qml"], cwd=str(QML_DIR), timeout=STARTUP
+    )
+    try:
+        assert result.instance.pid > 0
+    finally:
+        terminate(result.process)
+    assert "title=from-context" in result.output.tail()
+
+
+@pytest.mark.requires_socket
+@pytest.mark.qt
+@needs_quick
+def test_qml_load_error_fails_the_tool_with_the_qml_message_and_no_instance() -> None:
+    async def main() -> tuple[str, bool, str]:
+        text, is_error = await call(
+            "qt_launch", {"qml": "broken.qml", "cwd": str(QML_DIR), "startup_timeout": STARTUP}
+        )
+        listed, _ = await call("qt_list_instances")
+        return text, is_error, listed
+
+    text, is_error, listed = run(main)
+    assert is_error
+    assert "exited (code 3)" in text
+    assert "QML load failed" in text
+    assert "NoSuchTypeAnywhere" in text
+    assert "No running Qt app" in listed
+
+
+@pytest.mark.requires_socket
+@pytest.mark.qt
+@needs_quick
+def test_view_mode_load_error_names_the_file() -> None:
+    with pytest.raises(QtClientError, match=r"QML load failed.*broken\.qml"):
+        launch_qml_and_wait("broken.qml", mode="view", cwd=str(QML_DIR), timeout=STARTUP)
+
+
+@pytest.mark.requires_socket
+@pytest.mark.qt
+@needs_quick
+def test_bad_context_file_exits_with_load_error() -> None:
+    with pytest.raises(QtClientError, match=r"context object Broken"):
+        launch_qml_and_wait(
+            "app.qml", context=["Broken=broken.qml"], cwd=str(QML_DIR), timeout=STARTUP
+        )

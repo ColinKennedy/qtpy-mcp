@@ -10,7 +10,13 @@ from dataclasses import dataclass
 
 from qtpy_mcp import registry
 from qtpy_mcp.client.errors import QtClientError
-from qtpy_mcp.client.launcher import CapturedOutput, LaunchResult, launch_and_wait, terminate
+from qtpy_mcp.client.launcher import (
+    CapturedOutput,
+    LaunchResult,
+    launch_and_wait,
+    launch_qml_and_wait,
+    terminate,
+)
 
 __all__ = [
     "BINDINGS",
@@ -19,6 +25,7 @@ __all__ = [
     "build_env",
     "forget",
     "launch",
+    "launch_qml",
     "launched",
     "stop_all",
 ]
@@ -94,6 +101,38 @@ def launch(
     """Start the app (blocking), wait for its probe, and track it. Raises ``QtClientError``."""
     result: LaunchResult = launch_and_wait(
         build_command(command, args),
+        name=name,
+        cwd=cwd,
+        env=build_env(env, binding, offscreen),
+        timeout=timeout,
+    )
+    app = LaunchedApp(result.instance, result.process, result.output, keep_alive)
+    _apps[app.instance.id] = app
+    return app
+
+
+def launch_qml(
+    qml: str,
+    *,
+    mode: str = "engine",
+    initial: str | dict[str, object] | None = None,
+    style: str | None = None,
+    context: list[str] | None = None,
+    name: str | None = None,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float = 30.0,
+    binding: str | None = None,
+    offscreen: bool = False,
+    keep_alive: bool = False,
+) -> LaunchedApp:
+    """Like :func:`launch`, for a bare ``.qml`` file. Raises ``QtClientError``."""
+    result = launch_qml_and_wait(
+        qml,
+        mode=mode,
+        initial=initial,
+        style=style,
+        context=context,
         name=name,
         cwd=cwd,
         env=build_env(env, binding, offscreen),

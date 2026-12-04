@@ -114,7 +114,7 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 
 | | |
 |---|---|
-| Instances | `qt_attach` (inject the probe into a running CPython app; needs `qtpy-mcp[frida]`), `qt_launch` (start an app with the probe and wait for it), `qt_close` (quit it; `force=True` terminates), `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
+| Instances | `qt_attach` (inject the probe into a running CPython app; needs `qtpy-mcp[frida]`), `qt_launch` (start an app with the probe and wait for it; `qml="app.qml"` runs a bare QML file), `qt_close` (quit it; `force=True` terminates), `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
 | Finding | `qt_find_widget` (semantic: `describe`, `window_title`, `class_name`, `object_name`, `search_fields`, `min_score`), `qt_snapshot`, `qt_object_tree`, `qt_list_windows` |
 | Spatial | `qt_find_widget(relation=above\|below\|left_of\|right_of\|inside\|contains\|overlaps\|nearest, to=...)`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_screenshot(annotate=true)` |
 | Pictures | `qt_screenshot` (by ref or by description), `qt_record_gif`, `qt_record_start`, `qt_record_stop`, `qt_vtk_screenshot` |
