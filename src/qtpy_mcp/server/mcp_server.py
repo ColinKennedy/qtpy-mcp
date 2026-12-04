@@ -12,12 +12,14 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ImageContent, TextContent
+from mcp.types import Tool as MCPTool
 
 from qtpy_mcp import registry
 from qtpy_mcp.attach import AttachError, attach
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import terminate
-from qtpy_mcp.server import lifecycle
+from qtpy_mcp.server import capabilities, lifecycle
+from qtpy_mcp.server.capabilities import qt_tool
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
@@ -33,7 +35,37 @@ DEFAULT_JPEG_QUALITY = 80
 DEFAULT_WAIT_TIMEOUT_MS = 5000
 MAX_TEXT_PREVIEW_CHARS = 5000
 
-mcp = MCPServer(
+
+def _strip_titles(schema: object, *, in_properties: bool = False) -> object:
+    """Drop the redundant auto-generated ``"title": "Max Depth"`` keys from a JSON schema.
+
+    A property *named* ``title`` (a key of a ``properties`` object) is kept.
+    """
+    if isinstance(schema, dict):
+        return {
+            key: _strip_titles(value, in_properties=key == "properties" and not in_properties)
+            for key, value in schema.items()
+            if in_properties or key != "title" or not isinstance(value, str)
+        }
+    if isinstance(schema, list):
+        return [_strip_titles(item) for item in schema]
+    return schema
+
+
+class _CompactServer(MCPServer):
+    """MCPServer whose ``tools/list`` omits schema titles (about 15% of the tool list)."""
+
+    async def list_tools(self) -> list[MCPTool]:
+        tools = await super().list_tools()
+        compact: list[MCPTool] = []
+        for tool in tools:
+            schema = _strip_titles(tool.input_schema)
+            assert isinstance(schema, dict)
+            compact.append(tool.model_copy(update={"input_schema": schema}))
+        return compact
+
+
+mcp = _CompactServer(
     "qtpy-mcp",
     instructions=(
         "Qt (PySide2/6, PyQt5/6 via Qt.py) desktop application inspection and interaction.\n"
@@ -58,6 +90,9 @@ mcp = MCPServer(
 )
 
 _instances = InstanceManager()
+capabilities.bind(
+    mcp
+)  # tools below are exposed according to QTPY_MCP_CAPABILITIES / QTPY_MCP_READ_ONLY
 
 
 async def _ensure_connected(instance: str | int | None = None) -> ProbeClient:
@@ -133,7 +168,7 @@ def _format_legend(legend: list[dict[str, Any]]) -> str:
 # --- Instances (several Qt apps at once) ---
 
 
-@mcp.tool()
+@qt_tool(group="attach")
 async def qt_attach(pid: int, name: str = "", timeout: float = 10.0) -> str:
     """Retroactively install the probe into a running local CPython/Qt process via Frida."""
     try:
@@ -143,7 +178,7 @@ async def qt_attach(pid: int, name: str = "", timeout: float = 10.0) -> str:
     return f"Attached to pid {result.pid}: {result.message}. Use qt_list_instances to confirm it."
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_list_instances() -> str:
     """List running Qt apps that have the qtpy-mcp probe (Houdini, Blender, Maya, ...).
 
@@ -174,7 +209,7 @@ async def qt_list_instances() -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@qt_tool(group="lifecycle")
 async def qt_launch(
     command: list[str] | str | None = None,
     args: list[str] | None = None,
@@ -268,7 +303,7 @@ async def qt_launch(
     )
 
 
-@mcp.tool()
+@qt_tool(group="lifecycle")
 async def qt_close(
     instance: str | int | None = None, force: bool = False, timeout: float = 5.0
 ) -> str:
@@ -326,7 +361,7 @@ def _wait_gone(
     return False
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_select_instance(instance: str | int) -> str:
     """Make one running Qt app the default target for later tool calls.
 
@@ -341,7 +376,7 @@ async def qt_select_instance(instance: str | int) -> str:
 # --- Snapshot & Navigation ---
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_snapshot(
     max_depth: int = DEFAULT_SNAPSHOT_DEPTH,
     root_ref: str | None = None,
@@ -367,7 +402,7 @@ async def qt_snapshot(
     return f"Widgets: {count} (generation {gen})\n\n{tree}"
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_find_widget(
     pattern: str = "",
     class_name: str = "",
@@ -384,42 +419,29 @@ async def qt_find_widget(
     relation: str = "",
     to: str = "",
 ) -> str:
-    """Search the widget tree for widgets matching criteria. Prefer over qt_snapshot.
+    """Search the widget tree; refs work with every other tool. Prefer over qt_snapshot.
 
-    Two modes. With `describe` and/or `window_title` it is a *semantic* search: `describe`
-    is matched fuzzily (typos, punctuation and case ignored) against label/button text,
-    group and dock titles, tooltip, what's-this, status tip, accessible name/description,
-    objectName, placeholder, tab titles, dynamic properties, class name and style sheet;
-    results are ranked with the reason each matched. Otherwise the plain substring filters
-    below apply.
-
-    Registers found widgets in the ref registry — returned refs are immediately
-    usable with qt_click, qt_type, qt_get_text, etc.
+    `describe` / `window_title` give a fuzzy, ranked search over text, titles, tooltips,
+    accessible names, objectName, placeholder, tab text, properties, class and style
+    sheet; each hit says why it matched. Otherwise the substring filters apply. Give at
+    least one of pattern, class_name, object_name, text, describe, window_title.
 
     Args:
-        pattern: Case-insensitive substring matched against class name, objectName,
-            or text content (OR logic across fields).
-        class_name: Exact class name, case-insensitive (e.g. 'QLineEdit', 'QPushButton',
-            'ControlWidget'). Must match the full class name, not a substring.
-        object_name: Substring match on objectName.
-        text: Substring match on widget text/label content.
-        root_ref: Restrict search to subtree of this widget.
-        visible_only: Only return visible widgets (default True).
-        max_results: Cap on results returned (default 20).
-        describe: Free-text description, e.g. 'Name goes here:' or 'save the profile'.
-        window_title: Fuzzy match on the top-level window title (e.g. 'PIPE-1234').
-        search_fields: Limit `describe` to some of: text, title, placeholder, tooltip,
+        pattern: Substring of class name, objectName or text (any).
+        class_name: Exact class name, case-insensitive.
+        object_name: Substring of objectName.
+        text: Substring of the widget text.
+        root_ref: Search only this widget's subtree.
+        describe: Free text, e.g. 'Name goes here:' or 'save the profile'.
+        window_title: Fuzzy match on the top-level window title.
+        search_fields: Limit `describe` to some fields (text, title, placeholder, tooltip,
             whats_this, status_tip, accessible_name, accessible_description, object_name,
-            window_title, tab_text, properties, class_name, style_sheet.
-        min_score: Minimum semantic match score 0-1 (default 0.5).
-        relation: Spatial search instead: above, below, left_of, right_of, inside,
-            contains, overlaps or nearest. Needs `to`. Results are nearest first, with the
-            pixel `gap`. `describe`/`class_name`/`object_name` then only FILTER the
-            candidates (e.g. relation='below', to='Name:', class_name='QLineEdit').
-        to: The reference for `relation`: a ref (w12) or a description of the widget.
-
-    At least one of pattern, class_name, object_name, text, describe or window_title
-    must be provided.
+            window_title, tab_text, properties, class_name, style_sheet).
+        min_score: Minimum fuzzy score 0-1.
+        relation: Spatial search: above, below, left_of, right_of, inside, contains,
+            overlaps or nearest; needs `to`. Nearest first, with pixel `gap`. The other
+            filters then narrow the candidates.
+        to: Reference for `relation`: a ref or a description.
     """
     client = await _ensure_connected(instance)
     if relation:
@@ -456,7 +478,7 @@ async def qt_find_widget(
     return _format_widgets(await client.call("find_widget", params))
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_screenshot(
     ref: str | None = None,
     full_window: bool = False,
@@ -475,37 +497,30 @@ async def qt_screenshot(
     instance: str | int | None = None,
     annotate: bool = False,
 ) -> list[Any]:
-    """Take a screenshot of a window or any widget, identified by ref OR by description.
+    """Screenshot a window or widget, given by ref or by description.
 
-    Identify the widget semantically instead of by ref, e.g. describe="Name goes here:"
-    (a label: captures the widget that holds it), describe="save the profile" (tooltip),
-    window_title="PIPE-1234" with class_name="QDockWidget" (a docked widget), or
-    object_name="nameEdit". Add `instance` (pid, id or window title of the app) when
-    several Qt apps are running.
+    Describe it instead of using a ref, e.g. describe="Name goes here:" (captures the
+    field that label belongs to), window_title="PIPE-1234" with class_name="QDockWidget",
+    or object_name="nameEdit". With no target, the active window is captured. Returns an
+    image plus a note saying what was captured.
 
     Args:
-        ref: Widget ref from qt_snapshot/qt_find_widget. If nothing identifies a widget,
-            the active window is captured.
-        full_window: If True, captures the first visible top-level window.
-        max_width: Max width before downscaling (default 1920).
-        max_height: Max height before downscaling (default 1080).
-        format: Image format - 'png' or 'jpeg' (default 'png').
-        quality: JPEG quality 1-100 (default 80, ignored for PNG).
-        describe: Free-text description matched against text, titles, tooltip, what's-this,
-            status tip, accessible name, objectName, placeholder, QSS ... (fuzzy).
-        window_title: Fuzzy match on the top-level window title.
-        class_name: Qt class, subclasses match (e.g. 'QDockWidget').
-        object_name: objectName, supports * and ? wildcards.
-        search_fields: Limit `describe` to specific fields (see qt_find_widget).
-        expand: What to capture relative to the match: 'auto' (a matched label captures the
-            widget holding it; anything else captures itself), 'self', 'parent', 'buddy'
-            (the label's field) or 'window'.
+        ref: Widget ref.
+        full_window: Capture the first visible top-level window.
+        max_width: Downscale above this width.
+        max_height: Downscale above this height.
+        format: 'png' or 'jpeg'.
+        quality: JPEG quality 1-100.
+        describe: Free-text, fuzzy (see qt_find_widget).
+        window_title: Fuzzy match on the window title.
+        class_name: Qt class; subclasses match.
+        object_name: objectName; * and ? wildcards.
+        search_fields: Limit `describe` to some fields (see qt_find_widget).
+        expand: 'auto' (a matched label captures its field), 'self', 'parent', 'buddy',
+            'window'.
         index: Which ranked match to use (0 = best).
-        min_score: Minimum semantic match score 0-1.
-        annotate: Draw a numbered box on every widget; the note lists number -> ref so the
-            picture and the widget tree line up.
-
-    Returns an image plus a note saying what was captured.
+        min_score: Minimum fuzzy score 0-1.
+        annotate: Draw a numbered box on every widget; the note maps number to ref.
     """
     client = await _ensure_connected(instance)
     notes: list[str] = []
@@ -603,7 +618,7 @@ async def _start_recording(
     return instance_id, client, started, note
 
 
-@mcp.tool()
+@qt_tool(group="evidence", read_only=True)
 async def qt_record_gif(
     duration: float = 3.0,
     fps: float = 10.0,
@@ -619,13 +634,10 @@ async def qt_record_gif(
     max_width: int = GIF_MAX_WIDTH,
     instance: str | int | None = None,
 ) -> list[Any]:
-    """Record an animated GIF of a window or widget for `duration` seconds.
+    """Record an animated GIF of a window or widget for `duration` seconds (max 30).
 
-    Identify the widget exactly like qt_screenshot (ref, or describe/window_title/
-    class_name/object_name; the active window if nothing is given). The app keeps running
-    normally while recording; interact with it meanwhile via other tools or by hand. Works
-    on Windows and Linux (frames come from Qt's own rendering, no screen capture needed).
-    For longer or interleaved recordings use qt_record_start / qt_record_stop.
+    Choose the target like qt_screenshot. The app keeps running; interact with it
+    meanwhile. For longer or interleaved recordings use qt_record_start / qt_record_stop.
     """
     if not 0 < duration <= 30:
         raise ToolError("duration must be between 0 and 30 seconds (use qt_record_start for more)")
@@ -644,7 +656,7 @@ async def qt_record_gif(
     return _gif_result(rec, note)
 
 
-@mcp.tool()
+@qt_tool(group="evidence", read_only=True)
 async def qt_record_start(
     fps: float = 10.0,
     max_seconds: float = 30.0,
@@ -675,7 +687,7 @@ async def qt_record_start(
     return f"recording_id={rid}" + (f"\n{note}" if note else "")
 
 
-@mcp.tool()
+@qt_tool(group="evidence", read_only=True)
 async def qt_record_stop(recording_id: str) -> list[Any]:
     """Stop a recording started with qt_record_start and return the GIF.
 
@@ -694,7 +706,7 @@ async def qt_record_stop(recording_id: str) -> list[Any]:
 # --- Search across every running app ---
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_find_anywhere(
     describe: str = "",
     window_title: str = "",
@@ -740,7 +752,7 @@ async def qt_find_anywhere(
     return "\n".join(blocks)
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
     """Get detailed properties of a specific widget.
 
@@ -787,7 +799,7 @@ async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
 # --- Interaction ---
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_click(
     ref: str,
     button: str = "left",
@@ -813,7 +825,7 @@ async def qt_click(
     return "Clicked."
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_type(
     ref: str,
     text: str,
@@ -824,12 +836,11 @@ async def qt_type(
     """Type text into a widget.
 
     Args:
-        ref: Widget ref from qt_snapshot.
+        ref: Widget ref.
         text: Text to type.
-        clear_first: If True, select all and delete before typing.
-        use_clipboard: If True, insert via Ctrl+V paste instead of key-by-key events.
-            Use this for multi-line text in console/terminal widgets — character-by-character
-            typing treats each newline as Enter (submit), corrupting multi-line input.
+        clear_first: Select all and delete first.
+        use_clipboard: Paste with Ctrl+V instead of key events. Use for multi-line text in
+            consoles, where a typed newline would submit the line.
     """
     client = await _ensure_connected(instance)
     await client.call(
@@ -839,7 +850,7 @@ async def qt_type(
     return "Typed."
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_key_press(key: str, ref: str | None = None, instance: str | int | None = None) -> str:
     """Send a key event to a widget or the focused widget.
 
@@ -855,7 +866,7 @@ async def qt_key_press(key: str, ref: str | None = None, instance: str | int | N
     return "Key pressed."
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_set_property(
     ref: str, property_name: str, value: str | int | float | bool, instance: str | int | None = None
 ) -> str:
@@ -873,7 +884,7 @@ async def qt_set_property(
     return f"Set {property_name}. Old value: {result.get('old_value', '?')}"
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_invoke_slot(ref: str, method_name: str, instance: str | int | None = None) -> str:
     """Invoke a slot or method on a QObject.
 
@@ -887,7 +898,7 @@ async def qt_invoke_slot(ref: str, method_name: str, instance: str | int | None 
     return f"Invoked {method_name}: {'success' if ok else 'failed'}"
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_get_text(ref: str, instance: str | int | None = None) -> str:
     """Extract text content from a text editor or input widget.
 
@@ -919,24 +930,19 @@ async def qt_get_text(ref: str, instance: str | int | None = None) -> str:
     return f"{header}\n\n{display_text}"
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_trigger_action(
     ref: str,
     action_text: str | None = None,
     action_index: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Trigger a menu action or toolbar action by text or index.
+    """Trigger a menu or toolbar action by text or index (exactly one). See qt_menu_items.
 
     Args:
-        ref: Ref to a QMenu, QMenuBar, QToolBar, or any widget with actions.
-        action_text: The action's display text (e.g., 'Save', '&Open').
-            Ampersands are stripped for matching.
-        action_index: The 0-based index of the action
-            (matching qt_menu_items order).
-
-    Provide either action_text or action_index (not both).
-    Use qt_menu_items first to see available actions.
+        ref: A QMenu, QMenuBar, QToolBar or any widget with actions.
+        action_text: Display text; ampersands ignored.
+        action_index: 0-based, in qt_menu_items order.
     """
     if (action_text is None) == (action_index is None):
         raise ToolError("Provide exactly one of action_text or action_index")
@@ -951,7 +957,7 @@ async def qt_trigger_action(
     return f"Triggered: {result.get('action_text', '?')}"
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_wait_for(
     condition: str,
     timeout_ms: int = DEFAULT_WAIT_TIMEOUT_MS,
@@ -964,12 +970,9 @@ async def qt_wait_for(
     """Wait for a UI state change.
 
     Args:
-        condition: One of 'widget_visible', 'window_count_changed', 'property_equals'.
-        timeout_ms: Max time to wait in milliseconds (default 5000).
-        object_name: Widget objectName (for widget_visible).
-        ref: Widget ref (for property_equals).
-        property_name: Property name (for property_equals).
-        value: Expected value (for property_equals).
+        condition: 'widget_visible' (object_name), 'window_count_changed', or
+            'property_equals' (ref, property_name, value).
+        timeout_ms: Maximum wait.
     """
     client = await _ensure_connected(instance)
     params: dict[str, Any] = {"condition": condition, "timeout_ms": timeout_ms}
@@ -986,45 +989,23 @@ async def qt_wait_for(
     return f"Condition met after {elapsed}ms."
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_batch(steps: list[dict[str, Any]], instance: str | int | None = None) -> str:
-    """Execute multiple Qt operations in a single round trip.
+    """Run several operations in one round trip. Stops at the first error.
 
-    Chains clicks, types, key presses, waits, snapshots, and reads into one
-    server call — dramatically reduces latency compared to sequential tool calls.
+    Each step: {"method": str, "params": dict (optional), "wait_ms": int (optional)}.
+    Methods: click, type_text, key_press, set_property, invoke_slot, get_text,
+    trigger_action, wait_for, snapshot, find_widget, screenshot (size only), and "wait"
+    with {"ms": N}. Refs must already be known: steps cannot use earlier results.
+    Steps whose capability group is disabled are refused.
 
-    Each step dict:
-        method  (str, required): RPC method — same names as probe methods:
-            click, type_text, key_press, set_property, invoke_slot, get_text,
-            trigger_action, wait_for, snapshot, find_widget, screenshot.
-            Special: "wait" with params {"ms": N} sleeps N ms processing events.
-        params  (dict, optional): Parameters forwarded to the method.
-        wait_ms (int, optional): Extra pause after the step (default 0).
-
-    Execution stops on the first error; partial results are returned.
-    Screenshot steps return size only (not base64 data) — call qt_screenshot
-    separately when you actually need the image.
-
-    Note: refs must be known before calling qt_batch — steps cannot reference
-    results from earlier steps within the same batch. Use qt_find_widget first
-    to obtain refs, then pass them into the batch call.
-
-    Example — click a button twice then read a label in one round trip:
-        qt_batch([
-            {"method": "click",    "params": {"ref": "w5"}},
-            {"method": "click",    "params": {"ref": "w5"}},
-            {"method": "get_text", "params": {"ref": "w12"}},
-        ])
-
-    Example — type multi-line code into IPython console and wait for output:
-        qt_batch([
-            {"method": "type_text", "params": {"ref": "w42", "text": "%run /tmp/x.py",
-                                               "use_clipboard": true}},
-            {"method": "key_press", "params": {"key": "Return"}},
-            {"method": "wait",      "params": {"ms": 3000}},
-            {"method": "snapshot",  "params": {"max_depth": 4}},
-        ])
+    Example: [{"method": "click", "params": {"ref": "w5"}},
+              {"method": "get_text", "params": {"ref": "w12"}}]
     """
+    for i, step in enumerate(steps):
+        refusal = capabilities.batch_step_error(str(step.get("method", "")))
+        if refusal:
+            raise ToolError(f"step {i}: {refusal}")
     client = await _ensure_connected(instance)
     result = await client.call("batch", {"steps": steps})
 
@@ -1088,7 +1069,7 @@ async def qt_batch(steps: list[dict[str, Any]], instance: str | int | None = Non
 # --- Application State ---
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None = None) -> str:
     """List all top-level windows and their types."""
     client = await _ensure_connected(instance)
@@ -1103,7 +1084,7 @@ async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None =
     return "\n".join(lines) or "(no windows)"
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_object_tree(
     root_ref: str | None = None,
     max_depth: int = DEFAULT_SNAPSHOT_DEPTH,
@@ -1125,7 +1106,7 @@ async def qt_object_tree(
     return f"Objects: {count}\n\n{tree}"
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_active_popup(instance: str | int | None = None) -> str:
     """Check for active popup or modal dialog widgets."""
     client = await _ensure_connected(instance)
@@ -1140,7 +1121,7 @@ async def qt_active_popup(instance: str | int | None = None) -> str:
     return "\n".join(parts) or "No active popup or modal."
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_menu_items(ref: str, instance: str | int | None = None) -> str:
     """Get actions from a QMenu widget.
 
@@ -1170,7 +1151,7 @@ async def qt_menu_items(ref: str, instance: str | int | None = None) -> str:
 # --- Diagnostics ---
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_messages(
     level: str = "info",
     instance: str | int | None = None,
@@ -1192,7 +1173,7 @@ async def qt_messages(
     return "\n".join(lines)
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_thread_check(instance: str | int | None = None) -> str:
     """Check thread affinity of all QObjects to detect threading issues.
 
@@ -1222,7 +1203,7 @@ async def qt_thread_check(instance: str | int | None = None) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_signals(ref: str, instance: str | int | None = None) -> str:
     """Inspect signal connections on a QObject.
 
@@ -1245,7 +1226,7 @@ async def qt_signals(ref: str, instance: str | int | None = None) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_layout_check(instance: str | int | None = None) -> str:
     """Detect layout issues in the visible widget tree.
 
@@ -1275,7 +1256,7 @@ async def qt_layout_check(instance: str | int | None = None) -> str:
 # --- QGraphicsScene ---
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_scene_snapshot(ref: str, instance: str | int | None = None) -> str:
     """Get all items in a QGraphicsScene.
 
@@ -1303,7 +1284,7 @@ async def qt_scene_snapshot(ref: str, instance: str | int | None = None) -> str:
 # --- VTK/3D ---
 
 
-@mcp.tool()
+@qt_tool(group="vtk", read_only=True)
 async def qt_vtk_scene_info(ref: str, instance: str | int | None = None) -> str:
     """Get VTK scene state from a PyVista/VTK widget.
 
@@ -1334,7 +1315,7 @@ async def qt_vtk_scene_info(ref: str, instance: str | int | None = None) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@qt_tool(group="vtk", read_only=True)
 async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> list[Any]:
     """Capture a VTK render window to an image.
 
@@ -1352,7 +1333,7 @@ async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> list
 # --- Spatial understanding ---
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_neighbors(
     ref: str, include_containers: bool = False, instance: str | int | None = None
 ) -> str:
@@ -1379,7 +1360,7 @@ async def qt_neighbors(
     return "\n".join(lines)
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_describe_layout(
     ref: str | None = None, window_title: str = "", instance: str | int | None = None
 ) -> str:
@@ -1397,7 +1378,7 @@ async def qt_describe_layout(
     return str(result["text"])
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
     """Is the widget really visible: not hidden, not clipped by a parent, not covered?
 
@@ -1448,7 +1429,7 @@ def _optional(params: dict[str, Any], **values: Any) -> dict[str, Any]:
     return params
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_mouse(
     ref: str,
     action: str = "click",
@@ -1492,7 +1473,7 @@ async def qt_mouse(
     return _input_summary(action, await client.call("mouse", params))
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_scroll(
     ref: str,
     dy: int = 0,
@@ -1532,7 +1513,7 @@ async def qt_scroll(
     return _input_summary("scrolled", await client.call("scroll", params))
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_drag(
     source: str | dict[str, Any],
     target: str | dict[str, Any] | None = None,
@@ -1561,11 +1542,9 @@ async def qt_drag(
             dragging a box on a view), or "splitter" (source = the QSplitter, handle = which
             handle, 1 = between the first two panes, delta = how far to pull it).
         steps: Intermediate mouse moves, so drop targets highlight on the way.
-        mode: "auto" sends real mouse events and, where the platform cannot run a QDrag from
-            synthesized events (offscreen, Windows), delivers the drop as real
-            QDragEnter/Move/Drop events carrying the source's MIME data. "mouse" never does
-            that; "mime" skips the mouse and only delivers the drop (use `mime`
-            {"text/plain": "..."} to set the payload).
+        mode: "auto" (mouse events; where the platform cannot start a QDrag, the drop is
+            delivered as real QDragEnter/Move/Drop events with the source's MIME data),
+            "mouse" (never falls back) or "mime" (drop only; `mime` sets the payload).
         drop_position: For row targets: "before" or "after" the row inserts between rows;
             "on" drops onto it.
         hold_ms: Pause before releasing (to look at hover feedback).
@@ -1593,7 +1572,7 @@ async def qt_drag(
     return _input_summary(f"dragged ({kind})", await client.call("drag", params))
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_keys(
     keys: str | list[str] | None = None,
     ref: str | None = None,
@@ -1634,7 +1613,7 @@ async def qt_keys(
     return _input_summary("keys", result) + suffix
 
 
-@mcp.tool()
+@qt_tool(group="input")
 async def qt_focus(
     action: str = "get",
     ref: str | None = None,
@@ -1674,7 +1653,7 @@ def _format_window(info: dict[str, Any]) -> str:
     )
 
 
-@mcp.tool()
+@qt_tool(group="window")
 async def qt_window(
     action: str,
     ref: str | None = None,
@@ -1696,7 +1675,7 @@ async def qt_window(
     return _format_window(result)
 
 
-@mcp.tool()
+@qt_tool(group="window")
 async def qt_resize_sweep(
     sizes: list[list[int]],
     ref: str | None = None,
@@ -1729,7 +1708,7 @@ async def qt_resize_sweep(
     return content
 
 
-@mcp.tool()
+@qt_tool(group="window")
 async def qt_find_min_size(
     ref: str | None = None,
     start_width: int | None = None,
@@ -1754,7 +1733,7 @@ async def qt_find_min_size(
     )
 
 
-@mcp.tool()
+@qt_tool(group="window")
 async def qt_dock(
     action: str,
     ref: str,
@@ -1796,7 +1775,7 @@ async def qt_dock(
     return "\n".join(lines) or "No docks or toolbars."
 
 
-@mcp.tool()
+@qt_tool(group="window")
 async def qt_environment(
     font_family: str | None = None,
     font_size: float | None = None,
@@ -1846,7 +1825,7 @@ def _json_text(data: Any) -> str:
     return json.dumps(data, indent=2, default=str)
 
 
-@mcp.tool()
+@qt_tool(group="widgets")
 async def qt_set_value(
     ref: str,
     value: str | int | float | bool | None = None,
@@ -1874,7 +1853,7 @@ async def qt_set_value(
     return f"{r['class']}: {r['old']!r} -> {r['new']!r}"
 
 
-@mcp.tool()
+@qt_tool(group="widgets")
 async def qt_item_view(
     ref: str,
     action: str = "read",
@@ -1925,7 +1904,7 @@ async def qt_item_view(
     return _json_text(await client.call("item_view", params))
 
 
-@mcp.tool()
+@qt_tool(group="widgets")
 async def qt_menu(
     path: str = "",
     ref: str | None = None,
@@ -1947,7 +1926,7 @@ async def qt_menu(
     return _json_text(await client.call("menu_path", params))
 
 
-@mcp.tool()
+@qt_tool(group="widgets", read_only=True)
 async def qt_read_hint(
     kind: str = "status",
     ref: str | None = None,
@@ -1966,7 +1945,7 @@ async def qt_read_hint(
     return _json_text(await client.call("read_hint", params))
 
 
-@mcp.tool()
+@qt_tool(group="widgets")
 async def qt_container(
     ref: str,
     action: str = "info",
@@ -2003,7 +1982,7 @@ async def qt_container(
     return _json_text(await client.call("container", params))
 
 
-@mcp.tool()
+@qt_tool(group="widgets")
 async def qt_dialog(
     action: str = "detect",
     ref: str | None = None,
@@ -2044,7 +2023,7 @@ async def qt_dialog(
     return _json_text(await client.call("dialog", params))
 
 
-@mcp.tool()
+@qt_tool(group="widgets")
 async def qt_graphics(
     ref: str,
     action: str = "click",
@@ -2071,7 +2050,7 @@ async def qt_graphics(
     return _json_text(await client.call("graphics", params))
 
 
-@mcp.tool()
+@qt_tool(group="widgets", read_only=True)
 async def qt_qml(
     ref: str | None = None,
     max_depth: int = 8,
@@ -2093,7 +2072,7 @@ async def qt_qml(
 # --- Reliability and assertions ---
 
 
-@mcp.tool()
+@qt_tool(group="assert", read_only=True)
 async def qt_expect(
     ref: str,
     kind: str,
@@ -2109,8 +2088,7 @@ async def qt_expect(
 ) -> str:
     """Assert a widget's state. Raises with a readable diff on mismatch.
 
-    Every input/action tool already auto-waits for its target to be visible, enabled and
-    positionally stable; use this for assertions on the resulting state.
+    Input tools already auto-wait for their target; use this to assert the result.
 
     Args:
         ref: Widget ref from qt_snapshot/qt_find_widget.
@@ -2123,8 +2101,7 @@ async def qt_expect(
         property_name: Qt property name (kind="property").
         row, column: Model cell to read (kind="model_data"; row is required).
         tolerance: Pixel tolerance for kind="geometry".
-        timeout_ms: Instead of failing immediately, re-check until this elapses — for
-            state that updates asynchronously right after an action.
+        timeout_ms: Re-check until this elapses instead of failing at once.
         negate: Assert the opposite (expected does NOT match).
     """
     client = await _ensure_connected(instance)
@@ -2147,7 +2124,7 @@ async def qt_expect(
     return f"OK: {kind} on {ref} matches (actual={result.get('actual')!r})"
 
 
-@mcp.tool()
+@qt_tool(group="assert", read_only=True)
 async def qt_wait_until(
     condition: str,
     timeout_ms: int = 5000,
@@ -2188,7 +2165,7 @@ async def qt_wait_until(
     return json.dumps(result, indent=2, default=str)
 
 
-@mcp.tool()
+@qt_tool(group="evidence")
 async def qt_visual_diff(
     name: str,
     ref: str | None = None,
@@ -2223,7 +2200,7 @@ async def qt_visual_diff(
     )
 
 
-@mcp.tool()
+@qt_tool(group="evidence")
 async def qt_trace(
     action: str,
     trace_id: str | None = None,
@@ -2266,7 +2243,7 @@ async def qt_trace(
     return f"[{result['seq']:03d}] {result['label']} ({result['phase']}) -> {result['image']}"
 
 
-@mcp.tool()
+@qt_tool(group="evidence")
 async def qt_highlight(
     ref: str,
     color: str = "#ff3b30",
@@ -2296,14 +2273,14 @@ async def qt_highlight(
     )
 
 
-@mcp.tool()
+@qt_tool(group="evidence", read_only=True)
 async def qt_accessibility_audit(instance: str | int | None = None) -> str:
     """Audit visible UI widgets for accessibility problems."""
     result = await (await _ensure_connected(instance)).call("accessibility_audit", {})
     return json.dumps(result, indent=2)
 
 
-@mcp.tool()
+@qt_tool(group="evidence")
 async def qt_timing(
     kind: str,
     ref: str | None = None,
@@ -2338,7 +2315,7 @@ async def _call_json(method: str, params: dict[str, Any], instance: str | int | 
     return json.dumps(result, indent=2, default=str)
 
 
-@mcp.tool()
+@qt_tool(group="app")
 async def qt_emit_signal(
     ref: str, signal: str, args: list[Any] | None = None, instance: str | int | None = None
 ) -> str:
@@ -2346,7 +2323,7 @@ async def qt_emit_signal(
     return await _call_json("emit_signal", {"ref": ref, "signal": signal, "args": args}, instance)
 
 
-@mcp.tool()
+@qt_tool(group="app")
 async def qt_signal_spy(
     action: str,
     ref: str | None = None,
@@ -2367,7 +2344,7 @@ async def qt_signal_spy(
     return await _call_json(f"spy_{action}", params, instance)
 
 
-@mcp.tool()
+@qt_tool(group="app")
 async def qt_settings(
     action: str,
     key: str | None = None,
@@ -2393,13 +2370,13 @@ async def qt_settings(
     raise ToolError("action must be read, write or isolate")
 
 
-@mcp.tool()
+@qt_tool(group="app")
 async def qt_clipboard(text: str | None = None, instance: str | int | None = None) -> str:
     """Read the clipboard text, or set it when 'text' is given."""
     return await _call_json("clipboard", {"text": text}, instance)
 
 
-@mcp.tool()
+@qt_tool(group="app")
 async def qt_animations(
     action: str = "list", ms: int = 0, instance: str | int | None = None
 ) -> str:
@@ -2410,7 +2387,7 @@ async def qt_animations(
     return await _call_json("animations", {"action": action, "ms": ms}, instance)
 
 
-@mcp.tool()
+@qt_tool(group="app")
 async def qt_stub(
     action: str,
     open_files: list[str] | None = None,
@@ -2444,7 +2421,7 @@ async def qt_stub(
     raise ToolError("action must be file_dialogs, network, calls or off")
 
 
-@mcp.tool()
+@qt_tool(group="app")
 async def qt_host(
     action: str,
     command: str | None = None,
