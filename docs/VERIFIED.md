@@ -53,8 +53,7 @@ Not exercised against a real process, so **UNVERIFIED** in this environment:
   drag and drop between widgets; `qt_animations` advance/finish.
 - Bindings other than PySide6 6.12.1 (PyQt5/6, PySide2) for the real-app suite. The ordinary
   suite already runs on those in CI; the real-app suite does not yet.
-- Operating systems other than Windows 10 for the real-app suite, until `real.yml` runs are
-  recorded below.
+- macOS beyond the CI result above.
 
 ## Hard cases (real process)
 
@@ -68,17 +67,23 @@ Same environment and date. `tests/real/test_hard_cases.py`.
 | Multi-monitor | not tested | UNVERIFIED |
 | High DPI | `qt_environment(scale=...)` is best effort (it scales the font); a real `QT_SCALE_FACTOR` or OS scaling run was not done | UNVERIFIED |
 
-## `input_mode="os"` (real cursor and keys)
+## CI results seen on the draft PR (2026-12-04, GitHub-hosted runners, PySide6, Python 3.12)
 
-Not run by the author: that needs a real display and would drive the real pointer. The tests
-exist (`tests/real/test_os_input.py`) and are skipped unless both switches above are set.
+From `real.yml` run 47377293139 on PR 28. Each runner is a throwaway machine.
 
 | Environment | Result |
 |---|---|
-| Windows 10 desktop, offscreen platform | the request is refused with "needs a real desktop" (PASS, `test_os_input_is_refused_on_the_offscreen_platform`) |
-| Linux, Xvfb, xcb, XTest | CI (`real.yml`, "Linux xcb + Xvfb"). UNVERIFIED until a green run is recorded here |
-| Windows desktop (SendInput) | CI (`real.yml`, experimental). UNVERIFIED |
-| macOS (CGEvent) | not run in CI (needs an Accessibility grant); UNVERIFIED |
+| Linux, Xvfb, xcb platform, real XTest input: all of `tests/real` incl. `input_mode="os"` mouse click, keyboard typing, wheel | PASS (28 passed, 1 skipped) |
+| Linux, offscreen | PASS |
+| Windows runner desktop, SendInput: all of `tests/real` incl. `input_mode="os"` | PASS (28 passed, 1 skipped) |
+| macOS runner, cocoa platform (os input not enabled: needs an Accessibility grant) | **FAIL**: 23 passed, 2 failed. Both modal-dialog tests fail: the app exits ("Connection closed by probe") when a click opens `QMessageBox.exec()`. Not yet investigated (no Mac available to the author). Open bug. |
+
+## `input_mode="os"` (real cursor and keys)
+
+Not run on the author's own desktop (it would drive the real pointer). On Windows 10 with the
+offscreen platform the request is refused with "needs a real desktop" (PASS,
+`test_os_input_is_refused_on_the_offscreen_platform`). Real runs are the CI rows above.
+macOS CGEvent input: **UNVERIFIED**.
 
 ## DCC hosts
 

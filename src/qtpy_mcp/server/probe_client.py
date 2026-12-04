@@ -170,7 +170,7 @@ class ProbeClient:
             timeout = config.current().action_timeout if timeout is None else timeout
             try:
                 resp = await asyncio.wait_for(waiter, timeout=timeout)
-            except TimeoutError as exc:
+            except asyncio.TimeoutError as exc:  # builtin TimeoutError only from Python 3.11
                 raise ProbeConnectionError(
                     f"The app did not answer {method!r} within {timeout:g}s. Its GUI thread is "
                     "probably blocked (a long handler, or an event loop that is not running), "
