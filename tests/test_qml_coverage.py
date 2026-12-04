@@ -90,7 +90,9 @@ DECLARATIONS: dict[str, Declaration] = {
         H, "plain QObject walk; Quick items appear", "test_object_tree_walks_from_a_quick_item"
     ),
     "qt_widget_details": Declaration(
-        H, "generic QObject details", "test_widget_details_reads_a_quick_item"
+        U,
+        "works on PySide6 but crashes the process on PyQt6 (heap corruption seen in CI)",
+        "test_widget_details_reads_a_quick_item",
     ),
     "qt_qml": Declaration(H, "basic QQuickItem tree", "test_qt_qml_lists_the_item_tree"),
     "qt_set_property": Declaration(

@@ -8,6 +8,7 @@ How to read it:
 - **On main** is checked by running the tests named in `tests/test_qml_current_behaviour.py`
   against a real `QQuickView` (PySide6 6.12, offscreen). "Read from code" means I read the
   source but did not run it.
+- **Bindings:** the Quick tests run on PySide6 and PyQt6 only. On PySide2 and PyQt5 CI aborts the process as soon as a `QQuickView` is shown (offscreen, no OpenGL), so those tests are skipped with a reason. The Qt 5 behaviour is therefore unknown.
 - **In-flight claim** is what the README of the unmerged QML worktree says
   (`qml-core`, `qml-input`, `qml-capture` under `.claude/worktrees/`). I read those files only.
   I did not run or check those branches, so every claim in that column is **unverified**.
@@ -20,7 +21,7 @@ How to read it:
 | Tool | On main | In-flight claim |
 |---|---|---|
 | `qt_qml` | Works: item tree with refs (`q1`...), verified | core: also includes popups |
-| `qt_widget_details` | Works on a Quick item (generic QObject details), verified | core: QML-aware details (id, declared properties, screen rect) |
+| `qt_widget_details` | Works on a Quick item on PySide6 (verified). On PyQt6 it crashed the process (heap corruption on Windows, abort on Linux CI, also reproduced locally on Windows): a bug, not yet diagnosed | core: QML-aware details (id, declared properties, screen rect) |
 | `qt_set_property` | Works on a Quick item, verified | not mentioned |
 | `qt_object_tree` | Works from a Quick item ref, verified | core: Quick windows appear in the tree |
 | `qt_snapshot` | Gap, verified: empty tree for a Quick window | core: Quick scenes appear |

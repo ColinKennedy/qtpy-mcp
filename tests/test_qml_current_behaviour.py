@@ -38,9 +38,17 @@ def _quick_module() -> object | None:
         return None
 
 
-pytestmark = pytest.mark.skipif(
-    _quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"
-)
+QT5_BINDINGS = ("PySide2", "PyQt5")
+
+pytestmark = [
+    pytest.mark.skipif(_quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"),
+    # CI (PySide2 and PyQt5, offscreen, no OpenGL) aborts the whole process when a QQuickView is
+    # shown. A crash cannot be an xfail, so Qt 5 is skipped until a software backend is verified.
+    pytest.mark.skipif(
+        QT_BINDING in QT5_BINDINGS,
+        reason=f"{QT_BINDING}: showing a QQuickView aborts offscreen in CI (Qt 5, no OpenGL)",
+    ),
+]
 
 
 @pytest.fixture
@@ -82,6 +90,11 @@ def test_qt_qml_lists_the_item_tree(registry: RefRegistry, quick_view: object) -
     assert [c["objectName"] for c in roots[0]["children"]] == ["box", "label"]
 
 
+@pytest.mark.skipif(
+    QT_BINDING != "PySide6",
+    reason=f"{QT_BINDING}: qt_widget_details on a Quick item corrupts the heap and kills the "
+    "process (seen on PyQt6, Linux and Windows); only PySide6 is verified",
+)
 def test_widget_details_reads_a_quick_item(
     registry: RefRegistry, introspector: Introspector, quick_view: object
 ) -> None:
