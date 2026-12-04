@@ -27,11 +27,12 @@ are both set; only CI sets them, on a virtual display.
 
 Environment: Windows 10, Python 3.14, PySide6 6.12.1, `offscreen` platform, separate process,
 through the in-process MCP client. Run by the author of this page on 2026-12-04
-(`tests/real/test_tool_families.py`, 26 tests pass, 3 OS-input tests skipped).
+(`tests/real/test_tool_families.py`, 27 tests pass, 3 OS-input tests skipped).
 
 | Tool family | Tools | Result |
 |---|---|---|
 | Instances | `qt_list_instances`, `qt_select_instance` | PASS |
+| Launch and close | `qt_launch` (command list, env), `qt_close(force=True)`; the instance is gone from `qt_list_instances` afterwards (`tests/real/test_launch_close.py`; the `qml=` option is not covered) | PASS |
 | Inspection | `qt_snapshot`, `qt_find_widget` (plain, semantic, relation), `qt_find_anywhere`, `qt_widget_details`, `qt_object_tree`, `qt_list_windows`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_layout_check`, `qt_thread_check`, `qt_signals`, `qt_messages` | PASS |
 | Images | `qt_screenshot` (widget, window, annotated), `qt_record_gif`, `qt_record_start`, `qt_record_stop` | PASS |
 | Input (Qt events) | `qt_click`, `qt_type`, `qt_key_press`, `qt_keys`, `qt_mouse` (click, tab, hover), `qt_scroll`, `qt_drag` (slider handle), `qt_focus` | PASS |
@@ -61,7 +62,7 @@ Same environment and date. `tests/real/test_hard_cases.py`.
 
 | Case | What is checked | Result |
 |---|---|---|
-| Modal dialog open during a tool call | a click that opens `QMessageBox.exec()` keeps its call pending; `qt_dialog` detects, accepts or rejects it meanwhile; the click then returns and the app sees the answer | PASS (after two fixes, see changelog 0.9.1) |
+| Modal dialog open during a tool call | a click that opens `QMessageBox.exec()` keeps its call pending; `qt_dialog` detects, accepts or rejects it meanwhile; the click then returns and the app sees the answer | PASS (after two fixes, see changelog 0.10.1) |
 | Blocked GUI thread | a call made while a handler sleeps on the GUI thread fails with a readable "did not answer ... GUI thread is probably blocked" error; the late replies do not corrupt the next call | PASS (after a fix) |
 | App exit mid-call | the call fails (no hang), the exit code is seen, later calls fail clearly, the instance disappears from `qt_list_instances` | PASS |
 | Multi-monitor | not tested | UNVERIFIED |
