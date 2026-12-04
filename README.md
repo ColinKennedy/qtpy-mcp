@@ -142,6 +142,7 @@ survive `--read-only`.
 | `evidence` | `qt_record_gif`*, `qt_record_start`*, `qt_record_stop`*, `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`*, `qt_timing` |
 | `assert` | `qt_expect`*, `qt_wait_until`* |
 | `app` | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`, `qt_host` |
+| `lifecycle` | `qt_launch`, `qt_close` |
 | `attach` | `qt_attach` |
 | `eval` | (none yet) |
 | `vtk` | `qt_vtk_scene_info`*, `qt_vtk_screenshot`* |
