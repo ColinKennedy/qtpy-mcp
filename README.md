@@ -14,29 +14,33 @@ Think "Playwright, but for Qt widgets". It is a fork of
 | Goal | Tools |
 |---|---|
 | **Find a widget by meaning**: text, title, class, `objectName`, placeholder, tooltip, whatsThis, statusTip, accessible name, tab text, dynamic properties, style sheet. Fuzzy-ranked; each hit says which field matched. | `qt_find_widget`, `qt_find_anywhere` |
+| **Find by position**: above, below, left of, right of, inside, contains, overlaps, nearest. | `qt_find_widget(relation=..., to=...)`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible` |
 | **Read the UI**: widget tree, one widget's properties, geometry and parent chain, text, menus, open popups. | `qt_snapshot`, `qt_object_tree`, `qt_widget_details`, `qt_get_text`, `qt_menu_items`, `qt_active_popup`, `qt_list_windows` |
 | **Take pictures**: a window, a dialog or any sub-widget. A match on a label like `Name goes here:` can capture the form around it. | `qt_screenshot`, `qt_vtk_screenshot` |
 | **Record a GIF** of a window or widget, using `QWidget.grab()` and Pillow (no ffmpeg). | `qt_record_gif`, `qt_record_start`, `qt_record_stop` |
 | **Act**: click, type, press keys, trigger menu actions, set properties, call slots, wait for a condition, run several steps at once. | `qt_click`, `qt_type`, `qt_key_press`, `qt_trigger_action`, `qt_set_property`, `qt_invoke_slot`, `qt_wait_for`, `qt_batch` |
+| **Drive input like a user**: mouse, scroll, drag and drop, keyboard chords, focus; optionally real OS-level input. | `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_keys`, `qt_focus` |
+| **Control windows and widgets**: resize, dock, DPI; values, item views, menus, tabs, dialogs, graphics scenes, QML. | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment`, `qt_set_value`, `qt_item_view`, `qt_menu`, `qt_container`, `qt_dialog`, `qt_graphics`, `qt_qml` |
+| **Assert and wait**: auto-waiting actions, expectations with readable diffs, wait for dialogs, animations or signals. | `qt_expect`, `qt_wait_until` |
 | **Debug**: signals, layout problems (overlaps, zero-size, clipped), thread misuse, Qt log messages, `QGraphicsScene` and VTK contents. | `qt_signals`, `qt_layout_check`, `qt_thread_check`, `qt_messages`, `qt_scene_snapshot`, `qt_vtk_scene_info` |
+| **Control the app**: emit signals, spy on them, settings, clipboard, animations, stub dialogs and network, host-specific helpers. | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`, `qt_host` |
 | **Work with many apps at once** by process id, window title or app name. | `qt_list_instances`, `qt_select_instance` |
+| **Attach to an already-running app** without restarting it (needs the `frida` extra). | `qt_attach` |
 
 ## What works today and what does not
 
 Being straight about the limits:
 
-- **"The widget above X" / "left of Y":** *not supported yet as a query.* `qt_snapshot` returns
-  the widget **tree** (who contains whom), and each widget's size and position **relative to its
-  parent**. There are no window or screen coordinates and no above / below / left-of /
-  inside / overlapping queries. An agent can only answer these by taking a screenshot and
-  looking at it. Closing this gap is the first item in the roadmap.
-- **Connecting to a running process:** *requires the probe.* A small piece of code
-  (`install()` or `QTPY_MCP_PROBE=1`) must run inside the target app. You cannot yet point
-  the server at an arbitrary pid and drive it. The roadmap describes how to remove this
-  requirement.
-- **Input is simulated inside Qt**, not sent through the operating system. Clicks and keys
-  reach widgets as Qt events. Real drag and drop, window resizing and mouse hover/cursor
-  effects are not covered yet.
+- **Attaching to a running process** is supported for local CPython apps through Frida
+  (`qt_attach`, see [Attach after launch](#attach-after-launch)). It can still fail where the
+  OS blocks injection, the process is protected, or Python is built without exported symbols.
+  Apps that are not CPython are not supported.
+- **Input is simulated inside Qt by default.** Clicks and keys reach widgets as Qt events.
+  Pass `input_mode="os"` for real cursor and key events; this is best effort and needs a real
+  desktop session.
+- **DPI changes are best effort**: they scale the application font, because Qt reads
+  `QT_SCALE_FACTOR` only at startup. `qt_animations` is not a global clock, and `qt_host` is
+  untested against real DCCs.
 
 ## Install
 
@@ -53,6 +57,7 @@ hython -m pip install --no-deps qtpy-mcp Qt.py          # Houdini
 ```
 
 Standalone apps can use an extra: `pip install "qtpy-mcp[pyside6]"` (or `pyqt6`, `pyqt5`, `pyside2`).
+To attach to apps that are already running, add the `frida` extra: `pip install "qtpy-mcp[frida]"`.
 Choose a binding with `QT_PREFERRED_BINDING=PyQt6` (Qt.py's own variable).
 
 MCP client config:
@@ -94,7 +99,7 @@ registry, so apps may start and stop at any time. A reference can be any of:
 | You say | `instance` |
 |---|---|
 | a window title or part of one | `"PIPE-1234"`, `"DEV-1515"` |
-| a process id | `1252151`, `"1252151"`, `"pid:1252151"`, `"houdini-1252151"` |
+| a process id | `1252151`, `"1252151"`, `"pid:1252151"`, or the instance id `"houdini-1252151"` |
 | an app name (if unique) | `"blender"` |
 
 If a reference matches more than one app, the tool errors with the candidates (pid, name,
@@ -109,7 +114,7 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 
 | | |
 |---|---|
-| Instances | `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
+| Instances | `qt_attach` (inject the probe into a running CPython app; needs `qtpy-mcp[frida]`), `qt_list_instances`, `qt_select_instance`, `qt_find_anywhere` |
 | Finding | `qt_find_widget` (semantic: `describe`, `window_title`, `class_name`, `object_name`, `search_fields`, `min_score`), `qt_snapshot`, `qt_object_tree`, `qt_list_windows` |
 | Spatial | `qt_find_widget(relation=above\|below\|left_of\|right_of\|inside\|contains\|overlaps\|nearest, to=...)`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_screenshot(annotate=true)` |
 | Pictures | `qt_screenshot` (by ref or by description), `qt_record_gif`, `qt_record_start`, `qt_record_stop`, `qt_vtk_screenshot` |
