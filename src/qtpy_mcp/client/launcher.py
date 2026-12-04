@@ -13,8 +13,10 @@ mirroring ``tests/test_multiprocess.py``'s ``_wait_registered``.
 from __future__ import annotations
 
 import collections
+import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -23,7 +25,14 @@ from dataclasses import dataclass
 from qtpy_mcp import registry
 from qtpy_mcp.client.errors import QtClientError
 
-__all__ = ["CapturedOutput", "LaunchResult", "launch_and_wait", "terminate"]
+__all__ = [
+    "CapturedOutput",
+    "LaunchResult",
+    "launch_and_wait",
+    "launch_qml_and_wait",
+    "qml_command",
+    "terminate",
+]
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 POLL_INTERVAL_SECONDS = 0.2
@@ -134,6 +143,83 @@ def launch_and_wait(
         f"set, or qtpy-mcp's .pth hook is not installed in its Python environment.\n"
         f"Output:\n{output.tail()}"
     )
+
+
+QML_MODES = ("engine", "view")
+
+
+def qml_command(
+    qml: str,
+    mode: str = "engine",
+    initial: str | dict[str, object] | None = None,
+    style: str | None = None,
+    context: list[str] | None = None,
+    cwd: str | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """The argv and extra environment that run ``qml`` through ``qtpy_mcp._qml_launcher``.
+
+    ``mode`` is ``"engine"`` (``QQmlApplicationEngine``: the file's root is a ``Window`` or
+    ``ApplicationWindow``) or ``"view"`` (``QQuickView``: the root is an ``Item``).
+    ``initial`` (a JSON object, or a dict) sets the root's initial properties, ``style``
+    the Quick Controls style, and ``context`` is a list of ``Name=file.qml`` entries (paths
+    relative to the QML file) exposed to it as context properties. A relative ``qml`` is
+    resolved against ``cwd``. Raises :class:`QtClientError` for a bad argument or a missing
+    file, before anything is started.
+    """
+    if mode not in QML_MODES:
+        raise QtClientError(f"mode must be 'engine' or 'view', got {mode!r}")
+    path = os.path.join(cwd, qml) if cwd else qml
+    path = os.path.abspath(path)
+    if not os.path.isfile(path):
+        raise QtClientError(f"QML file not found: {path}")
+    if isinstance(initial, dict):
+        initial_text = json.dumps(initial)
+    elif initial:
+        try:
+            parsed = json.loads(initial)
+        except json.JSONDecodeError as exc:
+            raise QtClientError(f"initial is not valid JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise QtClientError("initial must be a JSON object of property names to values")
+        initial_text = initial
+    else:
+        initial_text = "{}"
+    argv = [sys.executable, "-m", "qtpy_mcp._qml_launcher", mode, path, "--initial", initial_text]
+    for spec in context or []:
+        name, sep, rel = spec.partition("=")
+        if not sep or not name.isidentifier() or not rel:
+            raise QtClientError(f"context entries look like Name=file.qml, got {spec!r}")
+        if not os.path.isfile(os.path.join(os.path.dirname(path), rel)):
+            raise QtClientError(f"context file {rel!r} not found next to {path}")
+        argv += ["--context", spec]
+    # The launcher installs the probe itself once the QML has loaded. Turning the automatic
+    # hook off keeps an app whose QML fails from registering for a moment first.
+    # Qt logs to stderr only on request on Windows: without it console.log() and QML
+    # warnings would not reach the captured output.
+    extra = {"QTPY_MCP_PROBE": "0", "QT_FORCE_STDERR_LOGGING": "1"}
+    if style:
+        extra["QT_QUICK_CONTROLS_STYLE"] = style
+    return argv, extra
+
+
+def launch_qml_and_wait(
+    qml: str,
+    mode: str = "engine",
+    initial: str | dict[str, object] | None = None,
+    style: str | None = None,
+    context: list[str] | None = None,
+    name: str | None = None,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+) -> LaunchResult:
+    """Run a bare ``.qml`` file (see :func:`qml_command`) and wait for its probe to register.
+
+    Like :func:`launch_and_wait`. A QML load error, or QtQuick missing, makes the launcher
+    exit non-zero, and the :class:`QtClientError` carries its message in the output.
+    """
+    argv, extra = qml_command(qml, mode, initial, style, context, cwd)
+    return launch_and_wait(argv, name=name, cwd=cwd, env={**extra, **(env or {})}, timeout=timeout)
 
 
 def terminate(process: subprocess.Popen[bytes], timeout: float = 10.0) -> None:

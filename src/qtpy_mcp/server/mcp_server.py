@@ -176,7 +176,7 @@ async def qt_list_instances() -> str:
 
 @mcp.tool()
 async def qt_launch(
-    command: list[str] | str,
+    command: list[str] | str | None = None,
     args: list[str] | None = None,
     name: str | None = None,
     cwd: str | None = None,
@@ -185,6 +185,11 @@ async def qt_launch(
     binding: str | None = None,
     offscreen: bool = False,
     keep_alive: bool = False,
+    qml: str | None = None,
+    mode: str = "engine",
+    initial: str | dict[str, object] | None = None,
+    style: str | None = None,
+    context: list[str] | None = None,
 ) -> str:
     """Start a Qt app with the probe enabled, wait until it registers, return its id and pid.
 
@@ -194,9 +199,21 @@ async def qt_launch(
     app's captured output if it exits early or never registers. Launched apps are closed
     when this server exits unless keep_alive=True. Stop one earlier with qt_close.
 
+    Give exactly one of `command` and `qml`. `qml` runs a bare .qml file with no Python
+    wrapper (needs QtQuick for the Qt binding); a QML load error fails the call and the error
+    carries the QML messages.
+
     Args:
         command: Argv list (preferred) or a command string (split like a shell would).
-        args: Extra arguments appended to command.
+        args: Extra arguments appended to command (not allowed with qml).
+        qml: Path to a .qml file (relative to cwd). Instead of command.
+        mode: With qml. "engine" (QQmlApplicationEngine: root is a Window or
+            ApplicationWindow) or "view" (QQuickView: root is an Item).
+        initial: With qml. JSON object (or dict) of initial properties for the root.
+        style: With qml. Quick Controls style, e.g. "Basic" or "Material".
+        context: With qml. Entries "Name=file.qml" (path relative to the qml file; a
+            `pragma Singleton` line is dropped) exposed to the QML as context properties. The
+            name must not match a .qml file in the same folder (that file's type wins).
         name: Instance label (default: random). Becomes QTPY_MCP_NAME.
         cwd: Working directory.
         env: Extra environment variables.
@@ -205,19 +222,43 @@ async def qt_launch(
         offscreen: Set QT_QPA_PLATFORM=offscreen (no visible windows).
         keep_alive: Leave the app running when this server exits.
     """
+    if (command is None) == (qml is None):
+        raise ToolError("Give exactly one of `command` and `qml`.")
     try:
-        app = await asyncio.to_thread(
-            lifecycle.launch,
-            command,
-            args=args,
-            name=name,
-            cwd=cwd,
-            env=env,
-            timeout=startup_timeout,
-            binding=binding,
-            offscreen=offscreen,
-            keep_alive=keep_alive,
-        )
+        if qml is not None:
+            if args:
+                raise ToolError("`args` is only for `command`, not `qml`.")
+            app = await asyncio.to_thread(
+                lifecycle.launch_qml,
+                qml,
+                mode=mode,
+                initial=initial,
+                style=style,
+                context=context,
+                name=name,
+                cwd=cwd,
+                env=env,
+                timeout=startup_timeout,
+                binding=binding,
+                offscreen=offscreen,
+                keep_alive=keep_alive,
+            )
+        else:
+            assert command is not None
+            if mode != "engine" or initial is not None or style or context:
+                raise ToolError("`mode`, `initial`, `style` and `context` need `qml`.")
+            app = await asyncio.to_thread(
+                lifecycle.launch,
+                command,
+                args=args,
+                name=name,
+                cwd=cwd,
+                env=env,
+                timeout=startup_timeout,
+                binding=binding,
+                offscreen=offscreen,
+                keep_alive=keep_alive,
+            )
     except QtClientError as exc:
         raise ToolError(str(exc)) from exc
     info = app.instance

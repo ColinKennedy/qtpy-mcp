@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-04
+
+### Added
+
+- `qt_launch(qml=...)`: start a bare `.qml` file with no Python wrapper, with `mode`
+  (`engine` or `view`), `initial` properties, a Quick Controls `style` and `context`
+  singleton files. It is mutually exclusive with `command`. Also available to Python callers
+  as `qtpy_mcp.client.launcher.launch_qml_and_wait`. A QML load error, or a binding without
+  QtQuick, fails the call with the QML messages. Using QML refs in other tools (find, click,
+  ...) depends on the separate QML branches; the launcher only needs the probe to register.
+
 ## [0.10.3] - 2026-12-04
 
 ### Fixed
@@ -26,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   options `args`, `cwd`, `env`, `startup_timeout`, `binding`, `offscreen`, `keep_alive`),
   and close it again (graceful quit, `force=True` terminates). Launched apps are stopped
   when the server exits. A crashed or never-registering app returns an error with its
-  captured output. Supersedes PR #12. The `qml=` option is not included yet.
+  captured output. Supersedes PR #12. The `qml=` option followed in 0.10.1.
 
 ## [0.9.0] - 2026-12-03
 
