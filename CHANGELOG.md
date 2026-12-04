@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+### Added
+
+- Application control: `qt_emit_signal`, `qt_signal_spy`, `qt_settings` (with isolation), `qt_clipboard`, `qt_animations` (best-effort animation fast-forward), `qt_stub` (file dialogs, network) and `qt_host` (Houdini, Blender, Maya, Nuke helpers; untested against real DCCs).
+
 ## [0.5.0] - 2026-12-03
 
 ### Added
