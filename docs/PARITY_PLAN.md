@@ -12,11 +12,11 @@ Baseline: `main` after PR1-PR9 and #19 (Frida attach). `qt_launch` (PR #12) is s
 |---|---|---|---|---|
 | 1 | Launch and close apps | `parity/launch` | none (takes over PR #12) | `server/mcp_server.py` (launch tools), `client/launcher.py`, new `server/lifecycle.py` |
 | 2 | Code evaluation (gated) | `parity/eval` | 3 (capability gate) | new `probe/evaluator.py`, `qt_invoke_slot` args |
-| 3 | Tool surface and capability groups | `parity/caps` | none, **land first** | new `server/caps.py`, tool registration |
+| 3 | Tool surface and capability groups | `parity/caps` | none, **land first** | new `server/capabilities.py`, tool registration |
 | 4 | Real-world verification | `parity/verify` | none | `tests/real/`, CI job, doc status lines |
 | 5 | Codegen and locators | `parity/codegen` | none | `client/codegen.py`, new tools `qt_generate_locator`, `qt_codegen` |
 | 6 | Security docs and attach controls | `parity/security` | none | `SECURITY.md`, `attach.py`, probe auth |
-| 7 | Configuration and transports | `parity/config` | 3 (reads caps) | new `server/config.py`, `server/__main__.py` |
+| 7 | Configuration and transports | `parity/config` | 3 (reads capabilities) | new `server/config.py`, `server/__main__.py` |
 | 8 | Release and maturity | `parity/release` | 4 | `.github/workflows/`, `CHANGELOG.md`, `CONTRIBUTING.md` |
 
 | 9 | QML integration and leftovers | `parity/qml-finish` | in-flight QML branches merged | `probe/_quick*.py`, `_capture.py`, QML gaps below |
@@ -129,9 +129,9 @@ groups, no read-only mode. This costs agent context and increases risk.
 **Do**
 - Measure first: write a script that prints the size (characters and rough tokens) of the
   tool list as sent to a client. Put the number in the PR.
-- Add `server/caps.py`: named groups, for example `core`, `input`, `widgets`, `window`,
+- Add `server/capabilities.py`: named groups, for example `core`, `input`, `widgets`, `window`,
   `evidence`, `assert`, `app` (settings, clipboard, stubs, host), `attach`, `eval`, `vtk`.
-- `--caps a,b,c` flag and `QTPY_MCP_CAPS` env var. Default keeps today's behaviour minus
+- `--capabilities a,b,c` flag and `QTPY_MCP_CAPABILITIES` env var. Default keeps today's behaviour minus
   `eval`. Provide a `--read-only` mode that exposes only inspection tools.
 - Register tools through one decorator (`@qt_tool(group=...)`) so other workstreams just tag
   their tools.
@@ -215,7 +215,7 @@ security review (`/security-review`) of the branch has no open findings.
 redaction, and HTTP transport.
 
 **Do**
-- Config file (`qtpy-mcp.toml`, path via `--config`): caps, instance defaults, timeouts
+- Config file (`qtpy-mcp.toml`, path via `--config`): capabilities, instance defaults, timeouts
   (action, wait, screenshot), output directory, screenshot size caps, redaction rules.
   Precedence: CLI flag > env var > config file > default. One schema, documented in the README.
 - `--output-dir`: where screenshots, GIFs, traces and visual diffs are written; tools return
@@ -241,7 +241,7 @@ little evidence of testing against real apps.
 - Deprecation policy for tool renames; keep aliases for one minor version.
 - Coverage report in CI and a minimum for `probe/` and `server/`.
 - Define the **1.0 criteria**: real-app tests green on three OSes, security docs complete,
-  config and caps stable, no unverified tool in the default group.
+  config and capabilities stable, no unverified tool in the default group.
 - Fix the PyPI page: ensure the long description renders and links resolve (the page was
   unreachable by automated fetch during the review; check it in a browser).
 
@@ -283,7 +283,7 @@ a documented, tested error, and the README QML section lists remaining limits ho
 From the repo root, one subagent per workstream, each in its own worktree:
 
 ```
-git worktree add .claude/worktrees/parity-caps -b parity/caps origin/main
+git worktree add .claude/worktrees/parity-capabilities -b parity/caps origin/main
 ```
 
 Start with workstream 3, merge it, then start the others from the updated `main`.
