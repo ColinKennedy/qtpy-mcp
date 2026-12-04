@@ -117,6 +117,26 @@ class AppControl:
         self._reply_factory: _FakeReplyFactory | None = None
         self._isolated_dir: str | None = None
 
+    # -- lifecycle -------------------------------------------------------------------
+
+    def app_quit(self) -> dict[str, Any]:
+        """Ask the application to exit: close every window, then ``QApplication.quit()``.
+
+        Deferred to the next event-loop turn so this call can still answer. A window that
+        refuses to close (e.g. an unsaved-changes prompt) keeps the app alive.
+        """
+        app = QtWidgets.QApplication.instance()
+        if app is None:
+            raise ValueError("No QApplication is running")
+
+        def shut_down() -> None:
+            for window in QtWidgets.QApplication.topLevelWidgets():
+                window.close()
+            QtWidgets.QApplication.quit()
+
+        QtCore.QTimer.singleShot(0, shut_down)
+        return {"quitting": True, "windows": len(QtWidgets.QApplication.topLevelWidgets())}
+
     # -- signals --------------------------------------------------------------------
 
     def _qobject(self, ref: str) -> Any:

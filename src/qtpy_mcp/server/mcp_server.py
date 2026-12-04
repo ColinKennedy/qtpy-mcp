@@ -5,17 +5,25 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
+import time
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ImageContent, TextContent
 
+from qtpy_mcp import registry
 from qtpy_mcp.attach import AttachError, attach
+from qtpy_mcp.client.errors import QtClientError
+from qtpy_mcp.client.launcher import terminate
+from qtpy_mcp.server import lifecycle
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
-from qtpy_mcp.server.probe_client import ProbeClient
+from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
+
+_log = logging.getLogger(__name__)
 
 DEFAULT_SNAPSHOT_DEPTH = 10
 DEFAULT_SCREENSHOT_MAX_WIDTH = 1920
@@ -164,6 +172,117 @@ async def qt_list_instances() -> str:
         if it.get("windows"):
             lines.append("      windows: " + "; ".join(it["windows"][:8]))
     return "\n".join(lines)
+
+
+@mcp.tool()
+async def qt_launch(
+    command: list[str] | str,
+    args: list[str] | None = None,
+    name: str | None = None,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    startup_timeout: float = 30.0,
+    binding: str | None = None,
+    offscreen: bool = False,
+    keep_alive: bool = False,
+) -> str:
+    """Start a Qt app with the probe enabled, wait until it registers, return its id and pid.
+
+    Sets QTPY_MCP_PROBE=1, so a Python Qt app needs no code change as long as qtpy-mcp is
+    installed in the Python that runs it. A non-Python Qt app works only if it loads the
+    probe itself. Use the returned id or pid as `instance` on any other tool. Fails with the
+    app's captured output if it exits early or never registers. Launched apps are closed
+    when this server exits unless keep_alive=True. Stop one earlier with qt_close.
+
+    Args:
+        command: Argv list (preferred) or a command string (split like a shell would).
+        args: Extra arguments appended to command.
+        name: Instance label (default: random). Becomes QTPY_MCP_NAME.
+        cwd: Working directory.
+        env: Extra environment variables.
+        startup_timeout: Seconds to wait for the probe to register.
+        binding: PySide2, PySide6, PyQt5 or PyQt6 (sets QT_PREFERRED_BINDING).
+        offscreen: Set QT_QPA_PLATFORM=offscreen (no visible windows).
+        keep_alive: Leave the app running when this server exits.
+    """
+    try:
+        app = await asyncio.to_thread(
+            lifecycle.launch,
+            command,
+            args=args,
+            name=name,
+            cwd=cwd,
+            env=env,
+            timeout=startup_timeout,
+            binding=binding,
+            offscreen=offscreen,
+            keep_alive=keep_alive,
+        )
+    except QtClientError as exc:
+        raise ToolError(str(exc)) from exc
+    info = app.instance
+    return (
+        f"Started {info.id} (pid {info.pid}, {info.binding or '?'} {info.qt_version}). "
+        f"Use instance={info.id!r} with other tools; close it with qt_close."
+    )
+
+
+@mcp.tool()
+async def qt_close(
+    instance: str | int | None = None, force: bool = False, timeout: float = 5.0
+) -> str:
+    """Close a Qt app: ask it to quit (close all windows, QApplication.quit), then wait.
+
+    With force=True, an app that has not exited after `timeout` seconds is terminated (only
+    for apps started by qt_launch). Without force a stuck app is left running and an error
+    says so. Returns the app's last output lines when it was started by qt_launch.
+    """
+    info = await _instances.resolve(instance)
+    app = lifecycle.launched(info.id)
+    if force and app is None:
+        raise ToolError(
+            f"{info.id} was not started by qt_launch, so force is not allowed; "
+            "close it normally or stop the process yourself."
+        )
+    client = await _instances.client(info.id)
+    try:
+        await client.call("app_quit")
+    except ProbeConnectionError:
+        pass  # the app went away while answering: that is what we asked for
+    exited = await asyncio.to_thread(_wait_gone, info, app, timeout)
+    how = "quit"
+    if not exited:
+        if app is None or not force:
+            raise ToolError(
+                f"{info.id} did not exit within {timeout}s (a window may be showing a "
+                "prompt). Retry, or use force=True for an app started by qt_launch."
+            )
+        await asyncio.to_thread(terminate, app.process, 5.0)
+        how = "terminated"
+    registry.unregister(info.id)
+    await _instances.drop(info.id)
+    lifecycle.forget(info.id)
+    text = f"Closed {info.id} ({how})."
+    if app is not None:
+        tail = await asyncio.to_thread(app.output.tail, 10)
+        if tail:
+            text += f"\nLast output:\n{tail}"
+    return text
+
+
+def _wait_gone(
+    info: registry.InstanceInfo, app: lifecycle.LaunchedApp | None, timeout: float
+) -> bool:
+    """Wait until the app's process (or, if not ours, its pid) is gone."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if app is not None:
+            if app.process.poll() is not None and not registry.pid_alive(info.pid):
+                return True
+        elif not registry.pid_alive(info.pid):
+            return True
+        time.sleep(0.1)
+    return False
 
 
 @mcp.tool()

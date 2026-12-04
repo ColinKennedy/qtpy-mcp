@@ -1,0 +1,116 @@
+"""Apps started by ``qt_launch``: tracked so ``qt_close`` and server exit can stop them."""
+
+from __future__ import annotations
+
+import atexit
+import os
+import shlex
+import subprocess
+from dataclasses import dataclass
+
+from qtpy_mcp import registry
+from qtpy_mcp.client.errors import QtClientError
+from qtpy_mcp.client.launcher import CapturedOutput, LaunchResult, launch_and_wait, terminate
+
+__all__ = [
+    "BINDINGS",
+    "LaunchedApp",
+    "build_command",
+    "build_env",
+    "forget",
+    "launch",
+    "launched",
+    "stop_all",
+]
+
+BINDINGS = {
+    "pyside2": "PySide2",
+    "pyside6": "PySide6",
+    "pyqt5": "PyQt5",
+    "pyqt6": "PyQt6",
+}
+
+
+@dataclass
+class LaunchedApp:
+    """One process started by ``qt_launch``."""
+
+    instance: registry.InstanceInfo
+    process: subprocess.Popen[bytes]
+    output: CapturedOutput
+    keep_alive: bool
+
+
+_apps: dict[str, LaunchedApp] = {}
+
+
+def launched(instance_id: str) -> LaunchedApp | None:
+    return _apps.get(instance_id)
+
+
+def forget(instance_id: str) -> None:
+    _apps.pop(instance_id, None)
+
+
+def build_command(command: list[str] | str, args: list[str] | None) -> list[str]:
+    """``command`` as an argv list (a string is split like a shell would) plus ``args``."""
+    if isinstance(command, list):
+        argv = list(command)
+    else:
+        argv = shlex.split(command, posix=os.name != "nt")
+    if not argv:
+        raise QtClientError("command is empty")
+    return [*argv, *(args or [])]
+
+
+def build_env(env: dict[str, str] | None, binding: str | None, offscreen: bool) -> dict[str, str]:
+    """Extra environment for the child: ``binding`` and ``offscreen`` first, ``env`` wins."""
+    merged: dict[str, str] = {}
+    if binding:
+        canonical = BINDINGS.get(binding.lower())
+        if canonical is None:
+            raise QtClientError(
+                f"binding must be one of {sorted(BINDINGS.values())}, got {binding!r}"
+            )
+        merged["QT_PREFERRED_BINDING"] = canonical
+    if offscreen:
+        merged["QT_QPA_PLATFORM"] = "offscreen"
+    merged.update(env or {})
+    return merged
+
+
+def launch(
+    command: list[str] | str,
+    *,
+    args: list[str] | None = None,
+    name: str | None = None,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float = 30.0,
+    binding: str | None = None,
+    offscreen: bool = False,
+    keep_alive: bool = False,
+) -> LaunchedApp:
+    """Start the app (blocking), wait for its probe, and track it. Raises ``QtClientError``."""
+    result: LaunchResult = launch_and_wait(
+        build_command(command, args),
+        name=name,
+        cwd=cwd,
+        env=build_env(env, binding, offscreen),
+        timeout=timeout,
+    )
+    app = LaunchedApp(result.instance, result.process, result.output, keep_alive)
+    _apps[app.instance.id] = app
+    return app
+
+
+def stop_all() -> None:
+    """Terminate every tracked app that was not launched with ``keep_alive``."""
+    for app in list(_apps.values()):
+        if not app.keep_alive:
+            terminate(app.process, timeout=5.0)
+            registry.unregister(app.instance.id)
+    _apps.clear()
+
+
+atexit.register(stop_all)
