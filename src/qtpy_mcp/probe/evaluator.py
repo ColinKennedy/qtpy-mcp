@@ -1,0 +1,251 @@
+"""``eval``: run Python inside the app, on the GUI thread. This is code execution.
+
+Anything that can call this method can do whatever the application's user can do: read
+files, start processes, open network connections. It is therefore off unless **both**
+
+* the server exposes the ``eval`` capability group (``--capabilities +eval``), and
+* the probe's own environment has ``QTPY_MCP_ALLOW_EVAL=1``.
+
+The second switch lives in the app's process, so a changed MCP server configuration alone
+cannot turn evaluation on. It is read on every call.
+
+Limits: a timeout (the code is interrupted at the next Python bytecode; a blocking call
+inside C or Qt code is only interrupted once it returns) and a cap on captured output and on
+the size of the returned value.
+
+QML: only ``QObject`` refs are handled here (``widget`` is the object). QML refs should
+expose ``item`` and ``engine`` and route calls through ``qt_qml_property(action="call")``
+once the QML branches land (parity plan, workstream 2).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ctypes
+import io
+import json
+import logging
+import os
+import threading
+import time
+import traceback
+from types import CodeType
+from typing import TypedDict
+
+import Qt
+
+from qtpy_mcp.probe._json import JsonValue, to_json
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+log = logging.getLogger(__name__)
+
+ENV_ALLOW_EVAL = "QTPY_MCP_ALLOW_EVAL"
+DEFAULT_TIMEOUT_MS = 10_000
+MAX_TIMEOUT_MS = 120_000
+DEFAULT_MAX_OUTPUT_CHARS = 20_000
+MAX_OUTPUT_CHARS = 200_000
+MAX_CODE_CHARS = 100_000
+FILENAME = "<qt_eval>"
+
+
+class EvalDisabledError(PermissionError):
+    """Evaluation was requested but the probe has not been told to allow it."""
+
+
+class EvalTimeout(BaseException):
+    """Raised inside the evaluated code when it runs past its time limit."""
+
+
+class EvalResult(TypedDict):
+    ok: bool
+    #: The expression's value (or ``result`` of a snippet) as JSON; ``None`` on error.
+    value: JsonValue
+    #: ``repr`` of the value, cut to the output limit.
+    value_repr: str
+    #: Everything the code printed (stdout and stderr), cut to the output limit.
+    output: str
+    #: Traceback text when the code raised or timed out, else ``None``.
+    error: str | None
+    #: True when the value, output or traceback was cut to fit the limit.
+    truncated: bool
+    elapsed_ms: int
+
+
+def eval_allowed() -> bool:
+    return os.environ.get(ENV_ALLOW_EVAL, "").strip() == "1"
+
+
+class _CappedBuffer(io.TextIOBase):
+    """Collects text up to a limit; further writes are counted and dropped."""
+
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._parts: list[str] = []
+        self._size = 0
+        self.truncated = False
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, s: str) -> int:
+        room = self._limit - self._size
+        if room > 0:
+            self._parts.append(s[:room])
+            self._size += min(len(s), room)
+        if len(s) > room:
+            self.truncated = True
+        return len(s)
+
+    def getvalue(self) -> str:
+        return "".join(self._parts)
+
+
+def _cut(text: str, limit: int) -> tuple[str, bool]:
+    if len(text) <= limit:
+        return text, False
+    return text[:limit] + f"\n... ({len(text) - limit} more characters)", True
+
+
+def _raise_in_thread(thread_id: int, exc_type: type[BaseException] | None) -> None:
+    """Schedule ``exc_type`` in another thread (``None`` cancels a pending one)."""
+    payload = ctypes.py_object(exc_type) if exc_type is not None else None
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread_id), payload)
+
+
+class _Deadline:
+    """Interrupts the creating thread after ``timeout_s`` unless :meth:`finish` came first."""
+
+    def __init__(self, timeout_s: float) -> None:
+        self._thread_id = threading.get_ident()
+        self._lock = threading.Lock()
+        self._done = False
+        self.fired = False
+        self._timer = threading.Timer(timeout_s, self._fire)
+        self._timer.daemon = True
+
+    def start(self) -> None:
+        self._timer.start()
+
+    def _fire(self) -> None:
+        with self._lock:
+            if not self._done:
+                self.fired = True
+                _raise_in_thread(self._thread_id, EvalTimeout)
+
+    def finish(self) -> None:
+        self._timer.cancel()
+        with self._lock:
+            self._done = True
+            if self.fired:
+                # The interrupt may still be pending if the code finished just in time.
+                _raise_in_thread(self._thread_id, None)
+
+
+def _compile(code: str) -> tuple[CodeType, bool]:
+    """``(code_object, is_expression)``: an expression if the text is one, else statements."""
+    try:
+        return compile(code, FILENAME, "eval"), True
+    except SyntaxError:
+        log.debug("qt_eval: not an expression, compiling as statements")
+    return compile(code, FILENAME, "exec"), False
+
+
+class Evaluator:
+    """Runs snippets with ``widget``, ``app`` and the Qt modules in scope."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        self._registry = registry
+
+    def run(
+        self,
+        code: str,
+        ref: str | None = None,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+    ) -> EvalResult:
+        """Evaluate ``code`` on the calling (GUI) thread.
+
+        An expression returns its value. A snippet of statements returns whatever it
+        assigned to the name ``result``. In scope: ``widget`` (the object ``ref`` names, or
+        ``None``), ``app`` (the ``QApplication``), ``Qt`` (Qt.py), ``QtCore``, ``QtGui``,
+        ``QtWidgets``. Raises :class:`EvalDisabledError` unless ``QTPY_MCP_ALLOW_EVAL=1``;
+        errors in the code itself come back in ``error``, not as exceptions.
+        """
+        if not eval_allowed():
+            raise EvalDisabledError(
+                f"qt_eval is disabled in this application: start it with {ENV_ALLOW_EVAL}=1 "
+                "(and enable the 'eval' capability group on the server)"
+            )
+        if len(code) > MAX_CODE_CHARS:
+            raise ValueError(f"code is {len(code)} characters; the limit is {MAX_CODE_CHARS}")
+        timeout_ms = max(1, min(int(timeout_ms), MAX_TIMEOUT_MS))
+        limit = max(1, min(int(max_output_chars), MAX_OUTPUT_CHARS))
+
+        target = None
+        if ref is not None:
+            target = self._registry.resolve_or_raise(ref)
+        namespace: dict[str, object] = {
+            "__name__": "__qt_eval__",
+            "widget": target,
+            "app": QtWidgets.QApplication.instance(),
+            "Qt": Qt,
+            "QtCore": QtCore,
+            "QtGui": QtGui,
+            "QtWidgets": QtWidgets,
+        }
+        log.warning("qt_eval running %d characters of code (ref=%s)", len(code), ref)
+
+        output = _CappedBuffer(limit)
+        error: str | None = None
+        value: object = None
+        is_expression = False
+        started = time.monotonic()
+        deadline = _Deadline(timeout_ms / 1000.0)
+        deadline.start()
+        try:
+            try:
+                compiled, is_expression = _compile(code)
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    # eval() accepts a statement code object too and then returns None.
+                    outcome = eval(compiled, namespace)
+                value = outcome if is_expression else namespace.get("result")
+            except EvalTimeout:
+                error = f"TimeoutError: code did not finish within {timeout_ms} ms"
+                log.warning("qt_eval timed out after %d ms", timeout_ms)
+            except Exception:
+                # Deliberate boundary: any failure of the evaluated code is the answer.
+                error = traceback.format_exc()
+                log.warning("qt_eval code raised", exc_info=True)
+        finally:
+            deadline.finish()
+        QtWidgets.QApplication.processEvents()
+        return self._package(value, output, error, limit, started)
+
+    @staticmethod
+    def _package(
+        value: object,
+        output: _CappedBuffer,
+        error: str | None,
+        limit: int,
+        started: float,
+    ) -> EvalResult:
+        truncated = output.truncated
+        value_repr, cut = _cut(repr(value), limit)
+        truncated = truncated or cut
+        json_value, _exact = to_json(value)
+        if len(json.dumps(json_value)) > limit:
+            json_value = None
+            truncated = True
+        if error is not None:
+            error, cut = _cut(error, limit)
+            truncated = truncated or cut
+        return {
+            "ok": error is None,
+            "value": None if error is not None else json_value,
+            "value_repr": "" if error is not None else value_repr,
+            "output": output.getvalue(),
+            "error": error,
+            "truncated": truncated,
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+        }

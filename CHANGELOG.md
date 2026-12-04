@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.6] - 2026-12-04
+
+### Added
+
+- `qt_invoke_slot` takes `args`: JSON values converted to the slot's declared parameter types
+  (integers, `double`, `bool`, `QString`, `QStringList`, `QVariantList`, `QVariantMap`,
+  `QVariant`) and returns the slot's result as JSON. Wrong types are errors. Only methods in
+  the Qt meta-object can be called. The client's `invoke_slot` takes `args` too.
+- `qt_eval` (group `eval`, **off by default**): run Python in the app on the GUI thread with
+  `widget`, `app` and the Qt modules in scope; returns the value, printed output or a
+  traceback, with a timeout and output-size limits. It is equivalent to code execution and
+  needs both `--capabilities +eval` on the server and `QTPY_MCP_ALLOW_EVAL=1` in the app.
+
+### Changed
+
+- `qt_invoke_slot` on a name that is not a slot, signal or invokable now raises an error
+  instead of returning `failed`.
+- The `eval` capability group is no longer empty: it holds `qt_eval` (still off by default).
+
 ## [0.10.5] - 2026-12-04
 
 ### Added

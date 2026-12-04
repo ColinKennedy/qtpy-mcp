@@ -34,6 +34,12 @@ DEFAULT_SCREENSHOT_FORMAT = "png"
 DEFAULT_JPEG_QUALITY = 80
 DEFAULT_WAIT_TIMEOUT_MS = 5000
 MAX_TEXT_PREVIEW_CHARS = 5000
+DEFAULT_EVAL_TIMEOUT_MS = 10_000
+DEFAULT_EVAL_OUTPUT_CHARS = 20_000
+
+#: One JSON argument for qt_invoke_slot: a scalar, or a list or map of scalars.
+SlotScalar = str | int | float | bool | None
+SlotArg = SlotScalar | list[SlotScalar] | dict[str, SlotScalar]
 
 
 def _strip_titles(schema: object, *, in_properties: bool = False) -> object:
@@ -885,17 +891,88 @@ async def qt_set_property(
 
 
 @qt_tool(group="input")
-async def qt_invoke_slot(ref: str, method_name: str, instance: str | int | None = None) -> str:
-    """Invoke a slot or method on a QObject.
+async def qt_invoke_slot(
+    ref: str,
+    method_name: str,
+    args: list[SlotArg] | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Call a slot, signal or Q_INVOKABLE method on a QObject, optionally with arguments.
 
     Args:
-        ref: Widget ref from qt_snapshot.
-        method_name: Slot/method name to invoke.
+        ref: Object ref from qt_snapshot.
+        method_name: Name found in the object's Qt meta-object (not any Python attribute).
+        args: JSON values, converted to the declared parameter types: int, double, bool,
+            QString, QStringList, QVariantList, QVariantMap, QVariant. A wrong type is an
+            error, never a silent conversion. Other parameter types cannot be passed.
+
+    Returns the method's return value as JSON when it has one.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("invoke_slot", {"ref": ref, "method_name": method_name})
-    ok = result.get("ok", False)
-    return f"Invoked {method_name}: {'success' if ok else 'failed'}"
+    params: dict[str, Any] = {"ref": ref, "method_name": method_name}
+    if args:
+        params["args"] = args
+    result = await client.call("invoke_slot", params)
+    if not result.get("ok", False):
+        return f"Invoked {method_name}: failed"
+    if result.get("result_type", "void") == "void":
+        return f"Invoked {method_name}: success"
+    note = " (not exact JSON: this is a repr)" if result.get("lossy") else ""
+    return (
+        f"Invoked {method_name}: success. Returned {result.get('result_type')}{note}: "
+        f"{json.dumps(result.get('result'))}"
+    )
+
+
+# --- Code evaluation: equivalent to code execution. Group "eval", off by default. ---
+
+
+@qt_tool(group="eval")
+async def qt_eval(
+    code: str,
+    ref: str | None = None,
+    timeout_ms: int = DEFAULT_EVAL_TIMEOUT_MS,
+    max_output_chars: int = DEFAULT_EVAL_OUTPUT_CHARS,
+    instance: str | int | None = None,
+) -> str:
+    """Run Python inside the app on its GUI thread. THIS IS ARBITRARY CODE EXECUTION.
+
+    Needs the server flag `--capabilities +eval` AND `QTPY_MCP_ALLOW_EVAL=1` in the app's
+    environment.
+    In scope: `widget` (the object `ref` names, else None), `app`, `Qt`, `QtCore`, `QtGui`,
+    `QtWidgets`. An expression returns its value; statements return the variable `result`.
+    Prefer a dedicated tool (qt_get_text, qt_set_property, qt_invoke_slot) when one fits.
+
+    Args:
+        code: An expression, or statements that set `result`. print() output is returned.
+        ref: Object ref to expose as `widget`.
+        timeout_ms: The code is interrupted after this long (blocking C/Qt calls excepted).
+        max_output_chars: Cut printed output, the value and tracebacks to this size.
+    """
+    if not capabilities.current_config().allows("eval", read_only=False):
+        raise ToolError(
+            "qt_eval is disabled: enable the 'eval' capability group (--capabilities +eval) and "
+            "set QTPY_MCP_ALLOW_EVAL=1 in the app"
+        )
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {
+        "code": code,
+        "timeout_ms": timeout_ms,
+        "max_output_chars": max_output_chars,
+    }
+    if ref:
+        params["ref"] = ref
+    result = await client.call("eval", params)
+    lines: list[str] = []
+    if result.get("output"):
+        lines.append(f"Output:\n{result['output']}")
+    if result.get("error"):
+        lines.append(str(result["error"]))
+        raise ToolError("\n".join(lines))
+    lines.append(f"Value: {result.get('value_repr', '')}")
+    if result.get("truncated"):
+        lines.append("(truncated to max_output_chars)")
+    return "\n".join(lines)
 
 
 @qt_tool(group="core", read_only=True)

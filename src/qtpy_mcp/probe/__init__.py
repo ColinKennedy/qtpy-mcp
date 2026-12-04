@@ -26,6 +26,7 @@ from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.environment import EnvironmentSimulator
+from qtpy_mcp.probe.evaluator import Evaluator
 from qtpy_mcp.probe.evidence import VisualRegression
 from qtpy_mcp.probe.expectations import AutoWaiter, Expectations, Waiter
 from qtpy_mcp.probe.finder import SemanticFinder
@@ -137,6 +138,7 @@ class Probe(QObject):
         self._highlighter = Highlighter(self._registry, self._screenshotter)
         self._accessibility_auditor = AccessibilityAuditor(self._registry)
         self._timing_probe = TimingProbe(self._registry)
+        self._evaluator = Evaluator(self._registry)
 
         # Qt message capture ring buffer
         self._messages: collections.deque[dict[str, Any]] = collections.deque(
@@ -349,6 +351,8 @@ class Probe(QObject):
             return self._timing_probe.event_loop_latency(**params)
         if method == "timing_paint_time":
             return self._timing_probe.paint_time(**params)
+        if method == "eval":
+            return self._evaluator.run(**params)
         if method in _APP_CONTROL_METHODS:
             return getattr(self._app_control, method)(**params)
         if method in _DCC_METHODS:

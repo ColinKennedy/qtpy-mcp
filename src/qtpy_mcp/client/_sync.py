@@ -140,8 +140,10 @@ class QtClient:
     def set_property(self, ref: str, property_name: str, value: Any) -> dict[str, Any]:
         return self._loop_thread.run(self._async.set_property(ref, property_name, value))
 
-    def invoke_slot(self, ref: str, method_name: str) -> dict[str, Any]:
-        return self._loop_thread.run(self._async.invoke_slot(ref, method_name))
+    def invoke_slot(
+        self, ref: str, method_name: str, args: list[Any] | None = None
+    ) -> dict[str, Any]:
+        return self._loop_thread.run(self._async.invoke_slot(ref, method_name, args))
 
     def trigger_action(
         self, ref: str, action_text: str | None = None, action_index: int | None = None
