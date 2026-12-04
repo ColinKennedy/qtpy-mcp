@@ -1,4 +1,4 @@
-"""Capability groups, ``--capabilities``, ``QTPY_MCP_CAPABILITIES`` and ``--read-only``."""
+"""Capability groups: ``--capabilities``, ``QTPY_MCP_CAPABILITIES``, ``--read-only``."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def test_every_group_is_known_and_every_tool_is_tagged() -> None:
     registered = set(capabilities.specs())
     assert registered, "no tools registered"
     assert {spec.group for spec in capabilities.specs().values()} <= set(capabilities.GROUPS)
-    assert registered == names()  # default exposes everything (no eval tools yet)
+    assert registered - tools_in("eval") == names()  # default exposes everything but eval
 
 
 def test_default_is_all_but_eval() -> None:
@@ -79,7 +79,7 @@ def test_disabled_group_absent_from_tool_list() -> None:
     assert not listed & tools_in("app", "vtk")
     assert "qt_settings" not in listed
     assert "qt_click" in listed
-    assert listed == set(capabilities.specs()) - tools_in("app", "vtk")
+    assert listed == set(capabilities.specs()) - tools_in("app", "vtk", "eval")
 
 
 def test_disabled_tool_is_rejected_when_called() -> None:
@@ -98,13 +98,20 @@ def test_disabled_tool_is_rejected_when_called() -> None:
     assert "Unknown tool" in run(attempt)
 
 
-def test_enabled_tool_still_callable() -> None:
+def test_enabled_tool_still_dispatched() -> None:
+    """An enabled tool is found (whatever the app state makes it answer)."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-app"))
     )
-    text, is_error = run(lambda: call("qt_list_instances"))
-    assert not is_error
-    assert text
+
+    async def attempt() -> str:
+        try:
+            text, _ = await call("qt_click", {"ref": "w1"})
+        except MCPError as exc:
+            return str(exc)
+        return text
+
+    assert "Unknown tool" not in run(attempt)
 
 
 def test_core_cannot_be_disabled() -> None:
@@ -118,7 +125,7 @@ def test_regrouping_adds_tools_back() -> None:
     )
     assert names() == tools_in("core")
     capabilities.apply(capabilities.CapabilitiesConfig())
-    assert names() == set(capabilities.specs())
+    assert names() == set(capabilities.specs()) - tools_in("eval")
 
 
 def test_read_only_keeps_only_read_only_tools() -> None:
