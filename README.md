@@ -145,6 +145,53 @@ The probe can click, type and call slots in the host application. It listens on 
 only, on an ephemeral port, and every request needs a per-process token kept in a registry
 file readable only by your user. See [SECURITY.md](SECURITY.md).
 
+## Testing without an agent
+
+`qtpy_mcp.client` is the same probe tools as plain Python functions — synchronous
+(`QtClient`) or `async` (`AsyncQtClient`) — connecting straight to the probe's TCP socket,
+no MCP server or LLM involved:
+
+```python
+from qtpy_mcp.client import QtClient
+
+
+def test_increment_button() -> None:
+    with QtClient.connect() as qt:  # one running app; pass pid/id/title for several
+        btn = qt.find_widget(object_name="IncrementButton")["widgets"][0]["ref"]
+        qt.click(btn)
+        label = qt.find_widget(object_name="CounterLabel")["widgets"][0]["ref"]
+        assert "1" in qt.get_text(label)["text"]
+```
+
+Installing `qtpy-mcp` also registers a `pytest` plugin with fixtures to launch, attach to
+and close an app around each test, with clean settings and a screenshot saved on failure:
+
+```python
+def test_app_starts_up(qtpy_mcp_launch):
+    qt = qtpy_mcp_launch(["myapp"])  # terminated automatically at the end of the test
+    assert qt.find_widget(object_name="MainWindow")["count"] == 1
+```
+
+- `qtpy_mcp_launch`: starts a command with the probe enabled (`QTPY_MCP_PROBE=1` — no code
+  change needed in the target), waits for it to register, and returns a connected
+  `QtClient`; every app it started is terminated and every client closed at teardown.
+- `qtpy_mcp_settings_env`: environment variables pointing a launched app's `QSettings` at a
+  throwaway per-test directory (merged into `qtpy_mcp_launch` automatically). Covers the
+  `IniFormat`/file-backed config Linux and macOS use by default; an app wanting the same
+  isolation on Windows should call `QSettings.setDefaultFormat(QSettings.IniFormat)`.
+- On failure, a screenshot of each app still open is written under `test-artifacts/`
+  (override with `QTPY_MCP_ARTIFACTS_DIR`) and linked from the pytest report.
+
+A small codegen stub (`qtpy_mcp.client.codegen.Recorder` / `emit_pytest_file`) turns a
+recorded sequence of probe calls into a runnable pytest file skeleton built on the two
+pieces above — edit the assertions in, the fixture plumbing is already there.
+
+CI recipe: headless Linux needs `QT_QPA_PLATFORM=offscreen` (or a real X server via `xvfb-run`
+if a test needs actual rendering); Windows and macOS runners need nothing special. See
+[tests/test_client.py](tests/test_client.py) and
+[tests/test_pytest_plugin.py](tests/test_pytest_plugin.py) for complete, runnable examples,
+including the `requires_socket`/`qt` markers CI uses to skip what a given runner can't do.
+
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Quality gates in CI: `ruff`, `mypy --strict`, tests on

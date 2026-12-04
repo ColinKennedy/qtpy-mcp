@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
+### Added
+
+- `qtpy_mcp.client`: the probe's JSON-RPC methods as plain Python functions, synchronous
+  (`QtClient`) or `async` (`AsyncQtClient`) — connects straight to the probe's TCP socket,
+  no MCP server or agent needed (PR8).
+- A `pytest` plugin (registered via a `pytest11` entry point): `qtpy_mcp_launch` starts a
+  command with the probe enabled, waits for it to register, and tears it down
+  automatically; `qtpy_mcp_settings_env` gives each test a throwaway `QSettings` location;
+  a screenshot of every app still open is saved under `test-artifacts/` when a test fails.
+- `qtpy_mcp.client.codegen`: record a sequence of probe calls and emit a runnable pytest
+  file skeleton built on the two pieces above.
+- `qtpy_mcp.client.launcher.launch_and_wait`: a synchronous, self-contained
+  launch-and-wait-for-registration helper (no MCP server, no event loop in the caller).
+
 ## [0.7.0] - 2026-12-03
 
 ### Added
