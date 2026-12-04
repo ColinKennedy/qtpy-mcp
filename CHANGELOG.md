@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-04
+
+### Fixed
+
+- Type checking now uses Qt.py's own `Qt-stubs` and `types-PySide6` instead of permissive local
+  stubs that hid every Qt type behind `Any`. Removed `stubs/Qt/`, `mypy_path`, stale
+  `type: ignore` comments and the tests mypy exemption for `attr-defined` and friends; fixed the
+  `mypy --strict` errors this exposed (no behaviour change). Added `probe._qt.running_app()`
+  for `QApplication.instance()`, which may be `None`.
+- Raised the `Qt.py` lower bound to 2.0.3, the first release whose stubs build on `types-PySide6`.
+
 ## [0.10.0] - 2026-12-04
 
 ### Added

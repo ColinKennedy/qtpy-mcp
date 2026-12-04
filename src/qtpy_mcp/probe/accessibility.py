@@ -11,7 +11,7 @@ import itertools
 import logging
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ class AccessibilityAuditor:
         self._registry = registry
 
     def audit(self) -> dict[str, Any]:
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {"issues": [], "scanned": 0}
 

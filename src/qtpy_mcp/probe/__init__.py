@@ -16,11 +16,11 @@ import secrets
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from qtpy_mcp import registry
 from qtpy_mcp.probe import dcc
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.accessibility import AccessibilityAuditor
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.app_control import AppControl
@@ -184,7 +184,7 @@ class Probe(QObject):
 
     def _register(self) -> None:
         """Publish this probe in the registry so MCP servers can find and route to it."""
-        app = QApplication.instance()
+        app = running_app()
         name = _resolve_name(self._name, app)
         pid = os.getpid()
         self._info = registry.InstanceInfo(
@@ -212,7 +212,7 @@ class Probe(QObject):
             registry.unregister(self._info.id)
 
     def _instance_info(self) -> dict[str, Any]:
-        app = QApplication.instance()
+        app = running_app()
         active = app.activeWindow() if app is not None else None
         windows = [
             w.windowTitle()
@@ -399,7 +399,7 @@ class Probe(QObject):
 
 def _process_events_for(ms: int) -> None:
     """Process Qt events for the given number of milliseconds."""
-    app = QApplication.instance()
+    app = running_app()
     deadline = time.monotonic() + ms / 1000.0
     while time.monotonic() < deadline:
         if app:
@@ -433,17 +433,15 @@ def install(port: int | None = None, name: str | None = None) -> Probe | None:
     Idempotent: returns existing probe if already installed.
     Returns None if no QApplication is running or if the server fails to start.
     """
-    app = QApplication.instance()
+    app = running_app()
     if app is None:
         return None
     if port is None:
         port = int(os.environ.get("QTPY_MCP_PORT", str(DEFAULT_PORT)))
 
     for child in app.children():
-        if isinstance(child, Probe) or (
-            isinstance(child, QObject) and child.objectName() == PROBE_OBJECT_NAME
-        ):
-            return child  # type: ignore[return-value]
+        if isinstance(child, Probe) or child.objectName() == PROBE_OBJECT_NAME:
+            return cast("Probe", child)
 
     probe = Probe(app, port, name)
     if not probe.start():
@@ -472,7 +470,7 @@ def _auto_hook() -> None:
         install()
 
     QApplication.__init__ = _patched_init  # type: ignore[method-assign]
-    if QApplication.instance() is not None:
+    if running_app() is not None:
         install()
 
 

@@ -66,16 +66,16 @@ def win(qapp: Any) -> Iterator[Any]:
     tip.setToolTip("hello tip")
     for widget in (combo, spin, dspin, slider, dial, date, time, tabs, stack, group, scroll, tip):
         lay.addWidget(widget)
-    for name, widget in {
+    for name, named in {
         "combo": combo, "spin": spin, "dspin": dspin, "slider": slider, "dial": dial,
         "date": date, "time": time, "tabs": tabs, "stack": stack, "group": group,
         "scroll": scroll, "tip": tip,
     }.items():  # fmt: skip
-        widget.setObjectName(name)
+        named.setObjectName(name)
 
     # Menu bar: File > Export > PNG
     self_hits: list[str] = []
-    w._hits = self_hits
+    w._hits = self_hits  # type: ignore[attr-defined]  # read back by the tests via the Any-typed fixture
     file_menu = w.menuBar().addMenu("&File")
     export = file_menu.addMenu("Export")
     png = export.addAction("PNG")

@@ -15,7 +15,7 @@ import html
 import re
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtWidgets, running_app
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import rect_fields
@@ -123,7 +123,7 @@ class SemanticFinder:
 
     # ----------------------------------------------------------------- search
     def _windows(self, visible_only: bool) -> list[Any]:
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return []
         return [

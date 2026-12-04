@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -22,7 +22,8 @@ class SceneInspector:
         if not isinstance(obj, QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 
-        scene = obj.scene()
+        # The stubs say scene() is never None; a view without a scene returns None.
+        scene = cast("QtWidgets.QGraphicsScene | None", obj.scene())
         if scene is None:
             return {"items": []}
 

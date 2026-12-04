@@ -30,8 +30,12 @@ uv run pytest tests/test_registry.py tests/test_instances.py tests/test_semantic
 requests are routed to the right one by window title, process id, name and description.
 If you change routing, extend it.
 
-Qt.py ships no type information, so `stubs/Qt/` holds permissive stubs for mypy. If you
-use a new Qt class in `src/`, add it there.
+Qt.py (2.0.3 and later) ships its own `Qt-stubs` and depends on `types-PySide6`, so mypy
+checks Qt code against the real PySide6 types with nothing extra to install. Do not add
+local Qt stubs: they would shadow the real ones. Where the PySide6 stubs are wrong (for
+example `QApplication.instance()` is declared non-optional), use a `cast` or
+`qtpy_mcp.probe._qt.running_app()` instead of a blanket `# type: ignore`. VTK and PyVista
+have no type information and stay untyped (see `pyproject.toml`).
 
 ## Pull requests
 

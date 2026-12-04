@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
 
 QObject = QtCore.QObject
 QThread = QtCore.QThread
@@ -16,7 +16,7 @@ class ThreadInspector:
     """Walks the QObject tree and reports thread affinity information."""
 
     def thread_check(self) -> dict[str, Any]:
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return {
                 "gui_thread": None,
@@ -41,7 +41,8 @@ class ThreadInspector:
 
         for obj in all_objects:
             try:
-                obj_thread = obj.thread()
+                # The stubs say thread() is never None; a thread-less QObject returns None.
+                obj_thread = cast("QThread | None", obj.thread())
                 if obj_thread is None:
                     continue
                 tid = id(obj_thread)

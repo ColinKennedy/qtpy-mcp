@@ -42,8 +42,8 @@ class ApiInspector:
             if method.methodType() != QMetaMethod.MethodType.Signal:
                 continue
 
-            signature = method.methodSignature().data().decode()
-            name = method.name().data().decode()
+            signature = bytes(method.methodSignature().data()).decode()
+            name = bytes(method.name().data()).decode()
 
             connected = obj.isSignalConnected(method)
             receiver_count = _receiver_count(obj, name, signature)

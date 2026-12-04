@@ -88,6 +88,8 @@ def test_probe_snapshot_rpc(qapp, sample_window):
     from qtpy_mcp.probe import install
 
     probe = install(port=0)
+
+    assert probe is not None
     port = probe.port()
 
     result = {}
@@ -119,6 +121,8 @@ def test_probe_unknown_method(qapp, sample_window):
     from qtpy_mcp.probe import install
 
     probe = install(port=0)
+
+    assert probe is not None
     port = probe.port()
 
     result = {}
@@ -149,6 +153,8 @@ def test_probe_invalid_non_object_payload(qapp, sample_window):
     from qtpy_mcp.probe import install
 
     probe = install(port=0)
+
+    assert probe is not None
     port = probe.port()
 
     result = {}

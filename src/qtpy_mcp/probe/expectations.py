@@ -26,7 +26,7 @@ import contextlib
 import time
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 
@@ -114,7 +114,7 @@ class AutoWaiter:
         timeout_ms = int(params.get("wait_timeout_ms", DEFAULT_AUTO_WAIT_TIMEOUT_MS))
         if timeout_ms <= 0:
             return
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return
 
@@ -280,7 +280,7 @@ def _check_kind(
         bool_actual = bool(_require(obj, "isVisible")())
         return bool_actual, bool_actual == want_bool
     if kind == "focused":
-        app = QApplication.instance()
+        app = running_app()
         bool_actual = app is not None and app.focusWidget() is obj
         return bool_actual, bool_actual == want_bool
     if kind == "count":
@@ -364,7 +364,7 @@ class Expectations:
             raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
         if mode not in EXPECT_MODES:
             raise ValueError(f"mode must be one of {EXPECT_MODES}, got {mode!r}")
-        app = QApplication.instance()
+        app = running_app()
         deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
         obj: Any = None
         actual: Any = None
@@ -433,7 +433,7 @@ class Waiter:
         self._registry = registry
 
     def _visible_windows(self, *, dialogs_only: bool) -> list[Any]:
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             return []
         out = []
@@ -457,7 +457,7 @@ class Waiter:
     ) -> dict[str, Any]:
         if condition not in WAIT_CONDITIONS:
             raise ValueError(f"condition must be one of {WAIT_CONDITIONS}, got {condition!r}")
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             raise ValueError("No QApplication running")
         start = time.monotonic()

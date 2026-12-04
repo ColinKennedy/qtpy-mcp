@@ -6,6 +6,7 @@ import json
 import socket
 import threading
 import time
+from typing import Any
 
 import pytest
 
@@ -32,7 +33,7 @@ def _rpc(port, method, params=None, req_id=1):
 
 def _run_client(port, fn):
     """Run fn(port) in a thread, pump events in main thread, return results dict."""
-    results = {}
+    results: dict[str, Any] = {}
 
     def _worker():
         time.sleep(CLIENT_START_DELAY_SEC)

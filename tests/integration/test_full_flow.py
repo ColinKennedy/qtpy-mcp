@@ -140,6 +140,8 @@ class TestFullFlow:
         from qtpy_mcp.probe import install
 
         probe = install(port=0)
+
+        assert probe is not None
         port = probe.port()
 
         results = {}
@@ -186,6 +188,8 @@ class TestFullFlow:
         from qtpy_mcp.probe import install
 
         probe = install(port=0)
+
+        assert probe is not None
         port = probe.port()
 
         results = {}
