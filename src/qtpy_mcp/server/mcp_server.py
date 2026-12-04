@@ -1490,3 +1490,172 @@ async def qt_focus(
     if result.get("active_window"):
         lines.append(f"Active window: {result['active_window']}")
     return "\n".join(lines)
+
+
+# --- Windows and responsive layout ---
+
+
+def _format_window(info: dict[str, Any]) -> str:
+    return (
+        f'Window "{info["title"]}" [ref={info["ref"]}] {info["width"]}x{info["height"]} '
+        f"at ({info['x']}, {info['y']}), state: {', '.join(info['state'])}"
+    )
+
+
+@mcp.tool()
+async def qt_window(
+    action: str,
+    ref: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    x: int | None = None,
+    y: int | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Control a top-level window."""
+    client = await _ensure_connected(instance)
+    given = {"width": width, "height": height, "x": x, "y": y}
+    params: dict[str, Any] = {"action": action, "ref": ref}
+    params.update({k: v for k, v in given.items() if v is not None})
+    result = await client.call("window_control", params)
+    if action == "close":
+        outcome = "closed" if result["closed"] else "did not close (close was refused)"
+        return f'Window "{result["title"]}" {outcome}.'
+    return _format_window(result)
+
+
+@mcp.tool()
+async def qt_resize_sweep(
+    sizes: list[list[int]],
+    ref: str | None = None,
+    screenshots: bool = True,
+    instance: str | int | None = None,
+) -> list[Any]:
+    """Resize a window through sizes and report layout issues at each size."""
+    client = await _ensure_connected(instance)
+    result = await client.call(
+        "resize_sweep", {"sizes": sizes, "ref": ref, "screenshot": screenshots}
+    )
+    content: list[Any] = []
+    for point in result["points"]:
+        req, act = point["requested"], point["actual"]
+        head = f"{req[0]}x{req[1]}"
+        if point["constrained"]:
+            head += f" (window minimum forced {act[0]}x{act[1]})"
+        lines = [f"{head}: {point['clipping']} clipping issue(s), {len(point['issues'])} total"]
+        for issue in point["issues"]:
+            if issue["type"] == "overlapping_siblings":
+                continue
+            lines.append(
+                f"  [{issue['severity'].upper()}] {issue['type']}: {issue['widget_class']} "
+                f'"{issue.get("object_name", "")}" [ref={issue["ref"]}] - {issue["detail"]}'
+            )
+        content.append(TextContent(type="text", text="\n".join(lines)))
+        shot = point.get("screenshot")
+        if shot:
+            content.append(ImageContent(type="image", data=shot["image"], mime_type="image/png"))
+    return content
+
+
+@mcp.tool()
+async def qt_find_min_size(
+    ref: str | None = None,
+    start_width: int | None = None,
+    start_height: int | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Find the smallest window size at which no new clipping appears."""
+    client = await _ensure_connected(instance)
+    params: dict[str, Any] = {"ref": ref}
+    if start_width is not None:
+        params["start_width"] = start_width
+    if start_height is not None:
+        params["start_height"] = start_height
+    result = await client.call("find_min_size", params)
+    note = (
+        "" if result["verified"] else " (could not be verified; the window may enforce a minimum)"
+    )
+    return (
+        f"Smallest clean size: {result['min_width']}x{result['min_height']}{note}. "
+        f"Started from {result['start'][0]}x{result['start'][1]}, "
+        f"ignored {result['preexisting_issues']} pre-existing issue(s)."
+    )
+
+
+@mcp.tool()
+async def qt_dock(
+    action: str,
+    ref: str,
+    area: str | None = None,
+    other_ref: str | None = None,
+    x: int | None = None,
+    y: int | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    name: str = "default",
+    state: str | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Control dock widgets and toolbars of a QMainWindow."""
+    client = await _ensure_connected(instance)
+    given = {
+        "area": area,
+        "other_ref": other_ref,
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "state": state,
+    }
+    params: dict[str, Any] = {"action": action, "ref": ref, "name": name}
+    params.update({k: v for k, v in given.items() if v is not None})
+    result = await client.call("dock_control", params)
+    if "state" in result:
+        return f'Saved layout "{result["name"]}" ({result["bytes"]} bytes). state={result["state"]}'
+    items = result.get("items", [result])
+    lines = []
+    for item in items:
+        flags = "floating" if item["floating"] else item["area"]
+        tabs = f", tabbed with {item['tabbed_with']}" if item.get("tabbed_with") else ""
+        lines.append(
+            f'{item["kind"]} "{item["title"] or item["object_name"]}" '
+            f"[ref={item['ref']}]: {flags}{tabs}"
+        )
+    return "\n".join(lines) or "No docks or toolbars."
+
+
+@mcp.tool()
+async def qt_environment(
+    font_family: str | None = None,
+    font_size: float | None = None,
+    palette: str | None = None,
+    direction: str | None = None,
+    locale: str | None = None,
+    scale: float | None = None,
+    reset: bool = False,
+    instance: str | int | None = None,
+) -> str:
+    """Simulate a different user environment for the whole application."""
+    client = await _ensure_connected(instance)
+    given = {
+        "font_family": font_family,
+        "font_size": font_size,
+        "palette": palette,
+        "direction": direction,
+        "locale": locale,
+        "scale": scale,
+    }
+    params: dict[str, Any] = {key: value for key, value in given.items() if value is not None}
+    method = "environment"
+    if not params and not reset:
+        method = "environment_state"
+    else:
+        params["reset"] = reset
+    result = await client.call(method, params)
+    modified = " (modified)" if result["modified"] else ""
+    return (
+        f"Environment: font {result['font_family']} {result['font_point_size']}pt, "
+        f"direction {result['direction']}, locale {result['locale']}, "
+        f"window lightness {result['window_lightness']}, "
+        f"device pixel ratio {result['device_pixel_ratio']}{modified}"
+    )
