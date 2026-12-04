@@ -195,6 +195,10 @@ def test_visual_diff_quick_item(
     assert again["diff_ratio"] > 0.9
 
 
+@pytest.mark.skipif(
+    QT_BINDING == "PySide2",
+    reason="PySide2 invalidates QQuickControl wrappers while enumerating QML children",
+)
 def test_annotated_quick_window_lists_items(registry: Any, scene: Any) -> None:
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated(ref=registry.register(scene))

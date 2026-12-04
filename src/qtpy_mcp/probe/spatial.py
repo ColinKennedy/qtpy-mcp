@@ -279,17 +279,26 @@ def _item_candidates(root: Any, *, include_containers: bool, skip_self: bool) ->
     start = _quick.root_item(root) if not _quick.is_item(root) else root
     out: list[Any] = []
     for item in _quick.iter_items(start, include_root=not skip_self):
-        if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
+        try:
+            if not _quick.is_alive(item):
+                continue
+            if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
+                continue
+            # PySide2 can briefly expose a dead QQuickItem wrapper from childItems().
+            # Geometry access is the reliable liveness check for that case.
+            _quick.item_window_rect(item)
+            # A named QML item is an intentional application-level target. Keeping it also
+            # avoids walking a control's implementation details on PySide2.
+            if item.objectName():
+                out.append(item)
+                continue
+            if item is not start and _item_is_internal(item, start):
+                continue
+            if not include_containers and _item_is_container(item):
+                continue
+            out.append(item)
+        except RuntimeError:
             continue
-        if item is not start and _item_is_internal(item, start):
-            continue
-        if not include_containers and _item_is_container(item):
-            continue
-        if not _quick.is_alive(item):
-            # QML controls can rebuild internals while we iterate; a dead wrapper is
-            # useless (and any call on it raises "Internal C++ object already deleted").
-            continue
-        out.append(item)
     return out
 
 

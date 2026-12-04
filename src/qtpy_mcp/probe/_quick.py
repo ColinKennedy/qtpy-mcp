@@ -14,7 +14,7 @@ import importlib
 import logging
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -497,7 +497,10 @@ def is_alive(obj: Any) -> bool:
 
 def child_items(item: Any) -> list[Any]:
     """Visual children (what the user sees nested), in stacking order; dead ones skipped."""
-    return [c for c in item.childItems() if is_alive(c)]
+    try:
+        return [c for c in item.childItems() if is_alive(c)]
+    except RuntimeError:
+        return []
 
 
 def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
@@ -505,6 +508,8 @@ def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
     stack = [root] if include_root else list(reversed(child_items(root)))
     while stack:
         item = stack.pop()
+        if not is_alive(item):
+            continue
         yield item
         stack.extend(reversed(child_items(item)))
 
@@ -515,13 +520,18 @@ def quick_windows() -> list[Any]:
     app = QtGui.QGuiApplication.instance()
     if quick is None or app is None:
         return []
-    backing = {
-        id(w.quickWindow())  # type: ignore[attr-defined]
-        for w in QtWidgets.QApplication.allWidgets()
-        if is_quick_widget(w)
-    }
+    backing: set[int] = set()
+    for widget in QtWidgets.QApplication.allWidgets():
+        if not is_quick_widget(widget) or not is_alive(widget):
+            continue
+        try:
+            backing.add(id(cast("Any", widget).quickWindow()))
+        except RuntimeError:
+            continue
     return [
-        w for w in app.allWindows() if isinstance(w, quick.QQuickWindow) and id(w) not in backing
+        window
+        for window in app.allWindows()
+        if isinstance(window, quick.QQuickWindow) and is_alive(window) and id(window) not in backing
     ]
 
 
