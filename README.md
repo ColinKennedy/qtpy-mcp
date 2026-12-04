@@ -8,7 +8,6 @@ Think "Playwright, but for Qt widgets". It is a fork of
 [0xCarbon/qt-mcp](https://github.com/0xCarbon/qt-mcp) (MIT OR Apache-2.0).
 
 > **Status:** see [What works today and what does not](#what-works-today-and-what-does-not).
-> The full wish list for end-to-end testing is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What an agent can do
 
