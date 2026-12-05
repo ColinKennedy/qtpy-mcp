@@ -42,6 +42,7 @@ async def _serve(
     while line := await reader.readline():
         tasks.append(asyncio.create_task(answer(json.loads(line))))
     await asyncio.gather(*tasks, return_exceptions=True)
+    writer.close()
 
 
 @pytest.fixture

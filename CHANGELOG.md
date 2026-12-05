@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Default clicks now target the clickable region of stretched check boxes and radio buttons.
 - Probe replies are matched by request ID, concurrent calls do not block each other, and
   timeouts identify a potentially blocked GUI thread.
+- A test server in `tests/test_probe_client_replies.py` never closed its connections, which
+  hangs `Server.wait_closed()` on Python 3.12+ and stalled CI jobs.
+- CI jobs have a `timeout-minutes` cap and pytest has a per-test timeout (`pytest-timeout`).
 
 ## [0.15.0] - 2026-12-04
 
