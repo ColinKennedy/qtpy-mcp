@@ -20,7 +20,7 @@ from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe._quick_protocols import QtObjectLike, QuickItemLike, QuickWindowLike
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.types import JsonObject, as_int, json_value, to_float, to_int
+from qtpy_mcp.types import JSON, JsonObject, as_int, json_value, to_float, to_int
 
 if TYPE_CHECKING:
     from qtpy_mcp.probe._quick_input import QuickInput
@@ -34,7 +34,7 @@ DEFAULT_LIMIT = 50
 # ----------------------------------------------------------------- flickables
 
 
-def flickable_of(obj: QuickItemLike) -> Any | None:
+def flickable_of(obj: QuickItemLike) -> QuickItemLike | None:
     """The nearest Flickable (ListView, GridView, TableView, ScrollView content...) at/above."""
     current = None if _quick.is_quick_window(obj) else obj
     while current is not None:
@@ -162,7 +162,7 @@ def row_for_text(view: QuickItemLike, text: str) -> int:
     # No model data matched (a delegate-built label): look at the instantiated delegates.
     for i in range(min(row_count(view), SCAN_LIMIT)):
         item = delegate(view, i, None, 0)
-        label = item.property("text") if item is not None else None
+        label = item.property("text")
         if isinstance(label, str) and wanted in label.casefold():
             return i
     raise ValueError(f"No row with text {text!r}")
@@ -192,7 +192,9 @@ def position_at(view: QuickItemLike, index: int, column: int = 0) -> None:
     qi.pump(30)
 
 
-def delegate(view: QuickItemLike, row: int | None, text: str | None, column: int = 0) -> Any:
+def delegate(
+    view: QuickItemLike, row: int | None, text: str | None, column: int = 0
+) -> QuickItemLike:
     """The instantiated delegate item for ``row`` / ``text`` (scrolled into view if needed)."""
     view = view_of(view)
     if row is None:
@@ -220,7 +222,7 @@ def delegate(view: QuickItemLike, row: int | None, text: str | None, column: int
     return item
 
 
-def tab_button(item: QuickItemLike, tab: int | str) -> Any:
+def tab_button(item: QuickItemLike, tab: int | str) -> QuickItemLike:
     """The TabButton of a TabBar (or any Container) addressed by index or text."""
     count = as_int(item.property("count"))
     if isinstance(tab, str):
@@ -240,12 +242,12 @@ def tab_button(item: QuickItemLike, tab: int | str) -> Any:
 # ------------------------------------------------------------------- popups
 
 
-def _windows() -> list[Any]:
+def _windows() -> list[QuickWindowLike]:
     """Every Quick window, including the internal window of each QQuickWidget."""
     return [*_quick.quick_windows(), *(w.quickWindow() for w in _quick.quick_widgets())]
 
 
-def overlay_items(window: QuickWindowLike) -> list[Any]:
+def overlay_items(window: QuickWindowLike) -> list[QuickItemLike]:
     """Popup items currently shown in ``window``'s overlay (topmost last)."""
     return [
         item
@@ -254,9 +256,9 @@ def overlay_items(window: QuickWindowLike) -> list[Any]:
     ]
 
 
-def open_popups(window: QuickWindowLike | None = None) -> list[Any]:
+def open_popups(window: QuickWindowLike | None = None) -> list[QtObjectLike]:
     """Open ``Popup``/``Dialog``/``Menu`` objects (not items); the topmost is last."""
-    popups: list[Any] = []
+    popups: list[QtObjectLike] = []
     for win in [window] if window is not None else _windows():
         for popup_item in overlay_items(win):
             popup = popup_item.parent()
@@ -265,7 +267,7 @@ def open_popups(window: QuickWindowLike | None = None) -> list[Any]:
     return popups
 
 
-def popup_kind(popup: QuickItemLike) -> str:
+def popup_kind(popup: QtObjectLike) -> str:
     chain = _quick.type_chain(popup)
     for kind in ("Dialog", "Menu", "ComboBox", "ToolTip", "Drawer"):
         if kind in chain:
@@ -273,10 +275,10 @@ def popup_kind(popup: QuickItemLike) -> str:
     return "popup"
 
 
-def menu_items(window: QuickWindowLike, text: str) -> list[Any]:
+def menu_items(window: QuickWindowLike, text: str) -> list[QuickItemLike]:
     """Visible ``MenuItem``/``Action`` items whose label matches ``text`` in open menus."""
     wanted = text.replace("&", "").strip().casefold()
-    found = []
+    found: list[QuickItemLike] = []
     for popup_item in overlay_items(window):
         stack = [popup_item]
         while stack:
@@ -293,9 +295,9 @@ def menu_items(window: QuickWindowLike, text: str) -> list[Any]:
     return found
 
 
-def _popup_buttons(popup: QuickItemLike) -> list[Any]:
+def _popup_buttons(popup: QtObjectLike) -> list[QuickItemLike]:
     """Clickable button items (footer DialogButtonBox / header) of a popup."""
-    buttons = []
+    buttons: list[QuickItemLike] = []
     stack = [_popup_item(popup)]
     while stack:
         item = stack.pop()
@@ -305,7 +307,7 @@ def _popup_buttons(popup: QuickItemLike) -> list[Any]:
     return buttons
 
 
-def _popup_item(popup: QuickItemLike) -> Any:
+def _popup_item(popup: QtObjectLike) -> QuickItemLike:
     if _quick.is_item(popup):
         return popup
     for window in _windows():
@@ -315,7 +317,7 @@ def _popup_item(popup: QuickItemLike) -> Any:
     raise ValueError(f"{_quick.qml_type(popup)} is not open (no popup item in any overlay)")
 
 
-def describe_popup(registry: RefRegistry, popup: QuickItemLike) -> JsonObject:
+def describe_popup(registry: RefRegistry, popup: QtObjectLike) -> JsonObject:
     info: JsonObject = {
         "kind": popup_kind(popup),
         "ref": registry.register(popup),
@@ -333,13 +335,16 @@ def describe_popup(registry: RefRegistry, popup: QuickItemLike) -> JsonObject:
     return info
 
 
-def find_popup(registry: RefRegistry, ref: str | None) -> Any:
+def find_popup(registry: RefRegistry, ref: str | None) -> QtObjectLike:
     if ref is not None:
         obj = registry.resolve_or_raise(ref)
         if not isinstance(obj, QtCore.QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
         if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
-            return obj.parent()
+            owner = obj.parent()
+            if owner is None:
+                raise ValueError(f"Ref {ref} is a popup item without a Popup")
+            return owner
         if "Popup" in _quick.type_chain(obj):
             return obj
         raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QML Popup/Dialog/Menu")
@@ -422,7 +427,7 @@ def popup_action(
     raise ValueError(f"Unknown action {action!r} (detect, fill, accept, reject, open)")
 
 
-def _fill_popup(quick_input: QuickInput, popup: QuickItemLike, value: object) -> None:
+def _fill_popup(quick_input: QuickInput, popup: QtObjectLike, value: object) -> None:
     stack = [_popup_item(popup)]
     while stack:
         item = stack.pop()
@@ -791,7 +796,7 @@ def wait_signal(obj: QtObjectLike, name: str, timeout_ms: int) -> list[Any] | No
     return [repr(a) for a in spy.at(0)]
 
 
-def emit_qml_signal(obj: QtObjectLike, name: str, args: list[Any]) -> None:
+def emit_qml_signal(obj: QtObjectLike, name: str, args: list[JSON]) -> None:
     """Emit the QML signal ``name`` on ``obj`` (JSON ``args`` become JS literals)."""
     import json
 
@@ -799,8 +804,8 @@ def emit_qml_signal(obj: QtObjectLike, name: str, args: list[Any]) -> None:
     qi.pump(0)
 
 
-def _qml_animations() -> list[Any]:
-    found: list[Any] = []
+def _qml_animations() -> list[QtCore.QObject]:
+    found: list[QtCore.QObject] = []
     for window in _windows():
         for child in window.findChildren(QtCore.QObject):
             if "AbstractAnimation" in _quick.type_chain(child):
@@ -810,7 +815,7 @@ def _qml_animations() -> list[Any]:
 
 def animations(action: str, ms: int) -> list[JsonObject]:
     """QML ``Animation`` objects (list, or ``finish`` them via ``complete()``)."""
-    out = []
+    out: list[JsonObject] = []
     for anim in _qml_animations():
         running = bool(anim.property("running"))
         if action == "finish" and running:
