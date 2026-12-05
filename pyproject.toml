@@ -117,6 +117,13 @@ module = ["vtk", "vtk.*", "vtkmodules", "vtkmodules.*", "pyvista", "pyvista.*", 
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# shiboken2/shiboken6 and sip ship no type information and are only installed together
+# with their Qt binding (so the lint job, which installs no binding, cannot resolve them).
+# The probe imports them for binding-native wrapper-aliveness checks.
+module = ["shiboken2", "shiboken6", "sip", "PyQt5", "PyQt6", "PyQt6.sip"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 # Tests inherited from upstream qt-mcp, ported to Qt.py but not yet fully annotated.
 # New test modules are held to the full strict settings.
 module = [

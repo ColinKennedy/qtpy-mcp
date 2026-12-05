@@ -82,6 +82,26 @@ def rect_fields(widget: Any) -> dict[str, dict[str, int]]:
         return {}
 
 
+def _safe_window_rect(widget: Any) -> Rect | None:
+    """``window_rect``, or ``None`` for a wrapper whose C++ object died mid-scene.
+
+    Qt Quick Controls rebuild internal items while the scene renders, so a wrapper held
+    across loops can outlive its C++ object (PySide2/PySide6 raise ``RuntimeError`` on use).
+    """
+    try:
+        return window_rect(widget)
+    except RuntimeError:
+        return None
+
+
+def _safe_screen_rect(widget: Any) -> Rect | None:
+    """``screen_rect`` with the same dead-wrapper guard as :func:`_safe_window_rect`."""
+    try:
+        return screen_rect(widget)
+    except RuntimeError:
+        return None
+
+
 def _intersection(a: Rect, b: Rect) -> Rect | None:
     x1, y1 = max(a[0], b[0]), max(a[1], b[1])
     x2, y2 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
@@ -265,6 +285,10 @@ def _item_candidates(root: Any, *, include_containers: bool, skip_self: bool) ->
             continue
         if not include_containers and _item_is_container(item):
             continue
+        if not _quick.is_alive(item):
+            # QML controls can rebuild internals while we iterate; a dead wrapper is
+            # useless (and any call on it raises "Internal C++ object already deleted").
+            continue
         out.append(item)
     return out
 
@@ -289,7 +313,12 @@ def _candidates(root: Any, *, include_containers: bool, skip_self: bool = True) 
 
 def _reading_order(widgets: list[Any]) -> list[Any]:
     """Row by row (top to bottom), left to right within a row."""
-    rows = _group_rows([(w, window_rect(w)) for w in widgets])
+    measured: list[tuple[Any, Rect]] = []
+    for w in widgets:
+        r = _safe_window_rect(w)
+        if r is not None:
+            measured.append((w, r))
+    rows = _group_rows(measured)
     return [w for row in rows for w, _r in row]
 
 
@@ -430,7 +459,9 @@ class SpatialInspector:
         for cand in pool:
             if cand is ref_widget:
                 continue
-            c_rect = screen_rect(cand)
+            c_rect = _safe_screen_rect(cand)
+            if c_rect is None:
+                continue  # wrapper died mid-scene (QML controls rebuild internals)
             is_ancestor = id(cand) in ref_ancestors
             is_descendant = id(ref_widget) in _ancestors(cand)
             info: dict[str, Any] = {"relation": relation}
@@ -499,7 +530,12 @@ class SpatialInspector:
         truncated = len(widgets) > MAX_LAYOUT_WIDGETS
         widgets = widgets[:MAX_LAYOUT_WIDGETS]
         reg = self._registry
-        rows = _group_rows([(w, window_rect(w)) for w in widgets])
+        measured: list[tuple[Any, Rect]] = []
+        for w in widgets:
+            r = _safe_window_rect(w)
+            if r is not None:
+                measured.append((w, r))
+        rows = _group_rows(measured)
 
         if _quick.is_quick(window):
             # A Quick item or a Quick window (QQuickView/QQuickWindow are QWindows, not
@@ -731,14 +767,18 @@ class SpatialInspector:
         mine = position.get(id(item), 0)
         ancestors = _ancestors(item)
         descendants = {id(i) for i in _quick.iter_items(item, include_root=False)}
-        covers = [
-            (i, window_rect(i))
-            for i in order[mine + 1 :]
-            if id(i) not in descendants
-            and id(i) not in ancestors
-            and _covers_pixels(i)
-            and _quick.effective_visible(i)
-        ]
+        covers: list[tuple[Any, Rect]] = []
+        for i in order[mine + 1 :]:
+            if id(i) in descendants or id(i) in ancestors:
+                continue
+            try:
+                if not _quick.is_alive(i) or not _quick.effective_visible(i):
+                    continue
+                r = window_rect(i)
+            except RuntimeError:
+                continue  # item deleted mid-scene; it cannot cover anything
+            if _covers_pixels(i):
+                covers.append((i, r))
 
         total = hidden = clipped = 0
         occluders: dict[int, Any] = {}
@@ -822,7 +862,14 @@ class SpatialInspector:
             font.setBold(True)
             painter.setFont(font)
             for n, w in enumerate(widgets, 1):
-                r = window_rect(w)
+                r = _safe_window_rect(w)
+                if r is None:
+                    continue  # item died between gathering and painting; skip its box
+                try:
+                    obj_name = w.objectName()
+                    text = _text(w)
+                except RuntimeError:
+                    continue
                 x = int((r[0] - origin.x()) * sx)
                 y = int((r[1] - origin.y()) * sy)
                 bw, bh = max(1, int(r[2] * sx)), max(1, int(r[3] * sy))
@@ -840,8 +887,8 @@ class SpatialInspector:
                         "n": n,
                         "ref": self._registry.register(w, prefix=_quick.ref_prefix(w)),
                         "class": _class_name(w),
-                        "objectName": w.objectName(),
-                        "text": _text(w),
+                        "objectName": obj_name,
+                        "text": text,
                     }
                 )
         finally:

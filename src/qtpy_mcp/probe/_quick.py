@@ -434,8 +434,53 @@ def _safe_property(obj: Any, name: str) -> Any:
 
 
 # ------------------------------------------------------------------ traversal
+def _validity_fn() -> Any | None:
+    """A binding-native aliveness check, or ``None`` when one is unavailable.
+
+    PySide2's ``isVisible()`` and PySide6's ``objectName()`` are lenient with wrappers
+    whose C++ object has been deleted (QML destroys items freely), so attribute calls can
+    silently pass on a dead object and only fail later at ``mapToScene``/``grab``. The
+    binding's own validity API is the only reliable test.
+    """
+    # The shiboken/sip packages ship no stubs (see the mypy override in pyproject.toml);
+    # each is always present together with its binding at runtime.
+    try:
+        if QT_BINDING == "PySide2":
+            import shiboken2
+
+            return shiboken2.isValid
+        if QT_BINDING == "PySide6":
+            import shiboken6
+
+            return shiboken6.isValid
+        if QT_BINDING == "PyQt5":
+            import sip
+
+            return lambda obj: not sip.isdeleted(obj)
+        if QT_BINDING == "PyQt6":
+            from PyQt6 import sip
+
+            return lambda obj: not sip.isdeleted(obj)
+    except Exception:
+        log.debug("no native validity check for %s", QT_BINDING)
+    return None
+
+
+_VALIDITY = _validity_fn()
+
+
 def is_alive(obj: Any) -> bool:
     """False once the C++ object behind a wrapper is deleted (QML destroys items freely)."""
+    if _VALIDITY is not None:
+        try:
+            if not _VALIDITY(obj):
+                log.debug("skipping a deleted %s", type(obj).__name__)
+                return False
+        except TypeError:
+            pass  # not a binding-wrapped object; fall through to attribute checks
+        except Exception:
+            log.debug("validity check failed for a %s", type(obj).__name__)
+            return False
     try:
         # objectName() alone does not always raise for a half-destroyed QQuickItem wrapper;
         # isVisible()/window() on the same object then do.
