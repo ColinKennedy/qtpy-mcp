@@ -1,0 +1,123 @@
+"""Shared type aliases and payload shapes.
+
+``JSON`` is the recursive type of everything that crosses the probe's JSON-RPC wire.
+``JsonObject`` is an *open* mapping (genuinely dynamic keys); anything with a known set of
+keys gets a ``TypedDict`` instead, so mypy checks the key names and value types.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any, TypeAlias, TypedDict
+
+from typing_extensions import NotRequired
+
+Scalar: TypeAlias = "str | int | float | bool | None"
+"""A JSON leaf value."""
+JSON: TypeAlias = "str | int | float | bool | Sequence[JSON] | Mapping[str, JSON] | None"
+JsonObject: TypeAlias = "dict[str, JSON]"
+
+# The only ``Any`` outside the Qt shim: the *result* a probe returned to the MCP server and
+# client. The
+# probe-side TypedDicts describe each method's result, but the server/client forward them by
+# method name over the wire and the formatters index them dynamically, so there is no static
+# link from method name to shape. Callers that know the shape annotate the variable.
+ProbeResult: TypeAlias = "Any"
+
+
+class RectDict(TypedDict):
+    """A rectangle in the units the producing tool documents (usually screen pixels)."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class WidgetIssue(TypedDict):
+    """One finding from the layout checker or the accessibility auditor."""
+
+    type: str
+    ref: str
+    widget_class: str
+    object_name: str
+    severity: str
+    detail: str
+
+
+class IssueReport(TypedDict):
+    """Issues found across the visible windows and how many widgets were scanned."""
+
+    issues: list[WidgetIssue]
+    scanned: int
+
+
+class OkResult(TypedDict):
+    """Minimal acknowledgement returned by actions with nothing else to report."""
+
+    ok: bool
+    error: NotRequired[str]
+
+
+class ScreenshotResult(TypedDict):
+    """A captured image: base64 data plus its pixel size and format."""
+
+    image: str
+    width: int
+    height: int
+    format: str
+
+
+class RectFields(TypedDict, total=False):
+    """A widget's rectangle in its window and on screen (absent if the widget was deleted)."""
+
+    window_rect: RectDict
+    screen_rect: RectDict
+
+
+# ``class`` is a keyword, so the functional TypedDict form is required.
+FoundWidget = TypedDict(
+    "FoundWidget",
+    {
+        "ref": str,
+        "class": str,
+        "objectName": str,
+        "text": str | None,
+        "geometry": RectDict,
+        "visible": bool,
+        "enabled": bool,
+        "window_rect": NotRequired[RectDict],
+        "screen_rect": NotRequired[RectDict],
+        # added by the search that found the widget
+        "score": NotRequired[float],
+        "matched_field": NotRequired[str],
+        "matched_value": NotRequired[str],
+        # added by relation queries
+        "relation": NotRequired[str],
+        "gap": NotRequired[int],
+        "aligned": NotRequired[bool],
+        "overlap_px": NotRequired[int],
+    },
+)
+"""A widget summary as returned by semantic and spatial searches."""
+
+
+class FindResult(TypedDict):
+    """Matching widgets, best first."""
+
+    widgets: list[FoundWidget]
+    count: int
+
+
+def json_int(value: JSON) -> int:
+    """``value`` as an int; numbers and numeric strings are accepted, anything else raises."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"Expected a number, got {value!r}")
+    return int(value)
+
+
+def json_float(value: JSON) -> float:
+    """``value`` as a float; numbers and numeric strings are accepted, anything else raises."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"Expected a number, got {value!r}")
+    return float(value)
