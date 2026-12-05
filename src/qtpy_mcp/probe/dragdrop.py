@@ -17,9 +17,10 @@ One ``drag`` method covers them all; they are the same press, move..., release g
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
-from qtpy_mcp.probe import os_input
+from qtpy_mcp.probe import _quick, os_input
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import (
@@ -50,6 +51,7 @@ QPoint = QtCore.QPoint
 QPointF = QtCore.QPointF
 QMimeData = QtCore.QMimeData
 
+DROP_ACTIONS = ("copy", "move", "link")
 DRAG_KINDS = ("drag", "rubber_band", "splitter")
 DRAG_MODES = ("auto", "mouse", "mime")
 MAX_LISTED_ITEMS = 50
@@ -184,6 +186,63 @@ def _drop_event(cls: Any, pos: Any, actions: Any, mime: Any, buttons: Any, mods:
         return cls(QPointF(pos), actions, mime, buttons, mods)
     except TypeError:
         return cls(pos, actions, mime, buttons, mods)
+
+
+def _external_mime(
+    files: list[str] | None, text: str | None, html: str | None, mime: dict[str, str] | None
+) -> Any:
+    """A ``QMimeData`` for data that comes from outside the app."""
+    if not (files or text is not None or html is not None or mime):
+        raise ValueError("Give files, text, html or mime to drop")
+    payload = QMimeData()
+    if files:
+        missing = [f for f in files if not Path(f).exists()]
+        if missing:
+            raise ValueError(f"File not found: {missing[0]}")
+        payload.setUrls([QtCore.QUrl.fromLocalFile(str(Path(f).resolve())) for f in files])
+    if text is not None:
+        payload.setText(text)
+    if html is not None:
+        payload.setHtml(html)
+    for fmt, value in (mime or {}).items():
+        payload.setData(fmt, QtCore.QByteArray(str(value).encode("utf-8")))
+    return payload
+
+
+def _deliver_drop(
+    receiver: Any, local: Any, payload: Any, wanted: Any, qmods: Any
+) -> tuple[bool, str]:
+    """Send drag-enter, drag-move and drop events to ``receiver``; (accepted, final action)."""
+    actions = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction | Qt.DropAction.LinkAction
+    buttons = Qt.MouseButton.LeftButton
+    enter = _drop_event(QtGui.QDragEnterEvent, local, actions, payload, buttons, qmods)
+    enter.setDropAction(wanted)
+    QApplication.sendEvent(receiver, enter)
+    move = _drop_event(QtGui.QDragMoveEvent, local, actions, payload, buttons, qmods)
+    move.setDropAction(wanted)
+    QApplication.sendEvent(receiver, move)
+    drop = _drop_event(QtGui.QDropEvent, local, actions, payload, buttons, qmods)
+    drop.setDropAction(wanted)
+    QApplication.sendEvent(receiver, drop)
+    accepted = bool(drop.isAccepted())
+    final = drop.dropAction()
+    if not accepted:
+        QApplication.sendEvent(receiver, QtGui.QDragLeaveEvent())
+    names = {
+        Qt.DropAction.CopyAction: "copy",
+        Qt.DropAction.MoveAction: "move",
+        Qt.DropAction.LinkAction: "link",
+    }
+    return accepted, names.get(final, "ignore")
+
+
+def describe_item(registry: RefRegistry, item: Any) -> dict[str, Any]:
+    """Small description of a Qt Quick item or window (also registers a ref)."""
+    return {
+        "ref": registry.register(item),
+        "class": _quick.qml_type(item),
+        "object_name": item.objectName(),
+    }
 
 
 class DragDrop:
@@ -329,6 +388,90 @@ class DragDrop:
             )
         pump(0)
         return result
+
+    # ------------------------------------------------------- drops from outside the app
+    def drop(
+        self,
+        target: Any,
+        files: list[str] | None = None,
+        text: str | None = None,
+        html: str | None = None,
+        mime: dict[str, str] | None = None,
+        action: str = "copy",
+        drop_position: str = "on",
+        modifiers: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Drop external data (files, text, HTML, raw MIME) onto a widget or Qt Quick item.
+
+        Like dragging a file from the desktop into the app: delivers real drag-enter, drag-move
+        and drop events carrying the payload, with no source widget in the app. The widget
+        under the point, or the nearest ancestor that accepts drops, receives them; a Qt Quick
+        window delivers them to its ``DropArea`` items.
+        """
+        if action not in DROP_ACTIONS:
+            raise ValueError(f"action must be one of {DROP_ACTIONS}, got {action!r}")
+        if drop_position not in ("on", "before", "after"):
+            raise ValueError("drop_position must be on, before or after")
+        payload = _external_mime(files, text, html, mime)
+        from qtpy_mcp.probe.interactor import _parse_modifiers
+
+        qmods = _parse_modifiers(modifiers)
+        wanted = {
+            "copy": Qt.DropAction.CopyAction,
+            "move": Qt.DropAction.MoveAction,
+            "link": Qt.DropAction.LinkAction,
+        }[action]
+        spec = as_spec(target)
+        if self._quick.wants(str(spec.get("ref"))):
+            return self._drop_on_item(spec, payload, wanted, qmods)
+        dst = resolve_spec(self._registry, spec, edge=drop_position)
+        dest = dst.widget
+        while dest is not None and not dest.acceptDrops():
+            dest = dest.parentWidget()
+        result: dict[str, Any] = {
+            "ok": True,
+            "target": describe(self._registry, dst.widget),
+            "mime_formats": list(payload.formats()),
+        }
+        if dest is None:
+            result.update(accepted=False, dropped=False, note="no widget here accepts drops")
+            return result
+        local = dest.mapFromGlobal(dst.global_point)
+        accepted, got = _deliver_drop(dest, local, payload, wanted, qmods)
+        pump(0)
+        result.update(accepted=accepted, dropped=accepted, action=got)
+        if dest is not dst.widget:
+            result["received_by"] = describe(self._registry, dest)
+        return result
+
+    def _drop_on_item(
+        self, spec: dict[str, Any], payload: Any, wanted: Any, qmods: Any
+    ) -> dict[str, Any]:
+        item = self._quick.resolve(str(spec["ref"]))
+        position = spec.get("position")
+        if _quick.is_item(item):
+            if position is None:
+                scene = _quick.item_center_in_window(item)
+            else:
+                scene = item.mapToScene(QPointF(float(position[0]), float(position[1])))
+            window = _quick.owning_window(item)
+        else:
+            scene = QPointF(float(position[0]), float(position[1])) if position else QPointF(0, 0)
+            window = item
+        host = _quick.quick_widget_for(item) if _quick.is_item(item) else None
+        receiver = host if host is not None else window
+        local = QPoint(round(scene.x()), round(scene.y()))
+        accepted, got = _deliver_drop(receiver, local, payload, wanted, qmods)
+        pump(30)
+        return {
+            "ok": True,
+            "target": describe_item(self._registry, item),
+            "mime_formats": list(payload.formats()),
+            "accepted": accepted,
+            "dropped": accepted,
+            "action": got,
+            "at": [local.x(), local.y()],
+        }
 
     # ----------------------------------------------------------------- pieces
     def _source(self, spec: dict[str, Any], kind: str, handle: int | None) -> tuple[Target, Any]:

@@ -33,7 +33,7 @@ ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
 #: Group name -> what it holds.
 GROUPS: Mapping[str, str] = {
     "core": "Find, snapshot, read and screenshot. Always on.",
-    "input": "Click, type, keys, mouse, scroll, drag, focus, set property, invoke slot.",
+    "input": "Click, type, keys, mouse, scroll, drag, drop, focus, set property, invoke slot.",
     "widgets": "Widget-specific helpers: values, item views, menus, containers, dialogs.",
     "window": "Window geometry, docks, resize sweeps, DPI and palette.",
     "evidence": "GIF recording, visual diffs, traces, highlights, accessibility audit, timing.",
