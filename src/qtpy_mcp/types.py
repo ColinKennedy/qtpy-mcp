@@ -12,6 +12,11 @@ from typing import Any, TypeAlias, TypedDict
 
 from typing_extensions import NotRequired
 
+# Do not use ``JSON`` / ``JsonObject`` in the parameters of an ``@qt_tool`` function. FastMCP turns
+# those annotations into the tool's published input schema, and a recursive alias becomes
+# recursive ``$ref``/``$defs`` that some MCP clients and model front-ends cannot read (a plain
+# string alias does not even import: pydantic cannot resolve it). Tool parameters that carry
+# arbitrary JSON stay ``Any``; everything behind them is typed.
 Scalar: TypeAlias = "str | int | float | bool | None"
 """A JSON leaf value."""
 JSON: TypeAlias = "str | int | float | bool | Sequence[JSON] | Mapping[str, JSON] | None"
