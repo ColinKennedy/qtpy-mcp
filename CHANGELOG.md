@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.7] - 2026-12-05
+
+### Added
+
+- Opt-in `tests/realapps` suite that drives the QML tools against real open-source Qt Quick apps; `AGENTS.md` now states that QML is a first-class requirement.
+
 ## [0.17.6] - 2026-12-05
 
 ### Removed
