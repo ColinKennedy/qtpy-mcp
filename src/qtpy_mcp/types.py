@@ -213,3 +213,56 @@ class TextResult(TypedDict):
     line_count: int
     read_only: NotRequired[bool]
     qml: NotRequired[bool]
+
+
+class QuitResult(TypedDict):
+    """``qt_app_quit``: the app was asked to exit."""
+
+    quitting: bool
+    windows: int
+
+
+class EmitResult(TypedDict):
+    """``qt_emit_signal``: the signal that was emitted and the arguments it carried."""
+
+    emitted: str
+    args: JSON
+    qml: NotRequired[bool]
+
+
+class SpyStarted(TypedDict):
+    """``qt_signal_spy`` start: the id to read events with."""
+
+    spy_id: str
+    signal: str
+    qml: NotRequired[bool]
+
+
+class SpyReport(TypedDict):
+    """Events a signal spy recorded since it started (or was last cleared)."""
+
+    spy_id: str
+    signal: str
+    count: int
+    events: list[JsonObject]
+    dropped: int
+
+
+class ClipboardResult(TypedDict):
+    """What the clipboard holds."""
+
+    text: str
+
+
+class SettingsDirectory(TypedDict):
+    """The scratch directory the default ``QSettings`` now write into."""
+
+    directory: str
+
+
+class SettingWritten(TypedDict):
+    """A setting after it was written, read back from ``QSettings``."""
+
+    key: str
+    value: JSON
+    file: str

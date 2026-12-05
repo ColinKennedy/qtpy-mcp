@@ -15,7 +15,18 @@ from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
 from qtpy_mcp.probe._quick_protocols import QtObjectLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.types import JSON, JsonObject, json_int
+from qtpy_mcp.types import (
+    JSON,
+    ClipboardResult,
+    EmitResult,
+    JsonObject,
+    QuitResult,
+    SettingsDirectory,
+    SettingWritten,
+    SpyReport,
+    SpyStarted,
+    json_int,
+)
 
 QObject = QtCore.QObject
 QSettings = QtCore.QSettings
@@ -149,7 +160,7 @@ class AppControl:
 
     # -- lifecycle -------------------------------------------------------------------
 
-    def app_quit(self) -> dict[str, Any]:
+    def app_quit(self) -> QuitResult:
         """Ask the application to exit: close every window, then ``QApplication.quit()``.
 
         Deferred to the next event-loop turn so this call can still answer. A window that
@@ -175,7 +186,7 @@ class AppControl:
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
         return obj
 
-    def emit_signal(self, ref: str, signal: str, args: list[JSON] | None = None) -> dict[str, Any]:
+    def emit_signal(self, ref: str, signal: str, args: list[JSON] | None = None) -> EmitResult:
         """Emit ``signal`` (a name such as ``clicked``; no parentheses needed) with ``args``."""
         obj = self._qobject(ref)
         name = _signal_name(signal)
@@ -189,7 +200,7 @@ class AppControl:
         sig.emit(*(args or []))
         return {"emitted": name, "args": _plain(args or [])}
 
-    def spy_start(self, ref: str, signal: str) -> dict[str, Any]:
+    def spy_start(self, ref: str, signal: str) -> SpyStarted:
         obj = self._qobject(ref)
         name = _signal_name(signal)
         sig = getattr(obj, name, None)
@@ -202,7 +213,7 @@ class AppControl:
         self._spies[spy_id] = _Spy(obj, name)
         return {"spy_id": spy_id, "signal": name}
 
-    def spy_read(self, spy_id: str, clear: bool = False) -> dict[str, Any]:
+    def spy_read(self, spy_id: str, clear: bool = False) -> SpyReport:
         spy = self._spy(spy_id)
         spy.sync()
         events = list(spy.events)
@@ -216,7 +227,7 @@ class AppControl:
             "dropped": spy.dropped,
         }
 
-    def spy_stop(self, spy_id: str) -> dict[str, Any]:
+    def spy_stop(self, spy_id: str) -> SpyReport:
         spy = self._spy(spy_id)
         result = self.spy_read(spy_id)
         spy.stop()
@@ -231,7 +242,7 @@ class AppControl:
 
     # -- QSettings ------------------------------------------------------------------
 
-    def settings_isolate(self, directory: str | None = None) -> dict[str, Any]:
+    def settings_isolate(self, directory: str | None = None) -> SettingsDirectory:
         """Redirect the default ``QSettings`` (INI format) into a scratch directory.
 
         Only ``QSettings`` objects created *after* this call are affected; ones the
@@ -256,7 +267,7 @@ class AppControl:
             return {"key": key, "exists": bool(s.contains(key)), "value": _plain(s.value(key))}
         return {"file": s.fileName(), "values": {k: _plain(s.value(k)) for k in s.allKeys()}}
 
-    def settings_write(self, key: str, value: JSON, file: str | None = None) -> dict[str, Any]:
+    def settings_write(self, key: str, value: JSON, file: str | None = None) -> SettingWritten:
         s = self._settings(file)
         s.setValue(key, value)
         s.sync()
@@ -264,7 +275,7 @@ class AppControl:
 
     # -- clipboard ------------------------------------------------------------------
 
-    def clipboard(self, text: str | None = None) -> dict[str, Any]:
+    def clipboard(self, text: str | None = None) -> ClipboardResult:
         """Set the clipboard text when ``text`` is given; always return what it holds."""
         cb = QtWidgets.QApplication.clipboard()
         if text is not None:
