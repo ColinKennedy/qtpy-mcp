@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.7] - 2026-12-05
+
+### Changed
+
+- Typing: most of `Any` is gone from `src` (864 uses down to about 460). Qt Quick objects have
+  `Protocol` types, JSON values a recursive `JSON` alias, and widget summaries, issue reports and
+  find/snapshot/tree results are `TypedDict`s (`qtpy_mcp.types`), including what
+  `AsyncQtClient`/`QtClient` return for those calls. `typing_extensions>=4.4` is now a dependency
+  (for `NotRequired` on Python 3.10).
+- `qt_expect` with kind `geometry` or `actionable` on a Qt Quick window now raises a clear
+  `ValueError` (it has no widget geometry); `model_data` on a window uses the generic path.
+- Blanket `except Exception` / `hasattr` in the finder, accessibility audit and item-view helpers
+  were replaced by narrow, logged exceptions and `isinstance` checks.
+
+## [0.16.6] - 2026-12-05
+
+### Fixed
+
+- Intermittent segfault in the Linux PySide6 suite: finding `QQuickWidget`s walked
+  `QApplication.allWidgets()`, which includes widgets that are being destroyed. It now walks the
+  live widget tree (`topLevelWidgets()` plus `findChildren`).
+- Segfault in the Linux PySide6 suite during real-mouse drags (`qt_drag` with `mode="mouse"`):
+  the drag watcher was an application-wide event filter, so PySide wrapped every object of every
+  event and crashed inside shiboken. It is now installed only on the source and destination
+  widgets (found with a native `gdb` backtrace on the CI runner).
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)

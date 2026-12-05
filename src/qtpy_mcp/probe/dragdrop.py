@@ -42,6 +42,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 QEvent = scoped(QtCore.QEvent)
 Qt = scoped(QtCore.Qt)
 QApplication = QtWidgets.QApplication
+
 QAbstractItemView = QtWidgets.QAbstractItemView
 QSplitter = QtWidgets.QSplitter
 QPoint = QtCore.QPoint
@@ -54,7 +55,11 @@ MAX_LISTED_ITEMS = 50
 
 
 class _DragWatch(QtCore.QObject):
-    """Application-wide filter: did the source start a QDrag, and was a drop delivered?
+    """Event filter: did the source start a QDrag, and was a drop delivered?
+
+    It is installed on the source and destination widgets only (see :func:`_watch_targets`).
+    An application-wide filter makes PySide wrap every object of every event, and that
+    crashed inside shiboken (a segfault in the Linux CI) when the object was half-built.
 
     Qt creates ``QDrag(source)`` when a drag starts, which reaches the source as a
     ``ChildAdded`` event. The new object's class is not known yet at that point, so any
@@ -83,6 +88,41 @@ class _DragWatch(QtCore.QObject):
 
 
 logger = logging.getLogger(__name__)
+
+
+def _watch_targets(sources: list[object], destination: object) -> list[QtCore.QObject]:
+    """Objects that see a gesture's ``ChildAdded`` (sources) and ``Drop`` (destination) events.
+
+    The drop is delivered to the widget under the cursor, which may be a child of the
+    destination (an item view's viewport), so the destination's whole widget subtree is watched.
+    """
+    targets: list[QtCore.QObject] = []
+    seen: set[int] = set()
+
+    def add(obj: object) -> None:
+        if isinstance(obj, QtCore.QObject) and id(obj) not in seen:
+            seen.add(id(obj))
+            targets.append(obj)
+
+    for source in sources:
+        add(source)
+    if isinstance(destination, QtWidgets.QWidget):
+        add(destination)
+        view = view_of(destination)
+        if view is not None:
+            add(view)
+            add(view.viewport())
+        for child in destination.findChildren(QtWidgets.QWidget):
+            add(child)
+    return targets
+
+
+def _remove_watch(target: QtCore.QObject, watch: _DragWatch) -> None:
+    try:
+        target.removeEventFilter(watch)
+    except RuntimeError as exc:  # the widget was deleted during the gesture
+        logger.debug("could not remove the drag watch from a %s: %s", type(target).__name__, exc)
+
 
 NATIVE_DRAG_WATCHDOG_MS = 3000
 
@@ -249,14 +289,20 @@ class DragDrop:
             delay = (
                 step_delay_ms if step_delay_ms is not None else (15 if input_mode == "os" else 5)
             )
-            QApplication.instance().installEventFilter(watch)
+            watched = _watch_targets(
+                [w for w in (src.widget, source_view) if w is not None],
+                dst.widget if dst is not None else None,
+            )
+            for target in watched:
+                target.installEventFilter(watch)
             watchdog = _arm_native_drag_watchdog() if kind == "drag" else None
             try:
                 self._gesture(
                     src, start, points, button, modifiers, mods, input_mode, delay, hold_ms
                 )
             finally:
-                QApplication.instance().removeEventFilter(watch)
+                for target in watched:
+                    _remove_watch(target, watch)
                 if watchdog is not None:
                     watchdog.stop()
             result["method"] = "os" if input_mode == "os" else "mouse"

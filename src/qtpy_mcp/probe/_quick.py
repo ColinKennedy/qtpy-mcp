@@ -579,7 +579,14 @@ def quick_widgets() -> list[QuickWidgetLike]:
     qw = quickwidgets_module()
     if qw is None:
         return []
-    return [w for w in QtWidgets.QApplication.allWidgets() if isinstance(w, qw.QQuickWidget)]
+    # Walk the live widget tree: ``allWidgets()`` also lists widgets that are being destroyed,
+    # and wrapping one of those crashes PySide (segfault in the Linux CI suite).
+    found: list[Any] = []
+    for top in QtWidgets.QApplication.topLevelWidgets():
+        if isinstance(top, qw.QQuickWidget):
+            found.append(top)
+        found.extend(top.findChildren(qw.QQuickWidget))
+    return found
 
 
 def quick_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
