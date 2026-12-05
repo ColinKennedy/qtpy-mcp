@@ -121,3 +121,12 @@ def json_float(value: JSON) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise ValueError(f"Expected a number, got {value!r}")
     return float(value)
+
+
+def as_int(value: object, default: int = 0) -> int:
+    """``value`` as an int for a Qt property read as ``object``; anything else is ``default``."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)):
+        return int(value)
+    return default

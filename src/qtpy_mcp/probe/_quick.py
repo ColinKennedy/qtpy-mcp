@@ -14,9 +14,16 @@ import importlib
 import logging
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, TypeGuard
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._quick_protocols import (
+    QtObjectLike,
+    QuickItemLike,
+    QuickViewLike,
+    QuickWidgetLike,
+    QuickWindowLike,
+)
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -61,24 +68,30 @@ def quickwidgets_module() -> Any | None:
 
 
 # ----------------------------------------------------------------- type tests
-def is_item(obj: object) -> bool:
+def is_item(obj: object) -> TypeGuard[QuickItemLike]:
     quick = quick_module()
     return quick is not None and isinstance(obj, quick.QQuickItem)
 
 
-def is_quick_window(obj: object) -> bool:
+def is_quick_window(obj: object) -> TypeGuard[QuickWindowLike]:
     quick = quick_module()
     return quick is not None and isinstance(obj, quick.QQuickWindow)
 
 
-def is_quick_widget(obj: object) -> bool:
+def is_quick_widget(obj: object) -> TypeGuard[QuickWidgetLike]:
     qw = quickwidgets_module()
     return qw is not None and isinstance(obj, qw.QQuickWidget)
 
 
-def is_window(obj: object) -> bool:
+def is_window(obj: object) -> TypeGuard[QtGui.QWindow]:
     """Any ``QWindow`` (QQuickWindow, QQuickView, plain QWindow)."""
     return isinstance(obj, QWindow)
+
+
+def is_quick_view(obj: object) -> TypeGuard[QuickViewLike]:
+    """A ``QQuickView`` (a Quick window with a QML root object)."""
+    quick = quick_module()
+    return quick is not None and isinstance(obj, quick.QQuickView)
 
 
 def is_quick_target(obj: object) -> bool:
@@ -87,22 +100,22 @@ def is_quick_target(obj: object) -> bool:
 
 
 # ------------------------------------------------------------------ resolving
-def root_item(obj: Any) -> Any | None:
+def root_item(obj: object) -> QuickItemLike | None:
     """The item for ``obj``: the item itself, a window's content/root item, a widget's root."""
     if is_item(obj):
         return obj
     if is_quick_widget(obj):
         root = obj.rootObject()
         return root if root is not None else obj.quickWindow().contentItem()
-    if hasattr(obj, "rootObject") and callable(obj.rootObject) and is_quick_window(obj):
-        root = obj.rootObject()  # QQuickView
+    if is_quick_view(obj):
+        root = obj.rootObject()
         return root if root is not None else obj.contentItem()
     if is_quick_window(obj):
         return obj.contentItem()
     return None
 
 
-def resolve_item(registry: RefRegistry, ref: str) -> Any:
+def resolve_item(registry: RefRegistry, ref: str) -> QuickItemLike:
     """Ref -> ``QQuickItem`` (windows and QQuickWidgets resolve to their root item)."""
     obj = registry.resolve_or_raise(ref)
     item = root_item(obj)
@@ -125,7 +138,14 @@ def resolve_target(registry: RefRegistry, ref: str) -> Any:
     return registry.resolve_or_raise(ref)
 
 
-def owning_window(obj: Any) -> Any | None:
+def _text(value: object) -> str:
+    """``value`` as text: Qt returns ``str`` or ``bytes`` depending on the binding."""
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode()
+    return str(value)
+
+
+def owning_window(obj: object) -> QtGui.QWindow | QuickWindowLike | None:
     """The ``QWindow`` showing ``obj`` (for a QQuickWidget item: its internal QQuickWindow)."""
     if is_window(obj):
         return obj
@@ -139,7 +159,7 @@ def owning_window(obj: Any) -> Any | None:
             return None
     if isinstance(obj, QtWidgets.QWidget):
         if is_quick_widget(obj):
-            return obj.quickWindow()  # type: ignore[attr-defined]
+            return obj.quickWindow()
         return obj.window().windowHandle()
     return None
 
@@ -169,17 +189,12 @@ def host_widget(obj: Any) -> Any | None:
 
 
 # ------------------------------------------------------------------ QML types
-def type_chain(obj: Any) -> list[str]:
+def type_chain(obj: QtObjectLike) -> list[str]:
     """Class names from the QML type up to ``QObject``, with QQuick prefixes/QML suffixes cut."""
     names: list[str] = []
-    meta = obj.metaObject()
+    meta: QtCore.QMetaObject | None = obj.metaObject()
     while meta is not None:
-        raw = (
-            bytes(meta.className()).decode()
-            if not isinstance(meta.className(), str)
-            else (meta.className())
-        )
-        name = raw.split("_QML")[0]
+        name = _text(meta.className()).split("_QML")[0]
         if name.startswith("QQuick"):
             name = name[len("QQuick") :]
         names.append(name)
@@ -216,29 +231,30 @@ def qml_eval(scope: Any, expression: str) -> Any:
     return value[0]
 
 
-def enum_value(obj: Any, enum_name: str, key: str) -> int:
+def enum_value(obj: QtObjectLike, enum_name: str, key: str) -> int:
     meta = obj.metaObject()
     for i in range(meta.enumeratorCount()):
         enum = meta.enumerator(i)
-        if enum.name() == enum_name:
-            value = enum.keyToValue(key)
+        if _text(enum.name()) == enum_name:
+            # PySide's stub says bytes, but every binding accepts the Python str.
+            value: object = enum.keyToValue(key)  # type: ignore[arg-type]
             if isinstance(value, tuple):  # PySide returns (value, ok)
                 value = value[0] if value[1] else -1
-            if value >= 0:
-                return int(value)
+            if isinstance(value, int) and value >= 0:
+                return value
     raise ValueError(f"{type(obj).__name__} has no enum {enum_name}.{key}")
 
 
-def item_scene_rect(item: Any) -> tuple[float, float, float, float]:
+def item_scene_rect(item: QuickItemLike) -> tuple[float, float, float, float]:
     """Float rect of ``item`` in window (scene) coordinates."""
     top = item.mapToScene(QtCore.QPointF(0, 0))
     return (top.x(), top.y(), item.width(), item.height())
 
 
-def effective_opacity(item: Any) -> float:
+def effective_opacity(item: QuickItemLike) -> float:
     """Product of the item's and all its ancestors' ``opacity``."""
     value = 1.0
-    current = item
+    current: QuickItemLike | None = item
     while current is not None:
         value *= float(current.opacity())
         current = current.parentItem()
@@ -263,13 +279,13 @@ def _round(value: float) -> int:
     return round(value)
 
 
-def item_window_rect(item: Any) -> Rect:
+def item_window_rect(item: QuickItemLike) -> Rect:
     """Rect of ``item`` relative to its window's content item."""
     pos = item.mapToScene(QtCore.QPointF(0.0, 0.0))
     return (_round(pos.x()), _round(pos.y()), _round(item.width()), _round(item.height()))
 
 
-def item_screen_rect(item: Any) -> Rect:
+def item_screen_rect(item: QuickItemLike) -> Rect:
     """Rect of ``item`` in global (screen) coordinates, QQuickWidget aware."""
     x, y, w, h = item_window_rect(item)
     hosting = quick_widget_for(item)
@@ -283,12 +299,12 @@ def item_screen_rect(item: Any) -> Rect:
     return (origin.x() + x, origin.y() + y, w, h)
 
 
-def item_center_in_window(item: Any) -> Any:
+def item_center_in_window(item: QuickItemLike) -> QtCore.QPointF:
     """Centre of ``item`` as a ``QPointF`` in window (scene) coordinates."""
     return item.mapToScene(QtCore.QPointF(item.width() / 2.0, item.height() / 2.0))
 
 
-def item_center_global(item: Any) -> Any:
+def item_center_global(item: QuickItemLike) -> QtCore.QPoint:
     """Centre of ``item`` as a ``QPoint`` in screen coordinates."""
     x, y, w, h = item_screen_rect(item)
     return QtCore.QPoint(x + w // 2, y + h // 2)
@@ -304,7 +320,7 @@ def window_screen_rect(window: Any) -> Rect:
     return (geo.x(), geo.y(), geo.width(), geo.height())
 
 
-def item_geometry(item: Any) -> dict[str, int]:
+def item_geometry(item: QuickItemLike) -> dict[str, int]:
     """Parent-relative geometry as ``{"x", "y", "width", "height"}``."""
     return {
         "x": _round(item.x()),
@@ -691,9 +707,8 @@ def write_property(obj: Any, name: str, value: Any) -> Any:
 
 def ref_prefix(obj: object) -> str:
     """Registry prefix: ``q`` for QML items/windows, ``w`` for widgets."""
-    return (
-        "q" if is_item(obj) or (is_window(obj) and not isinstance(obj, QtWidgets.QWidget)) else "w"
-    )
+    # A QWindow is never a QWidget, so a window needs no widget check.
+    return "q" if is_item(obj) or is_window(obj) else "w"
 
 
 def grab_window_image(window: Any, timeout_ms: int = 500) -> Any:

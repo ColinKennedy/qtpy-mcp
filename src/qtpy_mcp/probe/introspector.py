@@ -198,7 +198,7 @@ class Introspector:
     def widget_details(self, ref: str) -> dict[str, Any]:
         """Get detailed properties of a specific widget."""
         obj: Any = self._registry.resolve_or_raise(ref)
-        if _quick.is_item(obj) or (_quick.is_window(obj) and not isinstance(obj, QWidget)):
+        if _quick.is_item(obj) or _quick.is_window(obj):
             return self._item_details(obj)
 
         meta = obj.metaObject() if isinstance(obj, QObject) else None
@@ -358,7 +358,7 @@ class Introspector:
 
         if root_ref:
             root = self._registry.resolve_or_raise(root_ref)
-            if _quick.is_window(root) and not isinstance(root, QWidget):
+            if _quick.is_window(root):
                 root = _quick.content_item(root)
             if not isinstance(root, QWidget) and not _quick.is_item(root):
                 raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")

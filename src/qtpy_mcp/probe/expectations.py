@@ -562,7 +562,11 @@ class Waiter:
             if not ref:
                 raise ValueError("ref is required for condition='animation_finished'")
             obj = self._registry.resolve_or_raise(ref)
-            if "AbstractAnimation" in _quick.type_chain(obj) and not hasattr(obj, "state"):
+            if (
+                isinstance(obj, QtCore.QObject)
+                and "AbstractAnimation" in _quick.type_chain(obj)
+                and not hasattr(obj, "state")
+            ):
                 while True:
                     app.processEvents()
                     if not _quick_widgets.animation_running(obj):

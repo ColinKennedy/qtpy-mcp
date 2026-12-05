@@ -19,6 +19,7 @@ from qtpy_mcp.probe import _quick_input as qi
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.types import as_int
 
 log = logging.getLogger(__name__)
 
@@ -546,13 +547,13 @@ def container(quick_input: Any, obj: Any, action: str, target: Any) -> dict[str,
         obj, "TabBar", "Container", "SwipeView", "StackLayout"
     ):
         raise ValueError(f"{_quick.qml_type(obj)} is not a TabBar/SwipeView/StackLayout")
-    count = int(obj.property("count") or 0)
+    count = as_int(obj.property("count"))
     labels = []
     if _quick.is_type(obj, "TabBar"):
         labels = [str(_quick.qml_eval(obj, f"itemAt({i}).text")) for i in range(count)]
     if action == "info":
         return {"class": _quick.qml_type(obj), "tabs": labels, "count": count,
-                "current": int(obj.property("currentIndex")), "qml": True}  # fmt: skip
+                "current": as_int(obj.property("currentIndex")), "qml": True}  # fmt: skip
     if action != "select":
         raise ValueError(f"Unknown action {action!r} for QML containers (info, select)")
     if target is None:
@@ -566,7 +567,7 @@ def container(quick_input: Any, obj: Any, action: str, target: Any) -> dict[str,
             raise ValueError(f"Page {index} out of range (0..{count - 1})")
         obj.setProperty("currentIndex", index)
         qi.pump(30)
-    return {"ok": True, "current": int(obj.property("currentIndex")), "qml": True}
+    return {"ok": True, "current": as_int(obj.property("currentIndex")), "qml": True}
 
 
 # ----------------------------------------------------------------- item views
