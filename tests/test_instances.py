@@ -339,6 +339,7 @@ def test_simultaneous_first_calls_share_one_connection(monkeypatch: pytest.Monke
 
     from qtpy_mcp import registry
     from qtpy_mcp.server import instances as instances_module
+    from qtpy_mcp.server.probe_client import ProbeClient
 
     info = registry.InstanceInfo(id="a-1", name="a", pid=1, port=5001, host="127.0.0.1", token="")
     manager = instances_module.InstanceManager()
@@ -353,13 +354,11 @@ def test_simultaneous_first_calls_share_one_connection(monkeypatch: pytest.Monke
         self._writer = object()  # type: ignore[attr-defined]
 
     monkeypatch.setattr(manager, "resolve", fake_resolve)
-    monkeypatch.setattr(instances_module.ProbeClient, "connect", fake_connect)
-    monkeypatch.setattr(
-        instances_module.ProbeClient, "connected", property(lambda self: self._writer is not None)
-    )
+    monkeypatch.setattr(ProbeClient, "connect", fake_connect)
+    monkeypatch.setattr(ProbeClient, "connected", property(lambda self: self._writer is not None))
 
-    async def both() -> tuple[object, object]:
-        return tuple(await asyncio.gather(manager.client("a-1"), manager.client("a-1")))
+    async def both() -> list[ProbeClient]:
+        return list(await asyncio.gather(manager.client("a-1"), manager.client("a-1")))
 
     first, second = asyncio.run(both())
 
