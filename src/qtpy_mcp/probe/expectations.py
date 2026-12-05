@@ -72,6 +72,7 @@ ACTION_METHODS = frozenset(
         "mouse",
         "scroll",
         "drag",
+        "drop",
         "keys",
         "focus",
     }
@@ -157,7 +158,7 @@ class AutoWaiter:
             app.processEvents()
 
     def _widget_for(self, params: dict[str, Any]) -> Any:
-        for key in ("ref", "source"):
+        for key in ("ref", "source", "target"):
             ref = _ref_from(params.get(key))
             if ref is None:
                 continue

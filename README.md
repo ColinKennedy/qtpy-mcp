@@ -19,7 +19,7 @@ Think "Playwright, but for Qt widgets". It is a fork of
 | **Take pictures**: a window, a dialog or any sub-widget. A match on a label like `Name goes here:` can capture the form around it. | `qt_screenshot`, `qt_vtk_screenshot` |
 | **Record a GIF** of a window or widget, using `QWidget.grab()` and Pillow (no ffmpeg). | `qt_record_gif`, `qt_record_start`, `qt_record_stop` |
 | **Act**: click, type, press keys, trigger menu actions, set properties, call slots, wait for a condition, run several steps at once. | `qt_click`, `qt_type`, `qt_key_press`, `qt_trigger_action`, `qt_set_property`, `qt_invoke_slot`, `qt_wait_for`, `qt_batch` |
-| **Drive input like a user**: mouse, scroll, drag and drop, keyboard chords, focus; optionally real OS-level input. | `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_keys`, `qt_focus` |
+| **Drive input like a user**: mouse, scroll, drag and drop, keyboard chords, focus; optionally real OS-level input. | `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_drop`, `qt_keys`, `qt_focus` |
 | **Control windows and widgets**: resize, dock, DPI; values, item views, menus, tabs, dialogs, graphics scenes, QML. | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment`, `qt_set_value`, `qt_item_view`, `qt_menu`, `qt_container`, `qt_dialog`, `qt_graphics`, `qt_qml` |
 | **Assert and wait**: auto-waiting actions, expectations with readable diffs, wait for dialogs, animations or signals. | `qt_expect`, `qt_wait_until` |
 | **Debug**: signals, layout problems (overlaps, zero-size, clipped), thread misuse, Qt log messages, `QGraphicsScene` and VTK contents. | `qt_signals`, `qt_layout_check`, `qt_thread_check`, `qt_messages`, `qt_scene_snapshot`, `qt_vtk_scene_info` |
@@ -163,7 +163,7 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 | Pictures | `qt_screenshot` (by ref or by description), `qt_record_gif`, `qt_record_start`, `qt_record_stop`, `qt_vtk_screenshot` |
 | Driving | `qt_click`, `qt_type`, `qt_key_press`, `qt_trigger_action`, `qt_set_property`, `qt_invoke_slot`, `qt_wait_for`, `qt_batch` |
 | Windows | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment` (DPI is best-effort: scales the application font, because Qt reads `QT_SCALE_FACTOR` only at startup) |
-| Input | `qt_mouse` (click, double/triple click, press/release, move, hover, context menu with `choose="File > Export"`), `qt_scroll` (wheel, to an end, into view), `qt_drag` (drag and drop with real QDrag/MIME, reorder, rubber band, splitter and dock handles), `qt_keys` (chords, sequences, key down/up, Unicode text, paste), `qt_focus` (get, set, Tab walk). All take `input_mode="os"` for real cursor and key events (best effort; needs a real desktop) |
+| Input | `qt_mouse` (click, double/triple click, press/release, move, hover, context menu with `choose="File > Export"`), `qt_scroll` (wheel, to an end, into view), `qt_drag` (drag and drop with real QDrag/MIME, reorder, rubber band, splitter and dock handles), `qt_drop` (drop files, text, HTML or MIME from outside the app onto a widget or QML `DropArea`), `qt_keys` (chords, sequences, key down/up, Unicode text, paste), `qt_focus` (get, set, Tab walk). All take `input_mode="os"` for real cursor and key events (best effort; needs a real desktop) |
 | Inspecting | `qt_widget_details`, `qt_get_text`, `qt_menu_items`, `qt_active_popup`, `qt_signals`, `qt_layout_check`, `qt_thread_check`, `qt_messages`, `qt_scene_snapshot`, `qt_vtk_scene_info` |
 | Evidence | `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`, `qt_timing` |
 | Widgets | `qt_set_value` (combo, spin box, slider, dial, date/time; `step`), `qt_item_view` (list/table/tree: find, select, expand, edit, sort, read, count), `qt_menu` (`File > Export > PNG`, tool-button menus), `qt_read_hint` (status bar, tooltips), `qt_container` (tabs, stacked pages, group boxes, scroll areas), `qt_dialog` (message, file, colour, font, input), `qt_graphics` (click/drag scene items), `qt_qml` (QQuickItem tree), `qt_qml_property` (Quick property access) |
@@ -180,7 +180,7 @@ survive `--read-only`.
 | Group | Tools |
 |---|---|
 | `core` | `qt_list_instances`*, `qt_select_instance`*, `qt_snapshot`*, `qt_find_widget`*, `qt_generate_locator`*, `qt_screenshot`*, `qt_find_anywhere`*, `qt_widget_details`*, `qt_get_text`*, `qt_wait_for`*, `qt_batch`*, `qt_list_windows`*, `qt_object_tree`*, `qt_active_popup`*, `qt_menu_items`*, `qt_messages`*, `qt_thread_check`*, `qt_signals`*, `qt_layout_check`*, `qt_scene_snapshot`*, `qt_neighbors`*, `qt_describe_layout`*, `qt_check_visible`* |
-| `input` | `qt_click`, `qt_type`, `qt_key_press`, `qt_set_property`, `qt_invoke_slot`, `qt_trigger_action`, `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_keys`, `qt_focus` |
+| `input` | `qt_click`, `qt_type`, `qt_key_press`, `qt_set_property`, `qt_invoke_slot`, `qt_trigger_action`, `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_drop`, `qt_keys`, `qt_focus` |
 | `widgets` | `qt_set_value`, `qt_item_view`, `qt_menu`, `qt_read_hint`*, `qt_container`, `qt_dialog`, `qt_graphics`, `qt_qml`*, `qt_qml_property` |
 | `window` | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment` |
 | `evidence` | `qt_record_gif`*, `qt_record_start`*, `qt_record_stop`*, `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_codegen`, `qt_accessibility_audit`*, `qt_timing` |
