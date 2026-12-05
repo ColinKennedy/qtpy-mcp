@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-05
+
+### Fixed
+
+- Intermittent segfault in the Linux PySide6 suite: finding `QQuickWidget`s walked
+  `QApplication.allWidgets()`, which includes widgets that are being destroyed. It now walks the
+  live widget tree (`topLevelWidgets()` plus `findChildren`).
+
 ## [0.17.0] - 2026-12-05
 
 ### Added
