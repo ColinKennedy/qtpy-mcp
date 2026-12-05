@@ -23,6 +23,7 @@ jobs:
     name: Version bump & changelog
     if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,6 +64,7 @@ jobs:
   lint:
     name: Lint & types
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -85,6 +87,7 @@ jobs:
   unit:
     name: Unit (no Qt) · py${{ matrix.python-version }} · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -106,6 +109,7 @@ jobs:
   qt:
     name: Qt · ${{ matrix.binding }} · py${{ matrix.python-version }} · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     continue-on-error: ${{ matrix.experimental || false }}
     strategy:
       fail-fast: false
@@ -158,6 +162,7 @@ jobs:
   blender:
     name: Blender smoke test (in-process probe)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     continue-on-error: true  # depends on the Blender download; informational
     steps:
       - uses: actions/checkout@v7
@@ -177,6 +182,7 @@ jobs:
   build:
     name: Build & check distributions
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -211,6 +217,7 @@ jobs:
     if: always()
     needs: [version-bump, lint, unit, qt, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Fail if any required job failed
         run: |

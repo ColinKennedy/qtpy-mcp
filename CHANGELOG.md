@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-04
+
+### Added
+
+- An opt-in real-world verification suite (`pytest -m real`) that drives every tool family
+  through the MCP server against a separate widget-app process, including modal dialogs,
+  blocked GUI threads, app exits, and optional OS-level input.
+- Cross-platform real-world CI, `docs/VERIFIED.md`, a DCC verification checklist, and expanded
+  Blender smoke coverage for `qt_host`.
+
+### Fixed
+
+- Default clicks now target the clickable region of stretched check boxes and radio buttons.
+- Probe replies are matched by request ID, concurrent calls do not block each other, and
+  timeouts identify a potentially blocked GUI thread.
+- A test server in `tests/test_probe_client_replies.py` never closed its connections, which
+  hangs `Server.wait_closed()` on Python 3.12+ and stalled CI jobs.
+- CI jobs have a `timeout-minutes` cap and pytest has a per-test timeout (`pytest-timeout`).
+
 ## [0.15.0] - 2026-12-04
 
 ### Changed

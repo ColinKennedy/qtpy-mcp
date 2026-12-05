@@ -39,8 +39,10 @@ Being straight about the limits:
   Pass `input_mode="os"` for real cursor and key events; this is best effort and needs a real
   desktop session.
 - **DPI changes are best effort**: they scale the application font, because Qt reads
-  `QT_SCALE_FACTOR` only at startup. `qt_animations` is not a global clock, and `qt_host` is
-  untested against real DCCs.
+  `QT_SCALE_FACTOR` only at startup. `qt_animations` is not a global clock. `qt_host` has not
+  been run against Houdini, Maya or Nuke (they need a licence).
+- **What has really been run** is listed in [docs/VERIFIED.md](docs/VERIFIED.md), tool by tool
+  and environment by environment. Anything not listed there as PASS is unverified.
 
 ## Stability
 
@@ -166,7 +168,7 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 | Evidence | `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`, `qt_timing` |
 | Widgets | `qt_set_value` (combo, spin box, slider, dial, date/time; `step`), `qt_item_view` (list/table/tree: find, select, expand, edit, sort, read, count), `qt_menu` (`File > Export > PNG`, tool-button menus), `qt_read_hint` (status bar, tooltips), `qt_container` (tabs, stacked pages, group boxes, scroll areas), `qt_dialog` (message, file, colour, font, input), `qt_graphics` (click/drag scene items), `qt_qml` (QQuickItem tree), `qt_qml_property` (Quick property access) |
 | Reliability | Every input/action tool auto-waits for its target to be visible, enabled and positionally stable (per-call timeout `wait_timeout_ms`; a screenshot is attached to the timeout error). `qt_expect` (text, enabled, checked, visible, focused, count, geometry, property, model data; readable diff on mismatch; optional retry `timeout_ms`). `qt_wait_until` (window/dialog appears or closes, busy cursor ends, animation finished, event loop idle, signal emitted) |
-| App control | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations` (best effort, not a global clock), `qt_stub` (file dialogs, network), `qt_host` (Houdini/Blender/Maya/Nuke; untested against real DCCs) |
+| App control | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations` (best effort, not a global clock), `qt_stub` (file dialogs, network), `qt_host` (Houdini/Blender/Maya/Nuke; Houdini, Maya and Nuke unverified, see [docs/VERIFIED.md](docs/VERIFIED.md)) |
 | Locators and codegen | `qt_generate_locator` (stable, ref-free locator with explanation and uniqueness check), `qt_codegen` (`start`/`status`/`stop`: record tool calls into a runnable pytest file; see [Locators and generated tests](#locators-and-generated-tests)) |
 
 ## Capability groups

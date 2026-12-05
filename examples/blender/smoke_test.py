@@ -62,6 +62,21 @@ def client() -> None:
         shot = rpc(info.port, info.token, "screenshot", {"ref": target["ref"]})
         assert shot["width"] > 0, "empty screenshot"
         assert shot["image"], "empty screenshot"
+        # qt_host against the real bpy: identify the host, run an operator, read the selection.
+        host = rpc(info.port, info.token, "host_info")
+        assert host["host"] == "blender", host
+        objects_before = len(bpy.data.objects)
+        ran = rpc(
+            info.port,
+            info.token,
+            "host_run",
+            {"command": "mesh.primitive_cube_add", "host": "blender", "kwargs": {"size": 2.0}},
+        )
+        assert "FINISHED" in json.dumps(ran), ran
+        assert len(bpy.data.objects) == objects_before + 1, "host_run did not add a cube"
+        selection = rpc(info.port, info.token, "host_selection", {"host": "blender"})
+        assert isinstance(selection["selection"], list), selection
+        print("blender selection after host_run:", selection["selection"])
         outcome["ok"] = True
     except Exception as exc:  # reported below, in the main thread
         outcome["error"] = repr(exc)

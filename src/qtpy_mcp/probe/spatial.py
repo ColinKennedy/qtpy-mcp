@@ -11,6 +11,7 @@ Runs inside the target app: standard library + Qt.py only. This module must not 
 from __future__ import annotations
 
 import base64
+import logging
 import math
 import re
 from typing import Any
@@ -18,6 +19,9 @@ from typing import Any
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+logger = logging.getLogger(__name__)
+
 
 QWidget = QtWidgets.QWidget
 QLabel = QtWidgets.QLabel
@@ -82,6 +86,15 @@ def rect_fields(widget: Any) -> dict[str, dict[str, int]]:
         return {}
 
 
+def _safe_item_rect(item: Any) -> Rect | None:
+    """``item_window_rect``, or ``None`` (logged) for a wrapper whose C++ item died."""
+    try:
+        return _quick.item_window_rect(item)
+    except RuntimeError:
+        logger.debug("skipping a deleted %s: its C++ item is gone", type(item).__name__)
+        return None
+
+
 def _safe_window_rect(widget: Any) -> Rect | None:
     """``window_rect``, or ``None`` for a wrapper whose C++ object died mid-scene.
 
@@ -91,6 +104,7 @@ def _safe_window_rect(widget: Any) -> Rect | None:
     try:
         return window_rect(widget)
     except RuntimeError:
+        logger.debug("skipping a deleted %s: its C++ object is gone", type(widget).__name__)
         return None
 
 
@@ -99,6 +113,7 @@ def _safe_screen_rect(widget: Any) -> Rect | None:
     try:
         return screen_rect(widget)
     except RuntimeError:
+        logger.debug("skipping a deleted %s: its C++ object is gone", type(widget).__name__)
         return None
 
 
@@ -279,15 +294,22 @@ def _item_candidates(root: Any, *, include_containers: bool, skip_self: bool) ->
     start = _quick.root_item(root) if not _quick.is_item(root) else root
     out: list[Any] = []
     for item in _quick.iter_items(start, include_root=not skip_self):
+        if not _quick.is_alive(item):
+            continue
+        # PySide2 can briefly expose a dead QQuickItem wrapper from childItems().
+        # Geometry access is the reliable liveness check for that case.
+        if _safe_item_rect(item) is None:
+            continue
         if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
+            continue
+        # A named QML item is an intentional application-level target. Keeping it also
+        # avoids walking a control's implementation details on PySide2.
+        if item.objectName():
+            out.append(item)
             continue
         if item is not start and _item_is_internal(item, start):
             continue
         if not include_containers and _item_is_container(item):
-            continue
-        if not _quick.is_alive(item):
-            # QML controls can rebuild internals while we iterate; a dead wrapper is
-            # useless (and any call on it raises "Internal C++ object already deleted").
             continue
         out.append(item)
     return out
@@ -320,6 +342,16 @@ def _reading_order(widgets: list[Any]) -> list[Any]:
             measured.append((w, r))
     rows = _group_rows(measured)
     return [w for row in rows for w, _r in row]
+
+
+def _window_title(window: Any) -> str:
+    """Return a title from either a QWidget or a Qt Quick window/item."""
+    if _quick.is_item(window):
+        qwin = window.window()
+        return str(qwin.title()) if qwin is not None else ""
+    if _quick.is_window(window):
+        return str(window.title())
+    return str(window.windowTitle())
 
 
 def _group_rows(items: list[tuple[Any, Rect]]) -> list[list[tuple[Any, Rect]]]:
@@ -537,11 +569,8 @@ class SpatialInspector:
                 measured.append((w, r))
         rows = _group_rows(measured)
 
-        if _quick.is_quick(window):
-            # A Quick item or a Quick window (QQuickView/QQuickWindow are QWindows, not
-            # QWidgets: they have title(), not windowTitle(), and no widget focus chain).
-            qwin = _quick.quick_window_of(window)
-            title = qwin.title() if qwin is not None else ""
+        if _quick.is_quick_target(window):
+            title = _window_title(window)
             lines = [
                 f'Window {_class_name(window)} "{title}" '
                 f"{round(window.width())}x{round(window.height())} (QML)"
@@ -581,7 +610,7 @@ class SpatialInspector:
                 lines.append(f"  {n}. [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)}")
 
         buddies = []
-        for w in [] if _quick.is_item(window) else window.findChildren(QLabel):
+        for w in [] if _quick.is_quick_target(window) else window.findChildren(QLabel):
             buddy = w.buddy()
             if buddy is not None and w.isVisible():
                 buddies.append((w, buddy))
@@ -618,10 +647,7 @@ class SpatialInspector:
         if window_title:
             needle = window_title.casefold()
             for w in windows:
-                # QQuickView is a QWindow: it has title(), not windowTitle().
-                title = (
-                    w.windowTitle() if hasattr(w, "windowTitle") else w.window().title()  # type: ignore[attr-defined]
-                )
+                title = _window_title(w)
                 if needle in title.casefold():
                     return w
             raise ValueError(f"No visible window with title containing {window_title!r}")

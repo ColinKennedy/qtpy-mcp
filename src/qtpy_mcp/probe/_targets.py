@@ -12,6 +12,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 
 Qt = scoped(QtCore.Qt)
 QApplication = QtWidgets.QApplication
+QAbstractButton = QtWidgets.QAbstractButton
 QAbstractItemView = QtWidgets.QAbstractItemView
 QTabBar = QtWidgets.QTabBar
 QTabWidget = QtWidgets.QTabWidget
@@ -100,6 +101,23 @@ def _tab_bar(widget: Any) -> Any:
     return bar
 
 
+def default_point(widget: Any) -> Any:
+    """Where a click on ``widget`` should land when the caller gave no position.
+
+    The center, except for buttons whose clickable area is smaller than the widget: a
+    check box or radio button stretched across a layout only reacts on its indicator and
+    label (``hitButton``), so the center of a wide one is a click that does nothing.
+    """
+    center = widget.rect().center()
+    if not isinstance(widget, QAbstractButton) or widget.hitButton(center):
+        return center
+    middle = center.y()
+    hits = [x for x in range(widget.width()) if widget.hitButton(QPoint(x, middle))]
+    if not hits:
+        return center
+    return QPoint(hits[len(hits) // 2], middle)
+
+
 def resolve_target(
     widget: Any,
     position: list[int] | None = None,
@@ -141,7 +159,7 @@ def resolve_target(
         elif edge == "after":
             point = QPoint(rect.center().x(), rect.bottom() - 1)
         return Target(view.viewport(), point, rect)
-    point = QPoint(int(position[0]), int(position[1])) if position else widget.rect().center()
+    point = QPoint(int(position[0]), int(position[1])) if position else default_point(widget)
     child = widget.childAt(point)
     if child is not None:
         return Target(child, child.mapFrom(widget, point))

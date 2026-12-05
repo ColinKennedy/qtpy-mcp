@@ -62,6 +62,7 @@ dev = [
     "pip-audit>=2.9",
     "pytest>=8.0",
     "pytest-cov>=5.0",
+    "pytest-timeout>=2.3",
     "frida>=16.0,<18",
     "ruff>=0.6",
 ]
@@ -153,12 +154,16 @@ warn_return_any = false
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 minversion = "8.0"
+# Safety net: a hung test dumps every thread's stack and aborts instead of stalling CI.
+timeout = 120
+timeout_method = "thread"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m 'not real'"
 markers = [
     "requires_socket: requires socket creation support",
     "requires_frida: attaches to a real local Python process using Frida",
     "qt: needs a working Qt binding",
+    "real: end-to-end against a real separate Qt process; skipped unless run with -m real",
 ]
 
 [tool.coverage.run]

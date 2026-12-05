@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, ClassVar, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -11,6 +12,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from qtpy_mcp.server import config
 
 SCREENSHOT_STREAM_LIMIT_BYTES = 16 * 1024 * 1024
+
+logger = logging.getLogger(__name__)
 
 
 class ProbeConnectionError(ToolError):
@@ -38,7 +41,14 @@ class CallObserver(Protocol):
 
 
 class ProbeClient:
-    """Connects to the probe's JSON-RPC TCP server and sends requests."""
+    """Connects to the probe's JSON-RPC TCP server and sends requests.
+
+    Requests are matched to replies by id and several may be in flight at once. That matters
+    when a handler runs a nested event loop (a modal dialog opened by a click): its reply
+    only comes once the dialog closes, and other tools must still get through meanwhile. A
+    request that times out is abandoned; its late reply is recognised by id and dropped, so
+    it can never be mistaken for the answer to a later call.
+    """
 
     observer: ClassVar[CallObserver | None] = None
 
@@ -48,8 +58,9 @@ class ProbeClient:
         self._token = token
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
+        self._reader_task: asyncio.Task[None] | None = None
+        self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._request_id = 0
-        self._lock = asyncio.Lock()
 
     async def connect(self, retries: int = 5, delay: float = 1.0) -> None:
         """Connect to the probe with retries."""
@@ -62,6 +73,7 @@ class ProbeClient:
                     self._port,
                     limit=SCREENSHOT_STREAM_LIMIT_BYTES,
                 )
+                self._reader_task = asyncio.create_task(self._read_replies(self._reader))
                 return
             except (OSError, ConnectionRefusedError) as exc:
                 last_err = exc
@@ -78,7 +90,39 @@ class ProbeClient:
 
     @property
     def connected(self) -> bool:
-        return self._writer is not None and not self._writer.is_closing()
+        return (
+            self._writer is not None
+            and not self._writer.is_closing()
+            and self._reader_task is not None
+            and not self._reader_task.done()
+        )
+
+    async def _read_replies(self, reader: asyncio.StreamReader) -> None:
+        """Hand each reply line to the call waiting for its id, until the socket closes."""
+        reason = "Connection closed by probe (the app exited or crashed)"
+        while True:
+            try:
+                line = await reader.readline()
+            except (OSError, ValueError) as exc:
+                reason = f"Connection to probe lost: {exc}"
+                break
+            if not line:
+                break
+            try:
+                resp = json.loads(line)
+            except json.JSONDecodeError:
+                logger.warning("Dropped a malformed reply from the probe: %r", line[:200])
+                continue
+            reply_id = resp.get("id") if isinstance(resp, dict) else None
+            waiter = self._pending.pop(reply_id, None) if isinstance(reply_id, int) else None
+            if waiter is None:
+                logger.debug("Dropped a late reply for an abandoned request: %r", line[:200])
+            elif not waiter.done():
+                waiter.set_result(resp)
+        for waiter in self._pending.values():
+            if not waiter.done():
+                waiter.set_exception(ProbeConnectionError(reason))
+        self._pending.clear()
 
     async def call(
         self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
@@ -104,40 +148,53 @@ class ProbeClient:
     async def _send(
         self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
     ) -> Any:
-        if not self.connected:
+        if not self.connected or self._writer is None:
             raise ProbeConnectionError("Not connected to probe")
 
-        async with self._lock:
-            self._request_id += 1
-            req = {
-                "jsonrpc": "2.0",
-                "method": method,
-                "params": params or {},
-                "id": self._request_id,
-            }
-            if self._token:
-                req["token"] = self._token
+        self._request_id += 1
+        request_id = self._request_id
+        req = {
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params or {},
+            "id": request_id,
+        }
+        if self._token:
+            req["token"] = self._token
 
-            if self._writer is None or self._reader is None:
-                raise ProbeConnectionError("Not connected to probe")
-
+        waiter: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._pending[request_id] = waiter
+        try:
             self._writer.write(json.dumps(req).encode("utf-8") + b"\n")
             await self._writer.drain()
+            timeout = config.current().action_timeout if timeout is None else timeout
+            try:
+                resp = await asyncio.wait_for(waiter, timeout=timeout)
+            except asyncio.TimeoutError as exc:  # builtin TimeoutError only from Python 3.11
+                raise ProbeConnectionError(
+                    f"The app did not answer {method!r} within {timeout:g}s. Its GUI thread is "
+                    "probably blocked (a long handler, or an event loop that is not running), "
+                    "or a handler is still waiting on a modal dialog. Other calls still work "
+                    "while a modal dialog is open; use qt_dialog to answer it."
+                ) from exc
+        except OSError as exc:
+            raise ProbeConnectionError(f"Connection to probe lost: {exc}") from exc
+        finally:
+            self._pending.pop(request_id, None)
 
-            line = await asyncio.wait_for(
-                self._reader.readline(),
-                timeout=config.current().action_timeout if timeout is None else timeout,
-            )
-            if not line:
-                raise ProbeConnectionError("Connection closed by probe")
-
-            resp = json.loads(line)
-            if "error" in resp:
-                err = resp["error"]
-                raise ProbeError(f"Probe error: {err.get('message', err)}")
-            return resp.get("result")
+        if "error" in resp:
+            err = resp["error"]
+            raise ProbeError(f"Probe error: {err.get('message', err)}")
+        return resp.get("result")
 
     async def close(self) -> None:
+        if self._reader_task is not None:
+            self._reader_task.cancel()
+            try:
+                await self._reader_task
+            except asyncio.CancelledError:
+                pass
+            self._reader_task = None
         if self._writer is not None:
             self._writer.close()
             try:

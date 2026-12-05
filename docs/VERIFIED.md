@@ -1,0 +1,131 @@
+# What has actually been run
+
+This page lists what was run against a real application, where, and when. Anything not
+listed as **PASS** has not been verified. "Verified" here means an automated or scripted
+check ran for real against a separate Qt process, not a fake or a stub. Fake-backend unit
+tests (for example `tests/test_dcc.py`, `tests/test_input.py`) prove wiring, not behaviour,
+and are not counted.
+
+Results: **PASS**, **FAIL** (known bug), **UNVERIFIED** (never run, or only run against a fake),
+**CI** (the check exists and runs in the named workflow; results are in its run history, not
+copied here until someone has seen them green and recorded the date).
+
+## How to reproduce
+
+```
+uv sync --group dev --extra pyside6
+uv run pytest -m real tests/real          # real tests; skipped in a normal `pytest` run
+```
+
+The tests start `tests/real/widget_app.py` as its own process (its own `QApplication` and
+probe) and call tools through the MCP server exactly as an agent would. They run on the
+`offscreen` Qt platform by default. Real operating-system input is never sent unless
+`QTPY_MCP_REAL_OS_INPUT=1` and a real platform (`QTPY_MCP_REAL_PLATFORM=xcb|windows|cocoa`)
+are both set; only CI sets them, on a virtual display.
+
+## Tools against a real widget app
+
+Environment: Windows 10, Python 3.14, PySide6 6.12.1, `offscreen` platform, separate process,
+through the in-process MCP client. Run by the author of this page on 2026-12-04
+(`tests/real/test_tool_families.py`, 27 tests pass, 3 OS-input tests skipped).
+
+| Tool family | Tools | Result |
+|---|---|---|
+| Instances | `qt_list_instances`, `qt_select_instance` | PASS |
+| Launch and close | `qt_launch` (command list, env), `qt_close(force=True)`; the instance is gone from `qt_list_instances` afterwards (`tests/real/test_launch_close.py`; the `qml=` option is not covered) | PASS |
+| Inspection | `qt_snapshot`, `qt_find_widget` (plain, semantic, relation), `qt_find_anywhere`, `qt_widget_details`, `qt_object_tree`, `qt_list_windows`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_layout_check`, `qt_thread_check`, `qt_signals`, `qt_messages` | PASS |
+| Images | `qt_screenshot` (widget, window, annotated), `qt_record_gif`, `qt_record_start`, `qt_record_stop` | PASS |
+| Input (Qt events) | `qt_click`, `qt_type`, `qt_key_press`, `qt_keys`, `qt_mouse` (click, tab, hover), `qt_scroll`, `qt_drag` (slider handle), `qt_focus` | PASS |
+| Properties and actions | `qt_set_property`, `qt_invoke_slot`, `qt_get_text`, `qt_trigger_action` (toolbar), `qt_menu`, `qt_menu_items`, `qt_batch` | PASS |
+| Waiting and asserting | `qt_expect`, `qt_wait_for`, `qt_wait_until` | PASS |
+| Semantic widgets | `qt_set_value`, `qt_item_view`, `qt_container`, `qt_read_hint`, `qt_active_popup`, `qt_graphics`, `qt_scene_snapshot`, `qt_dialog` (message box) | PASS |
+| Windows | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_environment` (font), `qt_dock` | PASS |
+| Evidence | `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`, `qt_timing` | PASS |
+| App control | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations` (list only), `qt_stub` (file dialogs) | PASS |
+| Host | `qt_host` on an app that is not a DCC (reports no host, refuses `run`) | PASS |
+| `qt_qml` | on a widget app (no QML roots) | PASS (QML itself is covered by the `qml-realapps` branch, not here) |
+
+Not exercised against a real process, so **UNVERIFIED** in this environment:
+
+- `qt_attach` (Frida): has its own opt-in tests (`tests/test_attach.py`, needs Frida and an
+  explicit interpreter); not run for this page.
+- `qt_vtk_scene_info`, `qt_vtk_screenshot`: need PyVista and a VTK widget.
+- `qt_dialog` for file, colour and font dialogs; `qt_stub` network rules; `qt_drag` for real
+  drag and drop between widgets; `qt_animations` advance/finish.
+- Bindings other than PySide6 6.12.1 (PyQt5/6, PySide2) for the real-app suite. The ordinary
+  suite already runs on those in CI; the real-app suite does not yet.
+- macOS beyond the CI result above.
+
+## Hard cases (real process)
+
+Same environment and date. `tests/real/test_hard_cases.py`.
+
+| Case | What is checked | Result |
+|---|---|---|
+| Modal dialog open during a tool call | a click that opens `QMessageBox.exec()` keeps its call pending; `qt_dialog` detects, accepts or rejects it meanwhile; the click then returns and the app sees the answer | PASS (after two fixes, see changelog 0.10.1) |
+| Blocked GUI thread | a call made while a handler sleeps on the GUI thread fails with a readable "did not answer ... GUI thread is probably blocked" error; the late replies do not corrupt the next call | PASS (after a fix) |
+| App exit mid-call | the call fails (no hang), the exit code is seen, later calls fail clearly, the instance disappears from `qt_list_instances` | PASS |
+| Multi-monitor | not tested | UNVERIFIED |
+| High DPI | `qt_environment(scale=...)` is best effort (it scales the font); a real `QT_SCALE_FACTOR` or OS scaling run was not done | UNVERIFIED |
+
+## CI results seen on the draft PR (2026-12-04, GitHub-hosted runners, PySide6, Python 3.12)
+
+From `real.yml` run 47377293139 on PR 28. Each runner is a throwaway machine.
+
+| Environment | Result |
+|---|---|
+| Linux, Xvfb, xcb platform, real XTest input: all of `tests/real` incl. `input_mode="os"` mouse click, keyboard typing, wheel | PASS (28 passed, 1 skipped) |
+| Linux, offscreen | PASS |
+| Windows runner desktop, SendInput: all of `tests/real` incl. `input_mode="os"` | PASS (28 passed, 1 skipped) |
+| macOS runner, cocoa platform (os input not enabled: needs an Accessibility grant) | see the note below; first run FAILED on the two modal-dialog tests |
+
+Known limit found on macOS: Qt shows `QMessageBox.exec()` as a native alert there, which is
+not a Qt widget, so `qt_dialog` reports "No dialog is open" and the call stays pending. The
+real-app test app therefore sets `DontUseNativeDialog`; real macOS apps that use native
+dialogs cannot be driven by `qt_dialog` (they can be stubbed with `qt_stub` for file
+dialogs). Whether the modal tests pass on macOS with that option is recorded once CI has run.
+
+## `input_mode="os"` (real cursor and keys)
+
+Not run on the author's own desktop (it would drive the real pointer). On Windows 10 with the
+offscreen platform the request is refused with "needs a real desktop" (PASS,
+`test_os_input_is_refused_on_the_offscreen_platform`). Real runs are the CI rows above.
+macOS CGEvent input: **UNVERIFIED**.
+
+## DCC hosts
+
+| Tool | Host | Date | Result |
+|---|---|---|---|
+| probe + `qt_find_widget`/screenshot | Blender (snap, headless, Xvfb) | - | CI (`ci.yml`, job "Blender smoke test"); the probe part existed before this page |
+| `qt_host` info / run / selection | Blender | - | CI, same job, extended in this change. UNVERIFIED until the job is seen green |
+| `qt_host` and probe | Houdini | - | **UNVERIFIED** (needs a licence) |
+| `qt_host` and probe | Maya | - | **UNVERIFIED** (needs a licence) |
+| `qt_host` and probe | Nuke | - | **UNVERIFIED** (needs a licence) |
+
+To verify a licensed host, run the checklist inside it and paste the row it prints (only if
+every step passed) into the table above, with the host version:
+
+```
+__file__ = r"/path/to/qtpy-mcp/examples/verify/dcc_checklist.py"
+exec(open(__file__).read())
+```
+
+See the docstring of `examples/verify/dcc_checklist.py` for details. Report any FAIL step as a
+bug instead of recording the row.
+
+## Real widget apps from other projects
+
+Only the in-repo `tests/real/widget_app.py` has been run. A pinned open-source PySide/PyQt
+application has not been added: **UNVERIFIED**. QML real apps are the job of the
+`qml-realapps` branch.
+
+## Bugs found by this work
+
+Each was fixed in its own commit with a regression test.
+
+1. A default click on a stretched check box or radio button hit empty space and did nothing.
+2. A click that opened a modal dialog left every other request on the same connection
+   unanswered until the dialog closed.
+3. A tool call to an app that did not answer within 30 seconds raised a bare `TimeoutError` (no
+   message for the model) and left the late reply on the socket, to be read as the answer to the
+   next call.

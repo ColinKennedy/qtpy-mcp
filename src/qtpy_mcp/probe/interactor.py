@@ -9,6 +9,7 @@ from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._json import JsonValue
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
+from qtpy_mcp.probe._targets import default_point
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import InvokeResult
 from qtpy_mcp.probe.slots import invoke as invoke_method
@@ -161,7 +162,7 @@ class Interactor:
         if position:
             pos = QPointF(float(position[0]), float(position[1]))
         else:
-            pos = QPointF(widget.rect().center())
+            pos = QPointF(default_point(widget))
 
         global_pos = QPointF(widget.mapToGlobal(pos.toPoint()))
 

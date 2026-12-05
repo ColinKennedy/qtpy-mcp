@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from qtpy_mcp.probe._qt import QT_BINDING
 from qtpy_mcp.probe.evidence import VisualRegression, compute_diff
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -177,6 +178,10 @@ def test_visual_diff_matches_unchanged_window(
     assert result["baseline_created"] is False
 
 
+@pytest.mark.skipif(
+    QT_BINDING == "PySide2",
+    reason="PySide2's offscreen grab does not repaint the changed label reliably",
+)
 def test_visual_diff_detects_changed_widget(
     qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:

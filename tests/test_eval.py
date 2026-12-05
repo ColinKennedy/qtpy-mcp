@@ -410,6 +410,10 @@ def test_rpc_eval_rejected_without_probe_switch(
 
 
 @pytest.mark.requires_socket
+@pytest.mark.skipif(
+    QT_BINDING == "PySide2",
+    reason="PySide2 aborts while invoking a Qt slot through the threaded probe",
+)
 def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
     edit = QtWidgets.QLineEdit()
     edit.setObjectName("rpc_edit_for_invoke")

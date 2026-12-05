@@ -1,6 +1,6 @@
 """Host helpers for Houdini, Blender, Maya and Nuke.
 
-UNTESTED AGAINST REAL DCCs. These were written from each host's documented Python API
+NOT YET VERIFIED AGAINST HOUDINI, MAYA OR NUKE (docs/VERIFIED.md). Written
 and exercised only against fake modules (``tests/test_dcc.py``). Host modules are
 looked up lazily and only when already loaded, so this file imports fine anywhere.
 
