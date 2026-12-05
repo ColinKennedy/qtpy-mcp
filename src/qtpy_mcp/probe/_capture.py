@@ -16,6 +16,7 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickWindowLike
 
 __all__ = [
     "annotation_targets",
@@ -38,14 +39,16 @@ def supported_target(obj: Any) -> bool:
     return isinstance(obj, QtWidgets.QWidget) or is_window_target(obj) or _quick.is_item(obj)
 
 
-def default_quick_window() -> Any | None:
+def default_quick_window() -> QuickWindowLike | None:
     """The focused, else largest, visible top-level ``QQuickWindow`` (``None`` if none)."""
     windows = [w for w in _quick.quick_windows() if w.isVisible()]
     if not windows:
         return None
     focus = QtGui.QGuiApplication.focusWindow()
-    if focus in windows:
-        return focus
+    for window in windows:
+        # ``is`` on a QWindow vs. a structural type is rejected by mypy; compare identities.
+        if id(window) == id(focus):
+            return window
     return max(windows, key=lambda w: int(w.width()) * int(w.height()))
 
 

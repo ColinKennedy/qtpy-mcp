@@ -23,6 +23,7 @@ pytest failure report.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 import subprocess
@@ -33,6 +34,8 @@ import pytest
 
 from qtpy_mcp.client import QtClient
 from qtpy_mcp.client.launcher import launch_and_wait, terminate
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["qtpy_mcp_launch", "qtpy_mcp_settings_env"]
 
@@ -151,6 +154,7 @@ def pytest_runtest_makereport(
         try:
             png = client.screenshot(full_window=True)
         except Exception:  # best-effort artifact: never masks the test's real failure
+            logger.warning("could not screenshot app %d after a failure", i, exc_info=True)
             continue
         path = out_dir / f"{_safe_name(item.nodeid)}-{i}.png"
         path.write_bytes(png)

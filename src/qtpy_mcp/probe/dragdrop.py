@@ -16,6 +16,9 @@ One ``drag`` method covers them all; they are the same press, move..., release g
 
 from __future__ import annotations
 
+import functools
+import logging
+from collections.abc import Callable
 from typing import Any
 
 from qtpy_mcp.probe import os_input
@@ -41,6 +44,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 QEvent = scoped(QtCore.QEvent)
 Qt = scoped(QtCore.Qt)
 QApplication = QtWidgets.QApplication
+
 QAbstractItemView = QtWidgets.QAbstractItemView
 QSplitter = QtWidgets.QSplitter
 QPoint = QtCore.QPoint
@@ -53,7 +57,11 @@ MAX_LISTED_ITEMS = 50
 
 
 class _DragWatch(QtCore.QObject):
-    """Application-wide filter: did the source start a QDrag, and was a drop delivered?
+    """Event filter: did the source start a QDrag, and was a drop delivered?
+
+    It is installed on the source and destination widgets only (see :func:`_watch_targets`).
+    An application-wide filter makes PySide wrap every object of every event, and that
+    crashed inside shiboken (a segfault in the Linux CI) when the object was half-built.
 
     Qt creates ``QDrag(source)`` when a drag starts, which reaches the source as a
     ``ChildAdded`` event. The new object's class is not known yet at that point, so any
@@ -61,19 +69,19 @@ class _DragWatch(QtCore.QObject):
     when their ``dragEnabled`` is on, which keeps rubber-band children from counting.
     """
 
-    def __init__(self, sources: list[Any]) -> None:
+    def __init__(self, sources: list[QtCore.QObject]) -> None:
         super().__init__()
         self.started = False
         self.dropped = False
         self._sources = sources
 
-    def _is_source(self, obj: Any) -> bool:
+    def _is_source(self, obj: QtCore.QObject) -> bool:
         return any(obj is s for s in self._sources)
 
-    def eventFilter(self, obj: Any, event: Any) -> bool:
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         kind = event.type()
         if kind == QEvent.Type.ChildAdded and self._is_source(obj):
-            view = view_of(obj)
+            view = view_of(obj) if isinstance(obj, QtWidgets.QWidget) else None
             if view is None or view.dragEnabled():
                 self.started = True
         elif kind == QEvent.Type.Drop:
@@ -81,10 +89,47 @@ class _DragWatch(QtCore.QObject):
         return False
 
 
+logger = logging.getLogger(__name__)
+
+
+def _watch_targets(sources: list[object], destination: object) -> list[QtCore.QObject]:
+    """Objects that see a gesture's ``ChildAdded`` (sources) and ``Drop`` (destination) events.
+
+    The drop is delivered to the widget under the cursor, which may be a child of the
+    destination (an item view's viewport), so the destination's whole widget subtree is watched.
+    """
+    targets: list[QtCore.QObject] = []
+    seen: set[int] = set()
+
+    def add(obj: object) -> None:
+        if isinstance(obj, QtCore.QObject) and id(obj) not in seen:
+            seen.add(id(obj))
+            targets.append(obj)
+
+    for source in sources:
+        add(source)
+    if isinstance(destination, QtWidgets.QWidget):
+        add(destination)
+        view = view_of(destination)
+        if view is not None:
+            add(view)
+            add(view.viewport())
+        for child in destination.findChildren(QtWidgets.QWidget):
+            add(child)
+    return targets
+
+
+def _remove_watch(target: QtCore.QObject, watch: _DragWatch) -> None:
+    try:
+        target.removeEventFilter(watch)
+    except RuntimeError as exc:  # the widget was deleted during the gesture
+        logger.debug("could not remove the drag watch from a %s: %s", type(target).__name__, exc)
+
+
 NATIVE_DRAG_WATCHDOG_MS = 3000
 
 
-def _arm_native_drag_watchdog() -> Any:
+def _arm_native_drag_watchdog() -> QtCore.QTimer:
     """Guard against a real on-screen QDrag.exec() that never returns.
 
     A synthetic mouse release does not satisfy a native OS drag-and-drop loop (e.g. Windows
@@ -105,15 +150,16 @@ def _arm_native_drag_watchdog() -> Any:
             backend.key("escape", True)
             backend.key("escape", False)
         except Exception:
-            pass
+            # Best effort at a process-wide boundary: a failed cancel must not raise out of a timer.
+            logger.debug("native drag watchdog could not send Escape", exc_info=True)
 
     timer.timeout.connect(_cancel)
     timer.start(NATIVE_DRAG_WATCHDOG_MS)
     return timer
 
 
-def _item_texts(view: Any) -> list[str]:
-    model = view.model()
+def _item_texts(view: QtWidgets.QAbstractItemView) -> list[str]:
+    model: QtCore.QAbstractItemModel | None = view.model()
     if model is None:
         return []
     role = Qt.ItemDataRole.DisplayRole
@@ -121,11 +167,11 @@ def _item_texts(view: Any) -> list[str]:
     return [str(model.index(r, 0).data(role)) for r in range(count)]
 
 
-def _path(start: Any, end: Any, steps: int, nudge: int) -> list[Any]:
+def _path(start: QtCore.QPoint, end: QtCore.QPoint, steps: int, nudge: int) -> list[QtCore.QPoint]:
     """Global points from start to end; the first is past the drag-start distance."""
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = (dx * dx + dy * dy) ** 0.5
-    points: list[Any] = []
+    points: list[QtCore.QPoint] = []
     if length > nudge + 1:
         points.append(
             QPoint(round(start.x() + dx / length * nudge), round(start.y() + dy / length * nudge))
@@ -138,7 +184,14 @@ def _path(start: Any, end: Any, steps: int, nudge: int) -> list[Any]:
     return points
 
 
-def _drop_event(cls: Any, pos: Any, actions: Any, mime: Any, buttons: Any, mods: Any) -> Any:
+def _drop_event(
+    cls: type[QtGui.QDropEvent],
+    pos: QtCore.QPoint,
+    actions: QtCore.Qt.DropAction,
+    mime: QtCore.QMimeData,
+    buttons: QtCore.Qt.MouseButton,
+    mods: QtCore.Qt.KeyboardModifier,
+) -> QtGui.QDropEvent:
     try:
         return cls(QPointF(pos), actions, mime, buttons, mods)
     except TypeError:
@@ -245,14 +298,20 @@ class DragDrop:
             delay = (
                 step_delay_ms if step_delay_ms is not None else (15 if input_mode == "os" else 5)
             )
-            QApplication.instance().installEventFilter(watch)
+            watched = _watch_targets(
+                [w for w in (src.widget, source_view) if w is not None],
+                dst.widget if dst is not None else None,
+            )
+            for target in watched:
+                target.installEventFilter(watch)
             watchdog = _arm_native_drag_watchdog() if kind == "drag" else None
             try:
                 self._gesture(
                     src, start, points, button, modifiers, mods, input_mode, delay, hold_ms
                 )
             finally:
-                QApplication.instance().removeEventFilter(watch)
+                for target in watched:
+                    _remove_watch(target, watch)
                 if watchdog is not None:
                     watchdog.stop()
             result["method"] = "os" if input_mode == "os" else "mouse"
@@ -284,7 +343,9 @@ class DragDrop:
         return result
 
     # ----------------------------------------------------------------- pieces
-    def _source(self, spec: dict[str, Any], kind: str, handle: int | None) -> tuple[Target, Any]:
+    def _source(
+        self, spec: dict[str, Any], kind: str, handle: int | None
+    ) -> tuple[Target, QtWidgets.QSplitter | None]:
         if kind != "splitter":
             return resolve_spec(self._registry, spec), None
         widget = resolve_widget(self._registry, str(spec["ref"]))
@@ -298,7 +359,7 @@ class DragDrop:
         return Target(grip, grip.rect().center()), splitter
 
     def _destination(
-        self, target: Any, delta: list[int] | None, start: Any, drop_position: str
+        self, target: object, delta: list[int] | None, start: QtCore.QPoint, drop_position: str
     ) -> Target | None:
         if target is not None:
             return resolve_spec(self._registry, as_spec(target), edge=drop_position)
@@ -313,8 +374,8 @@ class DragDrop:
     def _gesture(
         self,
         src: Target,
-        start: Any,
-        points: list[Any],
+        start: QtCore.QPoint,
+        points: list[QtCore.QPoint],
         button: str,
         modifiers: list[str] | None,
         mods: list[str],
@@ -323,13 +384,13 @@ class DragDrop:
         hold_ms: int,
     ) -> None:
         pointer = make_pointer(input_mode, src.widget, modifiers)
-        steps: list[Any] = []
+        steps: list[Callable[[], None]] = []
         if isinstance(pointer, OsPointer):
             steps.append(lambda: pointer.modifiers_down(mods))
             steps.append(lambda: pointer.move(start))
         steps.append(lambda: pointer.press(start, button))
         for point in points[:-1]:
-            steps.append(lambda p=point: pointer.move(p))
+            steps.append(functools.partial(pointer.move, point))
         # The last move, the optional hold (drop-target highlight) and the release.
         steps.append(lambda: pointer.move(points[-1]))
         if hold_ms:
@@ -342,11 +403,11 @@ class DragDrop:
     def _synthetic_drop(
         self,
         src: Target,
-        source_view: Any,
-        source_index: Any,
+        source_view: QtWidgets.QAbstractItemView | None,
+        source_index: QtCore.QModelIndex | None,
         dst: Target | None,
-        points: list[Any],
-        end: Any,
+        points: list[QtCore.QPoint],
+        end: QtCore.QPoint,
         mime_spec: dict[str, str] | None,
         button: str,
         modifiers: list[str] | None,
@@ -394,7 +455,7 @@ class DragDrop:
             if not accepted:
                 QApplication.sendEvent(dest, QtGui.QDragLeaveEvent())
         finally:
-            if restore_mode is not None:
+            if restore_mode is not None and dest_view is not None:
                 dest_view.setDragDropMode(restore_mode)
         removed = 0
         if accepted and move in (action, intended) and source_view is not None:
@@ -404,9 +465,12 @@ class DragDrop:
                 "mime_formats": list(mime.formats())}  # fmt: skip
 
     @staticmethod
-    def _intended_action(source_view: Any) -> Any:
+    def _intended_action(
+        source_view: QtWidgets.QAbstractItemView | None,
+    ) -> QtCore.Qt.DropAction:
         """The action a real drag from this view would use (see QAbstractItemView::startDrag)."""
-        move, copy = Qt.DropAction.MoveAction, Qt.DropAction.CopyAction
+        move: QtCore.Qt.DropAction = Qt.DropAction.MoveAction
+        copy: QtCore.Qt.DropAction = Qt.DropAction.CopyAction
         if source_view is None:
             return copy
         if source_view.dragDropMode() == QAbstractItemView.DragDropMode.InternalMove:
@@ -415,9 +479,13 @@ class DragDrop:
         return copy if default == Qt.DropAction.IgnoreAction else default
 
     def _build_mime(
-        self, src: Target, source_view: Any, source_index: Any, mime_spec: dict[str, str] | None
-    ) -> tuple[Any, list[Any]]:
-        persistent: list[Any] = []
+        self,
+        src: Target,
+        source_view: QtWidgets.QAbstractItemView | None,
+        source_index: QtCore.QModelIndex | None,
+        mime_spec: dict[str, str] | None,
+    ) -> tuple[QtCore.QMimeData, list[QtCore.QPersistentModelIndex]]:
+        persistent: list[QtCore.QPersistentModelIndex] = []
         mime = QMimeData()
         if mime_spec:
             for fmt, value in mime_spec.items():
@@ -439,12 +507,18 @@ class DragDrop:
                 built = source_view.model().mimeData(indexes)
                 if built is not None:
                     return built, persistent
-        text_of = getattr(src.widget, "text", None)
-        mime.setText(str(text_of()) if callable(text_of) else "")
+        widget = src.widget
+        if isinstance(
+            widget,
+            QtWidgets.QLabel | QtWidgets.QLineEdit | QtWidgets.QAbstractButton,
+        ):
+            mime.setText(widget.text())
         return mime, persistent
 
     @staticmethod
-    def _remove_sources(view: Any, persistent: list[Any]) -> int:
+    def _remove_sources(
+        view: QtWidgets.QAbstractItemView, persistent: list[QtCore.QPersistentModelIndex]
+    ) -> int:
         model = view.model()
         removed = 0
         rows = [p for p in persistent if p.isValid() and p.column() == 0]

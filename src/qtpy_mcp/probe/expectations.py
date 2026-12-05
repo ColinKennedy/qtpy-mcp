@@ -23,14 +23,19 @@ Runs inside the target app: standard library + Qt.py only.
 from __future__ import annotations
 
 import contextlib
+import logging
 import time
 from typing import Any
 
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._quick_protocols import QtObjectLike, QuickItemLike
 from qtpy_mcp.probe.redaction import REDACTED, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.types import JSON, JsonObject, json_int, json_value, to_int
+
+logger = logging.getLogger(__name__)
 
 
 def window_rect(widget: Any) -> tuple[int, int, int, int]:
@@ -89,7 +94,7 @@ class AutoWaitTimeout(RuntimeError):
     """A widget did not become visible, enabled and positionally stable in time."""
 
 
-def _ref_from(value: Any) -> str | None:
+def _ref_from(value: object) -> str | None:
     """A plain ref string, or the ``"ref"`` key of a target spec dict (as ``qt_drag`` takes)."""
     if isinstance(value, str):
         return value
@@ -102,18 +107,18 @@ def _ref_from(value: Any) -> str | None:
 class AutoWaiter:
     """Waits for a widget to be ready before an input/action RPC method runs."""
 
-    def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+    def __init__(self, registry: RefRegistry, screenshotter: Screenshotter | None) -> None:
         self._registry = registry
         self._screenshotter = screenshotter
 
-    def ensure_ready(self, method: str, params: dict[str, Any]) -> None:
+    def ensure_ready(self, method: str, params: JsonObject) -> None:
         """No-op unless ``method`` is an action with a resolvable widget target ref."""
         if method not in ACTION_METHODS:
             return
         widget = self._widget_for(params)
         if widget is None:
             return
-        timeout_ms = int(params.get("wait_timeout_ms", DEFAULT_AUTO_WAIT_TIMEOUT_MS))
+        timeout_ms = json_int(params.get("wait_timeout_ms", DEFAULT_AUTO_WAIT_TIMEOUT_MS))
         if timeout_ms <= 0:
             return
         app = running_app()
@@ -156,7 +161,7 @@ class AutoWaiter:
             QThread.msleep(AUTO_WAIT_POLL_MS)
             app.processEvents()
 
-    def _widget_for(self, params: dict[str, Any]) -> Any:
+    def _widget_for(self, params: JsonObject) -> Any:
         for key in ("ref", "source"):
             ref = _ref_from(params.get(key))
             if ref is None:
@@ -174,6 +179,8 @@ class AutoWaiter:
             f"Timed out after {timeout_ms}ms auto-waiting for {ref} ({cls} {name!r}) to be "
             f"ready for {method!r}: {reason}."
         )
+        if self._screenshotter is None:
+            return message  # no screenshots wanted (or possible): the text alone
         try:
             shot = self._screenshotter.screenshot(
                 ref=ref,
@@ -182,7 +189,8 @@ class AutoWaiter:
                 format="jpeg",
                 quality=60,
             )
-        except Exception:
+        except (ValueError, RuntimeError) as exc:
+            logger.debug("no auto-wait screenshot for %s: %s", ref, exc)
             return message
         return f"{message}\n\n![auto-wait failure](data:image/jpeg;base64,{shot['image']})"
 
@@ -222,33 +230,38 @@ def _widget_text(obj: Any) -> str:
         if callable(fn):
             try:
                 value = fn()
-            except Exception:
+            except (RuntimeError, TypeError) as exc:
+                logger.debug("%s.%s() failed: %s", type(obj).__name__, attr, exc)
                 continue
             if isinstance(value, str):
                 return value
     raise ValueError(f"{type(obj).__name__} has no readable text")
 
 
-def _count_of(obj: Any) -> int:
-    count = getattr(obj, "count", None)
-    if callable(count):
-        try:
-            return int(count())
-        except TypeError:
-            pass
-    model_fn = getattr(obj, "model", None)
-    if callable(model_fn):
-        model = model_fn()
-        if model is not None and hasattr(model, "rowCount"):
+_COUNTED = (
+    QtWidgets.QComboBox,
+    QtWidgets.QListWidget,
+    QtWidgets.QTabBar,
+    QtWidgets.QTabWidget,
+    QtWidgets.QStackedWidget,
+    QtWidgets.QToolBox,
+)
+
+
+def _count_of(obj: object) -> int:
+    if isinstance(obj, _COUNTED):
+        return int(obj.count())
+    if isinstance(obj, QtWidgets.QAbstractItemView):
+        model = obj.model()
+        if model is not None:
             return int(model.rowCount())
     raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
 
 
-def _model_data(obj: Any, row: int, column: int) -> Any:
-    model_fn = getattr(obj, "model", None)
-    if not callable(model_fn):
+def _model_data(obj: QtObjectLike, row: int, column: int) -> Any:
+    if not isinstance(obj, QtWidgets.QAbstractItemView | QtWidgets.QComboBox):
         raise ValueError(f"{type(obj).__name__} has no model()")
-    model = model_fn()
+    model = obj.model()
     if model is None:
         raise ValueError(f"{type(obj).__name__} has no model set")
     return model.index(row, column).data()
@@ -259,7 +272,7 @@ def _rect_dict(widget: Any) -> dict[str, int]:
     return {"x": x, "y": y, "width": width, "height": height}
 
 
-def _text_matches(actual: str, expected: Any, mode: str) -> bool:
+def _text_matches(actual: str, expected: JSON, mode: str) -> bool:
     if mode == "contains":
         return expected is not None and str(expected) in actual
     return bool(actual == expected)
@@ -268,7 +281,7 @@ def _text_matches(actual: str, expected: Any, mode: str) -> bool:
 def _check_kind(
     obj: Any,
     kind: str,
-    expected: Any,
+    expected: JSON,
     mode: str,
     property_name: str | None,
     row: int | None,
@@ -282,7 +295,7 @@ def _check_kind(
             return _check_quick(kind, got[0], expected, mode, want_bool, tolerance)
     elif kind == "actionable":
         raise ValueError("kind='actionable' is only for Qt Quick items")
-    if kind == "model_data" and _quick.is_quick(obj):
+    if kind == "model_data" and _quick.is_item(obj):
         actual = _quick_widgets.model_data(obj, int(row if row is not None else -1), column)
         return actual, _text_matches(str(actual), expected, mode)
     if kind == "text":
@@ -305,7 +318,7 @@ def _check_kind(
         if expected is None:
             raise ValueError("kind='count' needs expected=<int>")
         actual_count = _count_of(obj)
-        return actual_count, actual_count == int(expected)
+        return actual_count, actual_count == json_int(expected)
     if kind == "geometry":
         if not isinstance(expected, dict):
             raise ValueError(
@@ -328,20 +341,26 @@ def _check_kind(
 
 
 def _check_quick(
-    kind: str, actual: Any, expected: Any, mode: str, want_bool: bool, tolerance: int
+    kind: str, actual: object, expected: JSON, mode: str, want_bool: bool, tolerance: int
 ) -> tuple[Any, bool]:
     if kind == "text":
-        return actual, _text_matches(actual, expected, mode)
+        return actual, _text_matches(str(actual), expected, mode)
     if kind == "count":
         if expected is None:
             raise ValueError("kind='count' needs expected=<int>")
-        return actual, actual == int(expected)
+        return actual, actual == json_int(expected)
     if kind == "geometry":
         if not isinstance(expected, dict):
             raise ValueError(
                 "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
             )
-        ok = all(abs(actual[k] - int(v)) <= tolerance for k, v in expected.items() if k in actual)
+        if not isinstance(actual, dict):
+            raise TypeError(f"Expected a geometry dict, got {type(actual).__name__}")
+        ok = all(
+            abs(to_int(actual[k]) - json_int(v)) <= tolerance
+            for k, v in expected.items()
+            if k in actual
+        )
         return actual, ok
     return actual, bool(actual) == want_bool
 
@@ -350,8 +369,8 @@ def _diff_message(
     ref: str,
     obj: Any,
     kind: str,
-    expected: Any,
-    actual: Any,
+    expected: JSON,
+    actual: object,
     mode: str,
     negate: bool,
     property_name: str | None,
@@ -361,7 +380,7 @@ def _diff_message(
     if obj is None:
         where = f"{ref} (not found)"
     else:
-        name = obj.objectName() if hasattr(obj, "objectName") else ""
+        name = obj.objectName() if isinstance(obj, QtCore.QObject) else ""
         where = f"{ref} ({type(obj).__name__} {name!r})"
     extra = ""
     if kind == "property":
@@ -387,7 +406,7 @@ class Expectations:
         self,
         ref: str,
         kind: str,
-        expected: Any = None,
+        expected: JSON = None,
         mode: str = "equals",
         property_name: str | None = None,
         row: int | None = None,
@@ -403,8 +422,8 @@ class Expectations:
             raise ValueError(f"mode must be one of {EXPECT_MODES}, got {mode!r}")
         app = running_app()
         deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
-        obj: Any = None
-        actual: Any = None
+        obj: object = None
+        actual: object = None
         ok = False
         while True:
             obj = self._registry.resolve(ref)
@@ -429,7 +448,7 @@ class Expectations:
             actual = redact_text(obj, str(actual)) if actual else actual
             expected = REDACTED if expected else expected
         if ok:
-            return {"ok": True, "ref": ref, "kind": kind, "actual": actual}
+            return {"ok": True, "ref": ref, "kind": kind, "actual": json_value(actual)}
         raise ExpectationError(
             _diff_message(
                 ref, obj, kind, expected, actual, mode, negate, property_name, row, column
@@ -457,15 +476,15 @@ class WaitTimeout(TimeoutError):
     """Raised by :meth:`Waiter.wait_until` when the condition never becomes true."""
 
 
-def _matches_window(window: Any, window_title: str, class_name: str) -> bool:
+def _matches_window(
+    window: QtWidgets.QWidget | QuickItemLike, window_title: str, class_name: str
+) -> bool:
     title = (
-        window.property("title")
-        if _quick.is_quick(window) or not hasattr(window, "windowTitle")
-        else window.windowTitle()
+        window.windowTitle() if isinstance(window, QtWidgets.QWidget) else window.property("title")
     )
     if window_title and window_title.casefold() not in str(title or "").casefold():
         return False
-    if class_name and (_quick.is_quick(window) or not hasattr(window, "windowTitle")):
+    if class_name and not isinstance(window, QtWidgets.QWidget):
         if class_name.casefold() not in {n.casefold() for n in _quick.type_chain(window)}:
             return False
     elif class_name:
@@ -481,7 +500,7 @@ class Waiter:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def _visible_windows(self, *, dialogs_only: bool) -> list[Any]:
+    def _visible_windows(self, *, dialogs_only: bool) -> list[QtWidgets.QWidget | QuickItemLike]:
         app = running_app()
         if app is None:
             return []
@@ -562,7 +581,11 @@ class Waiter:
             if not ref:
                 raise ValueError("ref is required for condition='animation_finished'")
             obj = self._registry.resolve_or_raise(ref)
-            if "AbstractAnimation" in _quick.type_chain(obj) and not hasattr(obj, "state"):
+            if (
+                isinstance(obj, QtCore.QObject)
+                and "AbstractAnimation" in _quick.type_chain(obj)
+                and not isinstance(obj, QtCore.QAbstractAnimation)
+            ):
                 while True:
                     app.processEvents()
                     if not _quick_widgets.animation_running(obj):
@@ -573,11 +596,12 @@ class Waiter:
                 raise WaitTimeout(
                     f"Timed out after {timeout_ms}ms waiting for condition={condition!r}"
                 )
-            state_fn = _require(obj, "state")
+            if not isinstance(obj, QtCore.QAbstractAnimation):
+                raise ValueError(f"{type(obj).__name__} has no state()")
             stopped = scoped(QtCore.QAbstractAnimation).State.Stopped
             while True:
                 app.processEvents()
-                if state_fn() == stopped:
+                if obj.state() == stopped:
                     return self._ok(start)
                 if time.monotonic() >= deadline:
                     break
@@ -634,6 +658,6 @@ class Waiter:
         raise WaitTimeout(f"Timed out after {timeout_ms}ms waiting for condition={condition!r}")
 
     @staticmethod
-    def _ok(start: float, **extra: Any) -> dict[str, Any]:
+    def _ok(start: float, **extra: Any) -> JsonObject:
         elapsed = int((time.monotonic() - start) * 1000)
         return {"ok": True, "elapsed_ms": elapsed, **extra}

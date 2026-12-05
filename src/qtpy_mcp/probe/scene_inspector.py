@@ -37,7 +37,7 @@ class SceneInspector:
                 "visible": item.isVisible(),
             }
             # Try to get text for text items
-            if hasattr(item, "toPlainText"):
+            if isinstance(item, QtWidgets.QGraphicsTextItem):
                 try:
                     info["text"] = item.toPlainText()
                 except (RuntimeError, TypeError):
@@ -87,13 +87,13 @@ class SceneInspector:
             "child_count": len(item.childItems()),
         }
 
-        if hasattr(item, "toPlainText"):
+        if isinstance(item, QtWidgets.QGraphicsTextItem):
             try:
                 result["text"] = item.toPlainText()
             except (RuntimeError, TypeError):
                 result["text"] = ""
 
-        if hasattr(item, "pen"):
+        if isinstance(item, QtWidgets.QAbstractGraphicsShapeItem | QtWidgets.QGraphicsLineItem):
             try:
                 pen = item.pen()
                 result["pen_color"] = pen.color().name()
@@ -101,7 +101,7 @@ class SceneInspector:
             except (RuntimeError, TypeError):
                 result["pen_color"] = None
 
-        if hasattr(item, "brush"):
+        if isinstance(item, QtWidgets.QAbstractGraphicsShapeItem):
             try:
                 brush = item.brush()
                 result["brush_color"] = brush.color().name()

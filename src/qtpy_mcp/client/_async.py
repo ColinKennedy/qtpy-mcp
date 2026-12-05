@@ -16,6 +16,13 @@ from typing import Any, cast
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.server.instances import InstanceError, InstanceManager
 from qtpy_mcp.server.probe_client import ProbeConnectionError, ProbeError
+from qtpy_mcp.types import (
+    FindResult,
+    IssueReport,
+    ObjectTreeResult,
+    SnapshotResult,
+    TextResult,
+)
 
 __all__ = ["AsyncQtClient"]
 
@@ -80,12 +87,12 @@ class AsyncQtClient:
 
     async def snapshot(
         self, max_depth: int = 10, root_ref: str | None = None, skip_hidden: bool = False
-    ) -> dict[str, Any]:
+    ) -> SnapshotResult:
         """Full widget tree (see ``qtpy_mcp.probe.introspector.Introspector.snapshot``)."""
         params: dict[str, Any] = {"max_depth": max_depth, "skip_hidden": skip_hidden}
         if root_ref:
             params["root_ref"] = root_ref
-        return await self._call_dict("snapshot", **params)
+        return cast("SnapshotResult", await self.call("snapshot", **params))
 
     async def find_widget(
         self,
@@ -96,7 +103,7 @@ class AsyncQtClient:
         root_ref: str | None = None,
         visible_only: bool = True,
         max_results: int = 20,
-    ) -> dict[str, Any]:
+    ) -> FindResult:
         """Search the widget tree; returns ``{"widgets": [...], "count": N}`` with refs."""
         params: dict[str, Any] = {
             "pattern": pattern,
@@ -108,7 +115,7 @@ class AsyncQtClient:
         }
         if root_ref:
             params["root_ref"] = root_ref
-        return await self._call_dict("find_widget", **params)
+        return cast("FindResult", await self.call("find_widget", **params))
 
     async def widget_details(self, ref: str) -> dict[str, Any]:
         """All properties, geometry and parent chain for one widget."""
@@ -144,9 +151,9 @@ class AsyncQtClient:
             params["ref"] = ref
         await self.call("key_press", **params)
 
-    async def get_text(self, ref: str) -> dict[str, Any]:
+    async def get_text(self, ref: str) -> TextResult:
         """Text content of a text/input widget: ``{"text": ..., "length": ..., ...}``."""
-        return await self._call_dict("get_text", ref=ref)
+        return cast("TextResult", await self.call("get_text", ref=ref))
 
     async def set_property(self, ref: str, property_name: str, value: Any) -> dict[str, Any]:
         """Set a Qt property on a widget; returns ``{"old_value": ...}``."""
@@ -227,12 +234,14 @@ class AsyncQtClient:
         """All top-level windows and their types."""
         return await self._call_dict("list_windows", skip_hidden=skip_hidden)
 
-    async def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> dict[str, Any]:
+    async def object_tree(
+        self, root_ref: str | None = None, max_depth: int = 10
+    ) -> ObjectTreeResult:
         """Full QObject parent-child tree (not just visible widgets)."""
         params: dict[str, Any] = {"max_depth": max_depth}
         if root_ref:
             params["root_ref"] = root_ref
-        return await self._call_dict("object_tree", **params)
+        return cast("ObjectTreeResult", await self.call("object_tree", **params))
 
     async def active_popup(self) -> dict[str, Any]:
         """Any active popup/modal dialog widget."""
@@ -254,9 +263,9 @@ class AsyncQtClient:
         """Signal connections on a QObject by ref."""
         return await self._call_dict("signals", ref=ref)
 
-    async def layout_check(self) -> dict[str, Any]:
+    async def layout_check(self) -> IssueReport:
         """Layout issues (zero-size, overlap, clipped text, ...) in the visible tree."""
-        return await self._call_dict("layout_check")
+        return cast("IssueReport", await self.call("layout_check"))
 
     async def scene_snapshot(self, ref: str) -> dict[str, Any]:
         """Items in a QGraphicsScene behind a QGraphicsView widget."""

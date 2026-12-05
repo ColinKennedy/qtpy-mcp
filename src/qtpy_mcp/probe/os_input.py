@@ -15,9 +15,12 @@ Keys use the same names as the Qt-synthesized path (``"return"``, ``"ctrl"``, ``
 
 from __future__ import annotations
 
+import logging
 import sys
 import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 class OsInputError(RuntimeError):
@@ -367,7 +370,8 @@ def get_backend() -> OsBackend:
         from qtpy_mcp.probe._qt import QtGui
 
         platform = str(QtGui.QGuiApplication.platformName()).lower()
-    except Exception:
+    except (ImportError, RuntimeError) as exc:
+        logger.debug("could not read the Qt platform name: %s", exc)
         platform = ""
     if platform in ("offscreen", "minimal", "minimalegl", "vnc", "eglfs", "linuxfb"):
         raise OsInputError(
