@@ -556,7 +556,7 @@ class MouseInput:
 
 def _wheel_step(
     widget: QtWidgets.QWidget,
-    local: QtCore.QPointF,
+    local: QtCore.QPoint | QtCore.QPointF,
     gpt: QtCore.QPoint,
     sx: int,
     sy: int,

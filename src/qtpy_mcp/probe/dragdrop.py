@@ -74,7 +74,7 @@ class _DragWatch(QtCore.QObject):
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         kind = event.type()
         if kind == QEvent.Type.ChildAdded and self._is_source(obj):
-            view = view_of(obj)
+            view = view_of(obj) if isinstance(obj, QtWidgets.QWidget) else None
             if view is None or view.dragEnabled():
                 self.started = True
         elif kind == QEvent.Type.Drop:
@@ -398,7 +398,7 @@ class DragDrop:
             if not accepted:
                 QApplication.sendEvent(dest, QtGui.QDragLeaveEvent())
         finally:
-            if restore_mode is not None:
+            if restore_mode is not None and dest_view is not None:
                 dest_view.setDragDropMode(restore_mode)
         removed = 0
         if accepted and move in (action, intended) and source_view is not None:
