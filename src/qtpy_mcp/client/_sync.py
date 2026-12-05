@@ -15,6 +15,7 @@ from typing import Any, TypeVar
 
 from qtpy_mcp.client._async import AsyncQtClient
 from qtpy_mcp.server.instances import InstanceManager
+from qtpy_mcp.types import FindResult, IssueReport, ObjectTreeResult, SnapshotResult
 
 __all__ = ["QtClient"]
 
@@ -95,7 +96,7 @@ class QtClient:
 
     def snapshot(
         self, max_depth: int = 10, root_ref: str | None = None, skip_hidden: bool = False
-    ) -> dict[str, Any]:
+    ) -> SnapshotResult:
         return self._loop_thread.run(self._async.snapshot(max_depth, root_ref, skip_hidden))
 
     def find_widget(
@@ -107,7 +108,7 @@ class QtClient:
         root_ref: str | None = None,
         visible_only: bool = True,
         max_results: int = 20,
-    ) -> dict[str, Any]:
+    ) -> FindResult:
         return self._loop_thread.run(
             self._async.find_widget(
                 pattern, class_name, object_name, text, root_ref, visible_only, max_results
@@ -179,7 +180,7 @@ class QtClient:
     def list_windows(self, skip_hidden: bool = True) -> dict[str, Any]:
         return self._loop_thread.run(self._async.list_windows(skip_hidden))
 
-    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> dict[str, Any]:
+    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> ObjectTreeResult:
         return self._loop_thread.run(self._async.object_tree(root_ref, max_depth))
 
     def active_popup(self) -> dict[str, Any]:
@@ -197,7 +198,7 @@ class QtClient:
     def signals(self, ref: str) -> dict[str, Any]:
         return self._loop_thread.run(self._async.signals(ref))
 
-    def layout_check(self) -> dict[str, Any]:
+    def layout_check(self) -> IssueReport:
         return self._loop_thread.run(self._async.layout_check())
 
     def scene_snapshot(self, ref: str) -> dict[str, Any]:

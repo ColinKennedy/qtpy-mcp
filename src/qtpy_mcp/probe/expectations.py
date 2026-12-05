@@ -403,7 +403,7 @@ class Expectations:
         tolerance: int = 0,
         timeout_ms: int = 0,
         negate: bool = False,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """Check ``kind`` on ``ref`` against ``expected``; retry until ``timeout_ms`` elapses."""
         if kind not in EXPECT_KINDS:
             raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
@@ -514,7 +514,7 @@ class Waiter:
         ref: str | None = None,
         signal_name: str | None = None,
         idle_ms: int = 100,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         if condition not in WAIT_CONDITIONS:
             raise ValueError(f"condition must be one of {WAIT_CONDITIONS}, got {condition!r}")
         app = running_app()

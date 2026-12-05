@@ -345,7 +345,7 @@ class QuickInput:
         choose: str | None = None,
         timeout_ms: int = 3000,
         input_mode: str = "qt",
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         obj = self.resolve(ref)
         target = self.target(obj, position, row, text, tab)
         report = self.check(target, force) if action != "move" else None
@@ -470,7 +470,7 @@ class QuickInput:
         text: str | None = None,
         modifiers: list[str] | None = None,
         input_mode: str = "qt",
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         from qtpy_mcp.probe import _quick_widgets as qw
 
         obj = self.resolve(ref)
@@ -580,7 +580,7 @@ class QuickInput:
         method: str,
         clear_first: bool,
         delay_ms: int,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         obj = self.resolve(ref) if ref else None
         window = self.key_window(obj)
         if obj is not None:
@@ -655,7 +655,7 @@ class QuickInput:
                 self._send_key(window, QEvent.Type.KeyRelease, code, no_mod, key_text)
         pump(0)
 
-    def focus(self, action: str, ref: str | None, steps: int) -> JsonObject:
+    def focus(self, action: str, ref: str | None, steps: int) -> dict[str, Any]:
         obj = self.resolve(ref) if ref else None
         window = self.key_window(obj)
         if action == "set":
@@ -686,7 +686,7 @@ class QuickInput:
         steps: int,
         hold_ms: int,
         force: bool = False,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         src = self._spec_target(source)
         self.check(src, force)
         if target is not None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from qtpy_mcp.probe import _quick, _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -67,7 +69,7 @@ class WidgetActions:
 
     # --------------------------------------------------------------- set_value
 
-    def set_value(self, ref: str, value: JSON = None, step: int | None = None) -> JsonObject:
+    def set_value(self, ref: str, value: JSON = None, step: int | None = None) -> dict[str, Any]:
         """Set (or step) the value of a combo box, spin box, slider, dial, date/time edit.
 
         ``value`` meaning depends on the widget: combo box takes item text (str) or index
@@ -184,7 +186,7 @@ class WidgetActions:
         x: int | None = None,
         y: int | None = None,
         child_ref: str | None = None,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """Tabs, stacked pages, tool boxes, group boxes and scroll areas.
 
         ``action``: ``info`` (state), ``select`` (page ``target`` by text/index/objectName),
@@ -313,7 +315,7 @@ class WidgetActions:
 
     def menu_path(
         self, path: str = "", ref: str | None = None, action: str = "trigger"
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """Walk ``File > Export > PNG`` from a menu bar, menu or tool button.
 
         ``ref`` may be a QMainWindow, QMenuBar, QMenu or QToolButton with a menu; default
@@ -401,7 +403,7 @@ class WidgetActions:
 
     # -------------------------------------------------------------------- hints
 
-    def read_hint(self, kind: str = "status", ref: str | None = None) -> JsonObject:
+    def read_hint(self, kind: str = "status", ref: str | None = None) -> dict[str, Any]:
         """Read the status bar (``kind=status``) or a widget's tooltip (``kind=tooltip``).
 
         Tooltip reading sends a real tooltip event to the widget first, so dynamic

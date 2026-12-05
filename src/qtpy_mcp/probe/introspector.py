@@ -204,7 +204,7 @@ class Introspector:
             "generation": self._registry.generation,
         }
 
-    def widget_details(self, ref: str) -> JsonObject:
+    def widget_details(self, ref: str) -> dict[str, Any]:
         """Get detailed properties of a specific widget."""
         obj: Any = self._registry.resolve_or_raise(ref)
         if _quick.is_item(obj) or _quick.is_window(obj):
@@ -344,7 +344,7 @@ class Introspector:
         root_ref: str | None = None,
         visible_only: bool = True,
         max_results: int = 20,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """Search the widget tree for widgets matching criteria.
 
         At least one of pattern, class_name, object_name, or text must be set.
@@ -488,7 +488,7 @@ class Introspector:
             r for r in _quick.content_roots(visible_only=True) if _quick.quick_widget_for(r) is None
         ]
 
-    def list_windows(self, skip_hidden: bool = True) -> JsonObject:
+    def list_windows(self, skip_hidden: bool = True) -> dict[str, Any]:
         """List all top-level windows."""
         app = running_app()
         if app is None:
@@ -559,7 +559,7 @@ class Introspector:
             count += self._walk_object(qwin, 1, max_depth, lines)
         return {"tree": "\n".join(lines), "count": count}
 
-    def active_popup(self) -> JsonObject:
+    def active_popup(self) -> dict[str, Any]:
         """Check for active popup/modal widgets."""
         app = running_app()
         if app is None:
@@ -604,7 +604,7 @@ class Introspector:
                 result["modal"] = modal_popups[0]
         return result
 
-    def menu_items(self, ref: str) -> JsonObject:
+    def menu_items(self, ref: str) -> dict[str, Any]:
         """Enumerate actions in a QMenu."""
         QMenu = QtWidgets.QMenu
 

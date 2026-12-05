@@ -58,7 +58,7 @@ class ItemViewActions:
         order: str = "asc",
         limit: int = DEFAULT_LIMIT,
         all: bool = False,  # noqa: A002
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """Act on a list/table/tree view.
 
         ``action``:

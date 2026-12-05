@@ -234,7 +234,7 @@ class MouseInput:
         choose: str | None = None,
         timeout_ms: int = 3000,
         force: bool = False,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """One mouse action on a widget, QQuickItem, row/delegate, tab or point.
 
         For Qt Quick targets the event goes to the owning QQuickWindow at the item's scene
@@ -467,7 +467,7 @@ class MouseInput:
         text: str | None = None,
         modifiers: list[str] | None = None,
         input_mode: str = "qt",
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """Wheel scroll by notches (dy>0 down, dx>0 right), scroll to an end, or into view."""
         check_mode(input_mode)
         if self._quick.wants(ref):

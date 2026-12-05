@@ -76,9 +76,10 @@ def test_helpers_resolve_items_and_windows(view: Any, registry: Any) -> None:
     item = named(view, "saveButton")
     ref = registry.register(item, "q")
     assert _quick.resolve_item(registry, ref) is item
+    expected_root = view.rootObject()
     assert _quick.resolve_window(registry, ref) is view
     wref = registry.register(view, "q")
-    assert _quick.resolve_item(registry, wref) is view.rootObject()
+    assert _quick.resolve_item(registry, wref) is expected_root
     assert _quick.is_quick_target(item) and _quick.is_quick_target(view)
     assert _quick.item_class_name(item) == "Button"
     assert _quick.item_id(item) == "saveButton"

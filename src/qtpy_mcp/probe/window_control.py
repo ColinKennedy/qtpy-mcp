@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from typing import Any
 
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
@@ -131,7 +132,7 @@ class WindowControl:
         height: int | None = None,
         x: int | None = None,
         y: int | None = None,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         if action not in WINDOW_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(WINDOW_ACTIONS)}")
         window = self._window(ref)
@@ -186,7 +187,7 @@ class WindowControl:
         sizes: list[list[int]],
         ref: str | None = None,
         screenshot: bool = True,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         if not sizes:
             raise ValueError("sizes must not be empty")
         if len(sizes) > MAX_SWEEP_SIZES:
@@ -226,7 +227,7 @@ class WindowControl:
         ref: str | None = None,
         start_width: int | None = None,
         start_height: int | None = None,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         """Smallest window size that adds no clipping issues compared with the start size."""
         window = self._window(ref)
         original = window.geometry()
@@ -325,7 +326,7 @@ class WindowControl:
         height: int | None = None,
         name: str = "default",
         state: str | None = None,
-    ) -> JsonObject:
+    ) -> dict[str, Any]:
         if action not in DOCK_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(DOCK_ACTIONS)}")
         obj = self._registry.resolve_or_raise(ref)
