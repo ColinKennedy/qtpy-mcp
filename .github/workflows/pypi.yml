@@ -1,27 +1,26 @@
 name: Release
 
-# Releases are tag-driven. Merging to main does NOT publish. A maintainer pushes a tag
-# `vX.Y.Z` that matches `__version__` on a commit already on main; this workflow then
-# verifies, tests, builds, publishes to PyPI and creates the GitHub release for that tag.
-# See "Releasing" in CONTRIBUTING.md.
+# Every merge to main is a release. CI requires the merged pull request to bump
+# __version__ and add its CHANGELOG section. This workflow verifies, tests, builds,
+# publishes to PyPI, then creates the matching Git tag and GitHub release.
 #
 # One-time setup (no API token is stored anywhere): on PyPI add a "trusted publisher" for
 # this repository: workflow `pypi.yml`, environment `pypi`. See CONTRIBUTING.md.
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-main
   cancel-in-progress: false
 
 jobs:
   verify:
-    name: Verify tag, version and changelog
+    name: Verify merged package version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
@@ -40,14 +39,14 @@ jobs:
           if f"## [{version}]" not in changelog:
               sys.exit(f"CHANGELOG.md has no '## [{version}]' section.")
           tag = f"v{version}"
-          if os.environ["GITHUB_REF_NAME"] != tag:
-              sys.exit(f"Tag {os.environ['GITHUB_REF_NAME']} does not match __version__ {version!r} (expected {tag}).")
-          subprocess.run(["git", "fetch", "origin", "main"], check=True)
-          on_main = subprocess.run(
-              ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"]
-          ).returncode == 0
-          if not on_main:
-              sys.exit(f"Tag {tag} points at a commit that is not on main.")
+          tag_check = subprocess.run(
+              ["git", "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/{tag}"],
+              stdout=subprocess.DEVNULL,
+          )
+          if tag_check.returncode == 0:
+              sys.exit(f"Tag {tag} already exists; version {version!r} was already released.")
+          if tag_check.returncode != 2:
+              sys.exit("Could not determine whether the release tag already exists.")
           pre = "true" if re.search(r"(a|b|rc|dev)\d*$", version) else "false"
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"version={version}\nprerelease={pre}\n")
@@ -128,4 +127,4 @@ jobs:
         run: |
           flags=""
           [ "$PRERELEASE" = "true" ] && flags="--prerelease"
-          gh release create "v$VERSION" dist/* --verify-tag --title "v$VERSION" --notes-file notes.md $flags
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md $flags

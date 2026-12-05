@@ -340,8 +340,7 @@ including the `requires_socket`/`qt` markers CI uses to skip what a given runner
 
 See [CONTRIBUTING.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/CONTRIBUTING.md). Quality gates in CI: `ruff`, `mypy --strict`, tests on
 PySide6 / PyQt6 / PyQt5 (Linux, Windows, macOS), a Blender smoke test, build checks and
-`pip-audit`. Releases are cut by pushing a version tag, not on every merge; see the
-release checklist in CONTRIBUTING.md.
+`pip-audit`. Every merge to `main` is released automatically; see "Releasing" in CONTRIBUTING.md.
 
 ## License
 
