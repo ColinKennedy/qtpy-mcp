@@ -14,7 +14,7 @@ import base64
 import logging
 import math
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
@@ -24,6 +24,9 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.types import FoundWidget, RectDict, RectFields, RelationInfo
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe.finder import SemanticFinder
 
 
 QWidget = QtWidgets.QWidget
@@ -400,7 +403,7 @@ def _group_rows(items: list[tuple[SceneObject, Rect]]) -> list[list[tuple[SceneO
     return [sorted(rows[i], key=lambda it: it[1][0]) for i in order]
 
 
-def _encode(pixmap: Any, fmt: str, quality: int) -> str:
+def _encode(pixmap: QtGui.QPixmap, fmt: str, quality: int) -> str:
     buf = QBuffer()
     buf.open(QIODevice.OpenModeFlag.WriteOnly)
     if fmt == "jpeg":
@@ -415,9 +418,15 @@ def _encode(pixmap: Any, fmt: str, quality: int) -> str:
 class SpatialInspector:
     """Relations, neighbours, layout maps, occlusion and annotated screenshots."""
 
-    def __init__(self, registry: RefRegistry, finder: Any) -> None:
+    def __init__(self, registry: RefRegistry, finder: SemanticFinder | None) -> None:
         self._registry = registry
-        self._finder = finder
+        self._finder_or_none = finder
+
+    @property
+    def _finder(self) -> SemanticFinder:
+        if self._finder_or_none is None:
+            raise ValueError("This inspector was created without a finder")
+        return self._finder_or_none
 
     # --------------------------------------------------------------- helpers
     def _widget(self, ref: str) -> Any:
