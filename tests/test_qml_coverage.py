@@ -122,6 +122,9 @@ DECLARATIONS: dict[str, Declaration] = {
     "qt_mouse": Declaration(U, _UNVERIFIED),
     "qt_scroll": Declaration(U, _UNVERIFIED),
     "qt_drag": Declaration(U, "os-input drag of QML items is a known gap; " + _UNVERIFIED),
+    "qt_drop": Declaration(
+        H, "external data dropped on a DropArea", "test_drop_reaches_a_quick_drop_area"
+    ),
     "qt_focus": Declaration(U, _UNVERIFIED),
     "qt_invoke_slot": Declaration(U, _UNVERIFIED),
     "qt_trigger_action": Declaration(U, _UNVERIFIED),
