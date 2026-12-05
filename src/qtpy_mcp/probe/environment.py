@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 
 QApplication = QtWidgets.QApplication
@@ -50,6 +51,17 @@ def _build_palette(kind: str) -> Any:
     for role in (ColorRole.Text, ColorRole.WindowText, ColorRole.ButtonText):
         p.setColor(ColorGroup.Disabled, role, QColor(disabled))
     return p
+
+
+def _notify_quick_windows(app: Any) -> None:
+    """Tell Quick windows the app palette changed.
+
+    Quick items follow a new palette on their own, but stay on the old one when the palette is
+    put back to the value the app started with (``reset=True``). The event makes them re-read it.
+    Fonts are not refreshed this way: live Quick items keep the font they were created with.
+    """
+    for window in _quick.quick_windows():
+        app.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.ApplicationPaletteChange))
 
 
 class EnvironmentSimulator:
@@ -150,4 +162,6 @@ class EnvironmentSimulator:
             w.update()
         for _ in range(3):
             app.processEvents()
+        _notify_quick_windows(app)
+        app.processEvents()
         return self.state()

@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -61,6 +62,41 @@ def _states(window: Any) -> list[str]:
     return out or ["normal"]
 
 
+def _visibility(name: str) -> Any:
+    return getattr(QtGui.QWindow.Visibility, name)
+
+
+class _QuickWindow:
+    """A ``QWindow`` that answers the few ``QWidget`` window calls this module makes."""
+
+    def __init__(self, window: Any) -> None:
+        self.raw = window
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.raw, name)
+
+    def windowTitle(self) -> str:
+        return str(self.raw.title())
+
+    def move(self, x: int, y: int) -> None:
+        self.raw.setPosition(x, y)
+
+    def layout(self) -> None:
+        return None
+
+    def minimumSizeHint(self) -> Any:
+        return QtCore.QSize(self.raw.minimumWidth(), self.raw.minimumHeight())
+
+    def isMinimized(self) -> bool:
+        return bool(self.raw.visibility() == _visibility("Minimized"))
+
+    def isMaximized(self) -> bool:
+        return bool(self.raw.visibility() == _visibility("Maximized"))
+
+    def isFullScreen(self) -> bool:
+        return bool(self.raw.visibility() == _visibility("FullScreen"))
+
+
 class WindowControl:
     """Top-level window actions, responsive-layout probing and dock management."""
 
@@ -80,9 +116,14 @@ class WindowControl:
     def _window(self, ref: str | None) -> Any:
         if ref:
             obj = self._registry.resolve_or_raise(ref)
-            if not isinstance(obj, QWidget):
-                raise ValueError(f"Ref {ref} is not a QWidget")
-            return obj.window()
+            if isinstance(obj, QWidget):
+                return obj.window()
+            if _quick.is_quick(obj):
+                window = _quick.owning_window(obj)
+                if window is None:
+                    raise ValueError(f"Ref {ref} is not shown in a window")
+                return _QuickWindow(window)
+            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget or Quick item")
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
@@ -92,13 +133,23 @@ class WindowControl:
         for w in app.topLevelWidgets():
             if w.isVisible():
                 return w
+        for quick_window in _quick.quick_windows():
+            if quick_window.isVisible():
+                return _QuickWindow(quick_window)
         raise ValueError("No visible top-level window")
+
+    def _issues(self, window: Any) -> list[dict[str, Any]]:
+        if isinstance(window, _QuickWindow):
+            issues: list[dict[str, Any]] = []
+            self._layout.check_quick_window(window.raw, issues)
+            return issues
+        return self._layout.check_window(window)
 
     def _describe(self, window: Any) -> dict[str, Any]:
         g = window.geometry()
         hint = window.minimumSizeHint()
         return {
-            "ref": self._registry.register(window, prefix="w"),
+            "ref": self._registry.register(getattr(window, "raw", window), prefix="w"),
             "title": window.windowTitle(),
             "x": g.x(),
             "y": g.y(),
@@ -166,7 +217,7 @@ class WindowControl:
 
     def _sweep_point(self, window: Any, w: int, h: int, screenshot: bool) -> dict[str, Any]:
         actual_w, actual_h = self._set_size(window, w, h)
-        issues = self._layout.check_window(window)
+        issues = self._issues(window)
         point: dict[str, Any] = {
             "requested": [w, h],
             "actual": [actual_w, actual_h],
@@ -175,7 +226,7 @@ class WindowControl:
             "clipping": sum(1 for i in issues if i["type"] in CLIPPING_TYPES),
         }
         if screenshot:
-            ref = self._registry.register(window, prefix="w")
+            ref = self._registry.register(getattr(window, "raw", window), prefix="w")
             point["screenshot"] = self._screenshotter.screenshot(ref=ref)
         return point
 
@@ -205,11 +256,7 @@ class WindowControl:
         return {"window": self._describe(window), "points": points}
 
     def _clipping_keys(self, window: Any) -> set[tuple[Any, ...]]:
-        return {
-            (i["type"], i["ref"])
-            for i in self._layout.check_window(window)
-            if i["type"] in CLIPPING_TYPES
-        }
+        return {(i["type"], i["ref"]) for i in self._issues(window) if i["type"] in CLIPPING_TYPES}
 
     def _clean(self, window: Any, w: int, h: int, baseline: set[tuple[Any, ...]]) -> bool:
         actual_w, actual_h = self._set_size(window, w, h)
@@ -325,6 +372,12 @@ class WindowControl:
         if action not in DOCK_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(DOCK_ACTIONS)}")
         obj = self._registry.resolve_or_raise(ref)
+        _quick.reject_quick(
+            obj,
+            ref,
+            "a dock or toolbar",
+            "Quick has no QMainWindow docks; use qt_window or qt_qml.",
+        )
         mw = self._main_window(obj)
         app = QApplication.instance()
 

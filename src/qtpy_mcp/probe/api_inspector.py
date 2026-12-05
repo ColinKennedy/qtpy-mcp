@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from qtpy_mcp.probe._qt import QtCore
@@ -9,6 +10,30 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QObject = QtCore.QObject
 QMetaMethod = QtCore.QMetaMethod
+
+logger = logging.getLogger(__name__)
+
+
+def _is_connected(obj: Any, method: Any) -> bool | None:
+    """Whether a signal has receivers, or None when the binding refuses to say.
+
+    PyQt blocks the protected ``isSignalConnected`` for objects it did not create from Python
+    (every Qt Quick item, for example).
+    """
+    try:
+        return bool(obj.isSignalConnected(method))
+    except RuntimeError:
+        logger.debug("isSignalConnected is not accessible on %s", type(obj).__name__)
+        return None
+
+
+def _receiver_count_or_none(obj: Any, name: str, signature: str) -> int | None:
+    """`_receiver_count`, or None when the binding blocks the protected ``receivers`` call."""
+    try:
+        return _receiver_count(obj, name, signature)
+    except RuntimeError:
+        logger.debug("receivers is not accessible on %s", type(obj).__name__)
+        return None
 
 
 def _receiver_count(obj: Any, name: str, signature: str) -> int:
@@ -45,8 +70,8 @@ class ApiInspector:
             signature = bytes(method.methodSignature().data()).decode()
             name = bytes(method.name().data()).decode()
 
-            connected = obj.isSignalConnected(method)
-            receiver_count = _receiver_count(obj, name, signature)
+            connected = _is_connected(obj, method)
+            receiver_count = _receiver_count_or_none(obj, name, signature)
 
             result_signals.append(
                 {
