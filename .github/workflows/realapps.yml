@@ -1,0 +1,39 @@
+name: Real QML apps
+
+# Opt-in: fetches pinned third-party QML apps (tests/realapps/manifest.toml) over the network
+# and drives every QML-capable tool against them. Not part of the default CI.
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+  QTPY_MCP_REALAPPS: "1"
+  QTPY_MCP_REALAPPS_DIR: ${{ github.workspace }}/../realapps-cache
+  QT_APT_PACKAGES: libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
+
+jobs:
+  realapps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Qt runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $QT_APT_PACKAGES
+      - uses: astral-sh/setup-uv@v7
+      - name: Install dependencies
+        run: uv sync --group dev --extra pyside6 --python 3.12
+      - name: Run real-app suite
+        run: uv run pytest tests/realapps -m realapps -v --junitxml=realapps.xml
+      - name: Per-app / per-tool matrix
+        if: always()
+        run: uv run python -m tests.realapps.matrix realapps.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: realapps-junit
+          path: realapps.xml
