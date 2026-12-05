@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-05
+
+### Removed
+
+- The `QTPY_MCP_ALLOW_ATTACH` policy added in 0.16.0. It only duplicated what the OS already
+  enforces for Frida. Disable the `attach` capability group to turn `qt_attach` off.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)
