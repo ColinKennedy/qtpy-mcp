@@ -164,7 +164,7 @@ def owning_window(obj: object) -> QtGui.QWindow | QuickWindowLike | None:
     return None
 
 
-def quick_widget_for(obj: Any) -> Any | None:
+def quick_widget_for(obj: object) -> QuickWidgetLike | None:
     """The ``QQuickWidget`` hosting an item or its internal window, if any."""
     qw = quickwidgets_module()
     if qw is None:
@@ -176,7 +176,7 @@ def quick_widget_for(obj: Any) -> Any | None:
         return None
     app = QtWidgets.QApplication.instance()
     for widget in app.allWidgets():
-        if isinstance(widget, qw.QQuickWidget) and widget.quickWindow() is window:
+        if is_quick_widget(widget) and widget.quickWindow() is window:
             return widget
     return None
 
@@ -202,12 +202,12 @@ def type_chain(obj: QtObjectLike) -> list[str]:
     return names
 
 
-def is_type(obj: Any, *names: str) -> bool:
+def is_type(obj: QtObjectLike, *names: str) -> bool:
     chain = type_chain(obj)
     return any(n in chain for n in names)
 
 
-def qml_type(obj: Any) -> str:
+def qml_type(obj: QtObjectLike) -> str:
     return type_chain(obj)[0]
 
 
@@ -412,7 +412,7 @@ def plain(value: Any) -> Any:
 _LIST_PROPERTY = "QQmlListProperty"
 
 
-def is_list_property(obj: Any, name: str) -> bool:
+def is_list_property(obj: QtObjectLike, name: str) -> bool:
     """True when the declared type of property ``name`` is a ``QQmlListProperty``."""
     meta = obj.metaObject()
     index = meta.indexOfProperty(name)
@@ -511,7 +511,7 @@ def is_alive(obj: Any) -> bool:
     return True
 
 
-def child_items(item: QuickItemLike) -> list[Any]:
+def child_items(item: QuickItemLike) -> list[QuickItemLike]:
     """Visual children (what the user sees nested), in stacking order; dead ones skipped."""
     try:
         return [c for c in item.childItems() if is_alive(c)]
@@ -519,8 +519,10 @@ def child_items(item: QuickItemLike) -> list[Any]:
         return []
 
 
-def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
+def iter_items(root: QuickItemLike | None, *, include_root: bool = True) -> Iterator[QuickItemLike]:
     """Depth-first over ``root``'s visual item tree."""
+    if root is None:
+        return
     stack = [root] if include_root else list(reversed(child_items(root)))
     while stack:
         item = stack.pop()
@@ -530,7 +532,7 @@ def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
         stack.extend(reversed(child_items(item)))
 
 
-def quick_windows() -> list[Any]:
+def quick_windows() -> list[QuickWindowLike]:
     """Every live ``QQuickWindow`` in the app.
 
     ``QApplication.allWidgets()`` is unsafe after a QQuickWidget is torn down on some Qt
@@ -549,16 +551,16 @@ def quick_windows() -> list[Any]:
     ]
 
 
-def quick_widgets() -> list[Any]:
+def quick_widgets() -> list[QuickWidgetLike]:
     qw = quickwidgets_module()
     if qw is None:
         return []
     return [w for w in QtWidgets.QApplication.allWidgets() if isinstance(w, qw.QQuickWidget)]
 
 
-def quick_roots(*, visible_only: bool = False) -> list[Any]:
+def quick_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
     """Root items of every Quick window and QQuickWidget in the app."""
-    roots: list[Any] = []
+    roots: list[QuickItemLike] = []
     for window in quick_windows():
         if visible_only and not window.isVisible():
             continue
@@ -582,9 +584,9 @@ def content_item(obj: Any) -> Any | None:
     return None
 
 
-def content_roots(*, visible_only: bool = False) -> list[Any]:
+def content_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
     """``contentItem`` of every Quick window and QQuickWidget (so popups are included)."""
-    out: list[Any] = []
+    out: list[QuickItemLike] = []
     for window in quick_windows():
         if not visible_only or window.isVisible():
             out.append(window.contentItem())
@@ -592,12 +594,12 @@ def content_roots(*, visible_only: bool = False) -> list[Any]:
         if not visible_only or widget.isVisible():
             out.append(widget.quickWindow().contentItem())
     # A window being torn down can still hand out a wrapper for its deleted content item.
-    return [root for root in out if root is not None and is_alive(root)]
+    return [root for root in out if is_alive(root)]
 
 
-def popup_items() -> list[Any]:
+def popup_items() -> list[QuickItemLike]:
     """Open ``Popup`` content items. They live under the window overlay, not their parent."""
-    found: list[Any] = []
+    found: list[QuickItemLike] = []
     for root in content_roots():
         for item in iter_items(root):
             if "QQuickPopupItem" in class_chain(item) and item.isVisible():
@@ -606,12 +608,12 @@ def popup_items() -> list[Any]:
 
 
 # ----------------------------------------------------------------- properties
-def _meta_properties(obj: Any) -> list[str]:
+def _meta_properties(obj: QtObjectLike) -> list[str]:
     meta = obj.metaObject()
     return [str(meta.property(i).name()) for i in range(meta.propertyCount())]
 
 
-def list_properties(obj: Any, *, values: bool = True) -> list[dict[str, Any]]:
+def list_properties(obj: QtObjectLike, *, values: bool = True) -> list[dict[str, Any]]:
     """Declared properties (C++ and QML ``property`` declarations) with values."""
     meta = obj.metaObject()
     out: list[dict[str, Any]] = []
@@ -638,7 +640,7 @@ def _method_info(meta: Any, index: int) -> dict[str, Any]:
     }
 
 
-def list_signals(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]]:
+def list_signals(obj: QtObjectLike, *, include_base: bool = False) -> list[dict[str, Any]]:
     """Signals; those inherited from ``QQuickItem``/``QObject`` only with ``include_base``."""
     meta = obj.metaObject()
     start = 0 if include_base else _base_method_count(obj)
@@ -649,7 +651,7 @@ def list_signals(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]
     ]
 
 
-def _base_method_count(obj: Any) -> int:
+def _base_method_count(obj: QtObjectLike) -> int:
     """Number of methods inherited from QQuickItem (or QObject) that are not interesting."""
     quick = quick_module()
     if quick is not None and isinstance(obj, quick.QQuickItem):
@@ -657,7 +659,7 @@ def _base_method_count(obj: Any) -> int:
     return int(QtCore.QObject.staticMetaObject.methodCount())
 
 
-def list_methods(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]]:
+def list_methods(obj: QtObjectLike, *, include_base: bool = False) -> list[dict[str, Any]]:
     """Invokable methods: QML functions, ``Q_INVOKABLE`` methods and slots.
 
     Methods inherited from ``QQuickItem``/``QObject`` are left out unless ``include_base``.
@@ -677,7 +679,7 @@ def _is_internal_method(meta: Any, index: int) -> bool:
     return name.startswith("_q_") or name in ("deleteLater", "destroyed")
 
 
-def has_property(obj: Any, name: str) -> bool:
+def has_property(obj: QtObjectLike, name: str) -> bool:
     return name in _meta_properties(obj)
 
 
@@ -755,10 +757,10 @@ def grab_item(target: Any) -> Any:
     )
 
 
-def declared_properties(obj: Any) -> dict[str, Any]:
+def declared_properties(obj: QtObjectLike) -> dict[str, Any]:
     """Properties declared in QML (``property string title``) above the nearest C++ class."""
     out: dict[str, Any] = {}
-    meta = obj.metaObject()
+    meta: QtCore.QMetaObject | None = obj.metaObject()
     while meta is not None and not str(meta.className()).startswith("Q"):
         for i in range(meta.propertyOffset(), meta.propertyCount()):
             name = str(meta.property(i).name())

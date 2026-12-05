@@ -195,6 +195,8 @@ class GraphicsQmlActions:
         obj = self._registry.resolve_or_raise(ref)
         if _quick.is_quick_widget(obj):
             obj = _quick.root_item(obj) or obj
+        if not isinstance(obj, QtCore.QObject):
+            raise ValueError(f"{ref} is not a QObject")
         info: dict[str, Any] = {"ref": ref, "class": self._class(obj)}
         if action == "list":
             info["properties"] = _quick.list_properties(obj)

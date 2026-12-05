@@ -18,6 +18,7 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -643,7 +644,9 @@ class SpatialInspector:
         if ref:
             return self._widget(ref).window()
         app = running_app()
-        windows = [w for w in (app.topLevelWidgets() if app else []) if w.isVisible()]
+        windows: list[QtWidgets.QWidget | QuickItemLike] = [
+            w for w in (app.topLevelWidgets() if app else []) if w.isVisible()
+        ]
         windows += _quick.quick_roots(visible_only=True)
         if window_title:
             needle = window_title.casefold()
@@ -858,7 +861,9 @@ class SpatialInspector:
                 raise ValueError("No QApplication running")
             root = app.activeWindow() if not full_window else None
             if root is None:
-                windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+                windows: list[QtWidgets.QWidget | QuickItemLike] = [
+                    w for w in app.topLevelWidgets() if w.isVisible()
+                ]
                 windows += _quick.quick_roots(visible_only=True)
                 if not windows:
                     raise ValueError("No visible window")
