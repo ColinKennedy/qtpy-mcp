@@ -86,7 +86,10 @@ class GraphicsQmlActions:
             return items[index]
         if text is not None:
             for candidate in items:
-                if hasattr(candidate, "toPlainText") and text in candidate.toPlainText():
+                if (
+                    isinstance(candidate, QtWidgets.QGraphicsTextItem)
+                    and text in candidate.toPlainText()
+                ):
                     return candidate
             raise ValueError(f"No text item containing {text!r}")
         raise ValueError("Provide item (index) or text")

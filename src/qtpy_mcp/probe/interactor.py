@@ -438,7 +438,7 @@ class Interactor:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
-        if not hasattr(obj, "actions"):
+        if not isinstance(obj, QtWidgets.QWidget | QtWidgets.QGraphicsWidget):
             raise ValueError(f"Widget {type(obj).__name__} has no actions()")
 
         actions = obj.actions()

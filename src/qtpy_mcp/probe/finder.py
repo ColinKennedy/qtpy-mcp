@@ -411,7 +411,7 @@ class SemanticFinder:
                 return widget, "Matched widget has no parent; captured it directly."
             return parent, ""
         if mode == "buddy":
-            buddy = widget.buddy() if hasattr(widget, "buddy") else None
+            buddy = widget.buddy() if isinstance(widget, QtWidgets.QLabel) else None
             if buddy is None:
                 return widget, "Matched widget has no buddy; captured it directly."
             return buddy, ""

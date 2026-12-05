@@ -295,7 +295,7 @@ def _covers_pixels(item: QuickItemLike) -> bool:
     chain = _quick.class_chain(item)
     if "QQuickRectangle" in chain:
         color = item.property("color")
-        return bool(color is not None and hasattr(color, "alpha") and color.alpha() >= 230)
+        return isinstance(color, QtGui.QColor) and color.alpha() >= 230
     return any(c in chain for c in ("QQuickImage", "QQuickText", "QQuickControl"))
 
 

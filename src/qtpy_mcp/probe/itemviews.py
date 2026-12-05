@@ -125,7 +125,7 @@ class ItemViewActions:
     def _children(
         model: QtCore.QAbstractItemModel, parent: QtCore.QModelIndex
     ) -> list[QtCore.QModelIndex]:
-        if hasattr(model, "canFetchMore") and model.canFetchMore(parent):
+        if model.canFetchMore(parent):
             model.fetchMore(parent)
         return [model.index(r, 0, parent) for r in range(model.rowCount(parent))]
 
@@ -347,7 +347,7 @@ class ItemViewActions:
         qt_order = Qt.SortOrder.AscendingOrder if order == "asc" else Qt.SortOrder.DescendingOrder
         if column < 0 or column >= _column_count(model, QModelIndex()):
             raise ValueError(f"column {column} out of range")
-        if hasattr(view, "sortByColumn"):
+        if isinstance(view, QtWidgets.QTreeView | QtWidgets.QTableView):
             view.sortByColumn(column, qt_order)
         else:
             model.sort(column, qt_order)
