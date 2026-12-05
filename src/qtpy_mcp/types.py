@@ -88,6 +88,10 @@ FoundWidget = TypedDict(
         "enabled": bool,
         "window_rect": NotRequired[RectDict],
         "screen_rect": NotRequired[RectDict],
+        # QML items only
+        "kind": NotRequired[str],
+        "id": NotRequired[str],
+        "window": NotRequired[str],
         # added by the search that found the widget
         "score": NotRequired[float],
         "matched_field": NotRequired[str],
@@ -180,3 +184,17 @@ class TreeItemInfo(TypedDict):
     depth: int
     expanded: bool
     children: int
+
+
+def json_object(value: Mapping[str, object]) -> JsonObject:
+    """``value`` (e.g. a ``TypedDict``) as a plain JSON object."""
+    return {str(k): json_value(v) for k, v in value.items()}
+
+
+class RelationInfo(TypedDict, total=False):
+    """How a candidate relates to the reference widget (added to its summary)."""
+
+    relation: str
+    gap: int
+    aligned: bool
+    overlap_px: int

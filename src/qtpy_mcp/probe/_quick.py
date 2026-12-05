@@ -27,7 +27,7 @@ from qtpy_mcp.probe._quick_protocols import (
 )
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.types import JsonObject
+from qtpy_mcp.types import JsonObject, RectDict
 
 log = logging.getLogger(__name__)
 
@@ -340,7 +340,7 @@ def window_screen_rect(window: QtGui.QWindow | QuickWindowLike) -> Rect:
     return (geo.x(), geo.y(), geo.width(), geo.height())
 
 
-def item_geometry(item: QuickItemLike) -> dict[str, int]:
+def item_geometry(item: QuickItemLike) -> RectDict:
     """Parent-relative geometry as ``{"x", "y", "width", "height"}``."""
     return {
         "x": _round(item.x()),

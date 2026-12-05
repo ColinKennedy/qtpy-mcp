@@ -17,6 +17,7 @@ from qtpy_mcp.types import (
     ObjectTreeResult,
     SnapshotResult,
     TreeItemInfo,
+    json_object,
     json_value,
 )
 
@@ -225,7 +226,7 @@ class Introspector:
             }
             result["visible"] = obj.isVisible()
             result["enabled"] = obj.isEnabled()
-            result.update(rect_fields(obj))
+            result.update(json_object(rect_fields(obj)))
 
         if isinstance(obj, QWidget):
             # Layout fields — only available on live widgets
@@ -280,13 +281,13 @@ class Introspector:
             result["class"] = _quick.item_class_name(obj)
             result["class_chain"] = _quick.class_chain(obj)
             result["id"] = _quick.item_id(obj)
-            result["geometry"] = _quick.item_geometry(obj)
+            result["geometry"] = json_object(_quick.item_geometry(obj))
             result["visible"] = _quick.effective_visible(obj)
             result["enabled"] = obj.isEnabled()
             result["opacity"] = obj.opacity()
             result["z"] = obj.z()
             result["clip"] = bool(obj.clip())
-            result.update(rect_fields(obj))
+            result.update(json_object(rect_fields(obj)))
             result["declared_properties"] = json_value(_quick.declared_properties(obj))
             popup = _quick.popup_object(obj)
             if popup is not None:
@@ -433,10 +434,10 @@ class Introspector:
                         "objectName": w_name,
                         "id": w_id,
                         "text": w_text or None,
-                        "geometry": _quick.item_geometry(widget),
+                        "geometry": json_object(_quick.item_geometry(widget)),
                         "visible": _quick.effective_visible(widget),
                         "enabled": widget.isEnabled(),
-                        **rect_fields(widget),
+                        **json_object(rect_fields(widget)),
                     }
                 )
             elif ok:
@@ -456,7 +457,7 @@ class Introspector:
                         },
                         "visible": widget.isVisible(),
                         "enabled": widget.isEnabled(),
-                        **rect_fields(widget),
+                        **json_object(rect_fields(widget)),
                     }
                 )
 

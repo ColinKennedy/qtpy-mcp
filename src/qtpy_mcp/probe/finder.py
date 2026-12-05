@@ -17,10 +17,12 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets, running_app
+from qtpy_mcp.probe._quick_protocols import QuickItemLike, SceneObject
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields
+from qtpy_mcp.probe.spatial import _item_is_internal, add_rect_fields
+from qtpy_mcp.types import FoundWidget
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -168,9 +170,9 @@ def _class_matches(widget: Any, wanted: str) -> bool:
     return any(c.__name__.casefold() == name for c in type(widget).__mro__)
 
 
-def _item_summary(ref: str, item: Any) -> dict[str, Any]:
+def _item_summary(ref: str, item: QuickItemLike) -> FoundWidget:
     window = item.window()
-    return {
+    summary: FoundWidget = {
         "ref": ref,
         "kind": "item",
         "class": _quick.item_class_name(item),
@@ -181,15 +183,17 @@ def _item_summary(ref: str, item: Any) -> dict[str, Any]:
         "visible": _quick.effective_visible(item),
         "enabled": item.isEnabled(),
         "window": window.title() if window is not None else "",
-        **rect_fields(item),
     }
+    return add_rect_fields(summary, item)
 
 
-def _summary(ref: str, widget: Any) -> dict[str, Any]:
+def _summary(ref: str, widget: SceneObject) -> FoundWidget:
     if _quick.is_item(widget):
         return _item_summary(ref, widget)
+    if not isinstance(widget, QtWidgets.QWidget):
+        raise TypeError(f"Cannot summarise a {type(widget).__name__}")
     g = widget.geometry()
-    return {
+    summary: FoundWidget = {
         "ref": ref,
         "class": type(widget).__name__,
         "objectName": widget.objectName(),
@@ -199,8 +203,8 @@ def _summary(ref: str, widget: Any) -> dict[str, Any]:
         "geometry": {"x": g.x(), "y": g.y(), "width": g.width(), "height": g.height()},
         "visible": widget.isVisible(),
         "enabled": widget.isEnabled(),
-        **rect_fields(widget),
     }
+    return add_rect_fields(summary, widget)
 
 
 class SemanticFinder:
@@ -432,7 +436,9 @@ class SemanticFinder:
             )
         reg = self._registry
         matched = _summary(reg.register(widget, prefix=_quick.ref_prefix(widget)), widget)
-        matched.update(score=round(sc, 3), matched_field=field, matched_value=value[:120])
+        matched["score"] = round(sc, 3)
+        matched["matched_field"] = field
+        matched["matched_value"] = value[:120]
         return {
             "ref": reg.register(target, prefix=_quick.ref_prefix(target)),
             "target": _summary(reg.register(target, prefix=_quick.ref_prefix(target)), target),

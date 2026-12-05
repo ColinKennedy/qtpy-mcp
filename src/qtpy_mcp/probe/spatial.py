@@ -21,6 +21,7 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, SceneObject
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.types import FoundWidget, RectDict, RectFields, RelationInfo
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,17 @@ Rect = tuple[int, int, int, int]
 
 
 # ------------------------------------------------------------------ rectangles
-def _rect_dict(rect: Rect) -> dict[str, int]:
+def add_rect_fields(summary: FoundWidget, widget: SceneObject | QtGui.QWindow) -> FoundWidget:
+    """Fill ``window_rect`` / ``screen_rect`` of ``summary`` (left out for a deleted widget)."""
+    rects = rect_fields(widget)
+    if "window_rect" in rects:
+        summary["window_rect"] = rects["window_rect"]
+    if "screen_rect" in rects:
+        summary["screen_rect"] = rects["screen_rect"]
+    return summary
+
+
+def _rect_dict(rect: Rect) -> RectDict:
     return {"x": rect[0], "y": rect[1], "width": rect[2], "height": rect[3]}
 
 
@@ -81,7 +92,7 @@ def screen_rect(widget: SceneObject | QtGui.QWindow) -> Rect:
     return (top.x(), top.y(), widget.width(), widget.height())
 
 
-def rect_fields(widget: SceneObject | QtGui.QWindow) -> dict[str, dict[str, int]]:
+def rect_fields(widget: SceneObject | QtGui.QWindow) -> RectFields:
     """``window_rect`` and ``screen_rect`` entries for a widget summary."""
     try:
         return {
@@ -455,7 +466,7 @@ class SpatialInspector:
             raise ValueError(f"No widget matched to={to!r}; give a ref or a closer description")
         return hits[0][0]
 
-    def _summary(self, widget: SceneObject) -> dict[str, Any]:
+    def _summary(self, widget: SceneObject) -> FoundWidget:
         from qtpy_mcp.probe.finder import _summary
 
         return _summary(self._registry.register(widget, prefix=_quick.ref_prefix(widget)), widget)
@@ -505,7 +516,7 @@ class SpatialInspector:
             pool = _candidates(window, include_containers=containers, skip_self=False)
 
         ref_ancestors = _ancestors(ref_widget)
-        ranked: list[tuple[tuple[float, ...], Any, dict[str, Any]]] = []
+        ranked: list[tuple[tuple[float, ...], SceneObject, RelationInfo]] = []
         for cand in pool:
             if cand is ref_widget:
                 continue
@@ -514,7 +525,7 @@ class SpatialInspector:
                 continue  # wrapper died mid-scene (QML controls rebuild internals)
             is_ancestor = id(cand) in ref_ancestors
             is_descendant = id(ref_widget) in _ancestors(cand)
-            info: dict[str, Any] = {"relation": relation}
+            info: RelationInfo = {"relation": relation}
             if relation in DIRECTIONS:
                 if is_ancestor or is_descendant:
                     continue
@@ -522,7 +533,8 @@ class SpatialInspector:
                 if hit is None:
                     continue
                 gap, perp = hit
-                info.update(gap=gap, aligned=perp > 0)
+                info["gap"] = gap
+                info["aligned"] = perp > 0
                 key: tuple[float, ...] = (0 if perp > 0 else 1, gap, -perp)
             elif relation == "inside":
                 if is_ancestor or not _contains(ref_rect, c_rect):
@@ -549,10 +561,17 @@ class SpatialInspector:
             ranked.append((key, cand, info))
 
         ranked.sort(key=lambda r: r[0])
-        out = []
+        out: list[FoundWidget] = []
         for _key, cand, info in ranked[:max_results]:
             item = self._summary(cand)
-            item.update(info)
+            if "relation" in info:
+                item["relation"] = info["relation"]
+            if "gap" in info:
+                item["gap"] = info["gap"]
+            if "aligned" in info:
+                item["aligned"] = info["aligned"]
+            if "overlap_px" in info:
+                item["overlap_px"] = info["overlap_px"]
             out.append(item)
         return {
             "widgets": out,
