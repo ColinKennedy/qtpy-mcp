@@ -10,6 +10,7 @@ position is added).
 
 from __future__ import annotations
 
+import gc
 import importlib
 import logging
 import time
@@ -448,6 +449,7 @@ def meta_object(obj: Any) -> Any:
     if is_valid_wrapper(meta):
         return meta
     invalidate_wrapper(meta)
+    gc.collect()
     return obj.metaObject()
 
 
