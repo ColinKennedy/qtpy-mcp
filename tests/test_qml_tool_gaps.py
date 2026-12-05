@@ -18,14 +18,12 @@ from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
-from qtpy_mcp.probe.locators import LocatorService
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.scene_inspector import SceneInspector
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.timing import TimingProbe
 from qtpy_mcp.probe.trace import TraceRecorder
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
-from qtpy_mcp.probe.widget_actions import WidgetActions
 from qtpy_mcp.probe.window_control import WindowControl
 from tests.qml_core_support import has_quick, load_view, pump
 
@@ -183,31 +181,6 @@ def test_trace_captures_a_quick_window(
 @pytest.mark.parametrize(
     ("label", "call", "match"),
     [
-        (
-            "qt_generate_locator",
-            lambda r, ref: LocatorService(r).generate_locator(ref),
-            "Locators for QML items are not supported",
-        ),
-        (
-            "qt_read_hint tooltip",
-            lambda r, ref: WidgetActions(r).read_hint("tooltip", ref),
-            "ToolTip.text",
-        ),
-        (
-            "qt_menu",
-            lambda r, ref: WidgetActions(r).menu_path("File", ref),
-            "context_menu",
-        ),
-        (
-            "qt_menu_items",
-            lambda r, ref: Introspector(r).menu_items(ref),
-            "not a QMenu",
-        ),
-        (
-            "qt_trigger_action",
-            lambda r, ref: Interactor(r).trigger_action(ref, action_index=0),
-            "qt_click",
-        ),
         (
             "qt_scene_snapshot",
             lambda r, ref: SceneInspector(r).scene_snapshot(ref),

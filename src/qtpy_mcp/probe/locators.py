@@ -33,7 +33,7 @@ from qtpy_mcp.locator_types import (
     Stability,
     Strategy,
 )
-from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe import _quick, _quick_locators
 from qtpy_mcp.probe._qt import QtWidgets, running_app
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -296,19 +296,15 @@ class LocatorService:
 
     def _widget(self, ref: str) -> QWidget:
         obj = self._registry.resolve_or_raise(ref)
-        _quick.reject_quick(
-            obj,
-            ref,
-            "a QWidget",
-            "Locators for QML items are not supported; find the item again with "
-            "qt_find_widget (objectName, text or QML id).",
-        )
         if not isinstance(obj, QWidget):
-            raise ValueError(f"Ref {ref} is a {type(obj).__name__}, not a QWidget.")
+            raise ValueError(f"Ref {ref} is a {type(obj).__name__}, not a QWidget or Quick item.")
         return obj
 
     def generate_locator(self, ref: str) -> LocatorResult:
         """The most stable locator for ``ref`` that matches only that widget right now."""
+        obj = self._registry.resolve_or_raise(ref)
+        if _quick.is_item(obj):
+            return _quick_locators.generate(self._registry, ref, obj)
         widget = self._widget(ref)
         tried: list[LocatorAttempt] = []
         chosen: tuple[Strategy, Locator, int] | None = None
@@ -359,5 +355,9 @@ class LocatorService:
 
     def resolve_locator(self, locator: Locator, visible_only: bool = True) -> ResolveResult:
         """Refs of every widget ``locator`` matches now (registered for use with other tools)."""
+        if locator.get("kind") == "quick":
+            items = _quick_locators.matching(locator, visible_only)
+            quick_refs = [self._registry.register(i, prefix="q") for i in items]
+            return {"count": len(quick_refs), "refs": quick_refs}
         refs = [self._registry.register(w, prefix="w") for w in _matching(locator, visible_only)]
         return {"count": len(refs), "refs": refs}

@@ -46,6 +46,7 @@ _PYSIDE2_QML_MODULES = {
     "test_qml_coverage.py",
     "test_qml_current_behaviour.py",
     "test_qml_input.py",
+    "test_qml_parity.py",
 }
 
 

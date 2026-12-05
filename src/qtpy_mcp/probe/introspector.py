@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -598,9 +598,11 @@ class Introspector:
         QMenu = QtWidgets.QMenu
 
         obj = self._registry.resolve_or_raise(ref)
-        _quick.reject_quick(
-            obj, ref, "a QMenu", "Open a Quick Menu with qt_click, then read it with qt_menu."
-        )
+        if _quick_widgets.is_menu(obj) or (
+            _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj)
+        ):
+            menu: Any = obj.parent() if _quick.is_item(obj) else obj  # type: ignore[attr-defined]
+            return {"actions": _quick_widgets.menu_entries(menu), "qml": True}
         if not isinstance(obj, QMenu):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QMenu")
 
