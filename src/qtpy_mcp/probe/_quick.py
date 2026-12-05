@@ -10,13 +10,22 @@ position is added).
 
 from __future__ import annotations
 
+import gc
 import importlib
 import logging
 import time
 from collections.abc import Iterator
 from typing import Any
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import (
+    QT_BINDING,
+    QtCore,
+    QtGui,
+    QtWidgets,
+    invalidate_wrapper,
+    is_valid_wrapper,
+    scoped,
+)
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -172,7 +181,7 @@ def host_widget(obj: Any) -> Any | None:
 def type_chain(obj: Any) -> list[str]:
     """Class names from the QML type up to ``QObject``, with QQuick prefixes/QML suffixes cut."""
     names: list[str] = []
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     while meta is not None:
         raw = (
             bytes(meta.className()).decode()
@@ -217,7 +226,7 @@ def qml_eval(scope: Any, expression: str) -> Any:
 
 
 def enum_value(obj: Any, enum_name: str, key: str) -> int:
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     for i in range(meta.enumeratorCount()):
         enum = meta.enumerator(i)
         if enum.name() == enum_name:
@@ -328,7 +337,7 @@ def effective_visible(item: Any) -> bool:
 # ---------------------------------------------------------------- description
 def item_class_name(item: Any) -> str:
     """The QML type name (``Rectangle``), without ``_QMLTYPE_n`` / ``_QML_n`` suffixes."""
-    meta = item.metaObject()
+    meta = meta_object(item)
     name = str(meta.className()) if meta is not None else type(item).__name__
     return name.split("_QMLTYPE_")[0].split("_QML_")[0]
 
@@ -336,7 +345,7 @@ def item_class_name(item: Any) -> str:
 def class_chain(item: Any) -> list[str]:
     """Class names from the item's type up to QObject (as reported by the meta-object)."""
     names: list[str] = []
-    meta = item.metaObject()
+    meta = meta_object(item)
     while meta is not None:
         names.append(str(meta.className()).split("_QMLTYPE_")[0].split("_QML_")[0])
         meta = meta.superClass()
@@ -399,7 +408,7 @@ _LIST_PROPERTY = "QQmlListProperty"
 
 def is_list_property(obj: Any, name: str) -> bool:
     """True when the declared type of property ``name`` is a ``QQmlListProperty``."""
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     index = meta.indexOfProperty(name)
     return bool(index >= 0 and str(meta.property(index).typeName()).startswith(_LIST_PROPERTY))
 
@@ -420,7 +429,7 @@ def read_value(obj: Any, name: str) -> Any:
     try:
         return obj.property(name)
     except TypeError as exc:  # PyQt cannot convert some value types (QQuickAnchorLine)
-        meta = obj.metaObject()
+        meta = meta_object(obj)
         type_name = str(meta.property(meta.indexOfProperty(name)).typeName())
         log.debug("property %r of %s is not convertible: %s", name, type(obj).__name__, exc)
         return f"<unreadable {type_name}>"
@@ -432,6 +441,16 @@ def _safe_property(obj: Any, name: str) -> Any:
     except RuntimeError:
         log.debug("property %r of a deleted object", name)
         return None
+
+
+def meta_object(obj: Any) -> Any:
+    """``obj.metaObject()``, rebuilt once if PySide handed back a wrapper of a deleted object."""
+    meta = obj.metaObject()
+    if is_valid_wrapper(meta):
+        return meta
+    invalidate_wrapper(meta)
+    gc.collect()
+    return obj.metaObject()
 
 
 # ------------------------------------------------------------------ traversal
@@ -592,13 +611,13 @@ def popup_items() -> list[Any]:
 
 # ----------------------------------------------------------------- properties
 def _meta_properties(obj: Any) -> list[str]:
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     return [str(meta.property(i).name()) for i in range(meta.propertyCount())]
 
 
 def list_properties(obj: Any, *, values: bool = True) -> list[dict[str, Any]]:
     """Declared properties (C++ and QML ``property`` declarations) with values."""
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     out: list[dict[str, Any]] = []
     for i in range(meta.propertyCount()):
         prop = meta.property(i)
@@ -625,7 +644,7 @@ def _method_info(meta: Any, index: int) -> dict[str, Any]:
 
 def list_signals(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]]:
     """Signals; those inherited from ``QQuickItem``/``QObject`` only with ``include_base``."""
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     start = 0 if include_base else _base_method_count(obj)
     return [
         _method_info(meta, i)
@@ -635,11 +654,17 @@ def list_signals(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]
 
 
 def _base_method_count(obj: Any) -> int:
-    """Number of methods inherited from QQuickItem (or QObject) that are not interesting."""
+    """Number of methods inherited from QQuickItem (or QObject) that are not interesting.
+
+    Read from the object's own class chain: ``QQuickItem.staticMetaObject`` is cached by the
+    binding and can be a wrapper of a deleted object after QML types came and went.
+    """
     quick = quick_module()
-    if quick is not None and isinstance(obj, quick.QQuickItem):
-        return int(quick.QQuickItem.staticMetaObject.methodCount())
-    return int(QtCore.QObject.staticMetaObject.methodCount())
+    stop = "QQuickItem" if quick is not None and isinstance(obj, quick.QQuickItem) else "QObject"
+    meta = meta_object(obj)
+    while meta is not None and str(meta.className()) != stop:
+        meta = meta.superClass()
+    return int(meta.methodCount()) if meta is not None else 0
 
 
 def list_methods(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]]:
@@ -647,7 +672,7 @@ def list_methods(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]
 
     Methods inherited from ``QQuickItem``/``QObject`` are left out unless ``include_base``.
     """
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     kinds = (_MethodType.Method, _MethodType.Slot)
     start = 0 if include_base else _base_method_count(obj)
     return [
@@ -678,7 +703,7 @@ def read_property(obj: Any, name: str) -> Any:
 
 def write_property(obj: Any, name: str, value: Any) -> Any:
     """Set a declared, writable property and return the value read back."""
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     index = meta.indexOfProperty(name)
     if index < 0:
         raise ValueError(f"{type(obj).__name__} has no property {name!r}")
@@ -744,7 +769,7 @@ def grab_item(target: Any) -> Any:
 def declared_properties(obj: Any) -> dict[str, Any]:
     """Properties declared in QML (``property string title``) above the nearest C++ class."""
     out: dict[str, Any] = {}
-    meta = obj.metaObject()
+    meta = meta_object(obj)
     while meta is not None and not str(meta.className()).startswith("Q"):
         for i in range(meta.propertyOffset(), meta.propertyCount()):
             name = str(meta.property(i).name())

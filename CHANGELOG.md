@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-05
+
+### Fixed
+
+- QML: `qt_widget_details` and related tools could raise `QMetaObject already deleted` on PySide
+  after other Quick items had been created and destroyed (PySide reused a stale wrapper at the
+  same address). Meta-objects are now checked and rebuilt, and the inherited-method count no
+  longer uses the cached `QQuickItem.staticMetaObject`.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)
