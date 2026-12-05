@@ -310,7 +310,7 @@ def item_center_global(item: QuickItemLike) -> QtCore.QPoint:
     return QtCore.QPoint(x + w // 2, y + h // 2)
 
 
-def window_screen_rect(window: Any) -> Rect:
+def window_screen_rect(window: QtGui.QWindow | QuickWindowLike) -> Rect:
     """Rect of a ``QWindow`` (or of the QQuickWidget holding a QQuickWindow) on screen."""
     hosting = quick_widget_for(window)
     if hosting is not None:
@@ -330,7 +330,7 @@ def item_geometry(item: QuickItemLike) -> dict[str, int]:
     }
 
 
-def effective_visible(item: Any) -> bool:
+def effective_visible(item: QuickItemLike) -> bool:
     """Visible *and* on a visible window (``QQuickItem.isVisible`` ignores the window)."""
     if not is_alive(item) or not item.isVisible():
         return False
@@ -342,24 +342,23 @@ def effective_visible(item: Any) -> bool:
 
 
 # ---------------------------------------------------------------- description
-def item_class_name(item: Any) -> str:
+def item_class_name(item: QuickItemLike) -> str:
     """The QML type name (``Rectangle``), without ``_QMLTYPE_n`` / ``_QML_n`` suffixes."""
-    meta = item.metaObject()
-    name = str(meta.className()) if meta is not None else type(item).__name__
+    name = _text(item.metaObject().className())
     return name.split("_QMLTYPE_")[0].split("_QML_")[0]
 
 
-def class_chain(item: Any) -> list[str]:
+def class_chain(item: QuickItemLike) -> list[str]:
     """Class names from the item's type up to QObject (as reported by the meta-object)."""
     names: list[str] = []
-    meta = item.metaObject()
+    meta: QtCore.QMetaObject | None = item.metaObject()
     while meta is not None:
-        names.append(str(meta.className()).split("_QMLTYPE_")[0].split("_QML_")[0])
+        names.append(_text(meta.className()).split("_QMLTYPE_")[0].split("_QML_")[0])
         meta = meta.superClass()
     return names
 
 
-def class_matches(item: Any, wanted: str) -> bool:
+def class_matches(item: QuickItemLike, wanted: str) -> bool:
     """Case-insensitive match against any class in the chain, ``Column`` == ``QQuickColumn``."""
     name = wanted.casefold()
     for cls in class_chain(item):
@@ -369,7 +368,7 @@ def class_matches(item: Any, wanted: str) -> bool:
     return False
 
 
-def item_id(item: Any) -> str:
+def item_id(item: QuickItemLike) -> str:
     """The QML ``id`` the item was declared with in its context, or ``""``."""
     qml = qml_module()
     if qml is None:
@@ -380,7 +379,7 @@ def item_id(item: Any) -> str:
     return str(context.nameForObject(item) or "")
 
 
-def item_text(item: Any) -> str:
+def item_text(item: QuickItemLike) -> str:
     """Best human-visible text of an item (``text``, ``title``, ``placeholderText``)."""
     for prop in ("text", "title", "label"):
         value = _safe_property(item, prop)
@@ -512,7 +511,7 @@ def is_alive(obj: Any) -> bool:
     return True
 
 
-def child_items(item: Any) -> list[Any]:
+def child_items(item: QuickItemLike) -> list[Any]:
     """Visual children (what the user sees nested), in stacking order; dead ones skipped."""
     try:
         return [c for c in item.childItems() if is_alive(c)]
@@ -711,7 +710,7 @@ def ref_prefix(obj: object) -> str:
     return "q" if is_item(obj) or is_window(obj) else "w"
 
 
-def grab_window_image(window: Any, timeout_ms: int = 500) -> Any:
+def grab_window_image(window: QuickWindowLike, timeout_ms: int = 500) -> Any:
     """``QQuickWindow.grabWindow()`` with a fallback for Qt 5's software backend.
 
     Qt 5's software scene-graph backend (what offscreen CI uses) returns a null image from
@@ -768,7 +767,7 @@ def declared_properties(obj: Any) -> dict[str, Any]:
     return out
 
 
-def popup_object(item: Any) -> Any | None:
+def popup_object(item: QuickItemLike) -> Any | None:
     """The ``Popup`` QObject owning a popup content item (it carries objectName/modal/opened)."""
     if "QQuickPopupItem" in class_chain(item):
         return item.parent()
