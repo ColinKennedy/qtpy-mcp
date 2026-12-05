@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.types import IssueReport, WidgetIssue
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -45,12 +44,12 @@ class LayoutInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def layout_check(self) -> dict[str, Any]:
+    def layout_check(self) -> IssueReport:
         app = running_app()
         if app is None:
             return {"issues": [], "scanned": 0}
 
-        issues: list[dict[str, Any]] = []
+        issues: list[WidgetIssue] = []
         scanned = 0
 
         for window in app.topLevelWidgets():
@@ -60,13 +59,13 @@ class LayoutInspector:
 
         return {"issues": issues, "scanned": scanned}
 
-    def check_window(self, window: QWidget) -> list[dict[str, Any]]:
+    def check_window(self, window: QWidget) -> list[WidgetIssue]:
         """Issues for one top-level window and its children."""
-        issues: list[dict[str, Any]] = []
+        issues: list[WidgetIssue] = []
         self._check_widget(window, issues)
         return issues
 
-    def _check_widget(self, widget: QWidget, issues: list[dict[str, Any]]) -> int:
+    def _check_widget(self, widget: QWidget, issues: list[WidgetIssue]) -> int:
         """Check a single widget and recurse into children. Returns count of scanned widgets."""
         try:
             if not widget.isVisible():
@@ -192,7 +191,7 @@ class LayoutInspector:
 
         return scanned
 
-    def _check_text_fit(self, widget: QWidget, ref: str, issues: list[dict[str, Any]]) -> None:
+    def _check_text_fit(self, widget: QWidget, ref: str, issues: list[WidgetIssue]) -> None:
         """Text that is wider or taller than the room the widget leaves for it."""
         cls = type(widget).__name__
         name = widget.objectName()

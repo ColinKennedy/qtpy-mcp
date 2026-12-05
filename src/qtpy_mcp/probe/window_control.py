@@ -8,7 +8,7 @@ from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
-from qtpy_mcp.types import JsonObject
+from qtpy_mcp.types import JsonObject, json_value
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -173,7 +173,7 @@ class WindowControl:
             "requested": [w, h],
             "actual": [actual_w, actual_h],
             "constrained": (actual_w, actual_h) != (w, h),
-            "issues": issues,
+            "issues": json_value(issues),
             "clipping": sum(1 for i in issues if i["type"] in CLIPPING_TYPES),
         }
         if screenshot:
