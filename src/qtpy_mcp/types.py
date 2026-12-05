@@ -266,3 +266,16 @@ class SettingWritten(TypedDict):
     key: str
     value: JSON
     file: str
+
+
+# ``class`` is a keyword, so the functional TypedDict form is required.
+GraphicsResult = TypedDict(
+    "GraphicsResult",
+    {
+        "ok": bool,
+        "class": str,
+        "pos": list[float],
+        "selected": bool,
+    },
+)
+"""``qt_graphics`` result: the scene item that was clicked or dragged, and where it ended up."""
