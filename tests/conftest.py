@@ -50,7 +50,10 @@ _PYSIDE2_QML_MODULES = {
 
 
 def pytest_collection_modifyitems(config, items) -> None:
-    from qtpy_mcp.probe._qt import QT_BINDING
+    try:
+        from qtpy_mcp.probe._qt import QT_BINDING
+    except ImportError:  # the no-Qt unit job
+        return
 
     if QT_BINDING != "PySide2":
         return
