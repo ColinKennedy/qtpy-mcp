@@ -60,17 +60,7 @@ async def _record_session(instance: str) -> str:
 
 def _run_generated(test_file: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            str(test_file),
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "-p",
-            "qtpy_mcp.pytest_plugin",
-        ],
+        [sys.executable, "-m", "pytest", str(test_file), "-q", "-p", "no:cacheprovider"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
