@@ -2746,16 +2746,16 @@ async def qt_generate_locator(ref: str, instance: str | int | None = None) -> st
 
 
 _codegen: CodegenSession | None = None
-PLACEHOLDER_APP_COMMAND = ["REPLACE-WITH-THE-COMMAND-THAT-STARTS-YOUR-APP"]
 
 
 @qt_tool(group="evidence")
 async def qt_codegen(
     action: str,
     path: str = "",
-    app_command: list[str] | None = None,
+    app_command: list[str] | str | None = None,
     test_name: str = "test_recorded",
     instance: str | int | None = None,
+    app_commands: dict[str, list[str] | str] | None = None,
 ) -> str:
     """Record the actions you take (clicks, typing, key presses, set value, slot calls) and
     write them as a pytest script anyone can run, with no agent needed.
@@ -2770,21 +2770,42 @@ async def qt_codegen(
         if _codegen is not None:
             raise ToolError("Already recording. Call qt_codegen(action='stop') first.")
         info = await _instances.resolve(instance) if instance is not None else None
-        _codegen = CodegenSession(port=info.port if info is not None else None)
+        _codegen = CodegenSession(
+            port=info.port if info is not None else None,
+            describe_port=_instances.id_for_port,
+        )
         _codegen.install()
         return "Recording started."
     if _codegen is None:
         raise ToolError("Not recording. Call qt_codegen(action='start') first.")
     if action == "status":
-        return f"Recording: {len(_codegen.recorder.calls)} step(s) so far."
+        apps = f" across {len(_codegen.apps)} apps" if len(_codegen.apps) > 1 else ""
+        return f"Recording: {len(_codegen.recorder.calls)} step(s) so far{apps}."
     if action != "stop":
         raise ToolError("action must be start, status or stop")
     session, _codegen = _codegen, None
     session.uninstall()
-    command = app_command or PLACEHOLDER_APP_COMMAND
-    source = emit_pytest_source(session.recorder, app_command=command, test_name=test_name)
+    commands: dict[str, list[str] | str] = dict(app_commands or {})
+    if app_command is not None and len(session.apps) <= 1:
+        commands.update(dict.fromkeys(session.apps, app_command))
+    source = emit_pytest_source(
+        session.recorder,
+        app_command=app_command if len(session.apps) <= 1 else None,
+        app_commands=commands,
+        test_name=test_name,
+    )
     lines = [f"Recorded {len(session.recorder.calls)} step(s)."]
-    if app_command is None:
+    if len(session.apps) > 1:
+        lines.append(
+            "Apps: " + ", ".join(f"{name} = {what}" for name, what in session.apps.items())
+        )
+    missing = [name for name in session.apps if name not in commands]
+    if len(session.apps) > 1 and missing:
+        lines.append(
+            f"No command given for {', '.join(missing)} (pass `app_commands`): replace the "
+            "placeholder(s) before running the file."
+        )
+    elif len(session.apps) <= 1 and app_command is None and not commands:
         lines.append("No app_command given: replace the placeholder before running the file.")
     lines.extend(f"Warning: {w}" for w in session.warnings)
     if path:
