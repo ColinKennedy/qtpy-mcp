@@ -422,6 +422,8 @@ class Interactor:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+        if _quick_widgets.is_quick_actionable(obj):
+            return _quick_widgets.trigger_action(self._quick, obj, action_text, action_index)
         if not hasattr(obj, "actions"):
             raise ValueError(f"Widget {type(obj).__name__} has no actions()")
 

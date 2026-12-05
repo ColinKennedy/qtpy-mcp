@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-05
+
+### Fixed (QML / Qt Quick)
+
+- `qt_set_value` on a Quick `Slider`, `SpinBox` or `ComboBox` changed the value but then failed
+  with a blank error; it now returns the result.
+- `qt_window`, `qt_resize_sweep` and `qt_find_min_size` work on Quick windows (they said "No
+  visible top-level window").
+- `qt_layout_check` scans Quick windows (zero-size controls, truncated text, items outside the
+  window) instead of reporting "0 widgets scanned".
+- `qt_list_windows` shows a Quick window's title and ref.
+
+### Added (QML / Qt Quick)
+
+- `qt_menu`, `qt_menu_items` and `qt_trigger_action` work on QML `MenuBar`, `Menu`, `Action`
+  and controls with an `action`.
+- `qt_read_hint(kind="tooltip")` reads `ToolTip.text` from a Quick item.
+- `qt_generate_locator` and `qt_codegen` accept Quick items (`kind: "quick"`; strategies
+  `object_name`, `qml_id`, `text`, `tree_path`).
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)

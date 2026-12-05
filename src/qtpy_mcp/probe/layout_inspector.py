@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.spatial import _item_is_internal
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -15,7 +17,14 @@ QTabBar = QtWidgets.QTabBar
 
 # Issue types that mean content is cut off (used by the minimum-size finder).
 CLIPPING_TYPES = frozenset(
-    {"zero_size", "smaller_than_hint", "text_truncated", "text_overflow", "text_elided"}
+    {
+        "zero_size",
+        "smaller_than_hint",
+        "text_truncated",
+        "text_overflow",
+        "text_elided",
+        "outside_window",
+    }
 )
 BUTTON_TEXT_PADDING = 8  # horizontal px a button needs around its text
 TAB_TEXT_PADDING = 12  # horizontal px a tab needs around its text
@@ -57,8 +66,66 @@ class LayoutInspector:
             if not window.isVisible():
                 continue
             scanned += self._check_widget(window, issues)
+        for quick_window in _quick.quick_windows():
+            if quick_window.isVisible():
+                scanned += self._check_quick_window(quick_window, issues)
 
         return {"issues": issues, "scanned": scanned}
+
+    def check_quick_window(self, window: Any) -> list[dict[str, Any]]:
+        """Issues for one Qt Quick window: zero-size controls, cut-off text, off-window items."""
+        issues: list[dict[str, Any]] = []
+        self._check_quick_window(window, issues)
+        return issues
+
+    def _check_quick_window(self, window: Any, issues: list[dict[str, Any]]) -> int:
+        root = _quick.content_item(window)
+        if root is None:
+            return 0
+        scanned = 0
+        win_w, win_h = int(window.width()), int(window.height())
+        for item in _quick.iter_items(root, include_root=False):
+            if not _quick.effective_visible(item) or _item_is_internal(item, root):
+                continue
+            scanned += 1
+            cls = _quick.item_class_name(item)
+            base = {
+                "ref": self._registry.register(item, prefix="q"),
+                "widget_class": cls,
+                "object_name": item.objectName(),
+            }
+            is_text = _quick.is_type(item, "Text")
+            is_control = _quick.is_type(item, "Control")
+            if item.width() == 0 and item.height() == 0 and (is_text or is_control):
+                issues.append(
+                    {
+                        **base,
+                        "type": "zero_size",
+                        "severity": "error",
+                        "detail": "Visible item has 0x0 size",
+                    }
+                )
+                continue
+            if is_text and bool(item.property("truncated")):
+                issues.append(
+                    {
+                        **base,
+                        "type": "text_truncated",
+                        "severity": "warning",
+                        "detail": "Text is elided or cut off at the item's width",
+                    }
+                )
+            x, y, w, h = _quick.item_window_rect(item)
+            if w > 0 and h > 0 and (x + w > win_w or y + h > win_h or x + w <= 0 or y + h <= 0):
+                issues.append(
+                    {
+                        **base,
+                        "type": "outside_window",
+                        "severity": "warning",
+                        "detail": f"Item {w}x{h} at ({x}, {y}) is outside {win_w}x{win_h} window",
+                    }
+                )
+        return scanned
 
     def check_window(self, window: QWidget) -> list[dict[str, Any]]:
         """Issues for one top-level window and its children."""

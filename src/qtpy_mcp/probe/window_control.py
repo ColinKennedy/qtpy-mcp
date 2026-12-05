@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -50,7 +51,24 @@ def _pump(app: Any, rounds: int = 3) -> None:
         app.processEvents()
 
 
+def _is_qwindow(window: Any) -> bool:
+    """A ``QWindow`` (Qt Quick) rather than a ``QWidget``."""
+    return isinstance(window, QtGui.QWindow)
+
+
+def _title(window: Any) -> str:
+    return str(window.title() if _is_qwindow(window) else window.windowTitle())
+
+
 def _states(window: Any) -> list[str]:
+    if _is_qwindow(window):
+        visibility = scoped(QtGui.QWindow).Visibility
+        names = {
+            visibility.Minimized: "minimized",
+            visibility.Maximized: "maximized",
+            visibility.FullScreen: "fullscreen",
+        }
+        return [names.get(window.visibility(), "normal")]
     out = []
     if window.isMinimized():
         out.append("minimized")
@@ -59,6 +77,13 @@ def _states(window: Any) -> list[str]:
     if window.isFullScreen():
         out.append("fullscreen")
     return out or ["normal"]
+
+
+def _move(window: Any, x: int, y: int) -> None:
+    if _is_qwindow(window):
+        window.setPosition(x, y)
+    else:
+        window.move(x, y)
 
 
 class WindowControl:
@@ -80,9 +105,13 @@ class WindowControl:
     def _window(self, ref: str | None) -> Any:
         if ref:
             obj = self._registry.resolve_or_raise(ref)
-            if not isinstance(obj, QWidget):
-                raise ValueError(f"Ref {ref} is not a QWidget")
-            return obj.window()
+            if isinstance(obj, QWidget):
+                return obj.window()
+            if _quick.is_quick_target(obj):
+                window = _quick.owning_window(obj)
+                if window is not None:
+                    return window
+            raise ValueError(f"Ref {ref} is not a QWidget or Qt Quick item or window")
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
@@ -92,14 +121,23 @@ class WindowControl:
         for w in app.topLevelWidgets():
             if w.isVisible():
                 return w
+        focused = QtGui.QGuiApplication.focusWindow()
+        if _quick.is_quick_window(focused):
+            return focused
+        for quick_window in _quick.quick_windows():
+            if quick_window.isVisible():
+                return quick_window
         raise ValueError("No visible top-level window")
 
     def _describe(self, window: Any) -> dict[str, Any]:
         g = window.geometry()
-        hint = window.minimumSizeHint()
+        if _is_qwindow(window):
+            hint = QtCore.QSize(window.minimumWidth(), window.minimumHeight())
+        else:
+            hint = window.minimumSizeHint()
         return {
-            "ref": self._registry.register(window, prefix="w"),
-            "title": window.windowTitle(),
+            "ref": self._registry.register(window, prefix="q" if _is_qwindow(window) else "w"),
+            "title": _title(window),
             "x": g.x(),
             "y": g.y(),
             "width": g.width(),
@@ -111,11 +149,11 @@ class WindowControl:
 
     def _set_size(self, window: Any, width: int, height: int) -> tuple[int, int]:
         app = QApplication.instance()
-        if window.isMaximized() or window.isFullScreen() or window.isMinimized():
+        if _states(window) != ["normal"]:
             window.showNormal()
         window.resize(width, height)
         _pump(app)
-        layout = window.layout()
+        layout = None if _is_qwindow(window) else window.layout()
         if layout is not None:
             layout.activate()
         _pump(app)
@@ -145,7 +183,7 @@ class WindowControl:
         elif action == "move":
             if x is None or y is None:
                 raise ValueError("move needs x and y")
-            window.move(x, y)
+            _move(window, x, y)
         elif action == "maximize":
             window.showMaximized()
         elif action == "minimize":
@@ -155,7 +193,7 @@ class WindowControl:
         elif action == "fullscreen":
             window.showFullScreen()
         elif action == "close":
-            title = window.windowTitle()
+            title = _title(window)
             closed = window.close()
             _pump(app)
             return {"closed": bool(closed) and not window.isVisible(), "title": title}
@@ -166,7 +204,7 @@ class WindowControl:
 
     def _sweep_point(self, window: Any, w: int, h: int, screenshot: bool) -> dict[str, Any]:
         actual_w, actual_h = self._set_size(window, w, h)
-        issues = self._layout.check_window(window)
+        issues = self._check(window)
         point: dict[str, Any] = {
             "requested": [w, h],
             "actual": [actual_w, actual_h],
@@ -175,7 +213,7 @@ class WindowControl:
             "clipping": sum(1 for i in issues if i["type"] in CLIPPING_TYPES),
         }
         if screenshot:
-            ref = self._registry.register(window, prefix="w")
+            ref = self._registry.register(window, prefix="q" if _is_qwindow(window) else "w")
             point["screenshot"] = self._screenshotter.screenshot(ref=ref)
         return point
 
@@ -204,12 +242,13 @@ class WindowControl:
                 self._set_size(window, original.width(), original.height())
         return {"window": self._describe(window), "points": points}
 
+    def _check(self, window: Any) -> list[dict[str, Any]]:
+        if _is_qwindow(window):
+            return self._layout.check_quick_window(window)
+        return self._layout.check_window(window)
+
     def _clipping_keys(self, window: Any) -> set[tuple[Any, ...]]:
-        return {
-            (i["type"], i["ref"])
-            for i in self._layout.check_window(window)
-            if i["type"] in CLIPPING_TYPES
-        }
+        return {(i["type"], i["ref"]) for i in self._check(window) if i["type"] in CLIPPING_TYPES}
 
     def _clean(self, window: Any, w: int, h: int, baseline: set[tuple[Any, ...]]) -> bool:
         actual_w, actual_h = self._set_size(window, w, h)
