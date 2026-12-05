@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-05
+
 ### Added
 
 - QML: `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_layout_check` and `qt_timing`
@@ -19,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `qt_scene_snapshot`, `qt_vtk_*`) reject Quick refs with an error naming the tool to use.
 - Every tool now has a proven QML row in `tests/test_qml_coverage.py`; `docs/QML_STATUS.md`
   is rewritten around the current state.
+- Shorter descriptions for 13 tools (`qt_launch`, `qt_find_widget`, `qt_screenshot`, `qt_codegen`,
+  `qt_eval` and others): they say what the tool is for and leave out internals.
 
 ## [0.16.0] - 2026-12-04
 
