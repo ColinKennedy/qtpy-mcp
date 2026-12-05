@@ -4,30 +4,22 @@ Turns [ROADMAP.md](ROADMAP.md) into **9 PRs, one per phase**. Each PR is built a
 small commits (listed below) so it can be reviewed commit by commit, ships with tests, and
 leaves `main` working.
 
-## Status (as of this writing)
+## Status
 
-All 10 PRs below (the 9 phases plus docs) are **built, pushed and CI-green**, each as its
-own PR against `main`, none merged yet (that is a deliberate call left to the repo owner —
-see PR1/#10 through PR9/#15, PR6/#18, PR7/#17, PR8/#16, and the docs PR/#9).
+Every phase below is **merged into `main`** (PR1 #10, PR2 #11, PR4 #13, PR5 #14, PR9 #15,
+PR8 #16, PR7 #17, PR6 #18; PR3 as `qt_launch` #23 and `qt_attach` #19). Later work (capability
+groups, codegen, config, security, QML) is tracked in the changelog.
 
-Three things are intentionally short of "complete," for reasons outside this plan's own
-scope:
+Still short of "complete":
 
-- **PR3 is only its safe subset.** `qt_launch` (start a command with the probe pre-enabled,
-  control it by the pid/id it reports) is built and tested. Attaching to an **already
-  running, un-instrumented** process — real process injection — was asked for twice
-  (a stdlib/ptrace approach, then Frida) and declined both times on safety grounds. This
-  is a permanent scope boundary, not a TODO; see SECURITY.md and the README.
-- **Houdini was never run for real.** `hython` on the machine this was built on refuses to
-  start at all ("No licenses could be found to run this application"). Every PR's claims
-  about Houdini rest on `tests/fixtures/dcc_stub.py`, a stand-in process, not a real
-  Houdini. Needs a licensed Houdini (or Apprentice) to verify for real.
-- **`input_mode="os"` (real OS-level mouse/keyboard, PR2) was only verified against a
-  fake backend in the test suite.** A real-desktop check was attempted during this work but
-  the machine's session was locked (`GetForegroundWindow()` returned "Windows Default Lock
-  Screen") every time it was checked, and sending real keystrokes at a locked screen risks
-  mistyping into a password/PIN field — so it was not forced. Needs the session unlocked to
-  verify for real.
+- **PR3 attach to a running process** is done through Frida (`qt_attach`, #19) for local CPython
+  apps. It can fail where the OS blocks injection or Python hides its C API. Non-CPython apps
+  are out of scope. See SECURITY.md.
+- **Houdini was never run for real.** `hython` here refuses to start without a licence, so
+  Houdini claims rest on `tests/fixtures/dcc_stub.py`. Needs a licensed Houdini (or
+  Apprentice).
+- **`input_mode="os"` (real OS-level input) was only verified against a fake backend**, plus
+  whatever the real-desktop CI jobs cover. See [VERIFIED.md](VERIFIED.md).
 
 Blender and a standalone on-screen Qt window **were** verified for real (not just
 offscreen unit tests) for spatial queries, drag-and-drop, widget actions and resize
