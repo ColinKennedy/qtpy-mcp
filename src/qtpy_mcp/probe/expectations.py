@@ -402,6 +402,19 @@ class Expectations:
             raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
         if mode not in EXPECT_MODES:
             raise ValueError(f"mode must be one of {EXPECT_MODES}, got {mode!r}")
+        guarded = self._registry.resolve(ref)
+        if (
+            guarded is not None
+            and kind in ("text", "property")
+            and expected not in (None, "")
+            and is_secret(guarded)
+        ):
+            # A pass/fail answer is a guessing oracle ("contains" reveals it character by
+            # character), so the value of a secret field can only be checked for emptiness.
+            raise ValueError(
+                "qt_expect cannot compare the text of a secret field (password / "
+                "qtpy_mcp_secret). Use expected='' to check that it is empty."
+            )
         app = running_app()
         deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
         obj: Any = None
