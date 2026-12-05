@@ -22,7 +22,7 @@ from qtpy_mcp.probe._qt import scoped
 TITLE = "Real App - Inventory"
 
 
-class RealWindow(QtWidgets.QMainWindow):  # type: ignore[misc]  # Qt.py is untyped
+class RealWindow(QtWidgets.QMainWindow):
     def __init__(self, block_seconds: float) -> None:
         super().__init__()
         self.setObjectName("mainWindow")

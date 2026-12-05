@@ -597,7 +597,7 @@ class SpatialInspector:
                 lines.append(f"  {n}. [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)}")
 
         buddies = []
-        for w in [] if quick_window else window.findChildren(QLabel):
+        for w in [] if _quick.is_quick_target(window) else window.findChildren(QLabel):
             buddy = w.buddy()
             if buddy is not None and w.isVisible():
                 buddies.append((w, buddy))
