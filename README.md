@@ -136,11 +136,11 @@ survive `--read-only`.
 
 | Group | Tools |
 |---|---|
-| `core` | `qt_list_instances`*, `qt_select_instance`*, `qt_snapshot`*, `qt_find_widget`*, `qt_screenshot`*, `qt_find_anywhere`*, `qt_widget_details`*, `qt_get_text`*, `qt_wait_for`*, `qt_batch`*, `qt_list_windows`*, `qt_object_tree`*, `qt_active_popup`*, `qt_menu_items`*, `qt_messages`*, `qt_thread_check`*, `qt_signals`*, `qt_layout_check`*, `qt_scene_snapshot`*, `qt_neighbors`*, `qt_describe_layout`*, `qt_check_visible`* |
+| `core` | `qt_list_instances`*, `qt_select_instance`*, `qt_snapshot`*, `qt_find_widget`*, `qt_generate_locator`*, `qt_screenshot`*, `qt_find_anywhere`*, `qt_widget_details`*, `qt_get_text`*, `qt_wait_for`*, `qt_batch`*, `qt_list_windows`*, `qt_object_tree`*, `qt_active_popup`*, `qt_menu_items`*, `qt_messages`*, `qt_thread_check`*, `qt_signals`*, `qt_layout_check`*, `qt_scene_snapshot`*, `qt_neighbors`*, `qt_describe_layout`*, `qt_check_visible`* |
 | `input` | `qt_click`, `qt_type`, `qt_key_press`, `qt_set_property`, `qt_invoke_slot`, `qt_trigger_action`, `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_keys`, `qt_focus` |
 | `widgets` | `qt_set_value`, `qt_item_view`, `qt_menu`, `qt_read_hint`*, `qt_container`, `qt_dialog`, `qt_graphics`, `qt_qml`*, `qt_qml_property` |
 | `window` | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment` |
-| `evidence` | `qt_record_gif`*, `qt_record_start`*, `qt_record_stop`*, `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`*, `qt_timing` |
+| `evidence` | `qt_record_gif`*, `qt_record_start`*, `qt_record_stop`*, `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_codegen`, `qt_accessibility_audit`*, `qt_timing` |
 | `assert` | `qt_expect`*, `qt_wait_until`* |
 | `app` | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`, `qt_host` |
 | `lifecycle` | `qt_launch`, `qt_close` |
