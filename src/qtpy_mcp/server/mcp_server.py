@@ -7,6 +7,7 @@ import base64
 import json
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -16,10 +17,13 @@ from mcp.types import Tool as MCPTool
 
 from qtpy_mcp import registry
 from qtpy_mcp.attach import AttachError, attach
+from qtpy_mcp.client.codegen import emit_pytest_source
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import terminate
+from qtpy_mcp.locator_types import LocatorResult
 from qtpy_mcp.server import capabilities, lifecycle
 from qtpy_mcp.server.capabilities import qt_tool
+from qtpy_mcp.server.codegen_session import CodegenSession
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
@@ -2567,3 +2571,80 @@ async def qt_host(
             raise ToolError("open_panel needs a name")
         return await _call_json("host_open_panel", {"name": name, "host": host}, instance)
     raise ToolError("action must be info, run, selection or open_panel")
+
+
+# --- Locators and code generation ---
+
+
+@qt_tool(group="core", read_only=True)
+async def qt_generate_locator(ref: str, instance: str | int | None = None) -> str:
+    """Most stable way to find this widget again without a ref (refs die with the session).
+
+    Tries, in order: objectName, accessible name + class, unique text + class, position next
+    to a named neighbour, and finally the widget-tree path. Returns the first one that
+    matches only this widget right now, why it was chosen, how stable it is (high, medium,
+    low) and what the other strategies did. The locator is JSON you can keep or put in a
+    test; `qtpy_mcp.client.codegen.locate(qt, locator)` turns it back into a ref. QML items
+    are not supported yet.
+    """
+    client = await _ensure_connected(instance)
+    result: LocatorResult = await client.call("generate_locator", {"ref": ref})
+    lines = [result["explanation"], "", "Locator:", json.dumps(result["locator"], indent=2), ""]
+    lines.append("Other strategies:")
+    for attempt in result["tried"]:
+        state = "unique" if attempt["usable"] else "not usable"
+        detail = f" ({attempt['note']})" if attempt["note"] else ""
+        lines.append(f"  - {attempt['strategy']}: {state}, {attempt['matches']} match(es){detail}")
+    return "\n".join(lines)
+
+
+_codegen: CodegenSession | None = None
+PLACEHOLDER_APP_COMMAND = ["REPLACE-WITH-THE-COMMAND-THAT-STARTS-YOUR-APP"]
+
+
+@qt_tool(group="evidence")
+async def qt_codegen(
+    action: str,
+    path: str = "",
+    app_command: list[str] | None = None,
+    test_name: str = "test_recorded",
+    instance: str | int | None = None,
+) -> str:
+    """Record the actions you take into a runnable pytest file (like `playwright codegen`).
+
+    action 'start': from now on every click, type, key press, set value, slot call, menu or
+    action trigger (and get_text, as an assertion of the text it returned) is recorded, with
+    widgets stored as locators, never refs. 'status': how many steps so far. 'stop': stop
+    recording and return the test file source; write it to `path` if given. Pass
+    `app_command` (the command that starts the app, e.g. ["python", "app.py"]) or the file
+    contains a placeholder to replace. The test uses the `qtpy_mcp_launch` fixture of the
+    qtpy-mcp pytest plugin and needs no agent to run. Only your own tool calls are recorded,
+    not real user input. Failed calls are not recorded. `instance` (with 'start') limits
+    recording to one app; otherwise every app's calls are recorded.
+    """
+    global _codegen
+    if action == "start":
+        if _codegen is not None:
+            raise ToolError("Already recording. Call qt_codegen(action='stop') first.")
+        info = await _instances.resolve(instance) if instance is not None else None
+        _codegen = CodegenSession(port=info.port if info is not None else None)
+        _codegen.install()
+        return "Recording started."
+    if _codegen is None:
+        raise ToolError("Not recording. Call qt_codegen(action='start') first.")
+    if action == "status":
+        return f"Recording: {len(_codegen.recorder.calls)} step(s) so far."
+    if action != "stop":
+        raise ToolError("action must be start, status or stop")
+    session, _codegen = _codegen, None
+    session.uninstall()
+    command = app_command or PLACEHOLDER_APP_COMMAND
+    source = emit_pytest_source(session.recorder, app_command=command, test_name=test_name)
+    lines = [f"Recorded {len(session.recorder.calls)} step(s)."]
+    if app_command is None:
+        lines.append("No app_command given: replace the placeholder before running the file.")
+    lines.extend(f"Warning: {w}" for w in session.warnings)
+    if path:
+        Path(path).write_text(source, encoding="utf-8")
+        lines.append(f"Wrote {path}")
+    return "\n".join([*lines, "", source])

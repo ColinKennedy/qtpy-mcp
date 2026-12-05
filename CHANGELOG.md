@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-04
+
+### Added
+
+- `qt_generate_locator`: the most stable ref-free locator for a widget (objectName,
+  accessible name, unique text, neighbour, tree path), with an explanation, a stability
+  rating and a uniqueness check. The locator format carries `version` and `kind` so QML
+  items can be added later.
+- `qt_codegen` (`start`, `status`, `stop`): records an agent's tool calls into a runnable
+  pytest file built on `qtpy_mcp.client` and the pytest plugin. Widgets are stored as
+  locators, never refs.
+- `qtpy_mcp.client.codegen.locate` and `emit_pytest_source`; `Recorder` calls can carry
+  locators and a text assertion.
+- README: documentation of the client library, pytest plugin, locators and codegen.
+
 ## [0.12.0] - 2026-12-04
 
 ### Added

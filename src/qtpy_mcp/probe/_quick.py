@@ -443,7 +443,8 @@ def is_alive(obj: Any) -> bool:
             obj.isVisible()
         else:
             obj.objectName()
-    except RuntimeError:
+    except (RuntimeError, AttributeError):
+        # PySide6 can hand back a half-destroyed wrapper that is not even a QObject any more.
         log.debug("skipping a deleted %s", type(obj).__name__)
         return False
     return True

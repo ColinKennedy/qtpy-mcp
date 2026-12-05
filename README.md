@@ -126,6 +126,7 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 | Widgets | `qt_set_value` (combo, spin box, slider, dial, date/time; `step`), `qt_item_view` (list/table/tree: find, select, expand, edit, sort, read, count), `qt_menu` (`File > Export > PNG`, tool-button menus), `qt_read_hint` (status bar, tooltips), `qt_container` (tabs, stacked pages, group boxes, scroll areas), `qt_dialog` (message, file, colour, font, input), `qt_graphics` (click/drag scene items), `qt_qml` (QQuickItem tree), `qt_qml_property` (Quick property access) |
 | Reliability | Every input/action tool auto-waits for its target to be visible, enabled and positionally stable (per-call timeout `wait_timeout_ms`; a screenshot is attached to the timeout error). `qt_expect` (text, enabled, checked, visible, focused, count, geometry, property, model data; readable diff on mismatch; optional retry `timeout_ms`). `qt_wait_until` (window/dialog appears or closes, busy cursor ends, animation finished, event loop idle, signal emitted) |
 | App control | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations` (best effort, not a global clock), `qt_stub` (file dialogs, network), `qt_host` (Houdini/Blender/Maya/Nuke; untested against real DCCs) |
+| Locators and codegen | `qt_generate_locator` (stable, ref-free locator with explanation and uniqueness check), `qt_codegen` (`start`/`status`/`stop`: record tool calls into a runnable pytest file; see [Locators and generated tests](#locators-and-generated-tests)) |
 
 ## Capability groups
 
@@ -135,11 +136,11 @@ survive `--read-only`.
 
 | Group | Tools |
 |---|---|
-| `core` | `qt_list_instances`*, `qt_select_instance`*, `qt_snapshot`*, `qt_find_widget`*, `qt_screenshot`*, `qt_find_anywhere`*, `qt_widget_details`*, `qt_get_text`*, `qt_wait_for`*, `qt_batch`*, `qt_list_windows`*, `qt_object_tree`*, `qt_active_popup`*, `qt_menu_items`*, `qt_messages`*, `qt_thread_check`*, `qt_signals`*, `qt_layout_check`*, `qt_scene_snapshot`*, `qt_neighbors`*, `qt_describe_layout`*, `qt_check_visible`* |
+| `core` | `qt_list_instances`*, `qt_select_instance`*, `qt_snapshot`*, `qt_find_widget`*, `qt_generate_locator`*, `qt_screenshot`*, `qt_find_anywhere`*, `qt_widget_details`*, `qt_get_text`*, `qt_wait_for`*, `qt_batch`*, `qt_list_windows`*, `qt_object_tree`*, `qt_active_popup`*, `qt_menu_items`*, `qt_messages`*, `qt_thread_check`*, `qt_signals`*, `qt_layout_check`*, `qt_scene_snapshot`*, `qt_neighbors`*, `qt_describe_layout`*, `qt_check_visible`* |
 | `input` | `qt_click`, `qt_type`, `qt_key_press`, `qt_set_property`, `qt_invoke_slot`, `qt_trigger_action`, `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_keys`, `qt_focus` |
 | `widgets` | `qt_set_value`, `qt_item_view`, `qt_menu`, `qt_read_hint`*, `qt_container`, `qt_dialog`, `qt_graphics`, `qt_qml`*, `qt_qml_property` |
 | `window` | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_dock`, `qt_environment` |
-| `evidence` | `qt_record_gif`*, `qt_record_start`*, `qt_record_stop`*, `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`*, `qt_timing` |
+| `evidence` | `qt_record_gif`*, `qt_record_start`*, `qt_record_stop`*, `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_codegen`, `qt_accessibility_audit`*, `qt_timing` |
 | `assert` | `qt_expect`*, `qt_wait_until`* |
 | `app` | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`, `qt_host` |
 | `lifecycle` | `qt_launch`, `qt_close` |
@@ -245,9 +246,48 @@ def test_app_starts_up(qtpy_mcp_launch):
 - On failure, a screenshot of each app still open is written under `test-artifacts/`
   (override with `QTPY_MCP_ARTIFACTS_DIR`) and linked from the pytest report.
 
-A small codegen stub (`qtpy_mcp.client.codegen.Recorder` / `emit_pytest_file`) turns a
-recorded sequence of probe calls into a runnable pytest file skeleton built on the two
-pieces above — edit the assertions in, the fixture plumbing is already there.
+### Locators and generated tests
+
+Refs (`w12`) only live for one session, so tests must not store them. A *locator* is plain
+JSON that finds the widget again each run. `qt_generate_locator(ref)` returns the most stable
+one and says why:
+
+| Order | Strategy | Stability | Breaks when |
+|---|---|---|---|
+| 1 | `object_name` | high | the objectName changes |
+| 2 | `accessible` (accessibleName + class) | high | the accessible name changes |
+| 3 | `text` (button, label or group-box text + class; not text with digits) | medium | the text is reworded or translated |
+| 4 | `neighbour` (position next to a sibling that has one of the above) | medium | widgets are inserted between them |
+| 5 | `tree_path` (classes, names and indices from the window) | low | the widget structure changes |
+
+The first strategy that matches exactly one widget right now wins; the result also lists
+what the others did. Give widgets an `objectName` and you get the first row. Locators carry a
+`version` and a `kind` (`"widget"` today) so QML items can be added later without changing the
+format; QML refs are not supported yet and are rejected with an error.
+
+`qt_codegen(action="start")` records your tool calls (clicks, typing, key presses, set value,
+slot calls, menu and action triggers; `get_text` becomes an assertion), and
+`qt_codegen(action="stop", path="test_app.py", app_command=["python", "app.py"])` writes a
+runnable pytest file built on `qtpy_mcp.client` and the `qtpy_mcp_launch` fixture. Only calls
+that succeeded are recorded, and real user input is not recorded. Generated code looks like:
+
+```python
+SAVE_BUTTON: Locator = {
+    "version": 1,
+    "kind": "widget",
+    "strategy": "object_name",
+    "object_name": "SaveButton",
+}
+
+
+def test_recorded(qtpy_mcp_launch: Callable[..., QtClient]) -> None:
+    qt = qtpy_mcp_launch(["python", "app.py"])
+    qt.call("click", ref=locate(qt, SAVE_BUTTON))
+```
+
+`qtpy_mcp.client.codegen.locate(qt, locator)` waits up to 5 seconds for exactly one match and
+raises `LocatorError` otherwise. From Python, `Recorder` and `emit_pytest_file` do the same
+without an agent.
 
 CI recipe: headless Linux needs `QT_QPA_PLATFORM=offscreen` (or a real X server via `xvfb-run`
 if a test needs actual rendering); Windows and macOS runners need nothing special. See

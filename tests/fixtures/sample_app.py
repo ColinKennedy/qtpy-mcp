@@ -34,8 +34,13 @@ QWidget = _QtWidgets.QWidget
 OFFSCREEN_ARGS = ["-platform", "offscreen"]
 
 
-def build_sample_app(app: QApplication) -> QMainWindow:
-    """Build a representative widget hierarchy for testing."""
+def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow:
+    """Build a representative widget hierarchy for testing.
+
+    ``rearranged=True`` builds the same widgets (same objectNames, same text) in a different
+    arrangement: the panels swap sides and the right panel is built in a different order and
+    nested one level deeper. Used to prove locators survive a UI change that moves widgets.
+    """
     win = QMainWindow()
     win.setObjectName("MainWindow")
     win.resize(800, 600)
@@ -134,24 +139,46 @@ def build_sample_app(app: QApplication) -> QMainWindow:
     # Splitter
     splitter = QSplitter(Qt.Orientation.Horizontal)
     splitter.setObjectName("MainSplitter")
-    splitter.addWidget(left)
-    splitter.addWidget(right)
+    if rearranged:
+        wrapper = QFrame()
+        wrapper.setObjectName("RightWrapper")
+        wrapper_layout = QVBoxLayout()
+        wrapper.setLayout(wrapper_layout)
+        wrapper_layout.addWidget(QLabel("Moved"))
+        wrapper_layout.addWidget(right)
+        taken = right_layout.takeAt(right_layout.count() - 1)
+        moved_widget = taken.widget() if taken is not None else None
+        if moved_widget is not None:
+            right_layout.insertWidget(0, moved_widget)
+        splitter.addWidget(wrapper)
+        splitter.addWidget(left)
+    else:
+        splitter.addWidget(left)
+        splitter.addWidget(right)
     root_layout.addWidget(splitter)
 
     return win
 
 
-def create_app() -> tuple[QApplication, QMainWindow]:
+def create_app(rearranged: bool = False) -> tuple[QApplication, QMainWindow]:
     """Create app + sample window. Caller must call app.processEvents()."""
     args = sys.argv[:] + OFFSCREEN_ARGS
     app = QApplication(args)
-    win = build_sample_app(app)
+    win = build_sample_app(app, rearranged=rearranged)
     win.show()
     app.processEvents()
     return app, win
 
 
 if __name__ == "__main__":
-    app, win = create_app()
+    # ``--serve`` keeps the window open so a probe can drive it (tests/test_codegen_replay.py);
+    # ``--rearranged`` builds the moved-widgets variant.
+    serve = "--serve" in sys.argv
+    moved = "--rearranged" in sys.argv
+    sys.argv = [a for a in sys.argv if a not in ("--serve", "--rearranged")]
+    app, win = create_app(rearranged=moved)
     print("Sample app created. Window visible:", win.isVisible())
+    if serve:
+        win.setWindowTitle("qtpy-mcp sample app")
+        sys.exit(int(app.exec() if hasattr(app, "exec") else app.exec_()))
     sys.exit(0)

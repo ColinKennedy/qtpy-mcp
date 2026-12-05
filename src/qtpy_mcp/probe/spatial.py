@@ -501,8 +501,10 @@ class SpatialInspector:
         reg = self._registry
         rows = _group_rows([(w, window_rect(w)) for w in widgets])
 
-        if _quick.is_item(window):
-            qwin = window.window()
+        if _quick.is_quick(window):
+            # A Quick item or a Quick window (QQuickView/QQuickWindow are QWindows, not
+            # QWidgets: they have title(), not windowTitle(), and no widget focus chain).
+            qwin = _quick.quick_window_of(window)
             title = qwin.title() if qwin is not None else ""
             lines = [
                 f'Window {_class_name(window)} "{title}" '
@@ -530,7 +532,13 @@ class SpatialInspector:
                 refs = ", ".join(reg.register(w, prefix=_quick.ref_prefix(w)) for w in members)
                 lines.append(f"  x={x}: {refs}")
 
-        tab = self._item_tab_order(window) if _quick.is_item(window) else self._tab_order(window)
+        if _quick.is_item(window):
+            tab = self._item_tab_order(window)
+        elif _quick.is_quick_window(window):
+            root = _quick.root_item(window)
+            tab = self._item_tab_order(root) if root is not None else []
+        else:
+            tab = self._tab_order(window)
         if tab:
             lines.append("Tab order:")
             for n, w in enumerate(tab, 1):
@@ -574,7 +582,10 @@ class SpatialInspector:
         if window_title:
             needle = window_title.casefold()
             for w in windows:
-                title = w.window().title() if _quick.is_item(w) else w.windowTitle()  # type: ignore[attr-defined]
+                # QQuickView is a QWindow: it has title(), not windowTitle().
+                title = (
+                    w.windowTitle() if hasattr(w, "windowTitle") else w.window().title()  # type: ignore[attr-defined]
+                )
                 if needle in title.casefold():
                     return w
             raise ValueError(f"No visible window with title containing {window_title!r}")

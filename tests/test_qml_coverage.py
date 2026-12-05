@@ -60,6 +60,7 @@ DECLARATIONS: dict[str, Declaration] = {
     "qt_launch": Declaration(N, "starts an app; qml is a file path, not a UI reference"),
     "qt_close": Declaration(N, "closes an app by instance id"),
     "qt_record_stop": Declaration(N, "takes a recording id"),
+    "qt_codegen": Declaration(N, "records agent tool calls as ref-free locators, never refs"),
     "qt_messages": Declaration(N, "Qt log messages"),
     "qt_thread_check": Declaration(N, "thread diagnostics"),
     "qt_settings": Declaration(N, "QSettings"),
@@ -88,6 +89,7 @@ DECLARATIONS: dict[str, Declaration] = {
         "does not search Quick items",
         "test_find_widget_finds_a_quick_item_by_object_name",
     ),
+    "qt_generate_locator": Declaration(U, "walks QWidgets; Quick items are not supported yet"),
     "qt_object_tree": Declaration(
         H, "plain QObject walk; Quick items appear", "test_object_tree_walks_from_a_quick_item"
     ),

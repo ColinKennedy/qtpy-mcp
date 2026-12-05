@@ -6,7 +6,8 @@ import ast
 import compileall
 from pathlib import Path
 
-from qtpy_mcp.client.codegen import Recorder, emit_pytest_file
+from qtpy_mcp.client.codegen import Recorder, emit_pytest_file, emit_pytest_source
+from qtpy_mcp.locator_types import Locator
 
 
 def test_recorder_keeps_calls_in_order() -> None:
@@ -48,3 +49,24 @@ def test_custom_test_name_is_used(tmp_path: Path) -> None:
     out = tmp_path / "test_custom.py"
     emit_pytest_file(rec, out, app_command="myapp", test_name="test_my_scenario")
     assert "def test_my_scenario(" in out.read_text(encoding="utf-8")
+
+
+def test_locators_replace_refs_in_generated_code() -> None:
+    rec = Recorder()
+    button: Locator = {
+        "version": 1,
+        "kind": "widget",
+        "strategy": "object_name",
+        "object_name": "Go",
+    }
+    rec.record("click", {"ref": "w7"}, locators={"ref": button})
+    rec.record("click", {"ref": "w7"}, locators={"ref": button})
+    rec.record("get_text", {"ref": "w9"}, locators={"ref": button}, expect_text="hi")
+
+    source = emit_pytest_source(rec, app_command=["app"])
+
+    ast.parse(source)
+    assert "w7" not in source
+    assert source.count("GO: Locator") == 1  # one constant shared by every use
+    assert "qt.call('click', ref=locate(qt, GO))" in source
+    assert "assert qt.call('get_text', ref=locate(qt, GO))[\"text\"] == 'hi'" in source

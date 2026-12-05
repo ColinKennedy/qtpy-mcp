@@ -24,9 +24,13 @@ from qtpy_mcp.probe.spatial import SpatialInspector
 
 FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
-pytestmark = pytest.mark.skipif(
-    quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"
-)
+pytestmark = [
+    pytest.mark.skipif(quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"),
+    pytest.mark.skipif(
+        QT_BINDING == "PySide2",
+        reason="PySide2 offscreen Quick grabs abort the process and poison later tests",
+    ),
+]
 
 
 def _pump(qapp: Any, ms: int = 50) -> None:

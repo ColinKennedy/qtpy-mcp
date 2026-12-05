@@ -37,6 +37,7 @@ from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.itemviews import ItemViewActions
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
+from qtpy_mcp.probe.locators import LocatorService
 from qtpy_mcp.probe.recording import RecordingManager
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
@@ -137,6 +138,7 @@ class Probe(QObject):
         )
         self._highlighter = Highlighter(self._registry, self._screenshotter)
         self._accessibility_auditor = AccessibilityAuditor(self._registry)
+        self._locators = LocatorService(self._registry)
         self._timing_probe = TimingProbe(self._registry)
         self._evaluator = Evaluator(self._registry)
 
@@ -347,6 +349,10 @@ class Probe(QObject):
             return self._highlighter.highlight(**params)
         if method == "highlight_stop":
             return self._highlighter.highlight_stop(**params)
+        if method == "generate_locator":
+            return self._locators.generate_locator(**params)
+        if method == "resolve_locator":
+            return self._locators.resolve_locator(**params)
         if method == "accessibility_audit":
             return self._accessibility_auditor.audit()
         if method == "timing_event_loop_latency":
