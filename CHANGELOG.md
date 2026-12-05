@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-05
+
+### Fixed
+
+- QML: `qt_widget_details` and related tools could raise `QMetaObject already deleted` on PySide
+  after other Quick items had been created and destroyed (PySide reused a stale wrapper at the
+  same address). Meta-objects are now checked and rebuilt, and the inherited-method count no
+  longer uses the cached `QQuickItem.staticMetaObject`.
+- Intermittent segfault in the Linux PySide6 suite: finding `QQuickWidget`s walked
+  `QApplication.allWidgets()`, which includes widgets that are being destroyed. It now walks the
+  live widget tree (`topLevelWidgets()` plus `findChildren`).
+- Segfault in the Linux PySide6 suite during real-mouse drags (`qt_drag` with `mode="mouse"`):
+  the drag watcher was an application-wide event filter, so PySide wrapped every object of every
+  event and crashed inside shiboken. It is now installed only on the source and destination
+  widgets (found with a native `gdb` backtrace on the CI runner).
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)
