@@ -138,7 +138,7 @@ def resolve_target(registry: RefRegistry, ref: str) -> Any:
     return registry.resolve_or_raise(ref)
 
 
-def _text(value: object) -> str:
+def qt_text(value: object) -> str:
     """``value`` as text: Qt returns ``str`` or ``bytes`` depending on the binding."""
     if isinstance(value, (bytes, bytearray)):
         return bytes(value).decode()
@@ -194,7 +194,7 @@ def type_chain(obj: QtObjectLike) -> list[str]:
     names: list[str] = []
     meta: QtCore.QMetaObject | None = obj.metaObject()
     while meta is not None:
-        name = _text(meta.className()).split("_QML")[0]
+        name = qt_text(meta.className()).split("_QML")[0]
         if name.startswith("QQuick"):
             name = name[len("QQuick") :]
         names.append(name)
@@ -235,7 +235,7 @@ def enum_value(obj: QtObjectLike, enum_name: str, key: str) -> int:
     meta = obj.metaObject()
     for i in range(meta.enumeratorCount()):
         enum = meta.enumerator(i)
-        if _text(enum.name()) == enum_name:
+        if qt_text(enum.name()) == enum_name:
             # PySide's stub says bytes, but every binding accepts the Python str.
             value: object = enum.keyToValue(key)  # type: ignore[arg-type]
             if isinstance(value, tuple):  # PySide returns (value, ok)
@@ -344,7 +344,7 @@ def effective_visible(item: QuickItemLike) -> bool:
 # ---------------------------------------------------------------- description
 def item_class_name(item: QuickItemLike) -> str:
     """The QML type name (``Rectangle``), without ``_QMLTYPE_n`` / ``_QML_n`` suffixes."""
-    name = _text(item.metaObject().className())
+    name = qt_text(item.metaObject().className())
     return name.split("_QMLTYPE_")[0].split("_QML_")[0]
 
 
@@ -353,7 +353,7 @@ def class_chain(item: QuickItemLike) -> list[str]:
     names: list[str] = []
     meta: QtCore.QMetaObject | None = item.metaObject()
     while meta is not None:
-        names.append(_text(meta.className()).split("_QMLTYPE_")[0].split("_QML_")[0])
+        names.append(qt_text(meta.className()).split("_QMLTYPE_")[0].split("_QML_")[0])
         meta = meta.superClass()
     return names
 

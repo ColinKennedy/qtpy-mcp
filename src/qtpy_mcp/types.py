@@ -155,3 +155,28 @@ def json_value(value: object) -> JSON:
     if isinstance(value, dict):
         return {str(k): json_value(v) for k, v in value.items()}
     return str(value)
+
+
+class SnapshotResult(TypedDict):
+    """The widget/item tree as indented text, with how many nodes it holds."""
+
+    tree: str
+    widget_count: int
+    generation: int
+
+
+class ObjectTreeResult(TypedDict):
+    """The full QObject tree as indented text."""
+
+    tree: str
+    count: int
+
+
+class TreeItemInfo(TypedDict):
+    """One row of a QTreeWidget, as listed in a snapshot."""
+
+    ref: str
+    text: str
+    depth: int
+    expanded: bool
+    children: int

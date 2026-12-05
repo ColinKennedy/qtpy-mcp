@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app
+from qtpy_mcp.probe._quick_protocols import QtObjectLike, QuickItemLike, QuickWindowLike
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields, window_rect
+from qtpy_mcp.types import (
+    JsonObject,
+    ObjectTreeResult,
+    SnapshotResult,
+    TreeItemInfo,
+    json_value,
+)
 
 QObject = QtCore.QObject
 QApplication = QtWidgets.QApplication
@@ -40,7 +49,7 @@ _SIZE_POLICIES = (
 )
 
 
-def _policy_name(policy: Any) -> str:
+def _policy_name(policy: object) -> str:
     """Name of a QSizePolicy.Policy value (PyQt5 enums are plain ints without ``.name``)."""
     name = getattr(policy, "name", None)
     if isinstance(name, bytes):
@@ -55,7 +64,7 @@ def _policy_name(policy: Any) -> str:
     return str(policy)
 
 
-def _safe_text(obj: Any) -> str | None:
+def _safe_text(obj: object) -> str | None:
     """Try to read .text() from widget, return None on failure."""
     if not hasattr(obj, "text"):
         return None
@@ -66,14 +75,14 @@ def _safe_text(obj: Any) -> str | None:
         return None
 
 
-def _read_properties(obj: Any) -> dict[str, Any]:
+def _read_properties(obj: QtObjectLike) -> JsonObject:
     """Read all QMetaObject properties, skipping ones in the header."""
     meta = obj.metaObject()
-    props: dict[str, Any] = {}
+    props: JsonObject = {}
     secret = is_secret(obj)
     for i in range(meta.propertyCount()):
         prop = meta.property(i)
-        name = prop.name()
+        name = _quick.qt_text(prop.name())
         if name in _SKIP_PROPS:
             continue
         try:
@@ -92,23 +101,18 @@ def _read_properties(obj: Any) -> dict[str, Any]:
     return props
 
 
-def _read_tree_widget_items(tree_widget: Any, registry: RefRegistry) -> list[dict[str, Any]]:
+def _read_tree_widget_items(
+    tree_widget: QtWidgets.QTreeWidget, registry: RefRegistry
+) -> list[TreeItemInfo]:
     """Extract items from QTreeWidget."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtW
+    items: list[TreeItemInfo] = []
 
-    QTreeWidget = _QtW.QTreeWidget
-
-    if not isinstance(tree_widget, QTreeWidget):
-        return []
-
-    items: list[dict[str, Any]] = []
-
-    def _walk_item(item: Any, depth: int) -> None:
+    def _walk_item(item: QtWidgets.QTreeWidgetItem, depth: int) -> None:
         text = item.text(0)
         ref = registry.register(item, prefix="i")
         expanded = item.isExpanded()
         child_count = item.childCount()
-        info: dict[str, Any] = {
+        info: TreeItemInfo = {
             "ref": ref,
             "text": text,
             "depth": depth,
@@ -117,11 +121,15 @@ def _read_tree_widget_items(tree_widget: Any, registry: RefRegistry) -> list[dic
         }
         items.append(info)
         for i in range(child_count):
-            _walk_item(item.child(i), depth + 1)
+            child = item.child(i)
+            if child is not None:
+                _walk_item(child, depth + 1)
 
     top_count = tree_widget.topLevelItemCount()
     for i in range(top_count):
-        _walk_item(tree_widget.topLevelItem(i), 0)
+        top = tree_widget.topLevelItem(i)
+        if top is not None:
+            _walk_item(top, 0)
 
     return items
 
@@ -141,7 +149,7 @@ class Introspector:
         max_depth: int = 10,
         root_ref: str | None = None,
         skip_hidden: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SnapshotResult:
         """Build widget tree snapshot from all top-level windows."""
         app = running_app()
         if app is None:
@@ -195,14 +203,14 @@ class Introspector:
             "generation": self._registry.generation,
         }
 
-    def widget_details(self, ref: str) -> dict[str, Any]:
+    def widget_details(self, ref: str) -> JsonObject:
         """Get detailed properties of a specific widget."""
         obj: Any = self._registry.resolve_or_raise(ref)
         if _quick.is_item(obj) or _quick.is_window(obj):
             return self._item_details(obj)
 
         meta = obj.metaObject() if isinstance(obj, QObject) else None
-        result: dict[str, Any] = {
+        result: JsonObject = {
             "class": type(obj).__name__,
             "objectName": obj.objectName() if isinstance(obj, QObject) else "",
         }
@@ -260,14 +268,14 @@ class Introspector:
         QTreeWidget = QtWidgets.QTreeWidget
 
         if isinstance(obj, QTreeWidget):
-            result["items"] = _read_tree_widget_items(obj, self._registry)
+            result["items"] = json_value(_read_tree_widget_items(obj, self._registry))
 
         return result
 
-    def _item_details(self, obj: Any) -> dict[str, Any]:
+    def _item_details(self, obj: QuickItemLike | QtGui.QWindow) -> JsonObject:
         """Details of a QML item or Quick/plain QWindow."""
         reg = self._registry
-        result: dict[str, Any] = {"objectName": obj.objectName(), "kind": "item"}
+        result: JsonObject = {"objectName": obj.objectName(), "kind": "item"}
         if _quick.is_item(obj):
             result["class"] = _quick.item_class_name(obj)
             result["class_chain"] = _quick.class_chain(obj)
@@ -308,7 +316,7 @@ class Introspector:
                 for c in _quick.child_items(obj)
                 if not _item_is_internal(c, obj) or c.objectName()
             ][:100]
-        else:
+        elif _quick.is_window(obj):
             result["class"] = type(obj).__name__
             result["geometry"] = {
                 "x": obj.x(),
@@ -335,7 +343,7 @@ class Introspector:
         root_ref: str | None = None,
         visible_only: bool = True,
         max_results: int = 20,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Search the widget tree for widgets matching criteria.
 
         At least one of pattern, class_name, object_name, or text must be set.
@@ -373,7 +381,7 @@ class Introspector:
         object_lower = object_name.lower()
         text_lower = text.lower()
 
-        matches: list[dict[str, Any]] = []
+        matches: list[JsonObject] = []
 
         def _walk(widget: Any) -> None:
             if len(matches) >= max_results:
@@ -473,13 +481,13 @@ class Introspector:
         return {"widgets": matches, "count": len(matches)}
 
     @staticmethod
-    def _visible_quick_roots() -> list[Any]:
+    def _visible_quick_roots() -> list[QuickItemLike]:
         """Content items of visible Quick windows that are not hosted by a QQuickWidget."""
         return [
             r for r in _quick.content_roots(visible_only=True) if _quick.quick_widget_for(r) is None
         ]
 
-    def list_windows(self, skip_hidden: bool = True) -> dict[str, Any]:
+    def list_windows(self, skip_hidden: bool = True) -> JsonObject:
         """List all top-level windows."""
         app = running_app()
         if app is None:
@@ -489,7 +497,7 @@ class Introspector:
         if skip_hidden:
             widgets = [w for w in widgets if w.isVisible()]
 
-        windows: list[dict[str, Any]] = []
+        windows: list[JsonObject] = []
         for w in widgets:
             try:
                 windows.append(
@@ -518,11 +526,13 @@ class Introspector:
             )
         return {"windows": windows}
 
-    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> dict[str, Any]:
+    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> ObjectTreeResult:
         """Get the full QObject tree (not just visible widgets)."""
         if root_ref:
             # Issue #2: resolve FIRST, then walk WITHOUT clearing
             root = self._registry.resolve_or_raise(root_ref)
+            if not isinstance(root, QtCore.QObject):
+                raise ValueError(f"Ref {root_ref} is not a QObject")
             lines: list[str] = []
             count = self._walk_object(root, 0, max_depth, lines)
             return {"tree": "\n".join(lines), "count": count}
@@ -548,13 +558,13 @@ class Introspector:
             count += self._walk_object(qwin, 1, max_depth, lines)
         return {"tree": "\n".join(lines), "count": count}
 
-    def active_popup(self) -> dict[str, Any]:
+    def active_popup(self) -> JsonObject:
         """Check for active popup/modal widgets."""
         app = running_app()
         if app is None:
             return {"popup": None, "modal": None}
 
-        result: dict[str, Any] = {"popup": None, "modal": None}
+        result: JsonObject = {"popup": None, "modal": None}
 
         popup = app.activePopupWidget()
         if popup and popup.isVisible():
@@ -593,7 +603,7 @@ class Introspector:
                 result["modal"] = modal_popups[0]
         return result
 
-    def menu_items(self, ref: str) -> dict[str, Any]:
+    def menu_items(self, ref: str) -> JsonObject:
         """Enumerate actions in a QMenu."""
         QMenu = QtWidgets.QMenu
 
@@ -601,9 +611,9 @@ class Introspector:
         if not isinstance(obj, QMenu):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QMenu")
 
-        actions: list[dict[str, Any]] = []
+        actions: list[JsonObject] = []
         for action in obj.actions():
-            info: dict[str, Any] = {
+            info: JsonObject = {
                 "text": action.text(),
                 "enabled": action.isEnabled(),
                 "separator": action.isSeparator(),
@@ -728,7 +738,7 @@ class Introspector:
         return count
 
     def _walk_item(
-        self, item: Any, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
+        self, item: QuickItemLike, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
     ) -> int:
         """Snapshot lines for a QML item and its visual children."""
         if depth > max_depth:
@@ -765,14 +775,19 @@ class Introspector:
             count += self._walk_item(child, depth + 1, max_depth, lines, skip_hidden)
         return count
 
-    def _walk_object(self, obj: Any, depth: int, max_depth: int, lines: list[str]) -> int:
+    def _walk_object(
+        self,
+        obj: QtCore.QObject | QuickItemLike | QuickWindowLike,
+        depth: int,
+        max_depth: int,
+        lines: list[str],
+    ) -> int:
         """Recursively walk QObject tree (all objects, not just widgets)."""
         if depth > max_depth:
             return 0
 
-        is_item = _quick.is_item(obj)
         ref = self._registry.register(obj, prefix=_quick.ref_prefix(obj))
-        cls = _quick.item_class_name(obj) if is_item else type(obj).__name__
+        cls = _quick.item_class_name(obj) if _quick.is_item(obj) else type(obj).__name__
         name = obj.objectName()
         indent = "  " * depth
 
@@ -784,12 +799,15 @@ class Introspector:
         lines.append(" ".join(parts))
         count = 1
 
-        if is_item:
-            children: list[Any] = _quick.child_items(obj)
+        children: Sequence[QtCore.QObject | QuickItemLike | QuickWindowLike]
+        if _quick.is_item(obj):
+            children = _quick.child_items(obj)
         elif _quick.is_quick_window(obj):
             children = [obj.contentItem()]
+        elif isinstance(obj, QtCore.QObject):
+            children = obj.children()
         else:
-            children = list(obj.children())
+            children = []
         for child in children:
             count += self._walk_object(child, depth + 1, max_depth, lines)
 
