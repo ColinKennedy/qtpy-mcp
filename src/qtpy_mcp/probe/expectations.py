@@ -28,9 +28,11 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._quick_protocols import QtObjectLike, QuickItemLike
 from qtpy_mcp.probe.redaction import REDACTED, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.types import JSON, JsonObject, json_int, json_value, to_int
 
 
 def window_rect(widget: Any) -> tuple[int, int, int, int]:
@@ -89,7 +91,7 @@ class AutoWaitTimeout(RuntimeError):
     """A widget did not become visible, enabled and positionally stable in time."""
 
 
-def _ref_from(value: Any) -> str | None:
+def _ref_from(value: object) -> str | None:
     """A plain ref string, or the ``"ref"`` key of a target spec dict (as ``qt_drag`` takes)."""
     if isinstance(value, str):
         return value
@@ -106,14 +108,14 @@ class AutoWaiter:
         self._registry = registry
         self._screenshotter = screenshotter
 
-    def ensure_ready(self, method: str, params: dict[str, Any]) -> None:
+    def ensure_ready(self, method: str, params: JsonObject) -> None:
         """No-op unless ``method`` is an action with a resolvable widget target ref."""
         if method not in ACTION_METHODS:
             return
         widget = self._widget_for(params)
         if widget is None:
             return
-        timeout_ms = int(params.get("wait_timeout_ms", DEFAULT_AUTO_WAIT_TIMEOUT_MS))
+        timeout_ms = json_int(params.get("wait_timeout_ms", DEFAULT_AUTO_WAIT_TIMEOUT_MS))
         if timeout_ms <= 0:
             return
         app = running_app()
@@ -156,7 +158,7 @@ class AutoWaiter:
             QThread.msleep(AUTO_WAIT_POLL_MS)
             app.processEvents()
 
-    def _widget_for(self, params: dict[str, Any]) -> Any:
+    def _widget_for(self, params: JsonObject) -> Any:
         for key in ("ref", "source"):
             ref = _ref_from(params.get(key))
             if ref is None:
@@ -244,7 +246,7 @@ def _count_of(obj: Any) -> int:
     raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
 
 
-def _model_data(obj: Any, row: int, column: int) -> Any:
+def _model_data(obj: QtObjectLike, row: int, column: int) -> Any:
     model_fn = getattr(obj, "model", None)
     if not callable(model_fn):
         raise ValueError(f"{type(obj).__name__} has no model()")
@@ -259,7 +261,7 @@ def _rect_dict(widget: Any) -> dict[str, int]:
     return {"x": x, "y": y, "width": width, "height": height}
 
 
-def _text_matches(actual: str, expected: Any, mode: str) -> bool:
+def _text_matches(actual: str, expected: JSON, mode: str) -> bool:
     if mode == "contains":
         return expected is not None and str(expected) in actual
     return bool(actual == expected)
@@ -268,7 +270,7 @@ def _text_matches(actual: str, expected: Any, mode: str) -> bool:
 def _check_kind(
     obj: Any,
     kind: str,
-    expected: Any,
+    expected: JSON,
     mode: str,
     property_name: str | None,
     row: int | None,
@@ -305,7 +307,7 @@ def _check_kind(
         if expected is None:
             raise ValueError("kind='count' needs expected=<int>")
         actual_count = _count_of(obj)
-        return actual_count, actual_count == int(expected)
+        return actual_count, actual_count == json_int(expected)
     if kind == "geometry":
         if not isinstance(expected, dict):
             raise ValueError(
@@ -328,20 +330,26 @@ def _check_kind(
 
 
 def _check_quick(
-    kind: str, actual: Any, expected: Any, mode: str, want_bool: bool, tolerance: int
+    kind: str, actual: object, expected: JSON, mode: str, want_bool: bool, tolerance: int
 ) -> tuple[Any, bool]:
     if kind == "text":
-        return actual, _text_matches(actual, expected, mode)
+        return actual, _text_matches(str(actual), expected, mode)
     if kind == "count":
         if expected is None:
             raise ValueError("kind='count' needs expected=<int>")
-        return actual, actual == int(expected)
+        return actual, actual == json_int(expected)
     if kind == "geometry":
         if not isinstance(expected, dict):
             raise ValueError(
                 "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
             )
-        ok = all(abs(actual[k] - int(v)) <= tolerance for k, v in expected.items() if k in actual)
+        if not isinstance(actual, dict):
+            raise TypeError(f"Expected a geometry dict, got {type(actual).__name__}")
+        ok = all(
+            abs(to_int(actual[k]) - json_int(v)) <= tolerance
+            for k, v in expected.items()
+            if k in actual
+        )
         return actual, ok
     return actual, bool(actual) == want_bool
 
@@ -350,8 +358,8 @@ def _diff_message(
     ref: str,
     obj: Any,
     kind: str,
-    expected: Any,
-    actual: Any,
+    expected: JSON,
+    actual: object,
     mode: str,
     negate: bool,
     property_name: str | None,
@@ -387,7 +395,7 @@ class Expectations:
         self,
         ref: str,
         kind: str,
-        expected: Any = None,
+        expected: JSON = None,
         mode: str = "equals",
         property_name: str | None = None,
         row: int | None = None,
@@ -395,7 +403,7 @@ class Expectations:
         tolerance: int = 0,
         timeout_ms: int = 0,
         negate: bool = False,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Check ``kind`` on ``ref`` against ``expected``; retry until ``timeout_ms`` elapses."""
         if kind not in EXPECT_KINDS:
             raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
@@ -403,8 +411,8 @@ class Expectations:
             raise ValueError(f"mode must be one of {EXPECT_MODES}, got {mode!r}")
         app = running_app()
         deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
-        obj: Any = None
-        actual: Any = None
+        obj: object = None
+        actual: object = None
         ok = False
         while True:
             obj = self._registry.resolve(ref)
@@ -429,7 +437,7 @@ class Expectations:
             actual = redact_text(obj, str(actual)) if actual else actual
             expected = REDACTED if expected else expected
         if ok:
-            return {"ok": True, "ref": ref, "kind": kind, "actual": actual}
+            return {"ok": True, "ref": ref, "kind": kind, "actual": json_value(actual)}
         raise ExpectationError(
             _diff_message(
                 ref, obj, kind, expected, actual, mode, negate, property_name, row, column
@@ -457,7 +465,9 @@ class WaitTimeout(TimeoutError):
     """Raised by :meth:`Waiter.wait_until` when the condition never becomes true."""
 
 
-def _matches_window(window: Any, window_title: str, class_name: str) -> bool:
+def _matches_window(
+    window: QtWidgets.QWidget | QuickItemLike, window_title: str, class_name: str
+) -> bool:
     title = (
         window.property("title")
         if _quick.is_quick(window) or not hasattr(window, "windowTitle")
@@ -481,7 +491,7 @@ class Waiter:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def _visible_windows(self, *, dialogs_only: bool) -> list[Any]:
+    def _visible_windows(self, *, dialogs_only: bool) -> list[QtWidgets.QWidget | QuickItemLike]:
         app = running_app()
         if app is None:
             return []
@@ -504,7 +514,7 @@ class Waiter:
         ref: str | None = None,
         signal_name: str | None = None,
         idle_ms: int = 100,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         if condition not in WAIT_CONDITIONS:
             raise ValueError(f"condition must be one of {WAIT_CONDITIONS}, got {condition!r}")
         app = running_app()
@@ -638,6 +648,6 @@ class Waiter:
         raise WaitTimeout(f"Timed out after {timeout_ms}ms waiting for condition={condition!r}")
 
     @staticmethod
-    def _ok(start: float, **extra: Any) -> dict[str, Any]:
+    def _ok(start: float, **extra: Any) -> JsonObject:
         elapsed = int((time.monotonic() - start) * 1000)
         return {"ok": True, "elapsed_ms": elapsed, **extra}
