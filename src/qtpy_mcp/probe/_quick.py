@@ -513,12 +513,20 @@ def is_alive(obj: Any) -> bool:
     return True
 
 
+def child_items_and_dead(item: Any) -> tuple[list[Any], int]:
+    """Visual children in stacking order, and how many were destroyed by QML mid-walk."""
+    try:
+        children = list(item.childItems())
+    except RuntimeError:
+        log.debug("childItems(): %s was deleted by QML", type(item).__name__)
+        return [], 0
+    alive = [c for c in children if is_alive(c)]
+    return alive, len(children) - len(alive)
+
+
 def child_items(item: Any) -> list[Any]:
     """Visual children (what the user sees nested), in stacking order; dead ones skipped."""
-    try:
-        return [c for c in item.childItems() if is_alive(c)]
-    except RuntimeError:
-        return []
+    return child_items_and_dead(item)[0]
 
 
 def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
@@ -652,10 +660,17 @@ def list_signals(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]
 
 
 def _base_method_count(obj: Any) -> int:
-    """Number of methods inherited from QQuickItem (or QObject) that are not interesting."""
-    quick = quick_module()
-    if quick is not None and isinstance(obj, quick.QQuickItem):
-        return int(quick.QQuickItem.staticMetaObject.methodCount())
+    """Number of methods inherited from QQuickItem (or QObject) that are not interesting.
+
+    Read from ``obj``'s own meta-object chain: ``QQuickItem.staticMetaObject`` is a cached
+    wrapper that PySide6 can leave dangling after a QML engine is destroyed.
+    """
+    meta = obj.metaObject()
+    stop = "QQuickItem" if is_item(obj) else "QObject"
+    while meta is not None:
+        if meta.className() == stop:
+            return int(meta.methodCount())
+        meta = meta.superClass()
     return int(QtCore.QObject.staticMetaObject.methodCount())
 
 

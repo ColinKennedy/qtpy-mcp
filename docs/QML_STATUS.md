@@ -19,20 +19,21 @@ Notes on the table:
   and `text_truncated` (an elided `Text`). `qt_find_min_size` searches for the smallest size that
   adds no such issue.
 - `qt_timing` for Quick measures `update()` to the next `frameSwapped`.
+- Items QML destroys while a tree is walked appear as `[N destroyed item(s) skipped]` in
+  `qt_snapshot` and `qt_object_tree`. A `TapHandler`/`PointerHandler` counts as covering what is
+  below it in the actionability check.
 - `qt_stub` only stubs `QFileDialog` and the network. A QML `FileDialog`/`Dialog` is a Quick
   popup: drive it with `qt_dialog`.
-- `qt_environment` is app-wide (font, palette, scale). Its effect on individual Quick items
-  has not been checked.
+- `qt_environment` is app-wide. A palette change (and `reset=True`) reaches live Quick controls on Qt 6 (Qt 5 controls ignore it); a font or scale
+  change only reaches Quick items created afterwards (Quick copies the app font at creation).
 
 ## Known limits
 
 - `qt_drag` with `input_mode="os"` does not work on QML items (pointer events do).
-- The "covered" check in actionability ignores `TapHandler` / `PointerHandler` items.
 - `qt_qml_property(call)` needs `Q_ARG`, which PySide2 lacks.
-- Items QML destroys while a tree is being walked are skipped, not reported.
 - `qt_attach` (Frida) into a QML-only app, and an engine created after attaching, are untried.
 - `qt_item_view` on a `TableView` needs Qt 6 (`itemAtCell`).
-- `qt_environment` and `qt_stub` per-item effects are unverified (above).
+- `qt_environment` font and scale changes do not reach Quick items that already exist.
 
 ## Bindings
 
@@ -40,7 +41,7 @@ Notes on the table:
 |---|---|
 | PySide6 6.12 | All QML suites pass. |
 | PyQt6 6.12 | All QML suites pass, including `qt_widget_details`. The crash seen earlier on a Quick item (heap corruption on Windows, abort on Linux CI) did not reproduce with 6.12.1. |
-| PyQt5 5.15 | All QML suites pass except one test skipped because `TableView.itemAtCell` is Qt 6 only. |
+| PyQt5 5.15 | All QML suites pass except two skips: `TableView.itemAtCell` and live palette changes are Qt 6 only. |
 | PySide2 5.15 | Only `tests/test_qml_tool_gaps.py` runs and passes. The other QML suites are skipped on purpose (`tests/conftest.py`): offscreen Quick grabs abort the process there. |
 
 ## Resolving a ref

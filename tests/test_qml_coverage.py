@@ -66,7 +66,7 @@ DECLARATIONS: dict[str, Declaration] = {
     ),
     "qt_batch": Declaration(N, "forwards steps to the per-method rows below"),
     "qt_environment": Declaration(
-        N, "app-wide font/palette/scale, takes no ref; per-item effect on Quick not verified"
+        N, "app-wide, takes no ref; palette reaches live Quick items, font only new ones"
     ),
     "qt_animations": Declaration(
         H, "QML animations listed and finished", "test_qml_input.py::test_animation_list_and_finish"

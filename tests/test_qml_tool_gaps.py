@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._qt import QT_BINDING
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.interactor import Interactor
@@ -246,3 +247,49 @@ def test_resolve_quick_is_the_one_resolver(view: Any, registry: RefRegistry) -> 
     plain = registry.register(QtCore.QObject())
     with pytest.raises(ValueError, match="not a QQuickItem/QQuickWindow"):
         _quick.resolve_quick(registry, plain)
+
+
+# ------------------------------------------------------ environment, dead items
+@pytest.mark.skipif(
+    QT_BINDING in ("PyQt5", "PySide2"), reason="Qt 5 Quick controls do not follow app palette"
+)
+def test_environment_palette_reaches_live_quick_controls_and_font_new_ones(
+    view: Any, registry: RefRegistry
+) -> None:
+    from qtpy_mcp.probe.environment import EnvironmentSimulator
+
+    button = _obj(registry, _item_ref(view, registry, "saveButton"))
+    light = _quick.qml_eval(button, "palette.button.toString()")
+    before = button.property("font").pointSizeF()
+    sim = EnvironmentSimulator()
+    sim.set_environment(palette="dark", font_size=before + 7)
+    try:
+        pump(50)
+        assert _quick.qml_eval(button, "palette.button.toString()") != light
+        # Quick copies the app font when an item is created: live items keep theirs.
+        assert button.property("font").pointSizeF() == before
+        fresh = load_view()
+        try:
+            new_button = _obj(registry, _item_ref(fresh, registry, "saveButton"))
+            assert new_button.property("font").pointSizeF() == before + 7
+        finally:
+            fresh.close()
+            fresh.deleteLater()
+    finally:
+        sim.set_environment(reset=True)
+    pump(300)
+    assert _quick.qml_eval(button, "palette.button.toString()") == light
+
+
+def test_snapshot_reports_destroyed_items_instead_of_skipping(
+    view: Any, registry: RefRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = _quick.is_alive
+
+    def pretend_dead(obj: Any) -> bool:
+        return real(obj) and not (_quick.is_item(obj) and obj.objectName() == "statusLabel")
+
+    monkeypatch.setattr(_quick, "is_alive", pretend_dead)
+    tree = Introspector(registry).snapshot()["tree"]
+    assert "destroyed item(s) skipped" in tree
+    assert "statusLabel" not in tree
