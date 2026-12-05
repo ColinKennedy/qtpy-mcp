@@ -287,14 +287,14 @@ class Introspector:
             result["z"] = obj.z()
             result["clip"] = bool(obj.clip())
             result.update(rect_fields(obj))
-            result["declared_properties"] = _quick.declared_properties(obj)
+            result["declared_properties"] = json_value(_quick.declared_properties(obj))
             popup = _quick.popup_object(obj)
             if popup is not None:
                 result["popup"] = {
                     "ref": reg.register(popup, prefix="q"),
                     "objectName": popup.objectName(),
-                    "opened": popup.property("opened"),
-                    "modal": popup.property("modal"),
+                    "opened": json_value(popup.property("opened")),
+                    "modal": json_value(popup.property("modal")),
                 }
             window = obj.window()
             if window is not None:
@@ -582,7 +582,7 @@ class Introspector:
                 "size": f"{modal.width()}x{modal.height()}",
             }
 
-        popups = []
+        popups: list[JsonObject] = []
         for item in _quick.popup_items():
             owner = _quick.popup_object(item)
             popups.append(

@@ -44,7 +44,8 @@ def _quick_echo_is_hidden(item: Any) -> bool:
     try:
         # Read through the QML engine: PySide6 cannot convert the EchoMode enum directly.
         mode = _quick.qml_eval(item, "echoMode")
-        return int(getattr(mode, "value", mode)) != 0
+        value = getattr(mode, "value", mode)
+        return isinstance(value, (int, float)) and int(value) != 0
     except (RuntimeError, TypeError, ValueError):
         return True  # cannot tell: hide the text rather than risk leaking it
 

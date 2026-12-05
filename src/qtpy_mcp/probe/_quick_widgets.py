@@ -186,7 +186,7 @@ def position_at(view: QuickItemLike, index: int, column: int = 0) -> None:
     elif _quick.is_type(view, "ListView", "GridView"):
         # ItemView's own PositionMode is not in the meta-object enums; Beginning is 0 in
         # every Qt 5/6 release. An already fully visible delegate is left where it is.
-        item = _quick.qml_eval(view, f"itemAtIndex({int(index)})")
+        item = _quick.qml_item(view, f"itemAtIndex({int(index)})")
         if item is None or not _fully_visible(view, item):
             _quick.qml_eval(view, f"positionViewAtIndex({int(index)}, 0)")
     qi.pump(30)
@@ -208,13 +208,13 @@ def delegate(view: QuickItemLike, row: int | None, text: str | None, column: int
     )
     if _quick.is_type(view, "Repeater"):
         expr = f"itemAt({row})"
-    item = _quick.qml_eval(view, expr)
+    item = _quick.qml_item(view, expr)
     scrollable = _quick.is_type(view, "Flickable")
     for _ in range(8):  # views create and place delegates asynchronously
         if item is not None and (not scrollable or _fully_visible(view, item)):
             break
         position_at(view, row, column)
-        item = _quick.qml_eval(view, expr)
+        item = _quick.qml_item(view, expr)
     if item is None:
         raise ValueError(f"Row {row} has no delegate (is the view's model populated and shown?)")
     return item
@@ -231,7 +231,10 @@ def tab_button(item: QuickItemLike, tab: int | str) -> Any:
         tab = matches[0]
     if not 0 <= int(tab) < count:
         raise ValueError(f"Tab {tab} out of range (0..{count - 1})")
-    return _quick.qml_eval(item, f"itemAt({int(tab)})")
+    button = _quick.qml_item(item, f"itemAt({int(tab)})")
+    if button is None:
+        raise ValueError(f"Tab {tab} has no button")
+    return button
 
 
 # ------------------------------------------------------------------- popups
@@ -487,9 +490,9 @@ def _set_combo(
         index = value
     else:
         text = str(value)
-        index = int(_quick.qml_eval(combo, f"find({_js_str(text)}, Qt.MatchFixedString)"))
+        index = _quick.qml_int(combo, f"find({_js_str(text)}, Qt.MatchFixedString)")
         if index < 0:
-            index = int(_quick.qml_eval(combo, f"find({_js_str(text)}, Qt.MatchContains)"))
+            index = _quick.qml_int(combo, f"find({_js_str(text)}, Qt.MatchContains)")
         if index < 0:
             names = [str(_quick.qml_eval(combo, f"textAt({i})")) for i in range(count)]
             raise ValueError(f"No combo entry {value!r}. Entries: {names}")
@@ -498,7 +501,9 @@ def _set_combo(
     if index != current:
         _click(quick_input, combo)  # open the popup like a user would
         qi.wait_until(lambda: bool(_quick.qml_eval(combo, "popup.opened")), 3000, "combo popup")
-        view = _quick.qml_eval(combo, "popup.contentItem")
+        view = _quick.qml_item(combo, "popup.contentItem")
+        if view is None:
+            raise ValueError("The combo popup has no content item")
         item = delegate(view, index, None)
         _click(quick_input, item)
         qi.wait_until(lambda: not _quick.qml_eval(combo, "popup.visible"), 3000, "popup close")
@@ -527,7 +532,9 @@ def _set_spin(
         raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
     presses = round((goal - current) / stepsize)
     which = "up" if presses > 0 else "down"
-    indicator = _quick.qml_eval(spin, f"{which}.indicator")
+    indicator = _quick.qml_item(spin, f"{which}.indicator")
+    if indicator is None:
+        raise ValueError(f"The spin box has no {which} indicator")
     for _ in range(abs(presses)):
         _click(quick_input, indicator)
     return {
@@ -546,7 +553,9 @@ def _set_slider(
         else to_float(value)  # fmt: skip
     if not lo <= goal <= hi:
         raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
-    handle = _quick.qml_eval(slider, "handle")
+    handle = _quick.qml_item(slider, "handle")
+    if handle is None:
+        raise ValueError("The slider has no handle")
     horizontal = bool(_quick.qml_eval(slider, "horizontal"))
     frac = 0.0 if hi == lo else (goal - lo) / (hi - lo)
     if horizontal:
