@@ -130,3 +130,28 @@ def as_int(value: object, default: int = 0) -> int:
     if isinstance(value, (int, float)):
         return int(value)
     return default
+
+
+def to_float(value: object) -> float:
+    """``value`` (a Qt property read as ``object``) as a float; non-numbers raise ``TypeError``."""
+    if isinstance(value, (int, float, str)):
+        return float(value)
+    raise TypeError(f"Expected a number, got {type(value).__name__}: {value!r}")
+
+
+def to_int(value: object) -> int:
+    """``value`` (a Qt property read as ``object``) as an int; non-numbers raise ``TypeError``."""
+    if isinstance(value, (int, float)):
+        return int(value)
+    raise TypeError(f"Expected a number, got {type(value).__name__}: {value!r}")
+
+
+def json_value(value: object) -> JSON:
+    """``value`` if it is already JSON-shaped, otherwise its ``str`` (Qt values such as QColor)."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [json_value(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): json_value(v) for k, v in value.items()}
+    return str(value)

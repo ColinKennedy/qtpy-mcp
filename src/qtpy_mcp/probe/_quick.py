@@ -269,7 +269,7 @@ def quick_window_of(obj: Any) -> Any:
     return window
 
 
-def is_quick(obj: object) -> bool:
+def is_quick(obj: object) -> TypeGuard[QuickItemLike | QuickWindowLike]:
     """True for a ``QQuickItem`` or ``QQuickWindow`` (what the QML input paths operate on)."""
     return is_item(obj) or is_quick_window(obj)
 
@@ -379,7 +379,7 @@ def item_id(item: QuickItemLike) -> str:
     return str(context.nameForObject(item) or "")
 
 
-def item_text(item: QuickItemLike) -> str:
+def item_text(item: QtObjectLike) -> str:
     """Best human-visible text of an item (``text``, ``title``, ``placeholderText``)."""
     for prop in ("text", "title", "label"):
         value = _safe_property(item, prop)

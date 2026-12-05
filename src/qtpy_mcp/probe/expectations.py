@@ -282,7 +282,7 @@ def _check_kind(
             return _check_quick(kind, got[0], expected, mode, want_bool, tolerance)
     elif kind == "actionable":
         raise ValueError("kind='actionable' is only for Qt Quick items")
-    if kind == "model_data" and _quick.is_quick(obj):
+    if kind == "model_data" and _quick.is_item(obj):
         actual = _quick_widgets.model_data(obj, int(row if row is not None else -1), column)
         return actual, _text_matches(str(actual), expected, mode)
     if kind == "text":
