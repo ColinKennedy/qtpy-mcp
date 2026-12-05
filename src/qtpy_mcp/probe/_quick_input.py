@@ -85,6 +85,19 @@ def _sorted_children(item: Any) -> list[Any]:
     return sorted(children, key=lambda c: (c.z(), order[id(c)]))
 
 
+def _has_pointer_handler(item: Any) -> bool:
+    """True when an enabled ``TapHandler``/``PointerHandler`` is attached to ``item``."""
+    for child in item.children():
+        if "PointerHandler" in _quick.type_chain(child) and child.property("enabled") is not False:
+            return True
+    return False
+
+
+def _takes_pointer_input(item: Any) -> bool:
+    """A MouseArea-style item (accepts buttons) or an item with a pointer handler."""
+    return item.acceptedMouseButtons() != Qt.MouseButton.NoButton or _has_pointer_handler(item)
+
+
 def _receivers(item: Any, scene_pt: Any, out: list[Any]) -> None:
     """Items under ``scene_pt`` that accept mouse buttons, topmost first."""
     if not item.isVisible() or item.opacity() <= 0:
@@ -94,7 +107,7 @@ def _receivers(item: Any, scene_pt: Any, out: list[Any]) -> None:
         return
     for child in reversed(_sorted_children(item)):
         _receivers(child, scene_pt, out)
-    if item.acceptedMouseButtons() != Qt.MouseButton.NoButton and item.contains(local):
+    if _takes_pointer_input(item) and item.contains(local):
         if "Overlay" in _quick.type_chain(item) and not _overlay_blocks(item):
             return  # the overlay only swallows clicks while a modal popup is open
         out.append(item)
@@ -194,12 +207,7 @@ class QuickInput:
 
     # -------------------------------------------------------------- resolve
     def resolve(self, ref: str) -> Any:
-        obj = self._registry.resolve(ref)
-        if obj is None:
-            raise ValueError(f"Ref not found: {ref}")
-        if not _quick.is_quick(obj):
-            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QQuickItem/QQuickWindow")
-        return obj
+        return _quick.resolve_quick(self._registry, ref)
 
     def wants(self, ref: str | None) -> bool:
         """True when ``ref`` names a Qt Quick object (the caller then uses this class)."""

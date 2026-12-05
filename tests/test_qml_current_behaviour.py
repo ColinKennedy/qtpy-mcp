@@ -1,12 +1,8 @@
 """What the existing tools do today on a real Quick window (QML fixture, offscreen).
 
-Two kinds of test live here:
-
-* plain tests pin what already works on ``main`` (they back the ``HANDLES`` rows in
-  ``tests/test_qml_coverage.py``);
-* ``xfail(strict=True)`` tests state the behaviour QML-first-class tools should have and
-  fail today. When a QML branch lands the behaviour, the strict xfail turns into an
-  unexpected pass and the failing run tells you to delete the marker and flip the audit row.
+These tests pin the behaviour of the original tools on a Quick window; they back the
+``HANDLES`` rows in ``tests/test_qml_coverage.py``. The former strict xfails were removed
+when the QML support landed (#33).
 
 The window is a ``QQuickView`` loading ``tests/fixtures/qml/basic.qml``. Skipped when the
 active Qt binding has no QtQuick.

@@ -102,6 +102,16 @@ def root_item(obj: Any) -> Any | None:
     return None
 
 
+def reject_quick(obj: object, ref: str, wanted: str, hint: str) -> None:
+    """Raise the documented error for a tool that has no Qt Quick meaning.
+
+    Used by tools built on a widget-only concept (docks, QGraphicsView, QMenu, ...): a Quick
+    ref gets a clear message naming the tool that does apply, not a bare type error.
+    """
+    if is_quick(obj):
+        raise ValueError(f"Ref {ref} is a Qt Quick object, not {wanted}. {hint}")
+
+
 def resolve_item(registry: RefRegistry, ref: str) -> Any:
     """Ref -> ``QQuickItem`` (windows and QQuickWidgets resolve to their root item)."""
     obj = registry.resolve_or_raise(ref)
@@ -120,9 +130,16 @@ def resolve_window(registry: RefRegistry, ref: str) -> Any:
     return window
 
 
-def resolve_target(registry: RefRegistry, ref: str) -> Any:
-    """Ref -> the registered object, whatever it is (widget, item, window)."""
-    return registry.resolve_or_raise(ref)
+def resolve_quick(registry: RefRegistry, ref: str) -> Any:
+    """Ref -> the registered Quick object itself (item, window or QQuickWidget).
+
+    The one place a ref becomes a Quick object. ``resolve_item`` and ``resolve_window`` build on
+    it; ``QuickInput.resolve`` calls it.
+    """
+    obj = registry.resolve_or_raise(ref)
+    if not is_quick(obj):
+        raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QQuickItem/QQuickWindow")
+    return obj
 
 
 def owning_window(obj: Any) -> Any | None:
@@ -496,12 +513,20 @@ def is_alive(obj: Any) -> bool:
     return True
 
 
+def child_items_and_dead(item: Any) -> tuple[list[Any], int]:
+    """Visual children in stacking order, and how many were destroyed by QML mid-walk."""
+    try:
+        children = list(item.childItems())
+    except RuntimeError:
+        log.debug("childItems(): %s was deleted by QML", type(item).__name__)
+        return [], 0
+    alive = [c for c in children if is_alive(c)]
+    return alive, len(children) - len(alive)
+
+
 def child_items(item: Any) -> list[Any]:
     """Visual children (what the user sees nested), in stacking order; dead ones skipped."""
-    try:
-        return [c for c in item.childItems() if is_alive(c)]
-    except RuntimeError:
-        return []
+    return child_items_and_dead(item)[0]
 
 
 def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
@@ -635,10 +660,17 @@ def list_signals(obj: Any, *, include_base: bool = False) -> list[dict[str, Any]
 
 
 def _base_method_count(obj: Any) -> int:
-    """Number of methods inherited from QQuickItem (or QObject) that are not interesting."""
-    quick = quick_module()
-    if quick is not None and isinstance(obj, quick.QQuickItem):
-        return int(quick.QQuickItem.staticMetaObject.methodCount())
+    """Number of methods inherited from QQuickItem (or QObject) that are not interesting.
+
+    Read from ``obj``'s own meta-object chain: ``QQuickItem.staticMetaObject`` is a cached
+    wrapper that PySide6 can leave dangling after a QML engine is destroyed.
+    """
+    meta = obj.metaObject()
+    stop = "QQuickItem" if is_item(obj) else "QObject"
+    while meta is not None:
+        if meta.className() == stop:
+            return int(meta.methodCount())
+        meta = meta.superClass()
     return int(QtCore.QObject.staticMetaObject.methodCount())
 
 

@@ -122,6 +122,18 @@ def test_covered_item_is_not_actionable(scene: Scene) -> None:
     assert scene.prop("status") == "idle"
 
 
+def test_item_with_a_tap_handler_covers_what_is_below(qapp: Any) -> None:
+    s = Scene(qapp, "input_handlers.qml")
+    try:
+        with pytest.raises(ValueError, match="covered by"):
+            s.mouse.mouse(s.ref("under"))
+        assert s.prop("status") == "idle"
+        s.mouse.mouse(s.ref("over"))
+        assert s.prop("status") == "over-tapped"
+    finally:
+        _destroy(qapp, s.window, s.engine)
+
+
 def test_invisible_item_is_not_actionable(scene: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         scene.mouse.mouse(scene.ref("invisible"))

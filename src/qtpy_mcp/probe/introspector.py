@@ -598,6 +598,9 @@ class Introspector:
         QMenu = QtWidgets.QMenu
 
         obj = self._registry.resolve_or_raise(ref)
+        _quick.reject_quick(
+            obj, ref, "a QMenu", "Open a Quick Menu with qt_click, then read it with qt_menu."
+        )
         if not isinstance(obj, QMenu):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QMenu")
 
@@ -759,10 +762,13 @@ class Introspector:
         count = 1
         if skip_hidden and hidden:
             return count
-        for child in _quick.child_items(item):
+        children, dead = _quick.child_items_and_dead(item)
+        for child in children:
             if _item_is_internal(child, item) and not child.objectName():
                 continue
             count += self._walk_item(child, depth + 1, max_depth, lines, skip_hidden)
+        if dead:
+            lines.append(f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]")
         return count
 
     def _walk_object(self, obj: Any, depth: int, max_depth: int, lines: list[str]) -> int:
@@ -784,13 +790,17 @@ class Introspector:
         lines.append(" ".join(parts))
         count = 1
 
+        dead = 0
         if is_item:
-            children: list[Any] = _quick.child_items(obj)
+            children: list[Any]
+            children, dead = _quick.child_items_and_dead(obj)
         elif _quick.is_quick_window(obj):
             children = [obj.contentItem()]
         else:
             children = list(obj.children())
         for child in children:
             count += self._walk_object(child, depth + 1, max_depth, lines)
+        if dead:
+            lines.append(f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]")
 
         return count

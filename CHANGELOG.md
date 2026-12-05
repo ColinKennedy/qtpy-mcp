@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- QML: `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_layout_check` and `qt_timing`
+  work on Qt Quick windows and items (`clipped_by_window` and `text_truncated` issues).
+
+### Changed
+
+- QML: tools built on widget-only concepts (`qt_dock`, `qt_menu`, `qt_menu_items`,
+  `qt_trigger_action`, `qt_read_hint` tooltips, `qt_generate_locator`, `qt_graphics`,
+  `qt_scene_snapshot`, `qt_vtk_*`) reject Quick refs with an error naming the tool to use.
+- Every tool now has a proven QML row in `tests/test_qml_coverage.py`; `docs/QML_STATUS.md`
+  is rewritten around the current state.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)

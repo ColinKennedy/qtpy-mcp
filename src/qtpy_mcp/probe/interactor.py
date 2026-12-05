@@ -422,6 +422,12 @@ class Interactor:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+        _quick.reject_quick(
+            obj,
+            ref,
+            "a widget with QAction objects",
+            "Click the Quick item with qt_click, or call its trigger() with qt_qml_property.",
+        )
         if not hasattr(obj, "actions"):
             raise ValueError(f"Widget {type(obj).__name__} has no actions()")
 
