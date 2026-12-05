@@ -318,6 +318,8 @@ class WidgetActions:
         is the active (or first visible) main window's menu bar. ``action`` is ``trigger``
         (default), ``list`` (items at that path) or ``check`` (state of the action).
         """
+        if self._quick_menu_wanted(ref):
+            return _quick_widgets.menu_path(self._quick, self._registry, ref, path, action)
         root = self._menu_root(ref)
         segments = [s.strip() for s in path.split(">") if s.strip()]
         current = root
@@ -347,6 +349,25 @@ class WidgetActions:
         found.trigger()
         QApplication.processEvents()
         return {"ok": True, "path": walked, **self._describe_action(found)}
+
+    def _quick_menu_wanted(self, ref: str | None) -> bool:
+        """Whether ``qt_menu`` should walk QML menus: a Quick ref, or no ref and no widget menu."""
+        if ref is not None:
+            obj = self._registry.resolve(ref)
+            return (
+                obj is not None
+                and not isinstance(obj, QtWidgets.QWidget)
+                and (
+                    _quick.is_quick(obj)
+                    or _quick_widgets.is_menu(obj)
+                    or (_quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj))
+                )
+            )
+        try:
+            self._menu_root(None)
+        except ValueError:
+            return _quick.quick_module() is not None and bool(_quick.quick_windows())
+        return False
 
     def _menu_root(self, ref: str | None) -> Any:
         if ref is not None:
@@ -417,12 +438,8 @@ class WidgetActions:
         if kind == "tooltip":
             if ref is None:
                 raise ValueError("tooltip needs ref")
-            _quick.reject_quick(
-                self._registry.resolve_or_raise(ref),
-                ref,
-                "a widget with a tooltip",
-                "Read a Quick item's ToolTip.text with qt_qml_property.",
-            )
+            if self._quick.wants(ref):
+                return _quick_widgets.tooltip_of(self._quick.resolve(ref))
             widget = self._widget(ref)
             text = widget.toolTip()
             shown = ""

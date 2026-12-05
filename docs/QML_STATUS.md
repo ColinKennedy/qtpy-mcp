@@ -8,8 +8,8 @@ names the test that proves it. A new tool without a row fails the suite.
 
 | Result | Tools |
 |---|---|
-| **Works** on items, windows and `QQuickWidget` | `qt_qml`, `qt_qml_property`, `qt_snapshot`, `qt_find_widget`, `qt_find_anywhere`, `qt_list_windows`, `qt_object_tree`, `qt_widget_details`, `qt_set_property`, `qt_active_popup`, `qt_accessibility_audit`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_layout_check`, `qt_screenshot`, `qt_visual_diff`, `qt_record_gif`, `qt_record_start`, `qt_trace`, `qt_highlight`, `qt_timing`, `qt_click`, `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_type`, `qt_key_press`, `qt_keys`, `qt_focus`, `qt_get_text`, `qt_set_value`, `qt_item_view`, `qt_container`, `qt_dialog`, `qt_invoke_slot`, `qt_wait_for`, `qt_wait_until`, `qt_expect`, `qt_signals`, `qt_signal_spy`, `qt_emit_signal`, `qt_animations`, `qt_window`, `qt_resize_sweep`, `qt_find_min_size` |
-| **Rejects** with a pointer to the right tool | `qt_generate_locator` (use `qt_find_widget`), `qt_trigger_action` (use `qt_click`), `qt_menu` and `qt_menu_items` (use `qt_mouse(action="context_menu", choose=...)` or `qt_dialog`), `qt_dock`, `qt_read_hint` tooltips (use `qt_qml_property` on `ToolTip.text`), `qt_graphics`, `qt_scene_snapshot`, `qt_vtk_scene_info`, `qt_vtk_screenshot` |
+| **Works** on items, windows and `QQuickWidget` | `qt_qml`, `qt_qml_property`, `qt_snapshot`, `qt_find_widget`, `qt_find_anywhere`, `qt_list_windows`, `qt_object_tree`, `qt_widget_details`, `qt_set_property`, `qt_active_popup`, `qt_accessibility_audit`, `qt_neighbors`, `qt_describe_layout`, `qt_check_visible`, `qt_layout_check`, `qt_screenshot`, `qt_visual_diff`, `qt_record_gif`, `qt_record_start`, `qt_trace`, `qt_highlight`, `qt_timing`, `qt_click`, `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_type`, `qt_key_press`, `qt_keys`, `qt_focus`, `qt_get_text`, `qt_set_value`, `qt_item_view`, `qt_container`, `qt_dialog`, `qt_invoke_slot`, `qt_wait_for`, `qt_wait_until`, `qt_expect`, `qt_signals`, `qt_signal_spy`, `qt_emit_signal`, `qt_animations`, `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_menu`, `qt_menu_items`, `qt_trigger_action`, `qt_read_hint` (tooltips; `kind="status"` has no QML equivalent), `qt_generate_locator` |
+| **Rejects** with a pointer to the right tool | `qt_dock` (use `qt_window` or `qt_qml`), `qt_graphics`, `qt_scene_snapshot`, `qt_vtk_scene_info`, `qt_vtk_screenshot` |
 | **Takes no ref** | `qt_attach`, `qt_launch` (`qml=` runs a QML file), `qt_close`, `qt_list_instances`, `qt_select_instance`, `qt_record_stop`, `qt_codegen`, `qt_messages`, `qt_thread_check`, `qt_settings`, `qt_clipboard`, `qt_host`, `qt_stub`, `qt_batch`, `qt_environment` |
 
 Notes on the table:
@@ -18,6 +18,9 @@ Notes on the table:
   have no layout manager to ask. They report `clipped_by_window` (an item the window cuts off)
   and `text_truncated` (an elided `Text`). `qt_find_min_size` searches for the smallest size that
   adds no such issue.
+- QML menus: `qt_menu` walks `MenuBar`/`Menu`/`Action`, and `qt_trigger_action` fires an `Action` or
+  the `action` of a control. `qt_generate_locator` for a Quick item offers `object_name`, `qml_id`,
+  `text` and `tree_path` (there is no `delegate` strategy yet).
 - `qt_timing` for Quick measures `update()` to the next `frameSwapped`.
 - Items QML destroys while a tree is walked appear as `[N destroyed item(s) skipped]` in
   `qt_snapshot` and `qt_object_tree`. A `TapHandler`/`PointerHandler` counts as covering what is

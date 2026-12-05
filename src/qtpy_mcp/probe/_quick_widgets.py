@@ -787,3 +787,214 @@ def animations(action: str, ms: int) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+# ----------------------------------------------------- menus, actions, tooltips
+
+
+def _clean(text: Any) -> str:
+    return str(text or "").replace("&", "").strip()
+
+
+def _qml_call(obj: Any, expression: str) -> Any:
+    """``qml_eval`` that reports ``None`` when the expression fails (a missing member)."""
+    try:
+        return _quick.qml_eval(obj, expression)
+    except ValueError:
+        log.debug("QML expression %r failed on %s", expression, type(obj).__name__)
+        return None
+
+
+def is_quick_actionable(obj: Any) -> bool:
+    """A Quick object ``qt_trigger_action`` handles: items, popups (menus) and ``Action``s."""
+    if not isinstance(obj, QtCore.QObject) or isinstance(obj, QtWidgets.QWidget):
+        return False
+    if _quick.quick_module() is None:
+        return False
+    return _quick.is_quick(obj) or is_popup(obj) or "Action" in _quick.type_chain(obj)
+
+
+def is_menu(obj: Any) -> bool:
+    """A QML ``Menu`` (a popup object, or the item inside its overlay)."""
+    if not isinstance(obj, QtCore.QObject) or isinstance(obj, QtWidgets.QWidget):
+        return False
+    return "Menu" in _quick.type_chain(obj) and "MenuBar" not in _quick.type_chain(obj)
+
+
+def menu_items_of(menu: Any) -> list[Any]:
+    """The ``MenuItem`` / ``MenuSeparator`` items of a QML ``Menu``, in order."""
+    count = int(_qml_call(menu, "count") or 0)
+    items = [_qml_call(menu, f"itemAt({i})") for i in range(count)]
+    return [item for item in items if item is not None]
+
+
+def describe_menu_item(item: Any) -> dict[str, Any]:
+    chain = _quick.type_chain(item)
+    entry: dict[str, Any] = {
+        "text": _clean(item.property("text") or item.property("title")),
+        "enabled": bool(item.property("enabled")),
+        "separator": "MenuSeparator" in chain,
+    }
+    if bool(item.property("checkable")):
+        entry["checked"] = bool(item.property("checked"))
+    entry["submenu"] = _qml_call(item, "subMenu") is not None
+    return entry
+
+
+def menu_entries(menu: Any) -> list[dict[str, Any]]:
+    """What ``qt_menu_items`` reports for a QML ``Menu``."""
+    return [describe_menu_item(item) for item in menu_items_of(menu)]
+
+
+def _pick_item(items: list[Any], action_text: str | None, action_index: int | None) -> Any:
+    if (action_text is None) == (action_index is None):
+        raise ValueError("Provide exactly one of action_text or action_index")
+    if action_index is not None:
+        if not 0 <= action_index < len(items):
+            raise ValueError(f"action_index {action_index} out of range (0..{len(items) - 1})")
+        return items[action_index]
+    wanted = _clean(action_text).casefold()
+    for item in items:
+        if _clean(item.property("text") or item.property("title")).casefold() == wanted:
+            return item
+    available = [
+        _clean(i.property("text") or i.property("title"))
+        for i in items
+        if "MenuSeparator" not in _quick.type_chain(i)
+    ]
+    raise ValueError(f"No action matching {action_text!r}. Available: {available}")
+
+
+def trigger_item(quick_input: Any, item: Any) -> dict[str, Any]:
+    """Trigger a ``MenuItem`` / button: a real click when it is on screen, else its signal."""
+    label = _clean(item.property("text"))
+    if "MenuSeparator" in _quick.type_chain(item):
+        raise ValueError("Cannot trigger a separator")
+    if not bool(item.property("enabled")):
+        raise ValueError(f"Action {label!r} is disabled")
+    if _quick.effective_visible(item):
+        _click(quick_input, item)
+    else:
+        if bool(item.property("checkable")):
+            _qml_call(item, "toggle()")
+        if _qml_call(item, "action") is not None:
+            _qml_call(item, "action.trigger()")
+        else:
+            _qml_call(item, "triggered()")
+    qi.pump(50)
+    return {"ok": True, "action_text": label}
+
+
+def trigger_action(
+    quick_input: Any, obj: Any, action_text: str | None, action_index: int | None
+) -> dict[str, Any]:
+    """``qt_trigger_action`` for a QML ``Menu``, ``Action`` or a control with an ``action``."""
+    if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
+        obj = obj.parent()
+    chain = _quick.type_chain(obj)
+    if is_menu(obj):
+        return trigger_item(quick_input, _pick_item(menu_items_of(obj), action_text, action_index))
+    if "Action" in chain:
+        if not bool(obj.property("enabled")):
+            raise ValueError(f"Action {_clean(obj.property('text'))!r} is disabled")
+        _qml_call(obj, "trigger()")
+        qi.pump(50)
+        return {"ok": True, "action_text": _clean(obj.property("text"))}
+    if _qml_call(obj, "action") is not None:
+        _qml_call(obj, "action.trigger()")
+        qi.pump(50)
+        return {"ok": True, "action_text": _clean(_qml_call(obj, "action.text"))}
+    raise ValueError(f"{_quick.qml_type(obj)} has no actions (use a Menu, an Action or a control)")
+
+
+def _menu_bar_menus(bar: Any) -> list[Any]:
+    count = int(_qml_call(bar, "count") or 0)
+    return [m for m in (_qml_call(bar, f"menuAt({i})") for i in range(count)) if m is not None]
+
+
+def menu_root(registry: RefRegistry, ref: str | None) -> list[Any]:
+    """The top-level menus for ``qt_menu``: a ``MenuBar``'s menus, or one ``Menu``."""
+    obj: Any = None
+    if ref is not None:
+        obj = registry.resolve_or_raise(ref)
+        if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
+            obj = obj.parent()
+        if is_menu(obj):
+            return [obj]
+        if _quick.is_item(obj) and "MenuBar" in _quick.type_chain(obj):
+            return _menu_bar_menus(obj)
+        if _quick.is_quick_window(obj):
+            bar = _qml_call(obj, "menuBar")
+            if bar is not None:
+                return _menu_bar_menus(bar)
+        raise ValueError(f"{type(obj).__name__} is not a QML window, MenuBar or Menu")
+    for window in _quick.quick_windows():
+        if window.isVisible():
+            bar = _qml_call(window, "menuBar")
+            if bar is not None:
+                return _menu_bar_menus(bar)
+    raise ValueError("No visible QML window with a menu bar; pass ref")
+
+
+def menu_path(
+    quick_input: Any, registry: RefRegistry, ref: str | None, path: str, action: str
+) -> dict[str, Any]:
+    """``File > Export > PNG`` through QML ``MenuBar`` / ``Menu`` objects."""
+    if action not in ("trigger", "list", "check"):
+        raise ValueError(f"Unknown action {action!r} (trigger, list, check)")
+    segments = [s.strip() for s in path.split(">") if s.strip()]
+    menus = menu_root(registry, ref)
+    walked: list[str] = []
+    current: Any = None  # the Menu whose items the next segment is looked up in
+    found: Any = None
+    for index, segment in enumerate(segments):
+        if index == 0 and (ref is None or not is_menu(registry.resolve(ref))):
+            candidates = menus  # a MenuBar's menus are matched on their title
+            labels = [_clean(m.property("title")) for m in candidates]
+        else:
+            candidates = menu_items_of(current if current is not None else menus[0])
+            labels = [_clean(i.property("text")) for i in candidates]
+        wanted = _clean(segment).casefold()
+        match = next(
+            (c for c, lab in zip(candidates, labels, strict=True) if lab.casefold() == wanted), None
+        )
+        if match is None:
+            shown = [lab for lab in labels if lab]
+            raise ValueError(
+                f"No menu item {segment!r} after {' > '.join(walked) or '(root)'}. "
+                f"Available: {shown}"
+            )
+        found = match
+        walked.append(_clean(match.property("title") or match.property("text")))
+        if is_menu(match):
+            current = match
+        else:
+            sub = _qml_call(match, "subMenu")
+            if sub is not None:
+                current = sub
+    if found is None:  # empty path: list the root
+        return {
+            "ok": True,
+            "path": [],
+            "items": [{"text": _clean(m.property("title"))} for m in menus],
+        }
+    opens_menu = is_menu(found) or _qml_call(found, "subMenu") is not None
+    if action == "list" or (opens_menu and action != "check"):
+        return {"ok": True, "path": walked, "items": menu_entries(current)}
+    if action == "check":
+        return {"ok": True, "path": walked, **describe_menu_item(found)}
+    trigger_item(quick_input, found)
+    return {"ok": True, "path": walked, **describe_menu_item(found)}
+
+
+def tooltip_of(obj: Any) -> dict[str, Any]:
+    """The ``ToolTip.text`` declared on a QML item (attached property or child ``ToolTip``)."""
+    text = ""
+    for child in obj.children():
+        chain = _quick.type_chain(child)
+        if "ToolTipAttached" in chain or "ToolTip" in chain:
+            value = child.property("text")
+            if value:
+                text = str(value)
+                break
+    return {"text": text, "tooltip": text, "status_tip": "", "qml": True}

@@ -101,9 +101,9 @@ DECLARATIONS: dict[str, Declaration] = {
         "test_qml_core.py::test_find_widget_list_windows_object_tree",
     ),
     "qt_generate_locator": Declaration(
-        R,
-        "locators for QML items are not supported; error points at qt_find_widget",
-        "test_qml_tool_gaps.py::test_widget_only_tools_reject_quick_refs_with_a_pointer",
+        H,
+        "object_name, qml_id, text or tree_path for a Quick item",
+        "test_qml_parity.py::test_locator_for_a_quick_item_round_trips",
     ),
     "qt_object_tree": Declaration(
         H, "plain QObject walk; Quick items appear", "test_object_tree_walks_from_a_quick_item"
@@ -186,19 +186,19 @@ DECLARATIONS: dict[str, Declaration] = {
         "test_qml_tool_gaps.py::test_invoke_slot_calls_a_qml_function",
     ),
     "qt_trigger_action": Declaration(
-        R,
-        "no QAction on Quick items; error points at qt_click",
-        "test_qml_tool_gaps.py::test_widget_only_tools_reject_quick_refs_with_a_pointer",
+        H,
+        "Action items and controls with an action",
+        "test_qml_parity.py::test_trigger_action_on_menu_action_and_control",
     ),
     "qt_menu_items": Declaration(
-        R,
-        "QMenu only; error points at qt_menu/qt_mouse",
-        "test_qml_tool_gaps.py::test_widget_only_tools_reject_quick_refs_with_a_pointer",
+        H,
+        "lists the entries of a QML Menu",
+        "test_qml_parity.py::test_menu_items_lists_a_qml_menu",
     ),
     "qt_menu": Declaration(
-        R,
-        "QMenuBar paths only; Quick menus use qt_mouse(action='context_menu', choose=...)",
-        "test_qml_tool_gaps.py::test_widget_only_tools_reject_quick_refs_with_a_pointer",
+        H,
+        "walks MenuBar/Menu/Action paths",
+        "test_qml_parity.py::test_menu_path_walks_a_menu_bar",
     ),
     "qt_set_value": Declaration(
         H,
@@ -218,9 +218,9 @@ DECLARATIONS: dict[str, Declaration] = {
         "test_qml_tool_gaps.py::test_dock_rejects_a_quick_ref",
     ),
     "qt_read_hint": Declaration(
-        R,
-        "tooltip reads QWidget toolTip; error points at qt_qml_property(ToolTip.text)",
-        "test_qml_tool_gaps.py::test_widget_only_tools_reject_quick_refs_with_a_pointer",
+        H,
+        "tooltip reads ToolTip.text; kind=status has no QML equivalent",
+        "test_qml_parity.py::test_tooltip_is_read_from_a_quick_item",
     ),
     "qt_wait_for": Declaration(
         H,

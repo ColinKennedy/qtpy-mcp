@@ -1255,7 +1255,9 @@ async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None =
     lines = []
     for w in result.get("windows", []):
         vis = "" if w.get("visible") else " [hidden]"
-        lines.append(f'- {w["class"]} "{w.get("objectName", "")}" {w["size"]}{vis}')
+        label = w.get("title") or w.get("objectName", "")
+        ref = f" [ref={w['ref']}]" if w.get("ref") else ""
+        lines.append(f'- {w["class"]} "{label}"{ref} {w["size"]}{vis}')
     return "\n".join(lines) or "(no windows)"
 
 
@@ -2036,6 +2038,8 @@ async def qt_set_value(
     if step is not None:
         params["step"] = step
     r = await client.call("set_value", params)
+    if "class" not in r:  # a Quick control reports its own fields (ok, value/current/checked)
+        return _json_text(r)
     return f"{r['class']}: {r['old']!r} -> {r['new']!r}"
 
 

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-05
+
+### Fixed (QML / Qt Quick)
+
+- `qt_set_value` on a Quick `Slider`, `SpinBox` or `ComboBox` changed the value but then failed
+  with a blank error; it now returns the result.
+
+### Added (QML / Qt Quick)
+
+- `qt_menu`, `qt_menu_items` and `qt_trigger_action` work on QML `MenuBar`, `Menu`, `Action`
+  and controls with an `action`.
+- `qt_read_hint(kind="tooltip")` reads `ToolTip.text` from a Quick item.
+- `qt_generate_locator` and `qt_codegen` accept Quick items (`kind: "quick"`; strategies
+  `object_name`, `qml_id`, `text`, `tree_path`).
+
 ## [0.17.3] - 2026-12-05
 
 ### Fixed

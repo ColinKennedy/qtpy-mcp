@@ -184,31 +184,6 @@ def test_trace_captures_a_quick_window(
     ("label", "call", "match"),
     [
         (
-            "qt_generate_locator",
-            lambda r, ref: LocatorService(r).generate_locator(ref),
-            "Locators for QML items are not supported",
-        ),
-        (
-            "qt_read_hint tooltip",
-            lambda r, ref: WidgetActions(r).read_hint("tooltip", ref),
-            "ToolTip.text",
-        ),
-        (
-            "qt_menu",
-            lambda r, ref: WidgetActions(r).menu_path("File", ref),
-            "context_menu",
-        ),
-        (
-            "qt_menu_items",
-            lambda r, ref: Introspector(r).menu_items(ref),
-            "not a QMenu",
-        ),
-        (
-            "qt_trigger_action",
-            lambda r, ref: Interactor(r).trigger_action(ref, action_index=0),
-            "qt_click",
-        ),
-        (
             "qt_scene_snapshot",
             lambda r, ref: SceneInspector(r).scene_snapshot(ref),
             "qt_snapshot",

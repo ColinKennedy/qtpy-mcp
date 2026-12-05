@@ -140,7 +140,9 @@ def test_tree_path_is_the_last_resort(qapp: QtWidgets.QApplication) -> None:
 
 def test_unknown_kind_and_strategy_are_rejected(service: LocatorService) -> None:
     with pytest.raises(ValueError, match="kind"):
-        service.resolve_locator({"kind": "quick", "strategy": "qml_id"})  # type: ignore[typeddict-item]
+        service.resolve_locator({"kind": "nope", "strategy": "object_name"})  # type: ignore[typeddict-item]
+    with pytest.raises(ValueError, match="strategy"):
+        service.resolve_locator({"kind": "quick", "strategy": "nope"})  # type: ignore[typeddict-item]
     with pytest.raises(ValueError, match="strategy"):
         service.resolve_locator({"strategy": "nope"})  # type: ignore[typeddict-item]
 
