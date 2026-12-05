@@ -238,26 +238,30 @@ def _widget_text(obj: Any) -> str:
     raise ValueError(f"{type(obj).__name__} has no readable text")
 
 
-def _count_of(obj: Any) -> int:
-    count = getattr(obj, "count", None)
-    if callable(count):
-        try:
-            return int(count())
-        except TypeError:
-            pass
-    model_fn = getattr(obj, "model", None)
-    if callable(model_fn):
-        model = model_fn()
-        if model is not None and hasattr(model, "rowCount"):
+_COUNTED = (
+    QtWidgets.QComboBox,
+    QtWidgets.QListWidget,
+    QtWidgets.QTabBar,
+    QtWidgets.QTabWidget,
+    QtWidgets.QStackedWidget,
+    QtWidgets.QToolBox,
+)
+
+
+def _count_of(obj: object) -> int:
+    if isinstance(obj, _COUNTED):
+        return int(obj.count())
+    if isinstance(obj, QtWidgets.QAbstractItemView):
+        model = obj.model()
+        if model is not None:
             return int(model.rowCount())
     raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
 
 
 def _model_data(obj: QtObjectLike, row: int, column: int) -> Any:
-    model_fn = getattr(obj, "model", None)
-    if not callable(model_fn):
+    if not isinstance(obj, QtWidgets.QAbstractItemView | QtWidgets.QComboBox):
         raise ValueError(f"{type(obj).__name__} has no model()")
-    model = model_fn()
+    model = obj.model()
     if model is None:
         raise ValueError(f"{type(obj).__name__} has no model set")
     return model.index(row, column).data()
@@ -376,7 +380,7 @@ def _diff_message(
     if obj is None:
         where = f"{ref} (not found)"
     else:
-        name = obj.objectName() if hasattr(obj, "objectName") else ""
+        name = obj.objectName() if isinstance(obj, QtCore.QObject) else ""
         where = f"{ref} ({type(obj).__name__} {name!r})"
     extra = ""
     if kind == "property":
@@ -476,13 +480,11 @@ def _matches_window(
     window: QtWidgets.QWidget | QuickItemLike, window_title: str, class_name: str
 ) -> bool:
     title = (
-        window.property("title")
-        if _quick.is_quick(window) or not hasattr(window, "windowTitle")
-        else window.windowTitle()
+        window.windowTitle() if isinstance(window, QtWidgets.QWidget) else window.property("title")
     )
     if window_title and window_title.casefold() not in str(title or "").casefold():
         return False
-    if class_name and (_quick.is_quick(window) or not hasattr(window, "windowTitle")):
+    if class_name and not isinstance(window, QtWidgets.QWidget):
         if class_name.casefold() not in {n.casefold() for n in _quick.type_chain(window)}:
             return False
     elif class_name:
@@ -582,7 +584,7 @@ class Waiter:
             if (
                 isinstance(obj, QtCore.QObject)
                 and "AbstractAnimation" in _quick.type_chain(obj)
-                and not hasattr(obj, "state")
+                and not isinstance(obj, QtCore.QAbstractAnimation)
             ):
                 while True:
                     app.processEvents()
@@ -594,11 +596,12 @@ class Waiter:
                 raise WaitTimeout(
                     f"Timed out after {timeout_ms}ms waiting for condition={condition!r}"
                 )
-            state_fn = _require(obj, "state")
+            if not isinstance(obj, QtCore.QAbstractAnimation):
+                raise ValueError(f"{type(obj).__name__} has no state()")
             stopped = scoped(QtCore.QAbstractAnimation).State.Stopped
             while True:
                 app.processEvents()
-                if state_fn() == stopped:
+                if obj.state() == stopped:
                     return self._ok(start)
                 if time.monotonic() >= deadline:
                     break
