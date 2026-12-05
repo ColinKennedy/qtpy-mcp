@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import fnmatch
 import html
+import logging
 import re
 from typing import Any
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtWidgets, running_app
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, SceneObject
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
 from qtpy_mcp.probe.redaction import redact_text
@@ -26,6 +27,8 @@ from qtpy_mcp.types import FoundWidget
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
+
+log = logging.getLogger(__name__)
 QLabel = QtWidgets.QLabel
 
 EXPAND_MODES = ("auto", "self", "parent", "buddy", "window")
@@ -38,35 +41,62 @@ def _plain(text: str) -> str:
     return text.strip()
 
 
-def _call_str(widget: Any, method: str) -> str:
+def _call_str(widget: object, method: str) -> str:
+    """``widget.<method>()`` when it exists and returns text, else ``""``.
+
+    The getters searched here (``text``, ``title``, ``toolTip``...) exist only on some widget
+    classes, so a missing one is normal; a deleted widget or a getter that needs arguments is
+    logged and treated as empty.
+    """
     fn = getattr(widget, method, None)
     if not callable(fn):
         return ""
     try:
         value = fn()
-    except Exception:
+    except (RuntimeError, TypeError) as exc:
+        log.debug("%s.%s() failed: %s", type(widget).__name__, method, exc)
         return ""
     return value if isinstance(value, str) else ""
 
 
-def _dynamic_properties(widget: Any) -> str:
-    parts: list[str] = []
+def _dynamic_property_names(widget: QtCore.QObject) -> list[str]:
     try:
-        names = widget.dynamicPropertyNames()
-    except Exception:
-        return ""
-    for raw in names:
-        try:
-            key = bytes(raw).decode("utf-8", "ignore")
-            value = widget.property(key)
-        except Exception:
-            continue
+        raw_names = widget.dynamicPropertyNames()
+    except RuntimeError as exc:
+        log.debug("dynamicPropertyNames() failed on a %s: %s", type(widget).__name__, exc)
+        return []
+    return [bytes(raw).decode("utf-8", "ignore") for raw in raw_names]
+
+
+def _dynamic_property(widget: QtCore.QObject, key: str) -> object:
+    try:
+        return widget.property(key)
+    except RuntimeError as exc:
+        log.debug("property(%r) failed on a %s: %s", key, type(widget).__name__, exc)
+        return None
+
+
+def _dynamic_properties(widget: QtCore.QObject) -> str:
+    parts: list[str] = []
+    for key in _dynamic_property_names(widget):
+        value = _dynamic_property(widget, key)
         if isinstance(value, str | int | float | bool):
             parts.append(f"{key} {value}")
     return " | ".join(parts)
 
 
-def widget_fields(widget: Any) -> dict[str, str]:
+def _tab_text(widget: QtWidgets.QWidget) -> str:
+    """Titles of every tab of a ``QTabBar``/``QTabWidget``, joined with `` | ``."""
+    if not isinstance(widget, QtWidgets.QTabBar | QtWidgets.QTabWidget):
+        return ""
+    try:
+        return " | ".join(str(widget.tabText(i)) for i in range(int(widget.count())))
+    except RuntimeError as exc:
+        log.debug("reading tabs failed on a %s: %s", type(widget).__name__, exc)
+        return ""
+
+
+def widget_fields(widget: QtWidgets.QWidget) -> dict[str, str]:
     """Every searchable description of ``widget`` (keys match ``fuzzy.FIELD_WEIGHTS``)."""
     text = ""
     for method in ("text", "currentText", "toPlainText"):
@@ -74,12 +104,7 @@ def widget_fields(widget: Any) -> dict[str, str]:
         if text:
             break
     text = redact_text(widget, text)
-    tabs = ""
-    if hasattr(widget, "tabText") and hasattr(widget, "count"):
-        try:
-            tabs = " | ".join(str(widget.tabText(i)) for i in range(int(widget.count())))
-        except Exception:
-            tabs = ""
+    tabs = _tab_text(widget)
     is_window = bool(widget.isWindow())
     own_title = _call_str(widget, "windowTitle")
     return {
@@ -101,12 +126,12 @@ def widget_fields(widget: Any) -> dict[str, str]:
     }
 
 
-def _owner_name(item: Any) -> str:
+def _owner_name(item: QuickItemLike) -> str:
     popup = _quick.popup_object(item)
     return str(popup.objectName()) if popup is not None else ""
 
 
-def item_fields(item: Any) -> dict[str, str]:
+def item_fields(item: QuickItemLike) -> dict[str, str]:
     """Searchable descriptions of a QML item (same keys as :func:`widget_fields`)."""
     declared = _quick.declared_properties(item)
     props = [f"{k} {v}" for k, v in declared.items() if isinstance(v, str | int | float | bool)]
@@ -140,19 +165,19 @@ def item_fields(item: Any) -> dict[str, str]:
     }
 
 
-def _inside_widget_window(root: Any) -> bool:
+def _inside_widget_window(root: QuickItemLike) -> bool:
     """True for QQuickWidget roots: their widget is already searched as a widget."""
     return _quick.quick_widget_for(root) is not None
 
 
-def _window_title(win: Any) -> str:
+def _window_title(win: SceneObject) -> str:
     if _quick.is_item(win):
         window = win.window()
         return str(window.title()) if window is not None else ""
     return _call_str(win, "windowTitle")
 
 
-def _name_matches(widget: Any, pattern: str) -> bool:
+def _name_matches(widget: SceneObject, pattern: str) -> bool:
     """objectName glob; a QML item also matches by its ``id``."""
     if fnmatch.fnmatchcase(_call_str(widget, "objectName"), pattern):
         return True
@@ -163,11 +188,29 @@ def _name_matches(widget: Any, pattern: str) -> bool:
     )
 
 
-def _class_matches(widget: Any, wanted: str) -> bool:
+def _class_matches(widget: SceneObject, wanted: str) -> bool:
     if _quick.is_item(widget):
         return _quick.class_matches(widget, wanted)
     name = wanted.casefold()
     return any(c.__name__.casefold() == name for c in type(widget).__mro__)
+
+
+def _fields(obj: SceneObject) -> dict[str, str]:
+    """Searchable descriptions of a widget or a QML item."""
+    if _quick.is_item(obj):
+        return item_fields(obj)
+    if isinstance(obj, QWidget):
+        return widget_fields(obj)
+    raise TypeError(f"Cannot describe a {type(obj).__name__}")
+
+
+def _is_shown(obj: SceneObject) -> bool:
+    """Whether a widget is visible, or a QML item is visible on screen."""
+    if _quick.is_item(obj):
+        return _quick.effective_visible(obj)
+    if isinstance(obj, QWidget):
+        return obj.isVisible()
+    raise TypeError(f"Cannot tell whether a {type(obj).__name__} is visible")
 
 
 def _item_summary(ref: str, item: QuickItemLike) -> FoundWidget:
@@ -214,11 +257,11 @@ class SemanticFinder:
         self._registry = registry
 
     # ----------------------------------------------------------------- search
-    def _windows(self, visible_only: bool) -> list[Any]:
+    def _windows(self, visible_only: bool) -> list[SceneObject]:
         app = running_app()
         if app is None:
             return []
-        wins: list[Any] = [
+        wins: list[SceneObject] = [
             w for w in app.topLevelWidgets() if w.isWindow() and (w.isVisible() or not visible_only)
         ]
         wins.extend(
@@ -239,7 +282,7 @@ class SemanticFinder:
         min_score: float,
         visible_only: bool,
         root_ref: str | None,
-    ) -> list[tuple[Any, float, str, str]]:
+    ) -> list[tuple[SceneObject, float, str, str]]:
         if not (describe or window_title or class_name or object_name):
             raise ValueError(
                 "Give at least one of: describe, window_title, class_name, object_name"
@@ -258,12 +301,12 @@ class SemanticFinder:
                 root = _quick.content_item(root) if _quick.is_window(root) else root
                 if root is None or not _quick.is_item(root):
                     raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
-            roots: list[Any] = [root]
+            roots: list[SceneObject] = [root]
         else:
             roots = self._windows(visible_only)
 
         windows_only = bool(window_title) and not (describe or class_name or object_name)
-        hits: list[tuple[Any, float, str, str]] = []
+        hits: list[tuple[SceneObject, float, str, str]] = []
         seen: set[int] = set()
         for win in roots:
             title = _window_title(win)
@@ -276,20 +319,22 @@ class SemanticFinder:
                     hits.append((win, title_score, "window_title", title))
                 continue
             if _quick.is_item(win):
-                members: list[Any] = list(_quick.iter_items(win))
-            else:
+                members: list[SceneObject] = list(_quick.iter_items(win))
+            elif isinstance(win, QWidget):
                 members = [win, *win.findChildren(QWidget)]
                 members.extend(self._hosted_items(members))
+            else:
+                continue
             for widget in members:
                 if id(widget) in seen:
                     continue
-                if _quick.is_item(widget) and widget is not win and _item_is_internal(widget, win):
-                    continue
-                if visible_only and not (
-                    _quick.effective_visible(widget)
-                    if _quick.is_item(widget)
-                    else widget.isVisible()
+                if (
+                    _quick.is_item(widget)
+                    and widget is not win
+                    and _item_is_internal(widget, win if _quick.is_item(win) else None)
                 ):
+                    continue
+                if visible_only and not _is_shown(widget):
                     continue
                 if class_name and not _class_matches(widget, class_name):
                     continue
@@ -297,10 +342,7 @@ class SemanticFinder:
                     continue
                 seen.add(id(widget))
                 if describe:
-                    fields = (
-                        item_fields(widget) if _quick.is_item(widget) else widget_fields(widget)
-                    )
-                    match = best_match(describe, fields, only=only)
+                    match = best_match(describe, _fields(widget), only=only)
                     if match is None or match.score < min_score:
                         continue
                     hits.append((widget, match.score, match.field, match.value))
@@ -310,9 +352,9 @@ class SemanticFinder:
         return hits
 
     @staticmethod
-    def _hosted_items(widgets: list[Any]) -> list[Any]:
+    def _hosted_items(widgets: list[SceneObject]) -> list[SceneObject]:
         """QML items inside any QQuickWidget among ``widgets``."""
-        out: list[Any] = []
+        out: list[SceneObject] = []
         for widget in widgets:
             if _quick.is_quick_widget(widget):
                 root = _quick.content_item(widget)

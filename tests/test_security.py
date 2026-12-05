@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -26,6 +27,9 @@ from qtpy_mcp.attach_policy import (
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests.conftest import TEST_TOKEN
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe._qt import QtWidgets
 
 # ---------------------------------------------------------------- attach policy
 
@@ -320,7 +324,9 @@ def test_audit_unwritable_path_does_not_raise(
 # ---------------------------------------------------------------- redaction of password fields
 
 
-def _password_window(qapp: object) -> tuple[object, object, object]:
+def _password_window(
+    qapp: object,
+) -> tuple[QtWidgets.QWidget, QtWidgets.QLineEdit, QtWidgets.QLineEdit]:
     from qtpy_mcp.probe._qt import QtWidgets, scoped
 
     win = QtWidgets.QWidget()
@@ -360,7 +366,7 @@ def test_password_text_is_redacted_everywhere(qapp: object) -> None:
         expect.expect(pw_ref, "text", expected="wrong-guess")
     assert "hunter2" not in str(failed.value)
     assert "wrong-guess" not in str(failed.value)
-    win.close()  # type: ignore[attr-defined]
+    win.close()
 
 
 def test_secret_property_marks_any_widget(qapp: object) -> None:
