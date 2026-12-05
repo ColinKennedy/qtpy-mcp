@@ -499,8 +499,8 @@ def _validity_fn() -> Callable[[object], bool] | None:
             from PyQt6 import sip
 
             return lambda obj: not sip.isdeleted(obj)
-    except Exception:
-        log.debug("no native validity check for %s", QT_BINDING)
+    except (ImportError, AttributeError) as exc:
+        log.debug("no native validity check for %s: %s", QT_BINDING, exc)
     return None
 
 
@@ -516,8 +516,8 @@ def is_alive(obj: object) -> bool:
                 return False
         except TypeError:
             pass  # not a binding-wrapped object; fall through to attribute checks
-        except Exception:
-            log.debug("validity check failed for a %s", type(obj).__name__)
+        except (RuntimeError, AttributeError) as exc:
+            log.debug("validity check failed for a %s: %s", type(obj).__name__, exc)
             return False
     try:
         # objectName() alone does not always raise for a half-destroyed QQuickItem wrapper;

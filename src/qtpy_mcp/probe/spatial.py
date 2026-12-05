@@ -188,7 +188,8 @@ def _text(widget: SceneObject) -> str:
         if callable(fn):
             try:
                 value = fn()
-            except Exception:
+            except (RuntimeError, TypeError) as exc:
+                logger.debug("%s.%s() failed: %s", type(widget).__name__, method, exc)
                 continue
             if isinstance(value, str) and value.strip():
                 return redact_text(widget, value.strip())[:60]

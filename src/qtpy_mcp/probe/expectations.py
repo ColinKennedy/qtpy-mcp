@@ -23,6 +23,7 @@ Runs inside the target app: standard library + Qt.py only.
 from __future__ import annotations
 
 import contextlib
+import logging
 import time
 from typing import Any
 
@@ -33,6 +34,8 @@ from qtpy_mcp.probe.redaction import REDACTED, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.types import JSON, JsonObject, json_int, json_value, to_int
+
+logger = logging.getLogger(__name__)
 
 
 def window_rect(widget: Any) -> tuple[int, int, int, int]:
@@ -104,7 +107,7 @@ def _ref_from(value: object) -> str | None:
 class AutoWaiter:
     """Waits for a widget to be ready before an input/action RPC method runs."""
 
-    def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+    def __init__(self, registry: RefRegistry, screenshotter: Screenshotter | None) -> None:
         self._registry = registry
         self._screenshotter = screenshotter
 
@@ -176,6 +179,8 @@ class AutoWaiter:
             f"Timed out after {timeout_ms}ms auto-waiting for {ref} ({cls} {name!r}) to be "
             f"ready for {method!r}: {reason}."
         )
+        if self._screenshotter is None:
+            return message  # no screenshots wanted (or possible): the text alone
         try:
             shot = self._screenshotter.screenshot(
                 ref=ref,
@@ -184,7 +189,8 @@ class AutoWaiter:
                 format="jpeg",
                 quality=60,
             )
-        except Exception:
+        except (ValueError, RuntimeError) as exc:
+            logger.debug("no auto-wait screenshot for %s: %s", ref, exc)
             return message
         return f"{message}\n\n![auto-wait failure](data:image/jpeg;base64,{shot['image']})"
 
@@ -224,7 +230,8 @@ def _widget_text(obj: Any) -> str:
         if callable(fn):
             try:
                 value = fn()
-            except Exception:
+            except (RuntimeError, TypeError) as exc:
+                logger.debug("%s.%s() failed: %s", type(obj).__name__, attr, exc)
                 continue
             if isinstance(value, str):
                 return value

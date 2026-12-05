@@ -53,7 +53,7 @@ class Scene:
         self.expect = Expectations(self.reg).expect
         self.waiter = Waiter(self.reg)
         self.app_control = AppControl(self.reg)
-        self.auto_wait = AutoWaiter(self.reg, None)  # type: ignore[arg-type]
+        self.auto_wait = AutoWaiter(self.reg, None)
         test = native("QtTest")
         test.QTest.qWaitForWindowExposed(self.window)
 
