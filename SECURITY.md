@@ -61,7 +61,7 @@ remote-control tool for your own session, not like a sandbox.
 | Feature | Capability | Notes |
 |---|---|---|
 | Probe in general | Click, type, read text and screenshots, set properties, call slots, emit signals | Full control of the app as the user who runs it |
-| `qt_attach` (Frida) | Runs Python inside another running process | Crosses a process boundary. Antivirus/EDR products commonly flag Frida injection; expect alerts on managed machines. See attach policy |
+| `qt_attach` (Frida) | Runs Python inside another running process | Crosses a process boundary. Antivirus/EDR products commonly flag Frida injection; expect alerts on managed machines. |
 | `qt_stub` | Replaces file dialogs and network replies with canned answers | Can make the app read or write a path you choose, or accept forged server responses. Only in the app instance you target |
 | `qt_host` (`host_run`) | Runs a host command (Houdini hscript, Maya MEL, Blender/Nuke Python) | Effectively arbitrary code execution inside the DCC, with its permissions. Untested against real DCCs |
 | `input_mode="os"` | Moves the real cursor and sends real OS input | Acts on whatever is under the cursor, including other applications; needs an unlocked desktop. Use `qt` mode where possible |
@@ -71,29 +71,17 @@ remote-control tool for your own session, not like a sandbox.
 | `qt_launch` | Starts a program (or a `.qml` file) with the probe enabled | Runs whatever command the model names, as the user who runs the server. Disable the `lifecycle` group if the model should not start processes |
 | HTTP transport | MCP over streamable HTTP | Binds to `127.0.0.1` by default; any other bind address is unauthenticated exposure |
 
-### Attach policy
+### Attach
 
-`qt_attach` is controlled by the **server-side** environment variable
-`QTPY_MCP_ALLOW_ATTACH`; a tool argument cannot change it.
-
-- `user` (default): only processes of the same user that are not elevated
-  (administrator on Windows, root on POSIX).
-- `any`: also processes of other users and elevated processes (Frida/OS permissions still
-  apply).
-- `off`: `qt_attach` is disabled.
-
-If the owner or elevation of the target cannot be read, it is treated as blocked. The check is made just before attaching, so a process id reused in that instant is a
-residual race. A blocked
-attach returns a message that names the reason and the setting to change, and never loads
-Frida. Do not set `any` unless you understand that the agent can then run code in
-privileged processes. Attach also requires a CPython target and the `qtpy-mcp[frida]` extra.
+`qt_attach` runs Python inside another process through Frida. The operating system decides which
+processes Frida may touch; qtpy-mcp adds no extra check. Remove it with the `attach` capability
+group (`--capabilities=-attach`). It also needs a CPython target and the `qtpy-mcp[frida]` extra.
 
 ### Limiting what the model can do
 
 `--capabilities` / `QTPY_MCP_CAPABILITIES` choose which tool groups are exposed, and
 `--read-only` / `QTPY_MCP_READ_ONLY=1` keep only tools that never change the app (see the
-README). Use them to remove `attach`, `lifecycle`, `input` or `eval` entirely. These are
-separate from the attach policy below, which still applies when the `attach` group is on.
+README). Use them to remove `attach`, `lifecycle`, `input` or `eval` entirely.
 
 ### Secrets in responses and traces
 

@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 from qtpy_mcp import audit
-from qtpy_mcp.attach_policy import check_attach_allowed
 
 
 class AttachError(RuntimeError):
@@ -119,19 +118,9 @@ if (ensure === null || release === null || run === null) {{
 def attach(
     pid: int, *, package_root: Path | None = None, name: str | None = None, timeout: float = 10
 ) -> AttachResult:
-    """Queue probe installation in an already-running local CPython Qt process.
-
-    Refused unless ``QTPY_MCP_ALLOW_ATTACH`` permits the target (see
-    :mod:`qtpy_mcp.attach_policy`): by default only processes of the same user that are not
-    elevated.
-    """
+    """Queue probe installation in an already-running local CPython Qt process."""
     if pid <= 0:
         raise AttachError("pid must be a positive integer")
-    try:
-        check_attach_allowed(pid)
-    except PermissionError as exc:
-        audit.record("attach", target_pid=pid, outcome="blocked", reason=str(exc))
-        raise AttachError(str(exc)) from exc
     try:
         import frida
     except ImportError as exc:

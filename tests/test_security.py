@@ -7,120 +7,15 @@ import json
 import logging
 import os
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from qtpy_mcp import attach, audit, registry
-from qtpy_mcp.attach_policy import (
-    ENV_ALLOW_ATTACH,
-    AttachMode,
-    ProcessTrust,
-    check_attach_allowed,
-    inspect_process,
-    parse_mode,
-)
-from qtpy_mcp.server import mcp_server
+from qtpy_mcp import audit, registry
 from qtpy_mcp.server.instances import InstanceManager
 from tests.conftest import TEST_TOKEN
-
-# ---------------------------------------------------------------- attach policy
-
-
-@pytest.mark.parametrize(
-    ("value", "mode"),
-    [
-        (None, AttachMode.USER),
-        ("", AttachMode.USER),
-        ("1", AttachMode.USER),
-        ("user", AttachMode.USER),
-        ("ANY", AttachMode.ANY),
-        ("off", AttachMode.OFF),
-        ("0", AttachMode.OFF),
-    ],
-)
-def test_parse_mode(value: str | None, mode: AttachMode) -> None:
-    assert parse_mode(value) is mode
-
-
-def test_parse_mode_rejects_unknown_word() -> None:
-    with pytest.raises(ValueError, match="not recognised"):
-        parse_mode("maybe")
-
-
-def _trust(same_user: bool, elevated: bool) -> object:
-    return lambda pid: ProcessTrust(pid=pid, same_user=same_user, elevated=elevated)
-
-
-def test_default_allows_same_user_unelevated(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("qtpy_mcp.attach_policy.inspect_process", _trust(True, False))
-    check_attach_allowed(42, {})
-
-
-def test_default_blocks_other_user(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("qtpy_mcp.attach_policy.inspect_process", _trust(False, False))
-    with pytest.raises(PermissionError, match=r"another user.*QTPY_MCP_ALLOW_ATTACH=any"):
-        check_attach_allowed(42, {})
-
-
-def test_default_blocks_elevated(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("qtpy_mcp.attach_policy.inspect_process", _trust(True, True))
-    with pytest.raises(PermissionError, match="elevated"):
-        check_attach_allowed(42, {})
-
-
-def test_default_blocks_when_owner_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("qtpy_mcp.attach_policy.inspect_process", lambda pid: None)
-    with pytest.raises(PermissionError, match="could not read"):
-        check_attach_allowed(42, {})
-
-
-def test_any_allows_other_user_and_elevated(monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom(pid: int) -> None:
-        raise AssertionError("must not inspect when the policy is 'any'")
-
-    monkeypatch.setattr("qtpy_mcp.attach_policy.inspect_process", boom)
-    check_attach_allowed(42, {ENV_ALLOW_ATTACH: "any"})
-
-
-def test_off_blocks_everything() -> None:
-    with pytest.raises(PermissionError, match="disabled"):
-        check_attach_allowed(42, {ENV_ALLOW_ATTACH: "off"})
-
-
-def test_invalid_setting_blocks_rather_than_defaulting() -> None:
-    with pytest.raises(PermissionError, match="not recognised"):
-        check_attach_allowed(42, {ENV_ALLOW_ATTACH: "banana"})
-
-
-def test_inspect_own_process_is_same_user() -> None:
-    trust = inspect_process(os.getpid())
-    assert trust is not None
-    assert trust.same_user
-
-
-def test_attach_blocked_never_touches_frida(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    log = tmp_path / "audit.jsonl"
-    monkeypatch.setenv(audit.ENV_AUDIT_LOG, str(log))
-    monkeypatch.setenv(ENV_ALLOW_ATTACH, "off")
-    monkeypatch.setitem(sys.modules, "frida", None)  # an import would raise ImportError
-    with pytest.raises(attach.AttachError, match="disabled"):
-        attach.attach(os.getpid())
-    entry = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
-    assert entry["event"] == "attach"
-    assert entry["outcome"] == "blocked"
-
-
-def test_qt_attach_tool_reports_block_message(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_ALLOW_ATTACH, "off")
-    with pytest.raises(Exception, match="QTPY_MCP_ALLOW_ATTACH=off"):
-        asyncio.run(mcp_server.qt_attach(os.getpid()))
-
 
 # ---------------------------------------------------------------- token and registry
 
