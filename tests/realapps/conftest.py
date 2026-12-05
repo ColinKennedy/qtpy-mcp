@@ -1,0 +1,82 @@
+"""Fixtures for the opt-in ``realapps`` suite: fetch, launch under the probe, connect."""
+
+from __future__ import annotations
+
+import os
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from qtpy_mcp import registry
+from qtpy_mcp.client import QtClient, QtClientError
+from qtpy_mcp.client.launcher import launch_and_wait, terminate
+from tests.realapps.fetch import App, FetchError, ensure_app, load_manifest
+
+LAUNCHER = Path(__file__).with_name("qml_launcher.py")
+STARTUP_TIMEOUT = 60.0
+APPS = load_manifest() if sys.version_info >= (3, 11) else []
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Run only on request: ``-m realapps`` or ``QTPY_MCP_REALAPPS=1``."""
+    if os.environ.get("QTPY_MCP_REALAPPS") == "1" or "realapps" in str(
+        config.getoption("-m", default="")
+    ):
+        return
+    skip = pytest.mark.skip(reason="opt-in: set QTPY_MCP_REALAPPS=1 or run `-m realapps`")
+    for item in items:
+        if "realapps" in item.keywords:
+            item.add_marker(skip)
+
+
+@dataclass
+class RunningApp:
+    app: App
+    client: QtClient
+    qml_file: Path
+
+    def hint(self, key: str) -> str:
+        value = self.app.hints.get(key, "")
+        if not value:
+            pytest.skip(f"{self.app.name} has no `{key}` target in its start screen")
+        return value
+
+
+@pytest.fixture(scope="module", params=APPS, ids=[a.name for a in APPS])
+def running_app(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[RunningApp]:
+    app: App = request.param
+    try:
+        qml_file = ensure_app(app)
+    except FetchError as exc:
+        pytest.skip(f"cannot fetch {app.name}: {exc}")
+    os.environ[registry.ENV_DIR] = str(tmp_path_factory.mktemp("reg"))
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        launched = launch_and_wait(
+            [
+                sys.executable,
+                str(LAUNCHER),
+                app.mode,
+                str(qml_file),
+                app.style,
+                *(["--initial", app.initial] if app.initial else []),
+                *[a for spec in app.context for a in ("--context", spec)],
+            ],
+            name=f"realapp-{app.name}",
+            cwd=str(qml_file.parent),
+            timeout=STARTUP_TIMEOUT,
+        )
+    except QtClientError as exc:
+        pytest.fail(f"{app.name} failed to launch under the probe: {exc}")
+    client = QtClient.connect(launched.instance.id)
+    try:
+        yield RunningApp(app, client, qml_file)
+    finally:
+        client.close()
+        terminate(launched.process)
+        os.environ.pop(registry.ENV_DIR, None)

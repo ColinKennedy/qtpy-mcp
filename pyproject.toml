@@ -164,6 +164,7 @@ markers = [
     "requires_frida: attaches to a real local Python process using Frida",
     "qt: needs a working Qt binding",
     "real: end-to-end against a real separate Qt process; skipped unless run with -m real",
+    "realapps: real FOSS QML apps fetched over the network (opt-in: QTPY_MCP_REALAPPS=1 or -m realapps)",
 ]
 
 [tool.coverage.run]
