@@ -47,6 +47,7 @@ class InstanceManager:
         self._last_used: dict[str, float] = {}
         self._processes: dict[str, subprocess.Popen[bytes]] = {}
         self._clients: dict[str, ProbeClient] = {}
+        self._connect_locks: dict[str, asyncio.Lock] = {}
         self._selected: str | None = None
         self._fixed: registry.InstanceInfo | None = None
         port = os.environ.get("QTPY_MCP_PORT")
@@ -179,17 +180,28 @@ class InstanceManager:
         """A connected client for the resolved instance (reconnects if it dropped)."""
         info = await self.resolve(instance)
         self._last_used[info.id] = self._clock()
-        client = self._clients.get(info.id)
-        if client is None or (client.port != info.port):
-            client = ProbeClient(host=info.host, port=info.port, token=info.token)
-            self._clients[info.id] = client
-        if not client.connected:
-            try:
-                await client.connect(retries=2, delay=0.3)
-            except ProbeConnectionError as exc:
-                self._clients.pop(info.id, None)
-                raise InstanceError(f"Could not reach {info.id}: {exc}") from exc
-        return client
+        # One lock per app: calls to the same app that start together must share one
+        # connection, while connecting to different apps never waits on each other.
+        lock = self._connect_locks.setdefault(info.id, asyncio.Lock())
+        async with lock:
+            client = self._clients.get(info.id)
+            if client is None or (client.port != info.port):
+                client = ProbeClient(host=info.host, port=info.port, token=info.token)
+                self._clients[info.id] = client
+            if not client.connected:
+                try:
+                    await client.connect(retries=2, delay=0.3)
+                except ProbeConnectionError as exc:
+                    self._clients.pop(info.id, None)
+                    raise InstanceError(f"Could not reach {info.id}: {exc}") from exc
+            return client
+
+    def id_for_port(self, port: int) -> str:
+        """Id of the instance whose probe listens on ``port`` ('' if not connected)."""
+        for instance_id, client in self._clients.items():
+            if client.port == port:
+                return instance_id
+        return ""
 
     def adopt(self, instance_id: str, process: subprocess.Popen[bytes]) -> None:
         """Remember a process this server launched, so the idle timeout can stop it."""

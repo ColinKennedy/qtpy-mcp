@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-05
+
+### Fixed
+
+- `qt_codegen` now handles one recording that spans several Qt apps. Each step is tagged with
+  its app (`app1`, `app2`, ...); the generated test launches every app and sends each step to
+  its own client (`qt_app1`, `qt_app2`). Pass the start commands as `app_commands`; `stop`
+  says which instance each name was. Steps issued at once to different apps are kept in the
+  order they were issued. Single-app recordings generate the same file as before.
+- Two tools calling the same app at the same moment no longer open two connections to it.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)

@@ -14,6 +14,7 @@ recorded.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -53,13 +54,30 @@ LOW_STABILITY_NOTE = (
 class CodegenSession:
     """Collects recordable calls seen by :class:`ProbeClient` while it is installed."""
 
-    def __init__(self, port: int | None = None) -> None:
+    def __init__(
+        self, port: int | None = None, describe_port: Callable[[int], str] | None = None
+    ) -> None:
         self.port = port
         """Record only the app listening on this port; ``None`` records every app."""
         self.recorder = Recorder()
         self.warnings: list[str] = []
+        self.apps: dict[str, str] = {}
+        """App name (``app1``, ...) -> description (instance id), in order of first use."""
+        self._describe_port = describe_port
+        self._app_by_port: dict[int, str] = {}
         self._staged: dict[int, list[_Staged]] = {}
+        self._done: list[tuple[tuple[int, int], RecordedCall]] = []
         self._next_token = 0
+
+    def _app_name(self, client: ProbeClient) -> str:
+        """Stable name for the app behind ``client``, so one recording can span many apps."""
+        name = self._app_by_port.get(client.port)
+        if name is None:
+            name = f"app{len(self._app_by_port) + 1}"
+            self._app_by_port[client.port] = name
+            described = self._describe_port(client.port) if self._describe_port else ""
+            self.apps[name] = described or f"port {client.port}"
+        return name
 
     def install(self) -> None:
         ProbeClient.observer = self
@@ -96,7 +114,11 @@ class CodegenSession:
                 notes.append(found[1])
         recorded: dict[str, JsonValue] = dict(params.items())
         return RecordedCall(
-            method=method, params=recorded, note="; ".join(notes), locators=locators
+            method=method,
+            params=recorded,
+            note="; ".join(notes),
+            locators=locators,
+            app=self._app_name(client),
         )
 
     async def before_call(
@@ -129,7 +151,7 @@ class CodegenSession:
         staged = self._staged.pop(token, [])
         if not ok:
             return
-        for item in staged:
+        for position, item in enumerate(staged):
             step_result: dict[str, Any] | None
             if item.step is None:
                 step_result = result if isinstance(result, dict) else {}
@@ -142,7 +164,11 @@ class CodegenSession:
                 if not isinstance(text, str):
                     continue
                 item.call.expect_text = text
-            self.recorder.calls.append(item.call)
+            # Calls may run at once against different apps and finish out of order; keep
+            # them in the order they were issued.
+            self._done.append(((token, position), item.call))
+            self._done.sort(key=lambda entry: entry[0])
+            self.recorder.calls[:] = [call for _, call in self._done]
 
 
 @dataclass
