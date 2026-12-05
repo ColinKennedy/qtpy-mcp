@@ -61,6 +61,13 @@ class InstanceManager:
                     f"QTPY_MCP_HOST={host!r} is not a loopback address; the probe token would "
                     "be sent over the network. Use an SSH tunnel to a local port instead."
                 )
+            supplied = os.environ.get(registry.ENV_TOKEN, "")
+            if 0 < len(supplied) < registry.MIN_TOKEN_LENGTH:
+                raise ValueError(
+                    f"{registry.ENV_TOKEN} is shorter than {registry.MIN_TOKEN_LENGTH} characters. "
+                    "The probe ignores such a token and makes a random one, so the server could "
+                    "never authenticate. Use a longer token on both sides."
+                )
             self._fixed = registry.InstanceInfo(
                 id="manual",
                 name="manual",
