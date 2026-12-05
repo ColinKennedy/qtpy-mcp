@@ -309,11 +309,10 @@ async def qt_launch(
 ) -> str:
     """Start a Qt app with the probe enabled, wait until it registers, return its id and pid.
 
-    Sets QTPY_MCP_PROBE=1, so a Python Qt app needs no code change as long as qtpy-mcp is
-    installed in the Python that runs it. A non-Python Qt app works only if it loads the
-    probe itself. Use the returned id or pid as `instance` on any other tool. Fails with the
-    app's captured output if it exits early or never registers. Launched apps are closed
-    when this server exits unless keep_alive=True. Stop one earlier with qt_close.
+    A Python Qt app needs no code change if qtpy-mcp is installed in its Python; a non-Python
+    app must load the probe itself. Use the returned id or pid as `instance` on any other
+    tool. Fails with the app's output if it exits early or never registers. Closed when this
+    server exits unless keep_alive=True; stop earlier with qt_close.
 
     Give exactly one of `command` and `qml`. `qml` runs a bare .qml file with no Python
     wrapper (needs QtQuick for the Qt binding); a QML load error fails the call and the error
@@ -327,9 +326,8 @@ async def qt_launch(
             ApplicationWindow) or "view" (QQuickView: root is an Item).
         initial: With qml. JSON object (or dict) of initial properties for the root.
         style: With qml. Quick Controls style, e.g. "Basic" or "Material".
-        context: With qml. Entries "Name=file.qml" (path relative to the qml file; a
-            `pragma Singleton` line is dropped) exposed to the QML as context properties. The
-            name must not match a .qml file in the same folder (that file's type wins).
+        context: With qml. "Name=file.qml" entries (path relative to the qml file) exposed
+            as context properties. Name must not match a .qml file in the same folder.
         name: Instance label (default: random). Becomes QTPY_MCP_NAME.
         cwd: Working directory.
         env: Extra environment variables.
@@ -502,9 +500,8 @@ async def qt_find_widget(
 ) -> str:
     """Search the widget tree; refs work with every other tool. Prefer over qt_snapshot.
 
-    `describe` / `window_title` give a fuzzy, ranked search over text, titles, tooltips,
-    accessible names, objectName, placeholder, tab text, properties, class and style
-    sheet; each hit says why it matched. Otherwise the substring filters apply. Give at
+    `describe` / `window_title` give a fuzzy, ranked search over all text-like fields;
+    each hit says why it matched. Otherwise the substring filters apply. Give at
     least one of pattern, class_name, object_name, text, describe, window_title.
 
     Args:
@@ -578,12 +575,11 @@ async def qt_screenshot(
     instance: str | int | None = None,
     annotate: bool = False,
 ) -> list[Any]:
-    """Screenshot a window or widget, given by ref or by description.
+    """Screenshot a window or widget, by ref or by description (same filters as qt_find_widget).
 
-    Describe it instead of using a ref, e.g. describe="Name goes here:" (captures the
-    field that label belongs to), window_title="PIPE-1234" with class_name="QDockWidget",
-    or object_name="nameEdit". With no target, the active window is captured. Returns an
-    image plus a note saying what was captured.
+    e.g. describe="Name goes here:" (captures the field that label belongs to) or
+    window_title="PIPE-1234" with class_name="QDockWidget". No target captures the active
+    window. Returns an image plus a note saying what was captured.
 
     Args:
         ref: Widget ref.
@@ -592,15 +588,12 @@ async def qt_screenshot(
         max_height: Downscale above this height (never above the configured cap).
         format: 'png' or 'jpeg'.
         quality: JPEG quality 1-100.
-        describe: Free-text, fuzzy (see qt_find_widget).
-        window_title: Fuzzy match on the window title.
+        describe, window_title, search_fields, min_score: as in qt_find_widget.
         class_name: Qt class; subclasses match.
         object_name: objectName; * and ? wildcards.
-        search_fields: Limit `describe` to some fields (see qt_find_widget).
         expand: 'auto' (a matched label captures its field), 'self', 'parent', 'buddy',
             'window'.
         index: Which ranked match to use (0 = best).
-        min_score: Minimum fuzzy score 0-1.
         annotate: Draw a numbered box on every widget; the note maps number to ref.
     """
     client = await _ensure_connected(instance)
@@ -991,10 +984,9 @@ async def qt_invoke_slot(
 
     Args:
         ref: Object ref from qt_snapshot.
-        method_name: Name found in the object's Qt meta-object (not any Python attribute).
-        args: JSON values, converted to the declared parameter types: int, double, bool,
-            QString, QStringList, QVariantList, QVariantMap, QVariant. A wrong type is an
-            error, never a silent conversion. Other parameter types cannot be passed.
+        method_name: Name from the Qt meta-object, not a Python attribute.
+        args: JSON values; supported types are int, double, bool, QString, QStringList,
+            QVariantList, QVariantMap, QVariant. A wrong type is an error.
 
     Returns the method's return value as JSON when it has one.
     """
@@ -1025,10 +1017,10 @@ async def qt_eval(
     max_output_chars: int = DEFAULT_EVAL_OUTPUT_CHARS,
     instance: str | int | None = None,
 ) -> str:
-    """Run Python inside the app on its GUI thread. THIS IS ARBITRARY CODE EXECUTION.
+    """Last resort: run Python inside the app on its GUI thread, for things no other tool can
+    do (private attributes, app-specific objects). THIS IS ARBITRARY CODE EXECUTION.
 
-    Needs the server flag `--capabilities +eval` AND `QTPY_MCP_ALLOW_EVAL=1` in the app's
-    environment.
+    Needs `--capabilities +eval` on the server and `QTPY_MCP_ALLOW_EVAL=1` in the app.
     In scope: `widget` (the object `ref` names, else None), `app`, `Qt`, `QtCore`, `QtGui`,
     `QtWidgets`. An expression returns its value; statements return the variable `result`.
     Prefer a dedicated tool (qt_get_text, qt_set_property, qt_invoke_slot) when one fits.
@@ -1629,13 +1621,13 @@ async def qt_mouse(
 ) -> str:
     """Mouse action on a widget or QML item, item-view/ListView row, tab or point.
 
-    QML (QQuickItem / QQuickWindow refs): the event goes to the item's QQuickWindow at its
-    scene position. The item must be actionable (visible, enabled, opaque, on screen, not
-    covered by another item) or the call fails naming the problem; force=true skips that.
+    QML refs: the event goes to the item's window at its scene position. The item must be
+    actionable (visible, enabled, opaque, on screen, uncovered) or the call fails naming
+    why; force=true skips the check.
     row/text target ListView/GridView/TableView delegates; tab targets a TabBar button.
 
     Args:
-        ref: Widget ref from qt_snapshot.
+        ref: Widget or item ref.
         action: click, double_click, triple_click, press, release, move, hover, or
             context_menu. press/release can be split across calls (hold, then release).
         button: left, right or middle.
@@ -1647,7 +1639,6 @@ async def qt_mouse(
             Without it the menu is left open (see qt_active_popup).
         input_mode: "qt" (default) sends synthesized Qt events; "os" moves the real cursor
             and clicks with real OS input (needs a real desktop, not offscreen).
-        force: QML only: skip the actionability check.
     """
     client = await _ensure_connected(instance)
     params = _optional(
@@ -1722,7 +1713,7 @@ async def qt_drag(
     force: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Drag from one place to another: drag and drop, reorder, rubber band, splitter, dock.
+    """Drag between points: drop, reorder, rubber band, splitter, dock.
 
     QML: a source that is a QQuickItem is dragged with real pointer events (Flickable flick,
     Slider handle, MouseArea/DragHandler); force=true skips the actionability check.
@@ -1737,9 +1728,8 @@ async def qt_drag(
             dragging a box on a view), or "splitter" (source = the QSplitter, handle = which
             handle, 1 = between the first two panes, delta = how far to pull it).
         steps: Intermediate mouse moves, so drop targets highlight on the way.
-        mode: "auto" (mouse events; where the platform cannot start a QDrag, the drop is
-            delivered as real QDragEnter/Move/Drop events with the source's MIME data),
-            "mouse" (never falls back) or "mime" (drop only; `mime` sets the payload).
+        mode: "auto" (mouse events; falls back to synthetic drag events with the source's
+            MIME data), "mouse" (no fallback) or "mime" (drop only; `mime` sets the payload).
         drop_position: For row targets: "before" or "after" the row inserts between rows;
             "on" drops onto it.
         hold_ms: Pause before releasing (to look at hover feedback).
@@ -1788,9 +1778,8 @@ async def qt_keys(
         ref: Widget to focus and send to. Default: the focused widget.
         action: "press" (down then up), "down" (hold; modifiers stay held) or "up" (release).
         text: Text to enter; any Unicode ("héllo 日本語"). Combine with clear_first.
-        method: How text is entered: "keys" (one key event per character), "paste" (via the
-            clipboard, restored afterwards; best for multi-line text) or "ime" (committed
-            like an input method).
+        method: "keys" (per-character events), "paste" (via clipboard, restored; best for
+            multi-line text) or "ime".
         clear_first: Select all and delete before typing.
         delay_ms: Pause between chords of a sequence.
         input_mode: "qt" (default) or "os" (real OS key events to the focused window).
@@ -2073,8 +2062,8 @@ async def qt_item_view(
         action: count | read | find | select | selected | expand | collapse | edit | sort.
         text: Row text to find/select/expand (contains; exact=True for equals).
         texts: Several row texts (select them all).
-        row: Top-level row number. path: row numbers from the root, e.g. [1, 0] = first
-            child of the second top-level row (rows from `find`/`read` carry their path).
+        row: Top-level row number. path: row numbers from the root, e.g. [1, 0].
+            `find`/`read` return each row's path.
         column: Restrict text matching to a column; the cell for edit; the column for sort.
         value: New cell value for action=edit.
         mode: replace | add | toggle (select).
@@ -2317,9 +2306,8 @@ async def qt_expect(
         ref: Widget ref from qt_snapshot/qt_find_widget.
         kind: text | enabled | checked | visible | focused | count | geometry | property
             | model_data | actionable (QML items: visible, enabled, opaque, on screen, uncovered).
-        expected: Expected value. text/property/model_data compare to this; enabled/checked/
-            visible/focused default to True when omitted; geometry takes a dict with any of
-            x/y/width/height; count takes an int.
+        expected: Value to compare. Booleans default to True; geometry takes {x,y,width,height}
+            (any subset); count takes an int.
         mode: "equals" or "contains" (kind="text"/"model_data" only).
         property_name: Qt property name (kind="property").
         row, column: Model cell to read (kind="model_data"; row is required).
@@ -2358,10 +2346,9 @@ async def qt_wait_until(
     idle_ms: int = 100,
     instance: str | int | None = None,
 ) -> str:
-    """Wait for a higher-level UI event.
+    """Wait for a UI event (window, dialog, busy cursor, animation, idle, signal).
 
-    For a named widget becoming visible, a window-count change or a property reaching a
-    value, use qt_wait_for instead.
+    For widget visibility or property values, use qt_wait_for instead.
 
     Args:
         condition: window_appears | window_closes | dialog_appears | dialog_closes |
@@ -2691,10 +2678,8 @@ async def qt_host(
 async def qt_generate_locator(ref: str, instance: str | int | None = None) -> str:
     """Most stable way to find this widget again without a ref (refs die with the session).
 
-    Tries, in order: objectName, accessible name + class, unique text + class, position next
-    to a named neighbour, and finally the widget-tree path. Returns the first one that
-    matches only this widget right now, why it was chosen, how stable it is (high, medium,
-    low) and what the other strategies did. The locator is JSON you can keep or put in a
+    Returns the first locator that matches only this widget right now, with its stability
+    (high, medium, low) and why it was chosen. The locator is JSON you can keep or put in a
     test; `qtpy_mcp.client.codegen.locate(qt, locator)` turns it back into a ref. QML items
     are not supported yet.
     """
@@ -2721,17 +2706,13 @@ async def qt_codegen(
     test_name: str = "test_recorded",
     instance: str | int | None = None,
 ) -> str:
-    """Record the actions you take into a runnable pytest file (like `playwright codegen`).
+    """Record the actions you take (clicks, typing, key presses, set value, slot calls) and
+    write them as a pytest script anyone can run, with no agent needed.
 
-    action 'start': from now on every click, type, key press, set value, slot call, menu or
-    action trigger (and get_text, as an assertion of the text it returned) is recorded, with
-    widgets stored as locators, never refs. 'status': how many steps so far. 'stop': stop
-    recording and return the test file source; write it to `path` if given. Pass
-    `app_command` (the command that starts the app, e.g. ["python", "app.py"]) or the file
-    contains a placeholder to replace. The test uses the `qtpy_mcp_launch` fixture of the
-    qtpy-mcp pytest plugin and needs no agent to run. Only your own tool calls are recorded,
-    not real user input. Failed calls are not recorded. `instance` (with 'start') limits
-    recording to one app; otherwise every app's calls are recorded.
+    action: 'start', 'status' or 'stop'. 'stop' returns the script, and also saves it to
+    `path` if given. Pass `app_command`, e.g. ["python", "app.py"], so the script can launch
+    the app. Works across several apps: pass `app_commands`, e.g. {"app1": ["python",
+    "a.py"]}.
     """
     global _codegen
     if action == "start":
