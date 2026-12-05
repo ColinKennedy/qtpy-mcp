@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 
-from qtpy_mcp.server import probe_client
+from qtpy_mcp.server import config
 from tests.real.conftest import RealApp, text_of
 
 pytestmark = [pytest.mark.real, pytest.mark.requires_socket]
@@ -56,7 +57,7 @@ def test_blocked_gui_thread_gives_a_clear_error_and_recovers(
     """A hung GUI thread must surface as a readable tool error, not corrupt the next call."""
     button = fresh_app.ref("blockButton")
     counter = fresh_app.ref("counterLabel")
-    monkeypatch.setattr(probe_client, "DEFAULT_RESPONSE_TIMEOUT_SECONDS", 0.7)
+    monkeypatch.setattr(config, "_current", replace(config.current(), action_timeout=0.7))
     clicker = threading.Thread(target=lambda: fresh_app.call("qt_click", ref=button), daemon=True)
     clicker.start()
     time.sleep(0.4)  # the handler is now sleeping on the GUI thread for ~2 s

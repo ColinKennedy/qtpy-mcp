@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import socket
 import subprocess
@@ -24,7 +23,7 @@ from qtpy_mcp.server import __main__ as main_module
 from qtpy_mcp.server import capabilities, config, mcp_server
 from qtpy_mcp.server.__main__ import main
 from qtpy_mcp.server.instances import InstanceManager
-from qtpy_mcp.server.probe_client import ProbeClient
+from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 from tests.fakes import call, probes, run
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -309,9 +308,10 @@ def test_action_timeout_applies_to_requests() -> None:
             client = ProbeClient(port=probe.info.port if probe.info else 0, token=probe.token)
             await client.connect(retries=1)
             try:
-                with pytest.raises(asyncio.TimeoutError):
+                with pytest.raises(ProbeConnectionError, match="did not answer"):
                     await client.call("snapshot")
-                with pytest.raises(asyncio.TimeoutError):  # an explicit timeout still wins
+                # an explicit timeout still wins
+                with pytest.raises(ProbeConnectionError, match="did not answer"):
                     await client.call("snapshot", timeout=0.05)
             finally:
                 await client.close()
