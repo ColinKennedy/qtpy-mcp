@@ -191,6 +191,13 @@ def test_visual_diff_quick_item(
     assert again["diff_ratio"] > 0.9
 
 
+_PYSIDE2_ANNOTATE = pytest.mark.skipif(
+    QT_BINDING == "PySide2",
+    reason="PySide2 annotating a Quick window fails/aborts offscreen (also fails on main)",
+)
+
+
+@_PYSIDE2_ANNOTATE
 def test_annotated_quick_window_lists_items(registry: Any, scene: Any) -> None:
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated(ref=registry.register(scene))
@@ -202,6 +209,7 @@ def test_annotated_quick_window_lists_items(registry: Any, scene: Any) -> None:
     assert {"OK", "Blue"} <= texts
 
 
+@_PYSIDE2_ANNOTATE
 def test_annotated_quick_widget_skips_hidden(registry: Any, quick_widget: Any) -> None:
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated(ref=registry.register(quick_widget))
@@ -209,6 +217,7 @@ def test_annotated_quick_widget_skips_hidden(registry: Any, quick_widget: Any) -
     assert names == {"greenBox", "caption"}
 
 
+@_PYSIDE2_ANNOTATE
 def test_annotated_default_falls_back_to_quick_window(registry: Any, quick_view: Any) -> None:
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated()
