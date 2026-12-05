@@ -331,3 +331,37 @@ def test_apps_that_start_and_stop_mid_conversation_are_tracked() -> None:
     assert "TREE-OF-blender" in seen[1]
     assert "TREE-OF-houdini" in seen[2]
     assert "No running instance matches" in seen[3]
+
+
+def test_simultaneous_first_calls_share_one_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two tools hitting the same new app at once must not each open a connection."""
+    import asyncio
+
+    from qtpy_mcp import registry
+    from qtpy_mcp.server import instances as instances_module
+
+    info = registry.InstanceInfo(id="a-1", name="a", pid=1, port=5001, host="127.0.0.1", token="")
+    manager = instances_module.InstanceManager()
+    opened: list[int] = []
+
+    async def fake_resolve(instance: str | int | None = None) -> registry.InstanceInfo:
+        return info
+
+    async def fake_connect(self: object, retries: int = 5, delay: float = 1.0) -> None:
+        opened.append(1)
+        await asyncio.sleep(0.05)
+        self._writer = object()  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(manager, "resolve", fake_resolve)
+    monkeypatch.setattr(instances_module.ProbeClient, "connect", fake_connect)
+    monkeypatch.setattr(
+        instances_module.ProbeClient, "connected", property(lambda self: self._writer is not None)
+    )
+
+    async def both() -> tuple[object, object]:
+        return tuple(await asyncio.gather(manager.client("a-1"), manager.client("a-1")))
+
+    first, second = asyncio.run(both())
+
+    assert first is second
+    assert len(opened) == 1
