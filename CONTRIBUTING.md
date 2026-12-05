@@ -40,7 +40,9 @@ have no type information and stay untyped (see `pyproject.toml`).
 ## Pull requests
 
 - Keep PRs focused. Update `README.md` for user-facing changes and `CHANGELOG.md` for notable ones.
-- Make sure CI passes.
+- Make sure CI passes. CI also enforces a coverage floor (currently 60% overall, measured at
+  73%); do not lower it to land a change, add tests instead. Run
+  `uv run pytest --cov=qtpy_mcp --cov-report=term-missing` to see gaps.
 
 ## Releasing (maintainers)
 
@@ -54,6 +56,12 @@ PyPI via trusted publishing, Git tag, and GitHub release).
 The PR CI fails unless its version differs from `main` and its changelog section exists. After
 the merge, the release workflow verifies those details again, runs the full CI matrix, builds
 the distributions, publishes to PyPI, and creates the matching `vX.Y.Z` GitHub release.
+
+Before bumping to a release that matters, check the README stability table still matches what is
+tested, that every deprecation due for removal in this version (see below) is handled, and run
+`uv build && uvx twine check --strict dist/*` to confirm the PyPI description renders. A bad
+release is never overwritten: yank it on PyPI and merge a new patch version. Pre-release versions
+such as `1.0.0rc1` are published as pre-releases.
 
 ### One-time PyPI setup
 

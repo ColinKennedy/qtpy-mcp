@@ -44,6 +44,12 @@ frida = ["frida>=16.0,<18"]
 # Optional integration used by the VTK/PyVista tools.
 vtk = ["pyvista"]
 
+[project.urls]
+Homepage = "https://github.com/ColinKennedy/qtpy-mcp"
+Source = "https://github.com/ColinKennedy/qtpy-mcp"
+Issues = "https://github.com/ColinKennedy/qtpy-mcp/issues"
+Changelog = "https://github.com/ColinKennedy/qtpy-mcp/blob/main/CHANGELOG.md"
+
 [project.scripts]
 qtpy-mcp = "qtpy_mcp.server.__main__:main"
 

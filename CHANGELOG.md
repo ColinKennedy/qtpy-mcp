@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-04
+
+### Changed
+
+- CI reports coverage and fails the Linux/PySide6/3.12 job below 60% (currently about 73%).
+- README: relative links are now absolute so they work on PyPI, and `pyproject.toml` gains
+  `[project.urls]`.
+
+### Added
+
+- README stability table (stable, beta, experimental per tool group), release checklist,
+  deprecation policy and written 1.0 criteria in `CONTRIBUTING.md`.
+
 ## [0.14.0] - 2026-12-04
 
 ### Added

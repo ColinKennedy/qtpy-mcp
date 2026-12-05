@@ -7,7 +7,7 @@ including ones embedded in Houdini, Blender, Maya or Nuke.
 Think "Playwright, but for Qt widgets". It is a fork of
 [0xCarbon/qt-mcp](https://github.com/0xCarbon/qt-mcp) (MIT OR Apache-2.0).
 
-> **Status:** see [What works today and what does not](#what-works-today-and-what-does-not).
+> **Status:** 0.x, pre-1.0. See [Stability](#stability) and [What works today and what does not](#what-works-today-and-what-does-not).
 
 ## What an agent can do
 
@@ -42,6 +42,47 @@ Being straight about the limits:
   `QT_SCALE_FACTOR` only at startup. `qt_animations` is not a global clock, and `qt_host` is
   untested against real DCCs.
 
+## Stability
+
+qtpy-mcp is 0.x: tool names, arguments and results can still change between minor versions
+(see the [deprecation policy](https://github.com/ColinKennedy/qtpy-mcp/blob/main/CONTRIBUTING.md#deprecation-policy)). Levels are based only on what
+the automated tests cover today. All tests drive small sample apps on an offscreen or virtual
+display; **no group has yet been verified against a real third-party application.**
+
+- **Stable**: exercised by automated tests on real Qt widgets in CI (PySide6/PyQt6/PyQt5 on
+  Linux, Windows, macOS). Changes follow the deprecation policy.
+- **Beta**: tested, but narrower or newer. Expect small breaking changes in a minor release.
+- **Experimental**: little or no automated coverage, needs a special setup, or never run
+  against the real thing. May change or be removed at any time.
+
+<!-- TODO(workstream 4): sync this table with docs/VERIFIED.md once it lands. Until then
+     anything not clearly covered by tests is marked experimental/unverified. -->
+
+| Tool group | Level | Basis |
+|---|---|---|
+| Instances and routing (`qt_list_instances`, `qt_select_instance`, `qt_find_anywhere`) | Stable | Fake probes and real multi-process tests |
+| Finding and spatial (`qt_find_widget`, `qt_snapshot`, `qt_object_tree`, `qt_neighbors`, ...) | Stable | Finder, spatial and introspection tests |
+| Inspecting (`qt_widget_details`, `qt_get_text`, `qt_signals`, `qt_layout_check`, ...) | Stable | Unit tests on real widgets |
+| Screenshots (`qt_screenshot`) | Stable | Screenshot tests |
+| Driving, simulated input (`qt_click`, `qt_type`, `qt_mouse`, `qt_keys`, `qt_drag`, ...) | Beta | Tested in-process; large surface, edge cases open |
+| Windows (`qt_window`, `qt_resize_sweep`, `qt_dock`) | Beta | Tested; DPI changes are best effort |
+| Widgets and reliability (`qt_set_value`, `qt_item_view`, `qt_menu`, `qt_container`, `qt_dialog`, `qt_expect`, `qt_wait_until`) | Beta | Tested in-process |
+| Evidence (`qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`, `qt_timing`) | Beta | New in 0.9.0; unit tests only |
+| GIF recording (`qt_record_gif`, `qt_record_start`, `qt_record_stop`) | Beta | Encoding and recording tests |
+| App control (`qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`) | Beta | Tested; `qt_animations` is not a global clock |
+| Launch and close (`qt_launch`, `qt_close`) | Beta | New in 0.10.x; tested with sample apps |
+| Locators and codegen (`qt_generate_locator`, `qt_codegen`) | Beta | New in 0.13.0; unit and end-to-end tests |
+| Test client and pytest plugin (`qtpy_mcp.client`) | Beta | Tested end to end against a sample app |
+| `qt_graphics` | Beta | Scene tests only |
+| QML / Qt Quick (Quick refs in most tools, `qt_qml`) | Beta | Core, input and capture suites on PySide6/PyQt6 only; Qt 5 bindings untested; gaps in [docs/QML_STATUS.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/docs/QML_STATUS.md) |
+| Real OS-level input (`input_mode="os"`) | Experimental | Needs a real desktop; not run in CI |
+| `qt_eval` (off by default) | Experimental | Equivalent to code execution; gated by capability and environment variable |
+| `qt_attach` (Frida injection) | Experimental | Real-process tests are opt-in and skipped in CI |
+| `qt_host` (Houdini, Blender, Maya, Nuke) | Experimental | Only a Blender smoke test; no real DCC suite |
+| VTK tools (`qt_vtk_screenshot`, `qt_vtk_scene_info`) | Experimental | Optional dependency; barely covered |
+
+What 1.0 requires is written in [CONTRIBUTING.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/CONTRIBUTING.md#10-criteria).
+
 ## Install
 
 Two pieces: the **probe** lives inside the Qt application; the **server** runs next to your
@@ -75,8 +116,8 @@ install(name="myapp")  # after the QApplication exists
 ```
 
 or set `QTPY_MCP_PROBE=1` in the environment before launching (no code change).
-Working examples: [`examples/houdini`](examples/houdini/qt_in_houdini.py),
-[`examples/blender`](examples/blender/qt_in_blender.py).
+Working examples: [`examples/houdini`](https://github.com/ColinKennedy/qtpy-mcp/blob/main/examples/houdini/qt_in_houdini.py),
+[`examples/blender`](https://github.com/ColinKennedy/qtpy-mcp/blob/main/examples/blender/qt_in_blender.py).
 
 ### Attach after launch
 
@@ -207,7 +248,7 @@ unverified integration are listed in [QML status](docs/QML_STATUS.md).
 
 The probe can click, type and call slots in the host application. It listens on `127.0.0.1`
 only, on an ephemeral port, and every request needs a per-process token kept in a registry
-file readable only by your user. See [SECURITY.md](SECURITY.md).
+file readable only by your user. See [SECURITY.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/SECURITY.md).
 
 ## Testing without an agent
 
@@ -291,18 +332,17 @@ without an agent.
 
 CI recipe: headless Linux needs `QT_QPA_PLATFORM=offscreen` (or a real X server via `xvfb-run`
 if a test needs actual rendering); Windows and macOS runners need nothing special. See
-[tests/test_client.py](tests/test_client.py) and
-[tests/test_pytest_plugin.py](tests/test_pytest_plugin.py) for complete, runnable examples,
+[tests/test_client.py](https://github.com/ColinKennedy/qtpy-mcp/blob/main/tests/test_client.py) and
+[tests/test_pytest_plugin.py](https://github.com/ColinKennedy/qtpy-mcp/blob/main/tests/test_pytest_plugin.py) for complete, runnable examples,
 including the `requires_socket`/`qt` markers CI uses to skip what a given runner can't do.
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Quality gates in CI: `ruff`, `mypy --strict`, tests on
+See [CONTRIBUTING.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/CONTRIBUTING.md). Quality gates in CI: `ruff`, `mypy --strict`, tests on
 PySide6 / PyQt6 / PyQt5 (Linux, Windows, macOS), a Blender smoke test, build checks and
-`pip-audit`. Every merge to `main` creates a GitHub release and publishes the version
-declared in that merge to PyPI.
+`pip-audit`. Every merge to `main` is released automatically; see "Releasing" in CONTRIBUTING.md.
 
 ## License
 
-MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
-Portions derive from `qt-mcp`; see [NOTICE](NOTICE).
+MIT OR Apache-2.0, at your option ([LICENSE-MIT](https://github.com/ColinKennedy/qtpy-mcp/blob/main/LICENSE-MIT), [LICENSE-APACHE](https://github.com/ColinKennedy/qtpy-mcp/blob/main/LICENSE-APACHE)).
+Portions derive from `qt-mcp`; see [NOTICE](https://github.com/ColinKennedy/qtpy-mcp/blob/main/NOTICE).

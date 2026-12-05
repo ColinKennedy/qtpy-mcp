@@ -112,7 +112,9 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, python-version: "3.10", binding: pyside6, extra: pyside6 }
-          - { os: ubuntu-latest, python-version: "3.12", binding: pyside6, extra: pyside6 }
+          # The coverage gate runs on this one entry only. Measured at 73% overall on
+          # Windows/PySide6; the floor is set well below that so it catches collapses, not noise.
+          - { os: ubuntu-latest, python-version: "3.12", binding: pyside6, extra: pyside6, cov_fail_under: "60" }
           - { os: ubuntu-latest, python-version: "3.13", binding: pyside6, extra: pyside6 }
           - { os: ubuntu-latest, python-version: "3.12", binding: pyqt6, extra: pyqt6 }
           - { os: ubuntu-latest, python-version: "3.12", binding: pyqt5, extra: pyqt5 }
@@ -143,10 +145,15 @@ jobs:
         shell: bash
         run: |
           set +e
-          uv run pytest -v --tb=line -rfE --cov=qtpy_mcp --cov-report=term-missing ${{ matrix.pytest_args }} 2>&1 | tee pytest.out
+          uv run pytest -v --tb=line -rfE --cov=qtpy_mcp --cov-report=term-missing --cov-fail-under=${{ matrix.cov_fail_under || 0 }} ${{ matrix.pytest_args }} 2>&1 | tee pytest.out
           status=${PIPESTATUS[0]}
           [ "$status" -eq 0 ] || python3 .github/scripts/annotate.py "pytest ${{ matrix.binding }} ${{ matrix.os }}" pytest.out
           exit "$status"
+
+      - name: Coverage summary
+        if: ${{ always() && matrix.cov_fail_under }}
+        shell: bash
+        run: uv run coverage report --format=markdown --skip-covered >> "$GITHUB_STEP_SUMMARY"
 
   blender:
     name: Blender smoke test (in-process probe)
