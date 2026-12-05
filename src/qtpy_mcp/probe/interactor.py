@@ -14,6 +14,7 @@ from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_tex
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import InvokeResult
 from qtpy_mcp.probe.slots import invoke as invoke_method
+from qtpy_mcp.types import TextResult
 
 QEvent = scoped(QtCore.QEvent)
 QObject = QtCore.QObject
@@ -135,6 +136,36 @@ def _find_widget_by_name(name: str) -> QWidget | None:
         found = cast("QWidget | None", tlw.findChild(QWidget, name))
         if found is not None and found.isVisible():
             return found
+    return None
+
+
+def _widget_text(obj: object) -> tuple[str | None, QtGui.QTextDocument | None]:
+    """A widget's text and, for rich-text editors, its document (``None`` if it has no text)."""
+    if isinstance(obj, QtWidgets.QPlainTextEdit | QtWidgets.QTextEdit):
+        return obj.toPlainText(), obj.document()
+    if isinstance(obj, QtWidgets.QComboBox):
+        return obj.currentText(), None
+    if isinstance(
+        obj,
+        QtWidgets.QLabel
+        | QtWidgets.QLineEdit
+        | QtWidgets.QAbstractButton
+        | QtWidgets.QAbstractSpinBox,
+    ):
+        return obj.text(), None
+    return None, None
+
+
+def _read_only(obj: object) -> bool | None:
+    """``isReadOnly()`` for the widgets that have it, else ``None``."""
+    if isinstance(
+        obj,
+        QtWidgets.QLineEdit
+        | QtWidgets.QTextEdit
+        | QtWidgets.QPlainTextEdit
+        | QtWidgets.QAbstractSpinBox,
+    ):
+        return obj.isReadOnly()
     return None
 
 
@@ -365,51 +396,36 @@ class Interactor:
 
         raise TimeoutError(f"Timed out after {timeout_ms}ms waiting for condition: {condition}")
 
-    def get_text(self, ref: str) -> dict[str, Any]:
+    def get_text(self, ref: str) -> TextResult:
         """Extract text content from a text-bearing widget."""
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
         if _quick.is_quick(obj):
-            qml_text = _quick_widgets.read_text(cast("Any", obj))
+            qml_text = _quick_widgets.read_text(obj)
             return {
                 "text": qml_text,
                 "length": len(qml_text),
                 "line_count": qml_text.count(chr(10)) + 1,
-                "read_only": bool(cast("Any", obj).property("readOnly")),
+                "read_only": bool(obj.property("readOnly")),
                 "qml": True,
             }
 
-        text = None
-        document = None
-        if hasattr(obj, "toPlainText"):
-            text = obj.toPlainText()
-        elif hasattr(obj, "text") and callable(obj.text):
-            text = obj.text()
-        elif hasattr(obj, "currentText") and callable(obj.currentText):
-            text = obj.currentText()
-        elif hasattr(obj, "document"):
-            document = obj.document()
-            if document is not None and hasattr(document, "toPlainText"):
-                text = document.toPlainText()
-
+        text, document = _widget_text(obj)
         if text is None:
             raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
 
-        text_value = redact_text(obj, str(text))
-        result: dict[str, Any] = {"text": text_value, "length": len(text_value)}
-
-        if document is None and hasattr(obj, "document"):
-            document = obj.document()
-
-        if document is not None and hasattr(document, "lineCount"):
-            result["line_count"] = document.lineCount()
-        elif document is not None and hasattr(document, "blockCount"):
-            result["line_count"] = document.blockCount()
-        else:
-            result["line_count"] = text_value.count("\n") + 1
-        if hasattr(obj, "isReadOnly"):
-            result["read_only"] = obj.isReadOnly()
+        text_value = redact_text(obj, text)
+        result: TextResult = {
+            "text": text_value,
+            "length": len(text_value),
+            "line_count": document.lineCount()
+            if document is not None
+            else text_value.count(chr(10)) + 1,
+        }
+        read_only = _read_only(obj)
+        if read_only is not None:
+            result["read_only"] = read_only
         return result
 
     def trigger_action(

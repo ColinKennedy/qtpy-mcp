@@ -15,7 +15,13 @@ from typing import Any, TypeVar
 
 from qtpy_mcp.client._async import AsyncQtClient
 from qtpy_mcp.server.instances import InstanceManager
-from qtpy_mcp.types import FindResult, IssueReport, ObjectTreeResult, SnapshotResult
+from qtpy_mcp.types import (
+    FindResult,
+    IssueReport,
+    ObjectTreeResult,
+    SnapshotResult,
+    TextResult,
+)
 
 __all__ = ["QtClient"]
 
@@ -135,7 +141,7 @@ class QtClient:
     def key_press(self, key: str, ref: str | None = None) -> None:
         self._loop_thread.run(self._async.key_press(key, ref))
 
-    def get_text(self, ref: str) -> dict[str, Any]:
+    def get_text(self, ref: str) -> TextResult:
         return self._loop_thread.run(self._async.get_text(ref))
 
     def set_property(self, ref: str, property_name: str, value: Any) -> dict[str, Any]:

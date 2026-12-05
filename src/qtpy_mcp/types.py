@@ -198,3 +198,13 @@ class RelationInfo(TypedDict, total=False):
     gap: int
     aligned: bool
     overlap_px: int
+
+
+class TextResult(TypedDict):
+    """What ``get_text`` reads from a text-bearing widget or QML item."""
+
+    text: str
+    length: int
+    line_count: int
+    read_only: NotRequired[bool]
+    qml: NotRequired[bool]

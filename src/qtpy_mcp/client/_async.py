@@ -16,7 +16,13 @@ from typing import Any, cast
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.server.instances import InstanceError, InstanceManager
 from qtpy_mcp.server.probe_client import ProbeConnectionError, ProbeError
-from qtpy_mcp.types import FindResult, IssueReport, ObjectTreeResult, SnapshotResult
+from qtpy_mcp.types import (
+    FindResult,
+    IssueReport,
+    ObjectTreeResult,
+    SnapshotResult,
+    TextResult,
+)
 
 __all__ = ["AsyncQtClient"]
 
@@ -145,9 +151,9 @@ class AsyncQtClient:
             params["ref"] = ref
         await self.call("key_press", **params)
 
-    async def get_text(self, ref: str) -> dict[str, Any]:
+    async def get_text(self, ref: str) -> TextResult:
         """Text content of a text/input widget: ``{"text": ..., "length": ..., ...}``."""
-        return await self._call_dict("get_text", ref=ref)
+        return cast("TextResult", await self.call("get_text", ref=ref))
 
     async def set_property(self, ref: str, property_name: str, value: Any) -> dict[str, Any]:
         """Set a Qt property on a widget; returns ``{"old_value": ...}``."""
