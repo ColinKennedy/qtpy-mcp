@@ -70,10 +70,13 @@ display; **no group has yet been verified against a real third-party application
 | Evidence (`qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`, `qt_timing`) | Beta | New in 0.9.0; unit tests only |
 | GIF recording (`qt_record_gif`, `qt_record_start`, `qt_record_stop`) | Beta | Encoding and recording tests |
 | App control (`qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations`, `qt_stub`) | Beta | Tested; `qt_animations` is not a global clock |
+| Launch and close (`qt_launch`, `qt_close`) | Beta | New in 0.10.x; tested with sample apps |
+| Locators and codegen (`qt_generate_locator`, `qt_codegen`) | Beta | New in 0.13.0; unit and end-to-end tests |
 | Test client and pytest plugin (`qtpy_mcp.client`) | Beta | Tested end to end against a sample app |
 | `qt_graphics` | Beta | Scene tests only |
-| `qt_qml` | Experimental | Minimal QML coverage |
+| QML / Qt Quick (Quick refs in most tools, `qt_qml`) | Beta | Core, input and capture suites on PySide6/PyQt6 only; Qt 5 bindings untested; gaps in [docs/QML_STATUS.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/docs/QML_STATUS.md) |
 | Real OS-level input (`input_mode="os"`) | Experimental | Needs a real desktop; not run in CI |
+| `qt_eval` (off by default) | Experimental | Equivalent to code execution; gated by capability and environment variable |
 | `qt_attach` (Frida injection) | Experimental | Real-process tests are opt-in and skipped in CI |
 | `qt_host` (Houdini, Blender, Maya, Nuke) | Experimental | Only a Blender smoke test; no real DCC suite |
 | VTK tools (`qt_vtk_screenshot`, `qt_vtk_scene_info`) | Experimental | Optional dependency; barely covered |

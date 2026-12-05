@@ -136,7 +136,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the server exits. A crashed or never-registering app returns an error with its
   captured output. Supersedes PR #12. The `qml=` option followed in 0.10.1.
 
-
 ## [0.9.0] - 2026-12-03
 
 ### Added
