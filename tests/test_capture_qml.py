@@ -94,6 +94,8 @@ def quick_view(qapp: Any) -> Any:
     assert view.rootObject() is not None
     yield view
     view.close()
+    view.deleteLater()
+    _pump(qapp)
 
 
 def _center(img: Image.Image) -> tuple[int, int, int]:
