@@ -194,12 +194,7 @@ class QuickInput:
 
     # -------------------------------------------------------------- resolve
     def resolve(self, ref: str) -> Any:
-        obj = self._registry.resolve(ref)
-        if obj is None:
-            raise ValueError(f"Ref not found: {ref}")
-        if not _quick.is_quick(obj):
-            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QQuickItem/QQuickWindow")
-        return obj
+        return _quick.resolve_quick(self._registry, ref)
 
     def wants(self, ref: str | None) -> bool:
         """True when ``ref`` names a Qt Quick object (the caller then uses this class)."""

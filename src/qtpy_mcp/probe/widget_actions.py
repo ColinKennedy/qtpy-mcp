@@ -351,6 +351,13 @@ class WidgetActions:
     def _menu_root(self, ref: str | None) -> Any:
         if ref is not None:
             obj = self._registry.resolve_or_raise(ref)
+            _quick.reject_quick(
+                obj,
+                ref,
+                "a window, menu bar or menu",
+                "Choose from a Quick Menu with qt_mouse(action='context_menu', choose=...) "
+                "or qt_dialog.",
+            )
             if isinstance(obj, QMainWindow):
                 return obj.menuBar()
             if isinstance(obj, QToolButton):
@@ -410,6 +417,12 @@ class WidgetActions:
         if kind == "tooltip":
             if ref is None:
                 raise ValueError("tooltip needs ref")
+            _quick.reject_quick(
+                self._registry.resolve_or_raise(ref),
+                ref,
+                "a widget with a tooltip",
+                "Read a Quick item's ToolTip.text with qt_qml_property.",
+            )
             widget = self._widget(ref)
             text = widget.toolTip()
             shown = ""

@@ -46,6 +46,9 @@ class GraphicsQmlActions:
         movable/selectable flags are honoured.
         """
         view = self._registry.resolve_or_raise(ref)
+        _quick.reject_quick(
+            view, ref, "a QGraphicsView", "Click or drag Quick items with qt_click or qt_drag."
+        )
         if not isinstance(view, QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
         scene = view.scene()

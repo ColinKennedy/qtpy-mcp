@@ -33,6 +33,7 @@ from qtpy_mcp.locator_types import (
     Stability,
     Strategy,
 )
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets, running_app
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -295,11 +296,15 @@ class LocatorService:
 
     def _widget(self, ref: str) -> QWidget:
         obj = self._registry.resolve_or_raise(ref)
+        _quick.reject_quick(
+            obj,
+            ref,
+            "a QWidget",
+            "Locators for QML items are not supported; find the item again with "
+            "qt_find_widget (objectName, text or QML id).",
+        )
         if not isinstance(obj, QWidget):
-            raise ValueError(
-                f"Ref {ref} is a {type(obj).__name__}, not a QWidget. "
-                "Locators for QML items are not implemented yet."
-            )
+            raise ValueError(f"Ref {ref} is a {type(obj).__name__}, not a QWidget.")
         return obj
 
     def generate_locator(self, ref: str) -> LocatorResult:

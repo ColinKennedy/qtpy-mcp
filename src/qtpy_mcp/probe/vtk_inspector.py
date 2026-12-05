@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from typing import Any
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -134,6 +135,7 @@ class VtkInspector:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+        _quick.reject_quick(obj, ref, "a VTK widget", "Capture Quick items with qt_screenshot.")
         if not isinstance(obj, QWidget):
             raise ValueError(f"Ref {ref} is not a QWidget")
         return obj

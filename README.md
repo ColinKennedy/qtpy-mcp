@@ -76,7 +76,7 @@ display; **no group has yet been verified against a real third-party application
 | Locators and codegen (`qt_generate_locator`, `qt_codegen`) | Beta | New in 0.13.0; unit and end-to-end tests |
 | Test client and pytest plugin (`qtpy_mcp.client`) | Beta | Tested end to end against a sample app |
 | `qt_graphics` | Beta | Scene tests only |
-| QML / Qt Quick (Quick refs in most tools, `qt_qml`) | Beta | Core, input and capture suites on PySide6/PyQt6 only; Qt 5 bindings untested; gaps in [docs/QML_STATUS.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/docs/QML_STATUS.md) |
+| QML / Qt Quick (Quick refs in most tools, `qt_qml`) | Beta | Every tool works on Quick refs or rejects them with a pointer; suites pass on PySide6, PyQt6 and PyQt5 (PySide2: offscreen Quick unstable); limits in [docs/QML_STATUS.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/docs/QML_STATUS.md) |
 | Real OS-level input (`input_mode="os"`) | Experimental | Needs a real desktop; not run in CI |
 | `qt_eval` (off by default) | Experimental | Equivalent to code execution; gated by capability and environment variable |
 | `qt_attach` (Frida injection) | Experimental | Real-process tests are opt-in and skipped in CI |
@@ -227,9 +227,13 @@ The second one lives in the app's own environment, so changing the MCP server co
 alone cannot turn evaluation on. Limits: `timeout_ms` (default 10 s, at most 120 s; the code
 is interrupted at the next Python bytecode, so a long blocking call into C or Qt code is only
 stopped once it returns, and the GUI is frozen meanwhile) and `max_output_chars` (default
-20,000, at most 200,000) for printed output, the value and the traceback. Not supported yet:
-QML support is scenario-specific. The verified QML scenarios and every unsupported or
-unverified integration are listed in [QML status](docs/QML_STATUS.md).
+20,000, at most 200,000) for printed output, the value and the traceback.
+
+### QML
+
+Every tool either works on Qt Quick refs or rejects them with an error that names the tool to use
+instead; a test fails if a new tool has no QML row. What each tool does, the known limits and the
+per-binding results are in [QML status](docs/QML_STATUS.md).
 
 ## Configuration
 
@@ -306,7 +310,7 @@ one and says why:
 The first strategy that matches exactly one widget right now wins; the result also lists
 what the others did. Give widgets an `objectName` and you get the first row. Locators carry a
 `version` and a `kind` (`"widget"` today) so QML items can be added later without changing the
-format; QML refs are not supported yet and are rejected with an error.
+format; QML refs are rejected with an error that points at `qt_find_widget`.
 
 `qt_codegen(action="start")` records your tool calls (clicks, typing, key presses, set value,
 slot calls, menu and action triggers; `get_text` becomes an assertion), and

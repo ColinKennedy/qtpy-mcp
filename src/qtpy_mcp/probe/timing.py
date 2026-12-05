@@ -7,10 +7,13 @@ them as directional (did this get much slower?), not as a precise profiler.
 
 from __future__ import annotations
 
+import contextlib
 import statistics
 import time
+from collections.abc import Iterator
 from typing import Any
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -24,6 +27,27 @@ __all__ = ["DEFAULT_ITERATIONS", "DEFAULT_TIMEOUT_MS", "TimingProbe"]
 
 DEFAULT_ITERATIONS = 5
 DEFAULT_TIMEOUT_MS = 1000
+
+
+@contextlib.contextmanager
+def _connected(signal: Any, slot: Any) -> Iterator[None]:
+    """Keep ``slot`` connected to ``signal`` for the duration of the block."""
+    signal.connect(slot)
+    try:
+        yield
+    finally:
+        signal.disconnect(slot)
+
+
+class _SwapWatcher(QObject):
+    """Records when a Quick window swaps a rendered frame (its equivalent of a paint)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.swapped = False
+
+    def on_swap(self) -> None:
+        self.swapped = True
 
 
 class _PaintWatcher(QObject):
@@ -89,10 +113,12 @@ class TimingProbe:
         if app is None:
             raise ValueError("No QApplication running")
         widget = self._registry.resolve_or_raise(ref)
-        if not isinstance(widget, QWidget):
-            raise ValueError(f"Ref {ref} is not a QWidget")
         if repaints < 1:
             raise ValueError("repaints must be >= 1")
+        if _quick.is_quick(widget):
+            return self._quick_paint_time(ref, widget, repaints, timeout_ms)
+        if not isinstance(widget, QWidget):
+            raise ValueError(f"Ref {ref} is not a QWidget")
 
         samples_ms: list[float] = []
         for _ in range(repaints):
@@ -120,6 +146,37 @@ class TimingProbe:
             }
 
         return {"ref": ref, **_stats(samples_ms)}
+
+    def _quick_paint_time(
+        self, ref: str, target: Any, repaints: int, timeout_ms: int
+    ) -> dict[str, Any]:
+        """Time from ``update()`` to the next ``frameSwapped`` of the target's window."""
+        app = QApplication.instance()
+        window = _quick.owning_window(target)
+        if window is None or not window.isVisible():
+            raise ValueError(f"Ref {ref} is not shown in a visible window")
+        samples_ms: list[float] = []
+        watcher = _SwapWatcher()
+        with _connected(window.frameSwapped, watcher.on_swap):
+            for _ in range(repaints):
+                watcher.swapped = False
+                start = time.perf_counter()
+                if _quick.is_item(target):
+                    target.update()
+                window.update()
+                deadline = start + timeout_ms / 1000.0
+                while not watcher.swapped and time.perf_counter() < deadline:
+                    app.processEvents()
+                if watcher.swapped:
+                    samples_ms.append((time.perf_counter() - start) * 1000.0)
+        if not samples_ms:
+            return {
+                "ref": ref,
+                "samples_ms": [],
+                "qml": True,
+                "note": "No frame was swapped: the window may be hidden or not rendering.",
+            }
+        return {"ref": ref, "qml": True, **_stats(samples_ms)}
 
 
 def _stats(samples_ms: list[float]) -> dict[str, Any]:

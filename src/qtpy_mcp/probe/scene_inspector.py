@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -19,6 +20,9 @@ class SceneInspector:
     def scene_snapshot(self, ref: str) -> dict[str, Any]:
         """Get all items in a QGraphicsScene."""
         obj = self._registry.resolve_or_raise(ref)
+        _quick.reject_quick(
+            obj, ref, "a QGraphicsView", "Inspect Quick items with qt_qml or qt_snapshot."
+        )
         if not isinstance(obj, QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 

@@ -598,6 +598,9 @@ class Introspector:
         QMenu = QtWidgets.QMenu
 
         obj = self._registry.resolve_or_raise(ref)
+        _quick.reject_quick(
+            obj, ref, "a QMenu", "Open a Quick Menu with qt_click, then read it with qt_menu."
+        )
         if not isinstance(obj, QMenu):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QMenu")
 
