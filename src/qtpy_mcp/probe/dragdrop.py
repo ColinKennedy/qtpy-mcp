@@ -16,7 +16,9 @@ One ``drag`` method covers them all; they are the same press, move..., release g
 
 from __future__ import annotations
 
+import functools
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from qtpy_mcp.probe import os_input
@@ -182,7 +184,14 @@ def _path(start: QtCore.QPoint, end: QtCore.QPoint, steps: int, nudge: int) -> l
     return points
 
 
-def _drop_event(cls: Any, pos: Any, actions: Any, mime: Any, buttons: Any, mods: Any) -> Any:
+def _drop_event(
+    cls: type[QtGui.QDropEvent],
+    pos: QtCore.QPoint,
+    actions: QtCore.Qt.DropAction,
+    mime: QtCore.QMimeData,
+    buttons: QtCore.Qt.MouseButton,
+    mods: QtCore.Qt.KeyboardModifier,
+) -> QtGui.QDropEvent:
     try:
         return cls(QPointF(pos), actions, mime, buttons, mods)
     except TypeError:
@@ -334,7 +343,9 @@ class DragDrop:
         return result
 
     # ----------------------------------------------------------------- pieces
-    def _source(self, spec: dict[str, Any], kind: str, handle: int | None) -> tuple[Target, Any]:
+    def _source(
+        self, spec: dict[str, Any], kind: str, handle: int | None
+    ) -> tuple[Target, QtWidgets.QSplitter | None]:
         if kind != "splitter":
             return resolve_spec(self._registry, spec), None
         widget = resolve_widget(self._registry, str(spec["ref"]))
@@ -348,7 +359,7 @@ class DragDrop:
         return Target(grip, grip.rect().center()), splitter
 
     def _destination(
-        self, target: Any, delta: list[int] | None, start: Any, drop_position: str
+        self, target: object, delta: list[int] | None, start: QtCore.QPoint, drop_position: str
     ) -> Target | None:
         if target is not None:
             return resolve_spec(self._registry, as_spec(target), edge=drop_position)
@@ -363,8 +374,8 @@ class DragDrop:
     def _gesture(
         self,
         src: Target,
-        start: Any,
-        points: list[Any],
+        start: QtCore.QPoint,
+        points: list[QtCore.QPoint],
         button: str,
         modifiers: list[str] | None,
         mods: list[str],
@@ -373,13 +384,13 @@ class DragDrop:
         hold_ms: int,
     ) -> None:
         pointer = make_pointer(input_mode, src.widget, modifiers)
-        steps: list[Any] = []
+        steps: list[Callable[[], None]] = []
         if isinstance(pointer, OsPointer):
             steps.append(lambda: pointer.modifiers_down(mods))
             steps.append(lambda: pointer.move(start))
         steps.append(lambda: pointer.press(start, button))
         for point in points[:-1]:
-            steps.append(lambda p=point: pointer.move(p))
+            steps.append(functools.partial(pointer.move, point))
         # The last move, the optional hold (drop-target highlight) and the release.
         steps.append(lambda: pointer.move(points[-1]))
         if hold_ms:
@@ -392,11 +403,11 @@ class DragDrop:
     def _synthetic_drop(
         self,
         src: Target,
-        source_view: Any,
-        source_index: Any,
+        source_view: QtWidgets.QAbstractItemView | None,
+        source_index: QtCore.QModelIndex | None,
         dst: Target | None,
-        points: list[Any],
-        end: Any,
+        points: list[QtCore.QPoint],
+        end: QtCore.QPoint,
         mime_spec: dict[str, str] | None,
         button: str,
         modifiers: list[str] | None,
@@ -454,9 +465,12 @@ class DragDrop:
                 "mime_formats": list(mime.formats())}  # fmt: skip
 
     @staticmethod
-    def _intended_action(source_view: Any) -> Any:
+    def _intended_action(
+        source_view: QtWidgets.QAbstractItemView | None,
+    ) -> QtCore.Qt.DropAction:
         """The action a real drag from this view would use (see QAbstractItemView::startDrag)."""
-        move, copy = Qt.DropAction.MoveAction, Qt.DropAction.CopyAction
+        move: QtCore.Qt.DropAction = Qt.DropAction.MoveAction
+        copy: QtCore.Qt.DropAction = Qt.DropAction.CopyAction
         if source_view is None:
             return copy
         if source_view.dragDropMode() == QAbstractItemView.DragDropMode.InternalMove:
@@ -465,9 +479,13 @@ class DragDrop:
         return copy if default == Qt.DropAction.IgnoreAction else default
 
     def _build_mime(
-        self, src: Target, source_view: Any, source_index: Any, mime_spec: dict[str, str] | None
-    ) -> tuple[Any, list[Any]]:
-        persistent: list[Any] = []
+        self,
+        src: Target,
+        source_view: QtWidgets.QAbstractItemView | None,
+        source_index: QtCore.QModelIndex | None,
+        mime_spec: dict[str, str] | None,
+    ) -> tuple[QtCore.QMimeData, list[QtCore.QPersistentModelIndex]]:
+        persistent: list[QtCore.QPersistentModelIndex] = []
         mime = QMimeData()
         if mime_spec:
             for fmt, value in mime_spec.items():
@@ -489,12 +507,18 @@ class DragDrop:
                 built = source_view.model().mimeData(indexes)
                 if built is not None:
                     return built, persistent
-        text_of = getattr(src.widget, "text", None)
-        mime.setText(str(text_of()) if callable(text_of) else "")
+        widget = src.widget
+        if isinstance(
+            widget,
+            QtWidgets.QLabel | QtWidgets.QLineEdit | QtWidgets.QAbstractButton,
+        ):
+            mime.setText(widget.text())
         return mime, persistent
 
     @staticmethod
-    def _remove_sources(view: Any, persistent: list[Any]) -> int:
+    def _remove_sources(
+        view: QtWidgets.QAbstractItemView, persistent: list[QtCore.QPersistentModelIndex]
+    ) -> int:
         model = view.model()
         removed = 0
         rows = [p for p in persistent if p.isValid() and p.column() == 0]
