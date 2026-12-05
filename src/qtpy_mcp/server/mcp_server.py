@@ -7,12 +7,15 @@ import base64
 import json
 import logging
 import time
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ImageContent, TextContent
+from mcp.types import CallToolResult, ImageContent, InputRequiredResult, TextContent
 from mcp.types import Tool as MCPTool
 
 from qtpy_mcp import registry
@@ -21,7 +24,7 @@ from qtpy_mcp.client.codegen import emit_pytest_source
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import terminate
 from qtpy_mcp.locator_types import LocatorResult
-from qtpy_mcp.server import capabilities, lifecycle
+from qtpy_mcp.server import capabilities, config, lifecycle
 from qtpy_mcp.server.capabilities import qt_tool
 from qtpy_mcp.server.codegen_session import CodegenSession
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
@@ -32,11 +35,8 @@ from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 _log = logging.getLogger(__name__)
 
 DEFAULT_SNAPSHOT_DEPTH = 10
-DEFAULT_SCREENSHOT_MAX_WIDTH = 1920
-DEFAULT_SCREENSHOT_MAX_HEIGHT = 1080
 DEFAULT_SCREENSHOT_FORMAT = "png"
 DEFAULT_JPEG_QUALITY = 80
-DEFAULT_WAIT_TIMEOUT_MS = 5000
 MAX_TEXT_PREVIEW_CHARS = 5000
 DEFAULT_EVAL_TIMEOUT_MS = 10_000
 DEFAULT_EVAL_OUTPUT_CHARS = 20_000
@@ -44,6 +44,8 @@ DEFAULT_EVAL_OUTPUT_CHARS = 20_000
 #: One JSON argument for qt_invoke_slot: a scalar, or a list or map of scalars.
 SlotScalar = str | int | float | bool | None
 SlotArg = SlotScalar | list[SlotScalar] | dict[str, SlotScalar]
+
+logger = logging.getLogger("qtpy_mcp.server")
 
 
 def _strip_titles(schema: object, *, in_properties: bool = False) -> object:
@@ -62,8 +64,51 @@ def _strip_titles(schema: object, *, in_properties: bool = False) -> object:
     return schema
 
 
+def _scrub_json(value: object) -> object:
+    """Apply the configured secret and redaction scrubbing to every string in ``value``."""
+    if isinstance(value, str):
+        return config.current().scrub(value)
+    if isinstance(value, list):
+        return [_scrub_json(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _scrub_json(item) for key, item in value.items()}
+    return value
+
+
+def _scrub_result(result: CallToolResult) -> CallToolResult:
+    content = [
+        item.model_copy(update={"text": config.current().scrub(item.text)})
+        if isinstance(item, TextContent)
+        else item
+        for item in result.content
+    ]
+    structured = _scrub_json(result.structured_content)
+    return result.model_copy(
+        update={
+            "content": content,
+            "structured_content": structured if isinstance(structured, dict) else None,
+        }
+    )
+
+
 class _CompactServer(MCPServer):
-    """MCPServer whose ``tools/list`` omits schema titles (about 15% of the tool list)."""
+    """MCPServer whose ``tools/list`` omits schema titles (about 15% of the tool list).
+
+    It also scrubs configured secrets and redaction matches from every tool result and
+    error message, so a value typed from ``${secret:NAME}`` is never echoed back.
+    """
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[object, object] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        settings = config.current()
+        if not settings.secrets and not settings.redact:
+            return await super().call_tool(name, arguments, context)
+        try:
+            result = await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            raise ToolError(settings.scrub(str(exc))) from exc
+        return _scrub_result(result) if isinstance(result, CallToolResult) else result
 
     async def list_tools(self) -> list[MCPTool]:
         tools = await super().list_tools()
@@ -176,6 +221,32 @@ def _format_legend(legend: list[dict[str, Any]]) -> str:
 
 
 # --- Instances (several Qt apps at once) ---
+
+
+def _expand_secrets(text: str) -> str:
+    try:
+        return config.current().expand_secrets(text)
+    except config.ConfigError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _save_output(kind: str, data: bytes, extension: str) -> str | None:
+    """Write ``data`` into the configured output directory; returns the path to report.
+
+    Returns ``None`` when no ``--output-dir`` is configured (results stay inline only).
+    """
+    settings = config.current()
+    if settings.output_dir is None:
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    path = settings.output_dir / f"{kind}-{stamp}-{uuid.uuid4().hex[:6]}.{extension}"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    except OSError as exc:
+        logger.error("cannot write %s to %s: %s", kind, path, exc)
+        raise ToolError(f"Could not save the {kind} to {path}: {exc}") from exc
+    return settings.display_path(path)
 
 
 @qt_tool(group="attach")
@@ -492,8 +563,8 @@ async def qt_find_widget(
 async def qt_screenshot(
     ref: str | None = None,
     full_window: bool = False,
-    max_width: int = DEFAULT_SCREENSHOT_MAX_WIDTH,
-    max_height: int = DEFAULT_SCREENSHOT_MAX_HEIGHT,
+    max_width: int | None = None,
+    max_height: int | None = None,
     format: str = DEFAULT_SCREENSHOT_FORMAT,
     quality: int = DEFAULT_JPEG_QUALITY,
     describe: str = "",
@@ -517,8 +588,8 @@ async def qt_screenshot(
     Args:
         ref: Widget ref.
         full_window: Capture the first visible top-level window.
-        max_width: Downscale above this width.
-        max_height: Downscale above this height.
+        max_width: Downscale above this width (never above the server's configured cap).
+        max_height: Downscale above this height (never above the configured cap).
         format: 'png' or 'jpeg'.
         quality: JPEG quality 1-100.
         describe: Free-text, fuzzy (see qt_find_widget).
@@ -551,9 +622,12 @@ async def qt_screenshot(
                 "Other matches: "
                 + "; ".join(f"{a['class']} [ref={a['ref']}] score {a['score']}" for a in alts)
             )
+    settings = config.current()
     params: dict[str, Any] = {
-        "max_width": max_width,
-        "max_height": max_height,
+        "max_width": min(max_width or settings.screenshot_max_width, settings.screenshot_max_width),
+        "max_height": min(
+            max_height or settings.screenshot_max_height, settings.screenshot_max_height
+        ),
         "format": format,
         "quality": quality,
     }
@@ -562,13 +636,20 @@ async def qt_screenshot(
     if full_window:
         params["full_window"] = full_window
     if annotate:
-        result = await client.call("screenshot_annotated", params)
+        result = await client.call(
+            "screenshot_annotated", params, timeout=settings.screenshot_timeout
+        )
         notes.append(_format_legend(result.get("legend", [])))
     else:
-        result = await client.call("screenshot", params)
+        result = await client.call("screenshot", params, timeout=settings.screenshot_timeout)
     fmt = result.get("format", "png")
     mime = "image/jpeg" if fmt == "jpeg" else "image/png"
     notes.insert(0, f"Size: {result['width']}x{result['height']}")
+    saved = _save_output(
+        "screenshot", base64.b64decode(result["image"]), "jpg" if fmt == "jpeg" else "png"
+    )
+    if saved:
+        notes.append(f"Saved: {saved}")
     return [
         ImageContent(type="image", data=result["image"], mime_type=mime),
         TextContent(type="text", text="\n".join(notes)),
@@ -593,6 +674,9 @@ def _gif_result(rec: dict[str, Any], note: str = "") -> list[Any]:
         notes.append("Stopped early: frame size cap reached (lower max_width or fps).")
     if rec.get("error"):
         notes.append(str(rec["error"]))
+    saved = _save_output("recording", encoded.data, "gif")
+    if saved:
+        notes.append(f"Saved: {saved}")
     return [
         ImageContent(
             type="image", data=base64.b64encode(encoded.data).decode(), mime_type="image/gif"
@@ -847,15 +931,17 @@ async def qt_type(
 
     Args:
         ref: Widget ref.
-        text: Text to type.
+        text: Text to type. ${secret:NAME} is replaced by a secret from the server's
+            --secrets file; the value is never shown in results.
         clear_first: Select all and delete first.
         use_clipboard: Paste with Ctrl+V instead of key events. Use for multi-line text in
             consoles, where a typed newline would submit the line.
     """
+    typed = _expand_secrets(text)
     client = await _ensure_connected(instance)
     await client.call(
         "type_text",
-        {"ref": ref, "text": text, "clear_first": clear_first, "use_clipboard": use_clipboard},
+        {"ref": ref, "text": typed, "clear_first": clear_first, "use_clipboard": use_clipboard},
     )
     return "Typed."
 
@@ -1041,7 +1127,7 @@ async def qt_trigger_action(
 @qt_tool(group="core", read_only=True)
 async def qt_wait_for(
     condition: str,
-    timeout_ms: int = DEFAULT_WAIT_TIMEOUT_MS,
+    timeout_ms: int | None = None,
     object_name: str | None = None,
     ref: str | None = None,
     property_name: str | None = None,
@@ -1053,10 +1139,12 @@ async def qt_wait_for(
     Args:
         condition: 'widget_visible' (object_name), 'window_count_changed', or
             'property_equals' (ref, property_name, value).
-        timeout_ms: Maximum wait.
+        timeout_ms: Maximum wait (default: the server's configured wait timeout).
     """
+    settings = config.current()
+    wait_ms = settings.wait_timeout_ms if timeout_ms is None else timeout_ms
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"condition": condition, "timeout_ms": timeout_ms}
+    params: dict[str, Any] = {"condition": condition, "timeout_ms": wait_ms}
     if object_name:
         params["object_name"] = object_name
     if ref:
@@ -1065,9 +1153,22 @@ async def qt_wait_for(
         params["property_name"] = property_name
     if value is not None:
         params["value"] = value
-    result = await client.call("wait_for", params)
+    result = await client.call(
+        "wait_for", params, timeout=max(settings.action_timeout, wait_ms / 1000 + 5)
+    )
     elapsed = result.get("elapsed_ms", 0)
     return f"Condition met after {elapsed}ms."
+
+
+def _expand_step(step: dict[str, Any]) -> dict[str, Any]:
+    """Resolve ``${secret:NAME}`` in the text of a ``type_text`` step."""
+    params = step.get("params")
+    if step.get("method") != "type_text" or not isinstance(params, dict):
+        return step
+    text = params.get("text")
+    if not isinstance(text, str):
+        return step
+    return {**step, "params": {**params, "text": _expand_secrets(text)}}
 
 
 @qt_tool(group="core", read_only=True)
@@ -1087,6 +1188,7 @@ async def qt_batch(steps: list[dict[str, Any]], instance: str | int | None = Non
         refusal = capabilities.batch_step_error(str(step.get("method", "")))
         if refusal:
             raise ToolError(f"step {i}: {refusal}")
+    steps = [_expand_step(step) for step in steps]
     client = await _ensure_connected(instance)
     result = await client.call("batch", {"steps": steps})
 
@@ -2311,6 +2413,10 @@ async def qt_visual_diff(
         params["ignore_regions"] = ignore_regions
     result = await (await _ensure_connected(instance)).call("visual_diff", params)
     text = f"Match: {result['match']}"
+    if result.get("diff_image"):
+        saved = _save_output("diff", base64.b64decode(result["diff_image"]), "png")
+        if saved:
+            text += f"\nSaved: {saved}"
     return (
         [
             ImageContent(type="image", data=result["diff_image"], mime_type="image/png"),
@@ -2337,7 +2443,10 @@ async def qt_trace(
     if action == "start":
         instance_id, client = await _target(instance)
         result = await client.call("trace_start", {"name": name} if name else {})
-        return f"trace_id={instance_id}:{result['trace_id']}\ndir={result['dir']}"
+        return (
+            f"trace_id={instance_id}:{result['trace_id']}\n"
+            f"dir={config.current().display_path(result['dir'])}"
+        )
     if action not in ("capture", "stop"):
         raise ToolError(f"Unknown action {action!r}")
     if not trace_id:
@@ -2348,7 +2457,8 @@ async def qt_trace(
     client = await _ensure_connected(instance_id)
     if action == "stop":
         result = await client.call("trace_stop", {"trace_id": probe_trace_id})
-        return f"Trace saved: {result['entries']} entrie(s) in {result['dir']}"
+        shown = config.current().display_path(result["dir"])
+        return f"Trace saved: {result['entries']} entrie(s) in {shown}"
     if not label:
         raise ToolError("label is required for action='capture'")
     params: dict[str, Any] = {
@@ -2361,7 +2471,8 @@ async def qt_trace(
     if ref:
         params["ref"] = ref
     result = await client.call("trace_capture", params)
-    return f"[{result['seq']:03d}] {result['label']} ({result['phase']}) -> {result['image']}"
+    image = config.current().display_path(result["image"])
+    return f"[{result['seq']:03d}] {result['label']} ({result['phase']}) -> {image}"
 
 
 @qt_tool(group="evidence")

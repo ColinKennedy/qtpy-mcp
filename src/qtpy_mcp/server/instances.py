@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import subprocess
+import time
+from collections.abc import Callable
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from qtpy_mcp import registry
+from qtpy_mcp.server import config
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 
 __all__ = ["InstanceError", "InstanceManager"]
+
+logger = logging.getLogger("qtpy_mcp.server.instances")
 
 _NONE_HELP = (
     "No running Qt app with the qtpy-mcp probe was found. Start the app with "
@@ -35,7 +42,10 @@ class InstanceManager:
     (the pre-multi-instance behaviour); ``QTPY_MCP_TOKEN`` supplies its auth token.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._last_used: dict[str, float] = {}
+        self._processes: dict[str, subprocess.Popen[bytes]] = {}
         self._clients: dict[str, ProbeClient] = {}
         self._selected: str | None = None
         self._fixed: registry.InstanceInfo | None = None
@@ -131,6 +141,17 @@ class InstanceManager:
             if chosen:
                 return chosen[0]
             self._selected = None  # it exited; fall through to normal resolution
+        default = config.current().instance
+        if default:
+            hits = await self.match(live, default)
+            if len(hits) == 1:
+                return hits[0]
+            if len(hits) > 1:
+                raise InstanceError(
+                    f"The configured default instance {default!r} is ambiguous:\n"
+                    f"{await self._listing(hits)}"
+                )
+            logger.info("configured default instance %r is not running", default)
         if not live:
             raise InstanceError(_NONE_HELP)
         if len(live) > 1:
@@ -151,6 +172,7 @@ class InstanceManager:
     async def client(self, instance: str | int | None = None) -> ProbeClient:
         """A connected client for the resolved instance (reconnects if it dropped)."""
         info = await self.resolve(instance)
+        self._last_used[info.id] = self._clock()
         client = self._clients.get(info.id)
         if client is None or (client.port != info.port):
             client = ProbeClient(host=info.host, port=info.port, token=info.token)
@@ -163,13 +185,52 @@ class InstanceManager:
                 raise InstanceError(f"Could not reach {info.id}: {exc}") from exc
         return client
 
+    def adopt(self, instance_id: str, process: subprocess.Popen[bytes]) -> None:
+        """Remember a process this server launched, so the idle timeout can stop it."""
+        self._processes[instance_id] = process
+        self._last_used[instance_id] = self._clock()
+
+    async def reap_idle(self, idle_seconds: float) -> list[str]:
+        """Release instances not used for ``idle_seconds``; returns their ids.
+
+        The cached connection is closed and the instance is forgotten as the default (the
+        next call reconnects). A process handed to :meth:`adopt` is also terminated;
+        apps that were only attached to, or started by someone else, keep running.
+        """
+        now = self._clock()
+        idle = [i for i, t in self._last_used.items() if now - t >= idle_seconds]
+        for instance_id in idle:
+            del self._last_used[instance_id]
+            client = self._clients.pop(instance_id, None)
+            if client is not None:
+                await client.close()
+            if self._selected == instance_id:
+                self._selected = None
+            process = self._processes.pop(instance_id, None)
+            if process is not None and process.poll() is None:
+                process.terminate()
+                await asyncio.to_thread(self._reap_process, instance_id, process)
+            logger.info("released idle instance %s", instance_id)
+        return idle
+
     async def drop(self, instance_id: str) -> None:
-        """Close and forget the cached connection to one instance (it exited)."""
+        """Close and forget one cached connection after its app exits."""
         client = self._clients.pop(instance_id, None)
         if client is not None:
             await client.close()
+        self._last_used.pop(instance_id, None)
+        self._processes.pop(instance_id, None)
         if self._selected == instance_id:
             self._selected = None
+
+    @staticmethod
+    def _reap_process(instance_id: str, process: subprocess.Popen[bytes]) -> None:
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            logger.warning("%s ignored terminate(); killing it", instance_id)
+            process.kill()
+            process.wait()
 
     async def aclose(self) -> None:
         """Close every cached probe connection."""
@@ -192,3 +253,10 @@ class InstanceManager:
             return data
 
         return list(await asyncio.gather(*(one(i) for i in live)))
+
+    async def run_idle_reaper(self, idle_seconds: float, interval: float | None = None) -> None:
+        """Release idle instances forever (cancel the task to stop). See :meth:`reap_idle`."""
+        pause = interval if interval is not None else max(0.5, min(idle_seconds / 4, 30.0))
+        while True:
+            await asyncio.sleep(pause)
+            await self.reap_idle(idle_seconds)

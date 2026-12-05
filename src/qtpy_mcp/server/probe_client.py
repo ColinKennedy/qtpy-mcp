@@ -8,8 +8,9 @@ from typing import Any, ClassVar, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from qtpy_mcp.server import config
+
 SCREENSHOT_STREAM_LIMIT_BYTES = 16 * 1024 * 1024
-DEFAULT_RESPONSE_TIMEOUT_SECONDS = 30.0
 
 
 class ProbeConnectionError(ToolError):
@@ -79,14 +80,19 @@ class ProbeClient:
     def connected(self) -> bool:
         return self._writer is not None and not self._writer.is_closing()
 
-    async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
-        """Send a JSON-RPC request and wait for the response."""
+    async def call(
+        self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> Any:
+        """Send a JSON-RPC request and wait for the response.
+
+        ``timeout`` (seconds) defaults to the configured action timeout.
+        """
         observer = ProbeClient.observer
         if observer is None:
-            return await self._send(method, params)
+            return await self._send(method, params, timeout)
         token = await observer.before_call(self, method, dict(params or {}))
         try:
-            result = await self._send(method, params)
+            result = await self._send(method, params, timeout)
         except ToolError:
             if token is not None:
                 observer.after_call(token, None, ok=False)
@@ -95,7 +101,9 @@ class ProbeClient:
             observer.after_call(token, result, ok=True)
         return result
 
-    async def _send(self, method: str, params: dict[str, Any] | None = None) -> Any:
+    async def _send(
+        self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> Any:
         if not self.connected:
             raise ProbeConnectionError("Not connected to probe")
 
@@ -118,7 +126,7 @@ class ProbeClient:
 
             line = await asyncio.wait_for(
                 self._reader.readline(),
-                timeout=DEFAULT_RESPONSE_TIMEOUT_SECONDS,
+                timeout=config.current().action_timeout if timeout is None else timeout,
             )
             if not line:
                 raise ProbeConnectionError("Connection closed by probe")

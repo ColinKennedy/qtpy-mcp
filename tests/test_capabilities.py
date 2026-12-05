@@ -10,6 +10,7 @@ import pytest
 from mcp import Client
 from mcp.shared.exceptions import MCPError
 
+from qtpy_mcp.server import __main__ as main_module
 from qtpy_mcp.server import capabilities, mcp_server
 from qtpy_mcp.server.__main__ import main
 from tests.fakes import call, run
@@ -197,7 +198,11 @@ def test_cli_help_lists_groups(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_cli_applies_flags_before_serving(monkeypatch: pytest.MonkeyPatch) -> None:
     served: list[set[str]] = []
-    monkeypatch.setattr(mcp_server.mcp, "run", lambda *a, **k: served.append(names()))
+
+    async def fake_serve(settings: object) -> None:
+        served.append(await _names())
+
+    monkeypatch.setattr(main_module, "serve", fake_serve)
     main(["--capabilities", "core,input", "--read-only"])
     assert served
     assert served[0] == {n for n in tools_in("core", "input") if capabilities.specs()[n].read_only}

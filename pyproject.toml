@@ -30,6 +30,7 @@ dependencies = [
     "Qt.py>=2.0.3",
     "mcp>=2.0",
     "pillow>=10.0",
+    "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
@@ -113,6 +114,13 @@ enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 # Qt.py does not need an entry here: since 2.0.3 it ships PEP 561 `Qt-stubs` and depends on
 # types-PySide6, so mypy sees the real Qt types without any extra install.
 module = ["vtk", "vtk.*", "vtkmodules", "vtkmodules.*", "pyvista", "pyvista.*", "pyvistaqt", "pyvistaqt.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# shiboken2/shiboken6 and sip ship no type information and are only installed together
+# with their Qt binding (so the lint job, which installs no binding, cannot resolve them).
+# The probe imports them for binding-native wrapper-aliveness checks.
+module = ["shiboken2", "shiboken6", "sip", "PyQt5", "PyQt6", "PyQt6.sip"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

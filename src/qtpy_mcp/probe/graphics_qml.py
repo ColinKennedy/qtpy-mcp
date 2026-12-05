@@ -233,7 +233,12 @@ class GraphicsQmlActions:
         if name not in known:
             raise ValueError(f"{type(obj).__name__} has no invokable method {name!r}")
         if Q_ARG is None:
-            raise ValueError(f"call needs Q_ARG, which {QT_BINDING} does not provide")
+            # PySide2 ships no Q_ARG/Q_RETURN_ARG; its meta-object methods (a QML
+            # ``function`` shows up as a ``Method``/``Slot``) are still callable directly.
+            attribute = getattr(obj, name)
+            if not callable(attribute):
+                raise ValueError(f"{type(obj).__name__} has no invokable method {name!r}")
+            return attribute(*args)
         meta_object = QtCore.QMetaObject
         direct = Qt.ConnectionType.DirectConnection
         q_return = getattr(native("QtCore"), "Q_RETURN_ARG", None)
