@@ -18,14 +18,12 @@ from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
-from qtpy_mcp.probe.locators import LocatorService
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.scene_inspector import SceneInspector
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.timing import TimingProbe
 from qtpy_mcp.probe.trace import TraceRecorder
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
-from qtpy_mcp.probe.widget_actions import WidgetActions
 from qtpy_mcp.probe.window_control import WindowControl
 from tests.qml_core_support import has_quick, load_view, pump
 
