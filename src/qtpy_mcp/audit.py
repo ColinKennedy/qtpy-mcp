@@ -2,7 +2,8 @@
 
 Set ``QTPY_MCP_AUDIT_LOG=<path>`` to append one JSON object per line for every probe call
 the server makes (method and redacted parameters, never results) and every attach attempt.
-The file is created readable by its owner only. Nothing is logged when the variable is
+The file is created readable by its owner only (POSIX; on Windows it inherits the folder's
+permissions). Nothing is logged when the variable is
 unset. Standard library only.
 
 Redaction: parameter values under keys that look like credentials are replaced by
@@ -39,6 +40,9 @@ _SECRET_KEY = re.compile(
 _TEXT_PARAMS: dict[str, frozenset[str]] = {
     "type_text": frozenset({"text"}),
     "set_property": frozenset({"value"}),
+    "set_value": frozenset({"value"}),
+    "keys": frozenset({"text"}),
+    "dialog": frozenset({"value"}),
     "clipboard": frozenset({"text", "value"}),
 }
 
