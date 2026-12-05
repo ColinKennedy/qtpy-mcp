@@ -354,12 +354,15 @@ def test_password_text_is_redacted_everywhere(qapp: object) -> None:
     assert "visible-text" in snap
 
     expect = Expectations(reg)
-    ok = expect.expect(pw_ref, "text", expected="hunter2")  # comparison uses the real value
-    assert ok["actual"] == "[REDACTED]"
-    with pytest.raises(ExpectationError) as failed:
-        expect.expect(pw_ref, "text", expected="wrong-guess")
-    assert "hunter2" not in str(failed.value)
-    assert "wrong-guess" not in str(failed.value)
+    # A pass/fail answer would be a guessing oracle, so no comparison is allowed at all.
+    for guess in ("hunter2", "wrong-guess", "hun"):
+        for mode in ("equals", "contains"):
+            with pytest.raises(ValueError, match="secret field"):
+                expect.expect(pw_ref, "text", expected=guess, mode=mode)
+    with pytest.raises(ExpectationError) as empty:
+        expect.expect(pw_ref, "text", expected="")  # "is it empty?" is still allowed
+    assert "hunter2" not in str(empty.value)
+    assert expect.expect(plain_ref, "text", expected="visible-text")["ok"]
     win.close()  # type: ignore[attr-defined]
 
 
@@ -419,3 +422,22 @@ def test_qml_password_field_text_is_redacted(qapp: object, tmp_path: Path) -> No
         view.close()
         view.deleteLater()
         support.pump(20)
+
+
+def test_fixed_port_mode_rejects_a_token_the_probe_would_ignore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QTPY_MCP_PORT", "5555")
+    monkeypatch.setenv("QTPY_MCP_TOKEN", "short")
+    with pytest.raises(ValueError, match="shorter than"):
+        InstanceManager()
+    monkeypatch.setenv("QTPY_MCP_TOKEN", "x" * registry.MIN_TOKEN_LENGTH)
+    assert InstanceManager() is not None
+
+
+@pytest.mark.parametrize(
+    ("method", "key"), [("keys", "text"), ("set_value", "value"), ("dialog", "value")]
+)
+def test_audit_reduces_typed_text_for_every_text_method(method: str, key: str) -> None:
+    out = audit.redact_params(method, {"ref": "w1", key: "hunter2"})
+    assert out[key] == "[7 chars]"
