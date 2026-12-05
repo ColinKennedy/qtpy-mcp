@@ -179,9 +179,9 @@ def test_locators_survive_moved_widgets_with_the_same_object_names(
     for name, locator in locators.items():
         found = fresh.resolve_locator(locator)
         assert found["count"] == 1, name
-        widget = fresh._registry.resolve(found["refs"][0])
-        assert isinstance(widget, QtWidgets.QWidget)
-        assert widget.objectName() == name
+        resolved = fresh._registry.resolve(found["refs"][0])
+        assert isinstance(resolved, QtWidgets.QWidget)
+        assert resolved.objectName() == name
     assert fresh.resolve_locator(text_locator)["count"] == 1
     # The tab widget has an objectName, so it is a name locator and survives too.
     assert path_locator["strategy"] == "object_name"

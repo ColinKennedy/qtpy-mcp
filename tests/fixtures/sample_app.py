@@ -146,7 +146,10 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
         wrapper.setLayout(wrapper_layout)
         wrapper_layout.addWidget(QLabel("Moved"))
         wrapper_layout.addWidget(right)
-        right_layout.insertWidget(0, right_layout.takeAt(right_layout.count() - 1).widget())
+        taken = right_layout.takeAt(right_layout.count() - 1)
+        moved_widget = taken.widget() if taken is not None else None
+        if moved_widget is not None:
+            right_layout.insertWidget(0, moved_widget)
         splitter.addWidget(wrapper)
         splitter.addWidget(left)
     else:

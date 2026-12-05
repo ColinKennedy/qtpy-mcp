@@ -48,6 +48,8 @@ How to read it:
 | `qt_click` | Gap, verified: "not a QWidget" | input: real pointer events with actionability checks |
 | `qt_get_text` | Gap, verified: "does not support text extraction" | not mentioned |
 | `qt_record_gif`, `qt_record_start`, `qt_trace`, `qt_highlight` | Gap, read from code: use the QWidget-only screenshotter | capture: accepted |
+| `qt_generate_locator` | Gap, read from code: walks QWidgets; Quick items are not supported yet | not mentioned |
+| `qt_codegen` | Not ref-based: records agent tool calls as ref-free locators, never refs (the locators themselves are QWidget-based today) | not mentioned |
 | `qt_timing` | Unknown, needs check | not mentioned |
 | `qt_accessibility_audit` | Gap, read from code: walks widgets | core: QML controls |
 | `qt_mouse`, `qt_scroll`, `qt_drag`, `qt_keys`, `qt_type`, `qt_key_press`, `qt_focus` | Unknown, needs check (likely QWidget only) | input: Quick items and windows |

@@ -33,10 +33,9 @@ from qtpy_mcp.locator_types import (
     Stability,
     Strategy,
 )
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtWidgets, running_app
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
-QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
 QLabel = QtWidgets.QLabel
 QAbstractButton = QtWidgets.QAbstractButton
@@ -74,11 +73,11 @@ def _static_text(widget: QWidget) -> str:
         value = widget.title()
     else:
         return ""
-    return value if isinstance(value, str) else ""
+    return value
 
 
 def _top_levels() -> list[QWidget]:
-    app = QApplication.instance()
+    app = running_app()
     if app is None:
         return []
     return [w for w in app.topLevelWidgets() if w.parent() is None]
@@ -153,7 +152,7 @@ def _matching(locator: Locator, visible_only: bool) -> list[QWidget]:
         if len(anchors) != 1:
             return []
         parent = anchors[0].parent()
-        if parent is None:
+        if not isinstance(parent, QWidget):
             return []
         siblings = _child_widgets(parent)
         index = _index_of(siblings, anchors[0]) + locator.get("offset", 0)
@@ -181,7 +180,8 @@ def _path_to(widget: QWidget) -> list[PathStep]:
     node: QWidget | None = widget
     while node is not None:
         chain.append(node)
-        node = node.parent()
+        parent = node.parent()
+        node = parent if isinstance(parent, QWidget) else None
     chain.reverse()
     steps: list[PathStep] = []
     for depth, node in enumerate(chain):
@@ -235,7 +235,7 @@ def _unique_simple(widget: QWidget) -> Locator | None:
 
 def _neighbour_candidate(widget: QWidget) -> tuple[Locator | None, str]:
     parent = widget.parent()
-    if parent is None:
+    if not isinstance(parent, QWidget):
         return None, "top-level widget has no siblings"
     siblings = _child_widgets(parent)
     mine = _index_of(siblings, widget)

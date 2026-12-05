@@ -2576,7 +2576,7 @@ async def qt_host(
 # --- Locators and code generation ---
 
 
-@mcp.tool()
+@qt_tool(group="core", read_only=True)
 async def qt_generate_locator(ref: str, instance: str | int | None = None) -> str:
     """Most stable way to find this widget again without a ref (refs die with the session).
 
@@ -2602,7 +2602,7 @@ _codegen: CodegenSession | None = None
 PLACEHOLDER_APP_COMMAND = ["REPLACE-WITH-THE-COMMAND-THAT-STARTS-YOUR-APP"]
 
 
-@mcp.tool()
+@qt_tool(group="evidence")
 async def qt_codegen(
     action: str,
     path: str = "",
