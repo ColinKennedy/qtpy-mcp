@@ -87,3 +87,24 @@ def scoped(owner: Any) -> Any:
     ``Qt.LeftButton``. The wrapper tries the scoped form and falls back to the flat one.
     """
     return _Scoped(owner)
+
+
+def owned_by_python(obj: object) -> bool:
+    """Whether the binding's wrapper owns ``obj``'s C++ object (dropping it deletes the object).
+
+    ``False`` for objects created by C++ or QML. Unknown bindings count as Python-owned, so the
+    caller never keeps an object alive that it did not need to.
+    """
+    for name in ("shiboken6", "shiboken2"):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        return bool(module.ownedByPython(obj))
+    for name in ("PyQt6.sip", "PyQt5.sip", "sip"):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        return bool(module.ispyowned(obj))
+    return True

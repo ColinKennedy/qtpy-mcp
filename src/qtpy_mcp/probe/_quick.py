@@ -16,7 +16,7 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, owned_by_python, scoped
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -540,6 +540,28 @@ def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
         stack.extend(reversed(child_items(item)))
 
 
+# PySide ties the wrapper of a child (a window's content item) to its parent's wrapper. A window
+# created from QML has no Python reference, so its wrapper is garbage collected between probe
+# calls and the content item wrapper then turns into "C++ object already deleted": the first
+# find after ``qt_launch`` saw nothing. Holding the window wrappers keeps their children valid.
+#
+# A kept wrapper must go as soon as its window is destroyed: PySide hands a still-registered
+# wrapper back for a *new* object that reuses the address, which made later windows look empty.
+_KEPT: dict[int, Any] = {}
+
+
+def _forget(window_id: int) -> None:
+    _KEPT.pop(window_id, None)
+
+
+def _keep(window: Any) -> None:
+    window_id = id(window)
+    if window_id in _KEPT:
+        return
+    _KEPT[window_id] = window
+    window.destroyed.connect(lambda *_args, wid=window_id: _forget(wid))
+
+
 def quick_windows() -> list[Any]:
     """Every live ``QQuickWindow`` in the app.
 
@@ -552,11 +574,19 @@ def quick_windows() -> list[Any]:
     app = QtGui.QGuiApplication.instance()
     if quick is None or app is None:
         return []
-    return [
+    windows = [
         window
         for window in app.allWindows()
         if isinstance(window, quick.QQuickWindow) and is_alive(window)
     ]
+    # Only windows created by QML/C++: holding a Python-owned wrapper would keep its window alive.
+    live = {id(w) for w in windows}
+    for stale in [wid for wid in _KEPT if wid not in live]:
+        _forget(stale)
+    for window in windows:
+        if not owned_by_python(window):
+            _keep(window)
+    return windows
 
 
 def quick_widgets() -> list[Any]:

@@ -254,3 +254,23 @@ def test_bad_context_file_exits_with_load_error() -> None:
         launch_qml_and_wait(
             "app.qml", context=["Broken=broken.qml"], cwd=str(QML_DIR), timeout=STARTUP
         )
+
+
+@pytest.mark.requires_socket
+@pytest.mark.qt
+@needs_quick
+def test_first_find_right_after_launch_sees_the_items() -> None:
+    """PySide dropped the window wrapper between calls, so the first find saw nothing."""
+
+    async def main() -> tuple[str, str]:
+        started, err = await call(
+            "qt_launch",
+            {"qml": "input_basic.qml", "cwd": str(QML_DIR), "startup_timeout": STARTUP},
+        )
+        assert not err, started
+        found, _ = await call("qt_find_widget", {"object_name": "button"})
+        await call("qt_close", {"instance": started.split()[1]})
+        return started, found
+
+    _, found = run(main)
+    assert "Found 1 widget" in found, found
