@@ -16,7 +16,7 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, owned_by_python, scoped
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -515,6 +515,13 @@ def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
         stack.extend(reversed(child_items(item)))
 
 
+# PySide ties the wrapper of a child (a window's content item) to its parent's wrapper. A window
+# created from QML has no Python reference, so its wrapper is garbage collected between probe
+# calls and the content item wrapper then turns into "C++ object already deleted": the first
+# find after ``qt_launch`` saw nothing. Holding the window wrappers keeps their children valid.
+_KEEP_ALIVE: list[Any] = []
+
+
 def quick_windows() -> list[Any]:
     """Every live ``QQuickWindow`` in the app.
 
@@ -527,11 +534,14 @@ def quick_windows() -> list[Any]:
     app = QtGui.QGuiApplication.instance()
     if quick is None or app is None:
         return []
-    return [
+    windows = [
         window
         for window in app.allWindows()
         if isinstance(window, quick.QQuickWindow) and is_alive(window)
     ]
+    # Only windows created by QML/C++: holding a Python-owned wrapper would keep its window alive.
+    _KEEP_ALIVE[:] = [w for w in windows if not owned_by_python(w)]
+    return windows
 
 
 def quick_widgets() -> list[Any]:

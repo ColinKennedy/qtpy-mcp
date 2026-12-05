@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.5] - 2026-12-05
+
+### Fixed
+
+- QML: the first `qt_find_widget` (and other tree walks) right after `qt_launch(qml=...)` found
+  nothing or failed with "C++ object already deleted": PySide dropped the window wrapper between
+  calls and the content item's wrapper died with it. Window wrappers are now kept alive.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)
