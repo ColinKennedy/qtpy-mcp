@@ -544,7 +544,22 @@ def iter_items(root: Any, *, include_root: bool = True) -> Iterator[Any]:
 # created from QML has no Python reference, so its wrapper is garbage collected between probe
 # calls and the content item wrapper then turns into "C++ object already deleted": the first
 # find after ``qt_launch`` saw nothing. Holding the window wrappers keeps their children valid.
-_KEEP_ALIVE: list[Any] = []
+#
+# A kept wrapper must go as soon as its window is destroyed: PySide hands a still-registered
+# wrapper back for a *new* object that reuses the address, which made later windows look empty.
+_KEPT: dict[int, Any] = {}
+
+
+def _forget(window_id: int) -> None:
+    _KEPT.pop(window_id, None)
+
+
+def _keep(window: Any) -> None:
+    window_id = id(window)
+    if window_id in _KEPT:
+        return
+    _KEPT[window_id] = window
+    window.destroyed.connect(lambda *_args, wid=window_id: _forget(wid))
 
 
 def quick_windows() -> list[Any]:
@@ -565,7 +580,12 @@ def quick_windows() -> list[Any]:
         if isinstance(window, quick.QQuickWindow) and is_alive(window)
     ]
     # Only windows created by QML/C++: holding a Python-owned wrapper would keep its window alive.
-    _KEEP_ALIVE[:] = [w for w in windows if not owned_by_python(w)]
+    live = {id(w) for w in windows}
+    for stale in [wid for wid in _KEPT if wid not in live]:
+        _forget(stale)
+    for window in windows:
+        if not owned_by_python(window):
+            _keep(window)
     return windows
 
 
