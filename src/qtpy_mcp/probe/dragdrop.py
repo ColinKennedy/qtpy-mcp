@@ -16,6 +16,7 @@ One ``drag`` method covers them all; they are the same press, move..., release g
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from qtpy_mcp.probe import os_input
@@ -61,16 +62,16 @@ class _DragWatch(QtCore.QObject):
     when their ``dragEnabled`` is on, which keeps rubber-band children from counting.
     """
 
-    def __init__(self, sources: list[Any]) -> None:
+    def __init__(self, sources: list[QtCore.QObject]) -> None:
         super().__init__()
         self.started = False
         self.dropped = False
         self._sources = sources
 
-    def _is_source(self, obj: Any) -> bool:
+    def _is_source(self, obj: QtCore.QObject) -> bool:
         return any(obj is s for s in self._sources)
 
-    def eventFilter(self, obj: Any, event: Any) -> bool:
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         kind = event.type()
         if kind == QEvent.Type.ChildAdded and self._is_source(obj):
             view = view_of(obj)
@@ -81,10 +82,12 @@ class _DragWatch(QtCore.QObject):
         return False
 
 
+logger = logging.getLogger(__name__)
+
 NATIVE_DRAG_WATCHDOG_MS = 3000
 
 
-def _arm_native_drag_watchdog() -> Any:
+def _arm_native_drag_watchdog() -> QtCore.QTimer:
     """Guard against a real on-screen QDrag.exec() that never returns.
 
     A synthetic mouse release does not satisfy a native OS drag-and-drop loop (e.g. Windows
@@ -105,15 +108,16 @@ def _arm_native_drag_watchdog() -> Any:
             backend.key("escape", True)
             backend.key("escape", False)
         except Exception:
-            pass
+            # Best effort at a process-wide boundary: a failed cancel must not raise out of a timer.
+            logger.debug("native drag watchdog could not send Escape", exc_info=True)
 
     timer.timeout.connect(_cancel)
     timer.start(NATIVE_DRAG_WATCHDOG_MS)
     return timer
 
 
-def _item_texts(view: Any) -> list[str]:
-    model = view.model()
+def _item_texts(view: QtWidgets.QAbstractItemView) -> list[str]:
+    model: QtCore.QAbstractItemModel | None = view.model()
     if model is None:
         return []
     role = Qt.ItemDataRole.DisplayRole
@@ -121,11 +125,11 @@ def _item_texts(view: Any) -> list[str]:
     return [str(model.index(r, 0).data(role)) for r in range(count)]
 
 
-def _path(start: Any, end: Any, steps: int, nudge: int) -> list[Any]:
+def _path(start: QtCore.QPoint, end: QtCore.QPoint, steps: int, nudge: int) -> list[QtCore.QPoint]:
     """Global points from start to end; the first is past the drag-start distance."""
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = (dx * dx + dy * dy) ** 0.5
-    points: list[Any] = []
+    points: list[QtCore.QPoint] = []
     if length > nudge + 1:
         points.append(
             QPoint(round(start.x() + dx / length * nudge), round(start.y() + dy / length * nudge))

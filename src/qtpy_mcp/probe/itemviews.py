@@ -7,6 +7,7 @@ from typing import Any
 from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.types import JSON, JsonObject
 
 QApplication = QtWidgets.QApplication
 QAbstractItemView = QtWidgets.QAbstractItemView
@@ -18,13 +19,15 @@ DEFAULT_LIMIT = 100
 MAX_SCAN = 20000
 
 
-def _plain(value: Any) -> Any:
+def _plain(value: object) -> JSON:
     if isinstance(value, (bool, int, float, str)) or value is None:
         return value
     return str(value)
 
 
-def _column_count(model: Any, parent: Any = None) -> int:
+def _column_count(
+    model: QtCore.QAbstractItemModel, parent: QtCore.QModelIndex | None = None
+) -> int:
     """``model.columnCount()``, safe for QAbstractListModel subclasses (e.g. QListWidget's
     model), where PySide6 treats the always-1 ``columnCount`` override as private."""
     try:
@@ -55,7 +58,7 @@ class ItemViewActions:
         order: str = "asc",
         limit: int = DEFAULT_LIMIT,
         all: bool = False,  # noqa: A002
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Act on a list/table/tree view.
 
         ``action``:
@@ -119,14 +122,16 @@ class ItemViewActions:
         return obj
 
     @staticmethod
-    def _children(model: Any, parent: Any) -> list[Any]:
+    def _children(
+        model: QtCore.QAbstractItemModel, parent: QtCore.QModelIndex
+    ) -> list[QtCore.QModelIndex]:
         if hasattr(model, "canFetchMore") and model.canFetchMore(parent):
             model.fetchMore(parent)
         return [model.index(r, 0, parent) for r in range(model.rowCount(parent))]
 
-    def _walk(self, model: Any) -> list[Any]:
+    def _walk(self, model: QtCore.QAbstractItemModel) -> list[QtCore.QModelIndex]:
         """Every row (column-0 index), depth first."""
-        out: list[Any] = []
+        out: list[QtCore.QModelIndex] = []
         stack = list(reversed(self._children(model, QModelIndex())))
         while stack and len(out) < MAX_SCAN:
             index = stack.pop()
@@ -135,14 +140,14 @@ class ItemViewActions:
         return out
 
     @staticmethod
-    def _row_path(index: Any) -> list[int]:
+    def _row_path(index: QtCore.QModelIndex) -> list[int]:
         rows: list[int] = []
         while index.isValid():
             rows.append(index.row())
             index = index.parent()
         return rows[::-1]
 
-    def _describe(self, model: Any, index: Any) -> dict[str, Any]:
+    def _describe(self, model: QtCore.QAbstractItemModel, index: QtCore.QModelIndex) -> JsonObject:
         parent = index.parent()
         columns = _column_count(model, parent)
         cells = [
@@ -151,7 +156,7 @@ class ItemViewActions:
         ]
         return {"path": self._row_path(index), "cells": cells, "text": cells[0] if cells else None}
 
-    def _index_at(self, model: Any, path: list[int], column: int = 0) -> Any:
+    def _index_at(self, model: QtCore.QAbstractItemModel, path: list[int], column: int = 0) -> Any:
         parent = QModelIndex()
         for depth, r in enumerate(path):
             if r < 0 or r >= model.rowCount(parent):
@@ -160,9 +165,11 @@ class ItemViewActions:
             parent = index
         return parent
 
-    def _find(self, model: Any, text: str, exact: bool, column: int | None) -> list[Any]:
+    def _find(
+        self, model: QtCore.QAbstractItemModel, text: str, exact: bool, column: int | None
+    ) -> list[QtCore.QModelIndex]:
         wanted = text.casefold()
-        hits: list[Any] = []
+        hits: list[QtCore.QModelIndex] = []
         for index in self._walk(model):
             parent = index.parent()
             columns = [column] if column is not None else range(_column_count(model, parent))
@@ -176,14 +183,14 @@ class ItemViewActions:
 
     def _targets(
         self,
-        model: Any,
+        model: QtCore.QAbstractItemModel,
         text: str | None,
         texts: list[str] | None,
         row: int | None,
         path: list[int] | None,
         column: int | None,
         exact: bool,
-    ) -> list[Any]:
+    ) -> list[QtCore.QModelIndex]:
         col = column or 0
         if path is not None:
             return [self._index_at(model, list(path), col)]
@@ -192,7 +199,7 @@ class ItemViewActions:
         wanted = list(texts or ([text] if text is not None else []))
         if not wanted:
             raise ValueError("Address a row with text, texts, row or path")
-        out: list[Any] = []
+        out: list[QtCore.QModelIndex] = []
         for item in wanted:
             hits = self._find(model, item, exact, column)
             if not hits:
@@ -202,7 +209,7 @@ class ItemViewActions:
 
     # ----------------------------------------------------------------- actions
 
-    def _count(self, model: Any) -> dict[str, Any]:
+    def _count(self, model: QtCore.QAbstractItemModel) -> JsonObject:
         total = len(self._walk(model))
         return {
             "rows": model.rowCount(QModelIndex()),
@@ -210,7 +217,7 @@ class ItemViewActions:
             "columns": _column_count(model, QModelIndex()),
         }
 
-    def _read(self, model: Any, limit: int) -> dict[str, Any]:
+    def _read(self, model: QtCore.QAbstractItemModel, limit: int) -> JsonObject:
         columns = _column_count(model, QModelIndex())
         headers = [
             _plain(model.headerData(c, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole))
@@ -224,10 +231,10 @@ class ItemViewActions:
             "rows": [self._describe(model, i) for i in rows[:limit]],
         }
 
-    def _selected(self, view: Any) -> dict[str, Any]:
+    def _selected(self, view: QtWidgets.QAbstractItemView) -> JsonObject:
         model = view.model()
-        sel = view.selectionModel()
-        seen: list[Any] = []
+        sel: QtCore.QItemSelectionModel | None = view.selectionModel()
+        seen: list[QtCore.QModelIndex] = []
         keys: set[tuple[int, ...]] = set()
         for index in sel.selectedIndexes() if sel is not None else []:
             first = model.index(index.row(), 0, index.parent())
@@ -242,7 +249,9 @@ class ItemViewActions:
             "current": self._row_path(current) if current.isValid() else None,
         }
 
-    def _select(self, view: Any, targets: list[Any], mode: str) -> dict[str, Any]:
+    def _select(
+        self, view: QtWidgets.QAbstractItemView, targets: list[QtCore.QModelIndex], mode: str
+    ) -> JsonObject:
         if mode not in ("replace", "add", "toggle"):
             raise ValueError("mode must be replace, add or toggle")
         sel = view.selectionModel()
@@ -271,8 +280,8 @@ class ItemViewActions:
 
     def _expand(
         self,
-        view: Any,
-        model: Any,
+        view: QtWidgets.QAbstractItemView,
+        model: QtCore.QAbstractItemModel,
         action: str,
         text: str | None,
         texts: list[str] | None,
@@ -281,8 +290,8 @@ class ItemViewActions:
         column: int | None,
         exact: bool,
         everything: bool,
-    ) -> dict[str, Any]:
-        if not hasattr(view, "expand"):
+    ) -> JsonObject:
+        if not isinstance(view, QtWidgets.QTreeView):
             raise ValueError("expand/collapse needs a tree view")
         if everything:
             view.expandAll() if action == "expand" else view.collapseAll()
@@ -303,8 +312,12 @@ class ItemViewActions:
         }
 
     def _edit(
-        self, model: Any, targets: list[Any], value: Any, column: int | None
-    ) -> dict[str, Any]:
+        self,
+        model: QtCore.QAbstractItemModel,
+        targets: list[QtCore.QModelIndex],
+        value: Any,
+        column: int | None,
+    ) -> JsonObject:
         if value is None:
             raise ValueError("edit needs value")
         index = targets[0]
@@ -322,7 +335,13 @@ class ItemViewActions:
             "new": _plain(model.data(index, Qt.ItemDataRole.EditRole)),
         }
 
-    def _sort(self, view: Any, model: Any, column: int, order: str) -> dict[str, Any]:
+    def _sort(
+        self,
+        view: QtWidgets.QAbstractItemView,
+        model: QtCore.QAbstractItemModel,
+        column: int,
+        order: str,
+    ) -> JsonObject:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
         qt_order = Qt.SortOrder.AscendingOrder if order == "asc" else Qt.SortOrder.DescendingOrder
