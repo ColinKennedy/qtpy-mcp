@@ -10,6 +10,7 @@ from qtpy_mcp.probe._json import JsonValue
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import default_point
+from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import InvokeResult
 from qtpy_mcp.probe.slots import invoke as invoke_method
@@ -272,7 +273,10 @@ class Interactor:
         old_value = _quick.read_value(obj, property_name)
         ok = obj.setProperty(property_name, value)
         QApplication.processEvents()
-        return {"ok": ok, "old_value": repr(old_value)}
+        shown = repr(old_value)
+        if is_secret(obj) and property_name in TEXT_PROPS and old_value:
+            shown = REDACTED
+        return {"ok": ok, "old_value": shown}
 
     def invoke_slot(
         self, ref: str, method_name: str, args: list[JsonValue] | None = None
@@ -392,7 +396,7 @@ class Interactor:
         if text is None:
             raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
 
-        text_value = str(text)
+        text_value = redact_text(obj, str(text))
         result: dict[str, Any] = {"text": text_value, "length": len(text_value)}
 
         if document is None and hasattr(obj, "document"):

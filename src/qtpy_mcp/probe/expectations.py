@@ -28,6 +28,7 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe.redaction import REDACTED, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 
@@ -423,6 +424,10 @@ class Expectations:
             if app is not None:
                 app.processEvents()
 
+        if obj is not None and kind in ("text", "property") and is_secret(obj):
+            # The comparison above used the real value; only what is reported is hidden.
+            actual = redact_text(obj, str(actual)) if actual else actual
+            expected = REDACTED if expected else expected
         if ok:
             return {"ok": True, "ref": ref, "kind": kind, "actual": actual}
         raise ExpectationError(

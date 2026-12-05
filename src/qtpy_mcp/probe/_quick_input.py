@@ -22,6 +22,7 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, scoped
+from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 log = logging.getLogger(__name__)
@@ -116,7 +117,7 @@ def describe_item(registry: RefRegistry | None, item: Any) -> dict[str, Any]:
         info["ref"] = registry.register(item)
     text = item.property("text")
     if isinstance(text, str) and text:
-        info["text"] = text[:80]
+        info["text"] = redact_text(item, text)[:80]
     return info
 
 

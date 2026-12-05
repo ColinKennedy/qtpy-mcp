@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-04
+
+### Changed (behaviour change)
+
+- `qt_attach` now refuses targets owned by another user or running elevated, and refuses
+  targets whose owner it cannot read. Same-user, non-elevated targets work as before. Set
+  `QTPY_MCP_ALLOW_ATTACH=any` in the MCP server's environment to restore the old behaviour,
+  or `off` to disable attach. The `attach` capability group can also be disabled.
+- `QTPY_MCP_HOST` must be a loopback address and registry entries with a non-loopback host
+  are ignored. `QTPY_MCP_TOKEN` shorter than 16 characters is ignored with a warning.
+- Generated probe tokens are now 256 bits (was 128).
+
+### Added
+
+- Rewritten threat model in `SECURITY.md`.
+- Registry hardening: owner-only ACL on Windows, 0700/0600 and ownership checks on POSIX.
+- Probe requests are capped at 4 MiB; token comparison no longer raises on non-ASCII input.
+- Optional audit log (`QTPY_MCP_AUDIT_LOG`) with redaction.
+- Text of password-echo fields (and widgets with `qtpy_mcp_secret=True`) is redacted in
+  snapshots, details, `qt_get_text`, search, `qt_expect` and traces, including QML
+  `TextInput` / `TextField` items with a non-normal `echoMode`.
+- `SECURITY.md` documents `qt_eval`, `qt_launch`, the HTTP transport and capability groups.
+
 ## [0.15.1] - 2026-12-04
 
 ### Added

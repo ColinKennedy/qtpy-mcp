@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 Qt = scoped(QtCore.Qt)
@@ -193,7 +194,7 @@ def describe(registry: RefRegistry, widget: Any) -> dict[str, Any]:
             except (TypeError, RuntimeError):
                 continue
             if isinstance(value, str) and value:
-                info["text"] = value[:80]
+                info["text"] = redact_text(widget, value)[:80]
                 break
     return info
 

@@ -12,9 +12,13 @@ they contain the instance's auth token.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
+import logging
 import os
+import secrets
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -23,17 +27,96 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "MIN_TOKEN_LENGTH",
     "InstanceInfo",
+    "generate_token",
+    "is_loopback",
     "list_instances",
     "match_instance",
     "pid_alive",
     "port_open",
     "register",
     "registry_dir",
+    "resolve_token",
     "unregister",
 ]
 
 ENV_DIR = "QTPY_MCP_REGISTRY_DIR"
+ENV_TOKEN = "QTPY_MCP_TOKEN"
+
+logger = logging.getLogger(__name__)
+
+#: Shortest token accepted from ``QTPY_MCP_TOKEN``; generated tokens carry 256 bits.
+MIN_TOKEN_LENGTH = 16
+
+
+def generate_token() -> str:
+    """A fresh URL-safe token with 256 bits of randomness."""
+    return secrets.token_urlsafe(32)
+
+
+def resolve_token(environ: dict[str, str] | None = None) -> str:
+    """The probe's auth token: ``QTPY_MCP_TOKEN`` if long enough, else a fresh random one."""
+    env = os.environ if environ is None else environ
+    supplied = env.get(ENV_TOKEN, "")
+    if not supplied:
+        return generate_token()
+    if len(supplied) < MIN_TOKEN_LENGTH:
+        logger.warning(
+            "%s is shorter than %d characters; ignoring it and generating a random token",
+            ENV_TOKEN,
+            MIN_TOKEN_LENGTH,
+        )
+        return generate_token()
+    return supplied
+
+
+def is_loopback(host: str) -> bool:
+    """Whether ``host`` is a loopback address (``localhost`` or 127.0.0.0/8 or ::1)."""
+    if host.casefold() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _restrict_to_owner(path: Path) -> None:
+    """Limit ``path`` (a directory) to the current user: mode 0700, or an owner-only ACL.
+
+    Best effort: a failure is logged, never raised, because the registry still works (the
+    files are also created owner-only) and the host application must not crash over it.
+    """
+    if os.name != "nt":
+        try:
+            path.chmod(0o700)
+        except OSError as exc:
+            logger.warning("could not restrict %s to its owner: %s", path, exc)
+        return
+    user = os.environ.get("USERNAME")
+    if not user:
+        logger.warning("could not restrict %s: USERNAME is not set", path)
+        return
+    domain = os.environ.get("USERDOMAIN")
+    account = rf"{domain}\{user}" if domain else user
+    # Drop inherited entries, then grant only the owner (inherited by files created inside).
+    cmd = ["icacls", str(path), "/inheritance:r", "/grant:r", f"{account}:(OI)(CI)F"]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("could not restrict %s to its owner with icacls: %s", path, exc)
+
+
+def _owned_by_current_user(path: Path) -> bool:
+    """POSIX: whether ``path`` belongs to us and is not group/world accessible."""
+    if os.name == "nt":
+        return True  # access is enforced by the directory ACL set in registry_dir()
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    uid = os.getuid()  # type: ignore[attr-defined,unused-ignore]
+    return st.st_uid == uid and not st.st_mode & 0o077
 
 
 def registry_dir() -> Path:
@@ -53,7 +136,9 @@ def registry_dir() -> Path:
             if root
             else (Path.home() / ".local" / "state" / "qtpy-mcp" / "instances")
         )
-    base.mkdir(parents=True, exist_ok=True)
+    if not base.is_dir():
+        base.mkdir(parents=True, exist_ok=True)
+        _restrict_to_owner(base)
     return base
 
 
@@ -159,10 +244,16 @@ def list_instances(*, prune: bool = True) -> list[InstanceInfo]:
     """Live instances, oldest first. Dead entries are deleted when ``prune`` is set."""
     found: list[InstanceInfo] = []
     for path in sorted(registry_dir().glob("*.json")):
+        if not _owned_by_current_user(path):
+            logger.warning("ignoring registry entry %s: not private to the current user", path)
+            continue
         try:
             info = InstanceInfo.from_dict(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
             continue  # half-written or foreign file: leave it alone
+        if not is_loopback(info.host):
+            logger.warning("ignoring registry entry %s: host %r is not loopback", path, info.host)
+            continue
         if not pid_alive(info.pid):
             if prune:
                 with contextlib.suppress(OSError):

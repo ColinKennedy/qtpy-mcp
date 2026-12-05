@@ -20,6 +20,11 @@ ERROR_INVALID_REQUEST = -32600
 ERROR_INVALID_PARAMS = -32602
 ERROR_INTERNAL = -32000
 ERROR_UNAUTHORIZED = -32001
+ERROR_REQUEST_TOO_LARGE = -32002
+
+# A request is one JSON line (method name and a few parameters), so this is generous. It
+# bounds memory used by a client that never sends a newline.
+MAX_REQUEST_BYTES = 4 * 1024 * 1024
 
 
 def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
@@ -27,6 +32,13 @@ def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
     if idx == -1:
         return None, buffer
     return buffer[:idx], buffer[idx + 1 :]
+
+
+def _token_matches(supplied: object, expected: str) -> bool:
+    """Constant-time token check (bytes, so non-ASCII input cannot raise)."""
+    if not isinstance(supplied, str):
+        return False
+    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
 class JsonRpcServer(QObject):
@@ -68,6 +80,11 @@ class JsonRpcServer(QObject):
         while True:
             line, self._buffers[sock] = _pop_line(self._buffers[sock])
             if line is None:
+                if len(self._buffers[sock]) > MAX_REQUEST_BYTES:
+                    self._reject_oversized(sock)
+                break
+            if len(line) > MAX_REQUEST_BYTES:
+                self._reject_oversized(sock)
                 break
             line = line.strip()
             if not line:
@@ -85,6 +102,22 @@ class JsonRpcServer(QObject):
     def _dispatch_later(self, sock: Any, req: Any) -> None:
         if sock in self._buffers:  # not disconnected in the meantime
             self._dispatch(sock, req)
+
+    def _reject_oversized(self, sock: Any) -> None:
+        """Answer an oversized request and drop the connection."""
+        self._buffers[sock] = b""
+        self._write_response(
+            sock,
+            {
+                "jsonrpc": "2.0",
+                "error": {
+                    "code": ERROR_REQUEST_TOO_LARGE,
+                    "message": f"request exceeds {MAX_REQUEST_BYTES} bytes",
+                },
+                "id": None,
+            },
+        )
+        sock.disconnectFromHost()
 
     def _write_response(self, sock: Any, resp: dict[str, Any]) -> None:
         sock.write(json.dumps(resp).encode("utf-8") + b"\n")
@@ -109,7 +142,7 @@ class JsonRpcServer(QObject):
         params = req.get("params", {})
         request_id = req.get("id")
 
-        if self._token and not hmac.compare_digest(str(req.get("token", "")), self._token):
+        if self._token and not _token_matches(req.get("token", ""), self._token):
             self._write_response(
                 sock,
                 {

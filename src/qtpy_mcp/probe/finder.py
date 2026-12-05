@@ -18,6 +18,7 @@ from typing import Any
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets, running_app
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
+from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields
 
@@ -70,6 +71,7 @@ def widget_fields(widget: Any) -> dict[str, str]:
         text = _plain(_call_str(widget, method))
         if text:
             break
+    text = redact_text(widget, text)
     tabs = ""
     if hasattr(widget, "tabText") and hasattr(widget, "count"):
         try:
@@ -191,7 +193,9 @@ def _summary(ref: str, widget: Any) -> dict[str, Any]:
         "ref": ref,
         "class": type(widget).__name__,
         "objectName": widget.objectName(),
-        "text": _plain(_call_str(widget, "text")) or _call_str(widget, "title") or None,
+        "text": redact_text(widget, _plain(_call_str(widget, "text")))
+        or _call_str(widget, "title")
+        or None,
         "geometry": {"x": g.x(), "y": g.y(), "width": g.width(), "height": g.height()},
         "visible": widget.isVisible(),
         "enabled": widget.isEnabled(),

@@ -13,6 +13,7 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, running_app, scoped
+from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import SpatialInspector, _item_is_internal, window_rect
 
@@ -49,7 +50,7 @@ def _safe_text(widget: Any) -> str:
             try:
                 val = fn()
                 if isinstance(val, str) and val:
-                    return val
+                    return redact_text(widget, val)
             except (RuntimeError, TypeError):
                 continue
     return ""

@@ -18,6 +18,7 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 logger = logging.getLogger(__name__)
@@ -174,7 +175,7 @@ def _text(widget: Any) -> str:
             except Exception:
                 continue
             if isinstance(value, str) and value.strip():
-                return value.strip()[:60]
+                return redact_text(widget, value.strip())[:60]
     return ""
 
 
