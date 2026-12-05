@@ -108,3 +108,34 @@ def owned_by_python(obj: object) -> bool:
             continue
         return bool(module.ispyowned(obj))
     return True
+
+
+def invalidate_wrapper(obj: object) -> bool:
+    """Drop a stale Python wrapper from PySide's address map (``False`` where unsupported).
+
+    PySide keeps one wrapper per C++ address. When a C++ object dies and another is allocated
+    at the same address, the old wrapper (for example a ``QMetaObject``) can be handed back for
+    the new object. Invalidating it makes the next lookup build a correct one.
+    """
+    for name in ("shiboken6", "shiboken2"):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        module.invalidate(obj)
+        return True
+    return False
+
+
+def is_valid_wrapper(obj: object) -> bool:
+    """``False`` when PySide reports the C++ object behind ``obj`` as deleted.
+
+    Bindings without such a check (PyQt raises ``RuntimeError`` on use) report ``True``.
+    """
+    for name in ("shiboken6", "shiboken2"):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        return bool(module.isValid(obj))
+    return True
