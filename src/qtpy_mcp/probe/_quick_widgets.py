@@ -17,6 +17,7 @@ from typing import Any
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe import _quick_input as qi
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 log = logging.getLogger(__name__)
@@ -445,7 +446,7 @@ def set_value(
         return {"ok": True, "checked": bool(obj.property("checked")), "qml": True}
     if "TextInput" in chain or "TextEdit" in chain or "TextField" in chain or "TextArea" in chain:
         quick_input.keys(registry_ref(quick_input, obj), None, "press", str(value), "keys", True, 0)
-        return {"ok": True, "text": str(obj.property("text")), "qml": True}
+        return {"ok": True, "text": redact_text(obj, str(obj.property("text"))), "qml": True}
     raise ValueError(f"set_value does not support {_quick.qml_type(obj)}")
 
 
@@ -639,7 +640,7 @@ def read_text(obj: Any) -> str:
     for prop in ("text", "currentText", "title", "displayText"):
         value = obj.property(prop)
         if isinstance(value, str):
-            return value
+            return redact_text(obj, value)
     return _quick.item_text(obj)  # no text-bearing property: "" rather than an error
 
 

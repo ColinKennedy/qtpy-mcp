@@ -7,6 +7,7 @@ from typing import Any
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
+from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields, window_rect
 
@@ -60,7 +61,7 @@ def _safe_text(obj: Any) -> str | None:
         return None
     try:
         val = obj.text()
-        return str(val) if val else None
+        return redact_text(obj, str(val)) if val else None
     except (TypeError, RuntimeError):
         return None
 
@@ -69,6 +70,7 @@ def _read_properties(obj: Any) -> dict[str, Any]:
     """Read all QMetaObject properties, skipping ones in the header."""
     meta = obj.metaObject()
     props: dict[str, Any] = {}
+    secret = is_secret(obj)
     for i in range(meta.propertyCount()):
         prop = meta.property(i)
         name = prop.name()
@@ -77,6 +79,9 @@ def _read_properties(obj: Any) -> dict[str, Any]:
         try:
             val = _quick.read_value(obj, name)
             if val is None:
+                continue
+            if secret and name in TEXT_PROPS and val:
+                props[name] = REDACTED
                 continue
             if isinstance(val, (str, int, float, bool)):
                 props[name] = _truncate(val) if isinstance(val, str) else val

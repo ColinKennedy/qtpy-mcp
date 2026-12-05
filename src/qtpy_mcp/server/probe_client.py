@@ -9,6 +9,7 @@ from typing import Any, ClassVar, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from qtpy_mcp import audit
 from qtpy_mcp.server import config
 
 SCREENSHOT_STREAM_LIMIT_BYTES = 16 * 1024 * 1024
@@ -127,10 +128,27 @@ class ProbeClient:
     async def call(
         self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
     ) -> Any:
-        """Send a JSON-RPC request and wait for the response.
+        """Send a JSON-RPC request and wait for the response (audited when enabled).
 
         ``timeout`` (seconds) defaults to the configured action timeout.
         """
+        outcome = "error"
+        try:
+            result = await self._observed(method, params, timeout)
+            outcome = "ok"
+            return result
+        finally:
+            audit.record(
+                "probe_call",
+                port=self._port,
+                method=method,
+                params=audit.redact_params(method, params or {}),
+                outcome=outcome,
+            )
+
+    async def _observed(
+        self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> Any:
         observer = ProbeClient.observer
         if observer is None:
             return await self._send(method, params, timeout)

@@ -51,12 +51,18 @@ class InstanceManager:
         self._fixed: registry.InstanceInfo | None = None
         port = os.environ.get("QTPY_MCP_PORT")
         if port and int(port) > 0:
+            host = os.environ.get("QTPY_MCP_HOST", "127.0.0.1")
+            if not registry.is_loopback(host):
+                raise ValueError(
+                    f"QTPY_MCP_HOST={host!r} is not a loopback address; the probe token would "
+                    "be sent over the network. Use an SSH tunnel to a local port instead."
+                )
             self._fixed = registry.InstanceInfo(
                 id="manual",
                 name="manual",
                 pid=0,
                 port=int(port),
-                host=os.environ.get("QTPY_MCP_HOST", "127.0.0.1"),
+                host=host,
                 token=os.environ.get("QTPY_MCP_TOKEN", ""),
             )
 

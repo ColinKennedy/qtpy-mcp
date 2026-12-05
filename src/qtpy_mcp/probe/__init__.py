@@ -12,7 +12,6 @@ import atexit
 import collections
 import os
 import re
-import secrets
 import sys
 import time
 from pathlib import Path
@@ -105,7 +104,7 @@ class Probe(QObject):
     def __init__(self, parent: QObject, port: int = DEFAULT_PORT, name: str | None = None) -> None:
         super().__init__(parent)
         self.setObjectName(PROBE_OBJECT_NAME)
-        self._token = os.environ.get("QTPY_MCP_TOKEN") or secrets.token_hex(16)
+        self._token = registry.resolve_token()
         self._name = name
         self._info: registry.InstanceInfo | None = None
 

@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 log = logging.getLogger(__name__)
@@ -368,7 +369,7 @@ def item_text(item: Any) -> str:
     for prop in ("text", "title", "label"):
         value = _safe_property(item, prop)
         if isinstance(value, str) and value.strip():
-            return value.strip()
+            return redact_text(item, value.strip())
     return ""
 
 
