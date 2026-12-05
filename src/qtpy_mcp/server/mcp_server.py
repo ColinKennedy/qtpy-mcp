@@ -1762,6 +1762,52 @@ async def qt_drag(
 
 
 @qt_tool(group="input")
+async def qt_drop(
+    target: str | dict[str, Any],
+    files: list[str] | None = None,
+    text: str | None = None,
+    html: str | None = None,
+    mime: dict[str, str] | None = None,
+    action: str = "copy",
+    drop_position: str = "on",
+    modifiers: list[str] | None = None,
+    instance: str | int | None = None,
+) -> str:
+    """Drop data from outside the app onto a widget or Qt Quick item, like dragging a file in.
+
+    Use qt_drag to move something that is already inside the app. Here there is no source
+    widget: the app receives real drag-enter, drag-move and drop events carrying the payload.
+    The widget under the point, or the nearest ancestor that accepts drops, handles them; a
+    Qt Quick item is reached through its window's DropArea items.
+
+    Args:
+        target: Widget or item ref, or {"ref", plus one of "position":[x,y] | "row":n |
+            "text":"..." | "tab":n_or_title} to drop on a row or tab.
+        files: Local file paths to drop (must exist); delivered as file URLs.
+        text: Plain text to drop.
+        html: HTML to drop.
+        mime: Extra payload as {mime type: text}, for example {"application/x-thing": "id=3"}.
+        action: "copy" (default), "move" or "link": the drop action offered to the app.
+        drop_position: For row targets: "before" or "after" inserts between rows; "on" drops
+            onto it.
+        modifiers: Keys held during the drop: "ctrl", "shift", "alt".
+    """
+    client = await _ensure_connected(instance)
+    params = _optional(
+        {"target": target, "action": action, "drop_position": drop_position},
+        files=files,
+        text=text,
+        html=html,
+        mime=mime,
+        modifiers=modifiers,
+    )
+    result = await client.call("drop", params)
+    verdict = "accepted" if result.get("accepted") else "not accepted"
+    note = f" ({result['note']})" if result.get("note") else ""
+    return f"drop {verdict} by {result['target'].get('class', '?')}{note}: " + _json_text(result)
+
+
+@qt_tool(group="input")
 async def qt_keys(
     keys: str | list[str] | None = None,
     ref: str | None = None,

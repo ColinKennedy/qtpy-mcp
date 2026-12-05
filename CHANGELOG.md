@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.5] - 2026-12-05
+
+### Added
+
+- `qt_drop`: drop files, text, HTML or raw MIME data from outside the app onto a widget (the
+  nearest ancestor that accepts drops receives it) or a Qt Quick item (via its window's
+  `DropArea`). `qt_drag` needs a source widget inside the app; this does not.
+
 ## [0.17.4] - 2026-12-05
 
 ### Fixed (QML / Qt Quick)

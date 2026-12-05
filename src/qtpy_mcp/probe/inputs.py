@@ -22,6 +22,7 @@ class InputController:
             "mouse": self.mouse.mouse,
             "scroll": self.mouse.scroll,
             "drag": self.drag.drag,
+            "drop": self.drag.drop,
             "keys": self.keyboard.keys,
             "focus": self.keyboard.focus,
         }

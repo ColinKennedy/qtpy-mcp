@@ -172,6 +172,9 @@ DECLARATIONS: dict[str, Declaration] = {
         "test_qml_input.py::test_double_click_and_hover",
     ),
     "qt_scroll": Declaration(H, "Flickable wheel/drag", "test_qml_input.py::test_scroll_flickable"),
+    "qt_drop": Declaration(
+        H, "external data dropped on a DropArea", "test_drop_reaches_a_quick_drop_area"
+    ),
     "qt_drag": Declaration(
         H,
         "drag by pointer events; input_mode='os' for QML items is a known gap",

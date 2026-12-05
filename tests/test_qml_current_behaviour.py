@@ -164,3 +164,14 @@ def test_get_text_reads_a_quick_text_item(
 ) -> None:
     label = _find_node(registry, "label")
     assert interactor.get_text(str(label["ref"]))["text"] == "Hello QML"
+
+
+def test_drop_reaches_a_quick_drop_area(qapp: Any) -> None:
+    from tests.test_qml_input import Scene, _destroy
+
+    scene = Scene(qapp, "drop.qml")
+    try:
+        assert scene.drag.drop(scene.ref("zone"), text="from outside")["accepted"]
+        assert scene.prop("dropped") == "from outside"
+    finally:
+        _destroy(qapp, scene.window, scene.engine)
