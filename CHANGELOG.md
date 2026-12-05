@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-05
+
+### Fixed
+
+- Fixed-port mode (`QTPY_MCP_PORT`) with a `QTPY_MCP_TOKEN` shorter than 16 characters failed to
+  authenticate, because the probe ignores such a token. The server now stops at start-up with a
+  message that says so.
+- `qt_expect` on a password / `qtpy_mcp_secret` field could be used to guess its value (a
+  `contains` check reveals it character by character). Comparisons against a secret field are
+  now refused; `expected=""` still checks that it is empty.
+- Intermittent segfault in the Linux PySide6 suite: finding `QQuickWidget`s walked
+  `QApplication.allWidgets()`, which includes widgets that are being destroyed. It now walks the
+  live widget tree (`topLevelWidgets()` plus `findChildren`).
+- Segfault in the Linux PySide6 suite during real-mouse drags (`qt_drag` with `mode="mouse"`):
+  the drag watcher was an application-wide event filter, so PySide wrapped every object of every
+  event and crashed inside shiboken. It is now installed only on the source and destination
+  widgets (found with a native `gdb` backtrace on the CI runner).
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed (behaviour change)
