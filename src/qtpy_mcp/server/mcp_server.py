@@ -1396,8 +1396,9 @@ async def qt_signals(ref: str, instance: str | int | None = None) -> str:
         return f"No signals found on {result.get('class', '?')}"
     lines = [f"Signals on {result.get('class', '?')} ({len(signals)}):"]
     for s in signals:
-        connected = "connected" if s["connected"] else "not connected"
-        lines.append(f"  - {s['signature']}: {connected} ({s['receiver_count']} receivers)")
+        connected = {True: "connected", False: "not connected"}.get(s["connected"], "unknown")
+        count = "?" if s["receiver_count"] is None else s["receiver_count"]
+        lines.append(f"  - {s['signature']}: {connected} ({count} receivers)")
     return "\n".join(lines)
 
 
