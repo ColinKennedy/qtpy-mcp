@@ -17,6 +17,29 @@ The audit below is the baseline taken before #33. Its `unsupported` rows must no
 claims about this branch; they remain a conservative checklist until each row is connected to
 a dedicated proof test. The explicit gaps below are still unsupported or unverified.
 
+## Parity sweep (0.16.3)
+
+Every MCP tool was called against a real launched QML app (`qt_launch(qml=...)`, PySide6 6.12,
+offscreen) and the failures were fixed. Verified by `tests/test_qml_parity.py` and the
+earlier QML suites:
+
+| Area | Tools | Result |
+|---|---|---|
+| Menus and actions | `qt_menu`, `qt_menu_items`, `qt_trigger_action` | Work on `MenuBar`, `Menu`, `Action`, and controls with an `action` |
+| Tooltips | `qt_read_hint(kind="tooltip")` | Reads `ToolTip.text`; `kind="status"` has no QML equivalent |
+| Windows | `qt_window`, `qt_resize_sweep`, `qt_find_min_size`, `qt_list_windows` | Work on Quick windows |
+| Layout | `qt_layout_check` | Flags zero-size controls, truncated text, items outside the window |
+| Values | `qt_set_value` | Slider, SpinBox, ComboBox (the value was set but the reply failed) |
+| Locators | `qt_generate_locator`, `qt_codegen` | Quick items: `object_name`, `qml_id`, `text`, `tree_path` (no `delegate` strategy yet) |
+
+Not applicable to QML and rejected with a clear message: `qt_graphics`, `qt_scene_snapshot`
+(need a `QGraphicsView`), `qt_dock` (needs a `QMainWindow`), `qt_vtk_*`.
+
+Still unverified: PySide2 / PyQt5 / PyQt6 (the Quick tests run on PySide6 here), real
+OS-level input (`input_mode="os"`) on Quick windows, and `qt_stub` for native dialogs opened
+from QML. The `UNSUPPORTED` rows in `tests/test_qml_coverage.py` are the old baseline and have
+not been flipped yet.
+
 ## Baseline audit (before PR #33)
 
 How to read it:

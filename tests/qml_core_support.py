@@ -41,6 +41,10 @@ def load_view(name: str = "core_main.qml", *, show: bool = True) -> Any:
     if show:
         view.show()
         pump(100)
+        for _ in range(60):  # a loaded machine can take a while to expose the window
+            if view.isExposed():
+                break
+            pump(50)
     return view
 
 

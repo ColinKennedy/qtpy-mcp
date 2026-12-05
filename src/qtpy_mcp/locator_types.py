@@ -8,10 +8,8 @@ Format (version 1)::
 
     {"version": 1, "kind": "widget", "strategy": "object_name", "object_name": "SaveButton"}
 
-``kind`` names the object family the locator addresses. Only ``"widget"`` exists today. QML
-items will add ``"quick"`` with strategies ``qml_id``, ``object_name``, ``text`` and
-``delegate`` (``row`` + ``text`` inside a view) next to the widget ones. Nothing here has to
-change for that apart from new ``strategy`` values and the fields they need, and a reader
+``kind`` names the object family the locator addresses: ``"widget"`` or ``"quick"`` (a Qt
+Quick item, with strategies ``object_name``, ``qml_id``, ``text`` and ``tree_path``). A reader
 must reject a ``kind`` or ``strategy`` it does not know.
 
 This module is import-light (typing only) so the probe, which runs inside the target app,
@@ -35,7 +33,7 @@ __all__ = [
 
 LOCATOR_VERSION = 1
 
-Strategy = Literal["object_name", "accessible", "text", "neighbour", "tree_path"]
+Strategy = Literal["object_name", "qml_id", "accessible", "text", "neighbour", "tree_path"]
 Stability = Literal["high", "medium", "low"]
 
 
@@ -51,10 +49,11 @@ class Locator(TypedDict, total=False):
     """A ref-free description of one widget. Which fields are used depends on ``strategy``."""
 
     version: int
-    kind: Literal["widget"]
+    kind: Literal["widget", "quick"]
     strategy: Strategy
     class_name: str
     object_name: str
+    qml_id: str
     accessible_name: str
     text: str
     # neighbour: the widget is ``offset`` positions after ``anchor`` among their shared parent's
