@@ -70,3 +70,43 @@ def test_locators_replace_refs_in_generated_code() -> None:
     assert source.count("GO: Locator") == 1  # one constant shared by every use
     assert "qt.call('click', ref=locate(qt, GO))" in source
     assert "assert qt.call('get_text', ref=locate(qt, GO))[\"text\"] == 'hi'" in source
+
+
+def test_calls_for_several_apps_launch_each_and_go_to_their_own_client() -> None:
+    rec = Recorder()
+    rec.record("click", {"ref": "w1"}, app="app1")
+    rec.record("click", {"ref": "w1"}, app="app2")
+    rec.record("click", {"ref": "w2"}, app="app1")
+
+    source = emit_pytest_source(
+        rec,
+        app_commands={"app1": ["a", "one"], "app2": "b"},
+        test_name="test_two_apps",
+    )
+
+    ast.parse(source)
+    assert "qt_app1 = qtpy_mcp_launch(['a', 'one'])" in source
+    assert "qt_app2 = qtpy_mcp_launch('b')" in source
+    assert source.index("qt_app1 = ") < source.index("qt_app2 = ")
+    assert source.count("qt_app1.call('click'") == 2
+    assert source.count("qt_app2.call('click'") == 1
+
+
+def test_an_app_without_a_command_gets_a_placeholder() -> None:
+    rec = Recorder()
+    rec.record("click", {"ref": "w1"}, app="app1")
+    rec.record("click", {"ref": "w1"}, app="app2")
+
+    source = emit_pytest_source(rec, app_commands={"app1": "a"})
+
+    assert "qt_app2 = qtpy_mcp_launch(['REPLACE-WITH" in source
+
+
+def test_one_named_app_still_emits_the_single_client_form() -> None:
+    rec = Recorder()
+    rec.record("click", {"ref": "w1"}, app="app1")
+
+    source = emit_pytest_source(rec, app_command="a")
+
+    assert "qt = qtpy_mcp_launch('a')" in source
+    assert "qt_app1" not in source

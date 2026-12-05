@@ -2710,16 +2710,16 @@ async def qt_generate_locator(ref: str, instance: str | int | None = None) -> st
 
 
 _codegen: CodegenSession | None = None
-PLACEHOLDER_APP_COMMAND = ["REPLACE-WITH-THE-COMMAND-THAT-STARTS-YOUR-APP"]
 
 
 @qt_tool(group="evidence")
 async def qt_codegen(
     action: str,
     path: str = "",
-    app_command: list[str] | None = None,
+    app_command: list[str] | str | None = None,
     test_name: str = "test_recorded",
     instance: str | int | None = None,
+    app_commands: dict[str, list[str] | str] | None = None,
 ) -> str:
     """Record the actions you take into a runnable pytest file (like `playwright codegen`).
 
@@ -2730,29 +2730,55 @@ async def qt_codegen(
     `app_command` (the command that starts the app, e.g. ["python", "app.py"]) or the file
     contains a placeholder to replace. The test uses the `qtpy_mcp_launch` fixture of the
     qtpy-mcp pytest plugin and needs no agent to run. Only your own tool calls are recorded,
-    not real user input. Failed calls are not recorded. `instance` (with 'start') limits
-    recording to one app; otherwise every app's calls are recorded.
+    not real user input. Failed calls are not recorded.
+
+    One recording can span several apps: drive them in any order, or at once. The test then
+    launches every app (in order of first use) and sends each step to its own app. 'stop'
+    names them app1, app2, ... and says which instance each was; give their start commands
+    as `app_commands`, e.g. {"app1": ["python", "a.py"], "app2": ["python", "b.py"]}.
+    `instance` (with 'start') limits recording to that one app.
     """
     global _codegen
     if action == "start":
         if _codegen is not None:
             raise ToolError("Already recording. Call qt_codegen(action='stop') first.")
         info = await _instances.resolve(instance) if instance is not None else None
-        _codegen = CodegenSession(port=info.port if info is not None else None)
+        _codegen = CodegenSession(
+            port=info.port if info is not None else None,
+            describe_port=_instances.id_for_port,
+        )
         _codegen.install()
         return "Recording started."
     if _codegen is None:
         raise ToolError("Not recording. Call qt_codegen(action='start') first.")
     if action == "status":
-        return f"Recording: {len(_codegen.recorder.calls)} step(s) so far."
+        apps = f" across {len(_codegen.apps)} apps" if len(_codegen.apps) > 1 else ""
+        return f"Recording: {len(_codegen.recorder.calls)} step(s) so far{apps}."
     if action != "stop":
         raise ToolError("action must be start, status or stop")
     session, _codegen = _codegen, None
     session.uninstall()
-    command = app_command or PLACEHOLDER_APP_COMMAND
-    source = emit_pytest_source(session.recorder, app_command=command, test_name=test_name)
+    commands: dict[str, list[str] | str] = dict(app_commands or {})
+    if app_command is not None and len(session.apps) <= 1:
+        commands.update(dict.fromkeys(session.apps, app_command))
+    source = emit_pytest_source(
+        session.recorder,
+        app_command=app_command if len(session.apps) <= 1 else None,
+        app_commands=commands,
+        test_name=test_name,
+    )
     lines = [f"Recorded {len(session.recorder.calls)} step(s)."]
-    if app_command is None:
+    if len(session.apps) > 1:
+        lines.append(
+            "Apps: " + ", ".join(f"{name} = {what}" for name, what in session.apps.items())
+        )
+    missing = [name for name in session.apps if name not in commands]
+    if len(session.apps) > 1 and missing:
+        lines.append(
+            f"No command given for {', '.join(missing)} (pass `app_commands`): replace the "
+            "placeholder(s) before running the file."
+        )
+    elif len(session.apps) <= 1 and app_command is None and not commands:
         lines.append("No app_command given: replace the placeholder before running the file.")
     lines.extend(f"Warning: {w}" for w in session.warnings)
     if path:
