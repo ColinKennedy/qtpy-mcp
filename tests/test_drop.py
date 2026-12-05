@@ -99,6 +99,10 @@ def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRe
 
 
 def test_drop_onto_a_qml_drop_area(qapp: Any) -> None:
+    from qtpy_mcp.probe._qt import QT_BINDING
+
+    if QT_BINDING == "PySide2":
+        pytest.skip("Qt Quick is unstable on PySide2 offscreen")
     from tests.test_qml_input import Scene, _destroy
 
     scene = Scene(qapp, "drop.qml")
