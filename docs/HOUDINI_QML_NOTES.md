@@ -3,6 +3,14 @@
 Things learned while proving qtpy-mcp on Houdini Apprentice 20.5.654 (Python 3.11, PySide2 / Qt 5.15).
 Read this before debugging a Houdini-hosted or PySide-hosted failure.
 
+## Driving Houdini: use `qt_attach`, never a start-up script
+
+Start Houdini normally and call `qt_attach` with its process id. The probe is injected in
+memory (the snippet puts the qtpy-mcp checkout on `sys.path` for that process only) and nothing
+is written to Houdini's folders, preferences or your project; it is gone when Houdini exits.
+The `456.py` under `tests/fixtures/houdini/startup/` is a test fixture for the start-up-script
+route only: do not copy it into a real Houdini setup or commit it anywhere.
+
 ## How Houdini's UI is built
 
 - Houdini's own UI (viewport, network editor, menus) is OpenGL (`RE_Window`), **not** Qt widgets.

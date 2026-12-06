@@ -1,4 +1,10 @@
-"""Houdini start-up script: turn the probe on without installing qtpy-mcp into Houdini.
+"""TEST FIXTURE ONLY. Never copy this into a real Houdini setup or commit it to a project.
+
+The supported way to drive Houdini is ``qt_attach`` on a running Houdini: it injects the probe
+in memory and leaves nothing behind. This script exists only to test the "start-up script"
+route (tests/houdini/test_launch_paths.py).
+
+Houdini start-up script: turn the probe on without installing qtpy-mcp into Houdini.
 
 ``QTPY_MCP_SRC`` names the folder that holds the ``qtpy_mcp`` package (a checkout's ``src``).
 The probe needs a running ``QApplication``, which may not exist yet when this runs, so the
