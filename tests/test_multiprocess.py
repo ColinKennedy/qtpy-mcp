@@ -31,7 +31,8 @@ from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests.gif_util import read_gif
 
-pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
+# Starting three apps on a loaded Windows runner can take over a minute: more than the default.
+pytestmark = [pytest.mark.requires_socket, pytest.mark.qt, pytest.mark.timeout(300)]
 
 ROOT = Path(__file__).resolve().parent.parent
 STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
