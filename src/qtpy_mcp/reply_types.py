@@ -37,6 +37,10 @@ __all__ = [
     "GetTextReply",
     "HighlightReply",
     "HighlightStopReply",
+    "HostCommandReply",
+    "HostInfoReply",
+    "HostOpenPanelReply",
+    "HostSelectionReply",
     "Issue",
     "IssuesReply",
     "ListWindowsReply",
@@ -78,6 +82,11 @@ __all__ = [
     "TraceStartReply",
     "TraceStopReply",
     "UnstubReply",
+    "VtkActorInfo",
+    "VtkCameraInfo",
+    "VtkSceneErrorReply",
+    "VtkSceneInfoReply",
+    "VtkScreenshotReply",
     "WidgetDetailsReply",
     "WindowClosedReply",
     "WindowInfo",
@@ -744,3 +753,82 @@ class SceneItemDetails(_SceneItemDetailsBase, total=False):
     pen_color: str | None
     pen_width: float
     brush_color: str | None
+
+
+# ------------------------------------------------------------------------ VTK
+class VtkCameraInfo(TypedDict, total=False):
+    """The active VTK camera; empty when the renderer has none."""
+
+    position: list[float]
+    focal_point: list[float]
+    view_up: list[float]
+    clipping_range: list[float]
+
+
+_VtkActorBase = TypedDict(
+    "_VtkActorBase",
+    {"class": str, "visibility": bool, "bounds": list[float]},
+)
+
+
+class VtkActorInfo(_VtkActorBase, total=False):
+    """A VTK actor; the point, cell and scalar fields exist only when it has a mapped dataset."""
+
+    points: int
+    cells: int
+    scalar_range: list[float]
+
+
+class VtkSceneInfoReply(TypedDict):
+    """``vtk_scene_info``."""
+
+    camera: VtkCameraInfo
+    actors: list[VtkActorInfo]
+    background: list[float]
+    size: list[int]
+
+
+class VtkSceneErrorReply(TypedDict):
+    """``vtk_scene_info`` when the render window has no renderer."""
+
+    error: str
+
+
+class VtkScreenshotReply(TypedDict):
+    """``vtk_screenshot``: a base64 PNG of the render window."""
+
+    image: str
+    width: int
+    height: int
+
+
+# ------------------------------------------------------------- DCC host helpers
+class HostInfoReply(TypedDict):
+    """``host_info``: which digital content creation app runs the probe, if any."""
+
+    host: str | None
+
+
+class _HostCommandRequired(TypedDict):
+    host: str
+    output: str | list[str]
+
+
+class HostCommandReply(_HostCommandRequired, total=False):
+    """``host_run``; ``error`` is only set by Houdini's ``hscript``."""
+
+    error: str
+
+
+class HostSelectionReply(TypedDict):
+    """``host_selection``: names or paths of the selected nodes and objects."""
+
+    host: str
+    selection: list[str]
+
+
+class HostOpenPanelReply(TypedDict):
+    """``host_open_panel``."""
+
+    host: str
+    opened: str

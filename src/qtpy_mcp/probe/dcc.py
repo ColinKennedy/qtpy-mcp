@@ -17,6 +17,12 @@ from __future__ import annotations
 import sys
 
 from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.reply_types import (
+    HostCommandReply,
+    HostInfoReply,
+    HostOpenPanelReply,
+    HostSelectionReply,
+)
 from qtpy_mcp.untyped import BlenderObject
 
 _HOST_MODULES = {"houdini": "hou", "blender": "bpy", "maya": "maya.cmds", "nuke": "nuke"}
@@ -40,13 +46,13 @@ def _resolve(host: str | None) -> str:
     return chosen
 
 
-def host_info() -> JsonObject:
+def host_info() -> HostInfoReply:
     return {"host": detect_host()}
 
 
 def run_command(
     command: str, host: str | None = None, kwargs: JsonObject | None = None
-) -> JsonObject:
+) -> HostCommandReply:
     chosen = _resolve(host)
     if chosen == "houdini":
         import hou
@@ -71,7 +77,7 @@ def run_command(
     return {"host": chosen, "output": sorted(op(**(kwargs or {})))}
 
 
-def read_selection(host: str | None = None) -> JsonObject:
+def read_selection(host: str | None = None) -> HostSelectionReply:
     chosen = _resolve(host)
     if chosen == "houdini":
         import hou
@@ -92,7 +98,7 @@ def read_selection(host: str | None = None) -> JsonObject:
     return {"host": chosen, "selection": items}
 
 
-def open_panel(name: str, host: str | None = None) -> JsonObject:
+def open_panel(name: str, host: str | None = None) -> HostOpenPanelReply:
     """Open or show a panel by name.
 
     houdini: a ``hou.paneTabType`` member (``NetworkEditor``) in a floating pane.

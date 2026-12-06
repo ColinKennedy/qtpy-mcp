@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import base64
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    VtkActorInfo,
+    VtkCameraInfo,
+    VtkSceneErrorReply,
+    VtkSceneInfoReply,
+    VtkScreenshotReply,
+)
 from qtpy_mcp.untyped import VtkObject
 
 QWidget = QtWidgets.QWidget
@@ -38,7 +44,7 @@ class VtkInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def vtk_scene_info(self, ref: str) -> JsonObject:
+    def vtk_scene_info(self, ref: str) -> VtkSceneInfoReply | VtkSceneErrorReply:
         """Get VTK scene state from a widget that wraps a VTK render window."""
         widget = self._resolve(ref)
         render_window = self._get_render_window(widget)
@@ -50,7 +56,7 @@ class VtkInspector:
 
         # Camera
         camera = _invoke(renderer, "GetActiveCamera")
-        camera_info: JsonObject = {}
+        camera_info: VtkCameraInfo = {}
         if camera:
             camera_info = {
                 "position": list(_invoke(camera, "GetPosition") or []),
@@ -60,7 +66,7 @@ class VtkInspector:
             }
 
         # Actors
-        actors: list[JsonObject] = []
+        actors: list[VtkActorInfo] = []
         actor_collection = _invoke(renderer, "GetActors")
         _invoke(actor_collection, "InitTraversal")
         actor_count = int(_invoke(actor_collection, "GetNumberOfItems") or 0)
@@ -68,7 +74,7 @@ class VtkInspector:
             actor = _invoke(actor_collection, "GetNextActor")
             if actor is None:
                 break
-            info: JsonObject = {
+            info: VtkActorInfo = {
                 "class": type(actor).__name__,
                 "visibility": bool(_invoke(actor, "GetVisibility")),
                 "bounds": list(_invoke(actor, "GetBounds") or []),
@@ -76,8 +82,8 @@ class VtkInspector:
             mapper = _invoke(actor, "GetMapper")
             dataset = _invoke(mapper, "GetInput")
             if mapper and dataset:
-                info["points"] = _invoke(dataset, "GetNumberOfPoints")
-                info["cells"] = _invoke(dataset, "GetNumberOfCells")
+                info["points"] = int(_invoke(dataset, "GetNumberOfPoints") or 0)
+                info["cells"] = int(_invoke(dataset, "GetNumberOfCells") or 0)
                 info["scalar_range"] = list(_invoke(mapper, "GetScalarRange") or [])
             actors.append(info)
 
@@ -93,7 +99,7 @@ class VtkInspector:
             "size": list(size),
         }
 
-    def vtk_screenshot(self, ref: str) -> JsonObject:
+    def vtk_screenshot(self, ref: str) -> VtkScreenshotReply:
         """Capture VTK render window to base64 PNG."""
         widget = self._resolve(ref)
 
