@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Lint now bans `typing.Any` and `typing.cast` (ruff `TID251`, `ANN401`). Existing files are on a
+  temporary allowlist in `pyproject.toml`; untyped third-party objects get a named class in
+  `qtpy_mcp/untyped.py`, the only module allowed to import `Any`.
+
 ## [0.18.0] - 2026-12-06
 
 ### Changed

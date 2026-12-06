@@ -37,3 +37,15 @@ writes a property, takes a screenshot or GIF, sends input, waits or asserts must
 - Do not special-case QML in a separate tool when a shared code path can resolve both
   widget and item refs.
 - Keep QtQuick imports lazy so the probe still works in hosts without QtQuick.
+
+## No `Any`, no `cast`
+
+- Never import or write `typing.Any` (ruff enforces it). Use `object`, a `Protocol`, a
+  `TypedDict`, or the JSON aliases in `qtpy_mcp.types`.
+- Objects from third-party libraries with no type information get a named class in
+  `qtpy_mcp/untyped.py` (the only module allowed to use `Any`), so a signature says which
+  library the value came from.
+- Do not use `typing.cast`. Narrow with `isinstance`, or use `# type: ignore[specific-code]`.
+- Call `getattr` only after a `hasattr` check on the same attribute.
+- Do not add files to the `extend-per-file-ignores` allowlist in `pyproject.toml`.
+
