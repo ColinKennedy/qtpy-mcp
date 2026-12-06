@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.reply_types import EnvironmentState
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -92,7 +92,7 @@ class EnvironmentSimulator:
                 locale=QLocale(),
             )
 
-    def state(self) -> JsonObject:
+    def state(self) -> EnvironmentState:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
@@ -120,7 +120,7 @@ class EnvironmentSimulator:
         locale: str | None = None,
         scale: float | None = None,
         reset: bool = False,
-    ) -> JsonObject:
+    ) -> EnvironmentState:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")

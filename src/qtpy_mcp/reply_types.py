@@ -27,6 +27,7 @@ __all__ = [
     "DockListing",
     "DockStateReply",
     "EmitSignalReply",
+    "EnvironmentState",
     "FindRelativeReply",
     "FindReply",
     "FindTargetReply",
@@ -55,11 +56,16 @@ __all__ = [
     "RelationInfo",
     "RelativeWidget",
     "ResizeSweepReply",
+    "SceneItemDetails",
+    "SceneItemSummary",
+    "SceneSnapshotReply",
     "ScoredWidget",
     "ScreenshotReply",
     "SetPropertyReply",
     "SettingsIsolateReply",
     "SettingsWriteReply",
+    "SignalInfo",
+    "SignalsReply",
     "SnapshotReply",
     "SpyReadReply",
     "SpyStartReply",
@@ -664,3 +670,77 @@ class DockStateReply(TypedDict):
     name: str
     state: str
     bytes: int
+
+
+# ----------------------------------------------------- signals, environment, scenes
+class SignalInfo(TypedDict):
+    """One signal of a QObject and whether anything is connected to it."""
+
+    name: str
+    signature: str
+    connected: bool | None  # None when the binding cannot tell
+    receiver_count: int | None
+
+
+SignalsReply = TypedDict(
+    "SignalsReply",
+    {"class": str, "object_name": str, "signals": list[SignalInfo]},
+)
+"""``signals``: every signal of a QObject (``class`` is a keyword, so functional syntax)."""
+
+
+class EnvironmentState(TypedDict):
+    """``environment`` / ``set_environment``: the application's font, palette and locale."""
+
+    font_family: str
+    font_point_size: float
+    direction: str
+    locale: str
+    window_text_lightness: int
+    window_lightness: int
+    device_pixel_ratio: float
+    modified: bool
+
+
+_SceneItemSummaryBase = TypedDict(
+    "_SceneItemSummaryBase",
+    {"class": str, "pos": list[float], "bounds": list[float], "z": float, "visible": bool},
+)
+
+
+class SceneItemSummary(_SceneItemSummaryBase, total=False):
+    """A ``QGraphicsItem`` in ``scene_snapshot``; ``text`` and ``data`` only when it has some."""
+
+    text: str
+    data: str
+
+
+class SceneSnapshotReply(TypedDict):
+    """``scene_snapshot``."""
+
+    items: list[SceneItemSummary]
+
+
+_SceneItemDetailsBase = TypedDict(
+    "_SceneItemDetailsBase",
+    {
+        "class": str,
+        "pos": list[float],
+        "bounds": list[float],
+        "scene_bounds": list[float],
+        "z": float,
+        "visible": bool,
+        "enabled": bool,
+        "flags": int,
+        "child_count": int,
+    },
+)
+
+
+class SceneItemDetails(_SceneItemDetailsBase, total=False):
+    """``scene_item_details``; pen and brush fields depend on the item type."""
+
+    text: str
+    pen_color: str | None
+    pen_width: float
+    brush_color: str | None

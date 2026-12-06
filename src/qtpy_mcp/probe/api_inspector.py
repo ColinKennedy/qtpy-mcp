@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._qt import QtCore
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import SignalInfo, SignalsReply
 
 QObject = QtCore.QObject
 QMetaMethod = QtCore.QMetaMethod
@@ -55,14 +55,14 @@ class ApiInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def signals(self, ref: str) -> JsonObject:
+    def signals(self, ref: str) -> SignalsReply:
         """Enumerate all signals on a QObject and report connection state."""
         obj = self._registry.resolve_or_raise(ref)
         if not isinstance(obj, QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
 
         meta = obj.metaObject()
-        result_signals: list[JsonObject] = []
+        result_signals: list[SignalInfo] = []
 
         for i in range(meta.methodCount()):
             method = meta.method(i)
