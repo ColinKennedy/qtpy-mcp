@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe._quick_protocols import WindowLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import Issue, IssuesReply
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -53,12 +53,12 @@ class LayoutInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def layout_check(self) -> JsonObject:
+    def layout_check(self) -> IssuesReply:
         app = running_app()
         if app is None:
             return {"issues": [], "scanned": 0}
 
-        issues: list[JsonObject] = []
+        issues: list[Issue] = []
         scanned = 0
 
         for window in app.topLevelWidgets():
@@ -72,7 +72,7 @@ class LayoutInspector:
 
         return {"issues": issues, "scanned": scanned}
 
-    def check_quick_window(self, window: WindowLike, issues: list[JsonObject]) -> int:
+    def check_quick_window(self, window: WindowLike, issues: list[Issue]) -> int:
         """Append layout issues for a Qt Quick window; returns the number of items scanned.
 
         Quick has no layout-manager hints to compare against, so the checks are the ones that
@@ -91,17 +91,16 @@ class LayoutInspector:
             if w <= 0 or h <= 0:
                 continue
             ref = self._registry.register(item)
-            base: JsonObject = {
-                "ref": ref,
-                "widget_class": _quick.item_class_name(item),
-                "object_name": item.objectName(),
-                "qml": True,
-            }
+            cls = _quick.item_class_name(item)
+            name = item.objectName()
             if x < 0 or y < 0 or x + w > width or y + h > height:
                 issues.append(
                     {
-                        **base,
                         "type": "clipped_by_window",
+                        "ref": ref,
+                        "widget_class": cls,
+                        "object_name": name,
+                        "qml": True,
                         "severity": "warning",
                         "detail": (
                             f"Item rect {[x, y, w, h]} extends past the {width}x{height} window"
@@ -111,21 +110,24 @@ class LayoutInspector:
             if item.property("truncated") is True:
                 issues.append(
                     {
-                        **base,
                         "type": "text_truncated",
+                        "ref": ref,
+                        "widget_class": cls,
+                        "object_name": name,
+                        "qml": True,
                         "severity": "warning",
                         "detail": "Text is elided: it does not fit its item",
                     }
                 )
         return scanned
 
-    def check_window(self, window: QWidget) -> list[JsonObject]:
+    def check_window(self, window: QWidget) -> list[Issue]:
         """Issues for one top-level window and its children."""
-        issues: list[JsonObject] = []
+        issues: list[Issue] = []
         self._check_widget(window, issues)
         return issues
 
-    def _check_widget(self, widget: QWidget, issues: list[JsonObject]) -> int:
+    def _check_widget(self, widget: QWidget, issues: list[Issue]) -> int:
         """Check a single widget and recurse into children. Returns count of scanned widgets."""
         try:
             if not widget.isVisible():
@@ -251,7 +253,7 @@ class LayoutInspector:
 
         return scanned
 
-    def _check_text_fit(self, widget: QWidget, ref: str, issues: list[JsonObject]) -> None:
+    def _check_text_fit(self, widget: QWidget, ref: str, issues: list[Issue]) -> None:
         """Text that is wider or taller than the room the widget leaves for it."""
         cls = type(widget).__name__
         name = widget.objectName()

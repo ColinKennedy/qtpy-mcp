@@ -23,6 +23,9 @@ __all__ = [
     "ChildRef",
     "ClipboardReply",
     "DescribeLayoutReply",
+    "DockInfo",
+    "DockListing",
+    "DockStateReply",
     "EmitSignalReply",
     "FindRelativeReply",
     "FindReply",
@@ -30,11 +33,15 @@ __all__ = [
     "FindWidgetReply",
     "FoundWidget",
     "Geometry",
+    "GetTextReply",
     "HighlightReply",
     "HighlightStopReply",
+    "Issue",
+    "IssuesReply",
     "ListWindowsReply",
     "ListedWindow",
     "MenuItemsReply",
+    "MinSizeReply",
     "NeighborsReply",
     "ObjectTreeReply",
     "OccludingWidget",
@@ -47,21 +54,27 @@ __all__ = [
     "RectFields",
     "RelationInfo",
     "RelativeWidget",
+    "ResizeSweepReply",
     "ScoredWidget",
     "ScreenshotReply",
+    "SetPropertyReply",
     "SettingsIsolateReply",
     "SettingsWriteReply",
     "SnapshotReply",
     "SpyReadReply",
     "SpyStartReply",
     "StubCallsReply",
+    "SweepPoint",
     "ThreadCheckReply",
     "ThreadInfo",
     "ThreadWarning",
+    "ToolbarInfo",
     "TraceStartReply",
     "TraceStopReply",
     "UnstubReply",
     "WidgetDetailsReply",
+    "WindowClosedReply",
+    "WindowInfo",
 ]
 
 
@@ -513,3 +526,141 @@ class OcclusionReply(_OcclusionBase, total=False):
     covered_fraction: float
     clipped_fraction: float
     occluders: list[ScoredWidget]
+
+
+# ------------------------------------------------------------ audits and widgets
+class _IssueRequired(TypedDict):
+    type: str
+    ref: str
+    widget_class: str
+    object_name: str
+    severity: str
+    detail: str
+
+
+class Issue(_IssueRequired, total=False):
+    """One finding of ``audit`` or ``layout_check``; ``qml`` is true for a QML item."""
+
+    qml: bool
+
+
+class IssuesReply(TypedDict):
+    """``audit`` / ``layout_check``: the findings and how many widgets or items were scanned."""
+
+    issues: list[Issue]
+    scanned: int
+
+
+class SetPropertyReply(TypedDict):
+    """``set_property``: whether Qt accepted the value, and the (redacted) old value."""
+
+    ok: bool
+    old_value: str
+
+
+class _GetTextRequired(TypedDict):
+    text: str
+    length: int
+    line_count: int
+
+
+class GetTextReply(_GetTextRequired, total=False):
+    """``get_text``; ``read_only`` is missing for widgets without ``isReadOnly()``."""
+
+    read_only: bool
+    qml: bool
+
+
+# ------------------------------------------------------------------ windows
+class WindowInfo(TypedDict):
+    """A top-level window's position, size and state (``window`` actions, ``resize_sweep``)."""
+
+    ref: str
+    title: str
+    x: int
+    y: int
+    width: int
+    height: int
+    state: list[str]
+    visible: bool
+    min_size_hint: list[int]
+
+
+class WindowClosedReply(TypedDict):
+    """``window`` with ``action="close"``."""
+
+    closed: bool
+    title: str
+
+
+class _SweepPointRequired(TypedDict):
+    requested: list[int]
+    actual: list[int]
+    constrained: bool
+    issues: list[Issue]
+    clipping: int
+
+
+class SweepPoint(_SweepPointRequired, total=False):
+    """One size tried by ``resize_sweep``; ``screenshot`` is present when images were asked for."""
+
+    screenshot: ScreenshotReply
+
+
+class ResizeSweepReply(TypedDict):
+    """``resize_sweep``."""
+
+    window: WindowInfo
+    points: list[SweepPoint]
+
+
+class MinSizeReply(TypedDict):
+    """``find_min_size``: the smallest size that adds no clipping."""
+
+    min_width: int
+    min_height: int
+    verified: bool
+    start: list[int]
+    preexisting_issues: int
+
+
+class DockInfo(TypedDict):
+    """A ``QDockWidget`` in a ``QMainWindow``."""
+
+    ref: str
+    kind: str
+    title: str
+    object_name: str
+    floating: bool
+    area: str
+    tabbed_with: list[str]
+    visible: bool
+    width: int
+    height: int
+
+
+class ToolbarInfo(TypedDict):
+    """A ``QToolBar`` in a ``QMainWindow``."""
+
+    ref: str
+    kind: str
+    title: str
+    object_name: str
+    floating: bool
+    area: str
+    visible: bool
+
+
+class DockListing(TypedDict):
+    """``dock`` with ``action="list"``."""
+
+    main_window: str
+    items: list[DockInfo | ToolbarInfo]
+
+
+class DockStateReply(TypedDict):
+    """``dock`` with ``action="save_state"``: the encoded ``QMainWindow`` layout."""
+
+    name: str
+    state: str
+    bytes: int

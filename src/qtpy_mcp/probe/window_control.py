@@ -5,12 +5,23 @@ from __future__ import annotations
 import base64
 from typing import Protocol
 
-from qtpy_mcp.json_types import JSON, JsonObject, as_json
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.reply_types import (
+    DockInfo,
+    DockListing,
+    DockStateReply,
+    Issue,
+    MinSizeReply,
+    ResizeSweepReply,
+    SweepPoint,
+    ToolbarInfo,
+    WindowClosedReply,
+    WindowInfo,
+)
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -196,16 +207,16 @@ class WindowControl:
                 return _QuickWindow(_quick.as_qwindow(quick_window))
         raise ValueError("No visible top-level window")
 
-    def _issues(self, window: TopLevel) -> list[JsonObject]:
+    def _issues(self, window: TopLevel) -> list[Issue]:
         if isinstance(window, _QuickWindow):
-            issues: list[JsonObject] = []
+            issues: list[Issue] = []
             self._layout.check_quick_window(window.raw, issues)
             return issues
         if not isinstance(window, QWidget):
             raise TypeError(f"{type(window).__name__} is not a widget window")
         return self._layout.check_window(window)
 
-    def _describe(self, window: TopLevel) -> JsonObject:
+    def _describe(self, window: TopLevel) -> WindowInfo:
         g = window.geometry()
         hint = window.minimumSizeHint()
         return {
@@ -242,7 +253,7 @@ class WindowControl:
         height: int | None = None,
         x: int | None = None,
         y: int | None = None,
-    ) -> JsonObject:
+    ) -> WindowInfo | WindowClosedReply:
         if action not in WINDOW_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(WINDOW_ACTIONS)}")
         window = self._window(ref)
@@ -275,10 +286,10 @@ class WindowControl:
 
     # --- responsive layout -------------------------------------------------------
 
-    def _sweep_point(self, window: TopLevel, w: int, h: int, screenshot: bool) -> JsonObject:
+    def _sweep_point(self, window: TopLevel, w: int, h: int, screenshot: bool) -> SweepPoint:
         actual_w, actual_h = self._set_size(window, w, h)
         issues = self._issues(window)
-        point: JsonObject = {
+        point: SweepPoint = {
             "requested": [w, h],
             "actual": [actual_w, actual_h],
             "constrained": (actual_w, actual_h) != (w, h),
@@ -287,7 +298,7 @@ class WindowControl:
         }
         if screenshot:
             ref = self._registry.register(_raw(window), prefix="w")
-            point["screenshot"] = as_json(self._screenshotter.screenshot(ref=ref))
+            point["screenshot"] = self._screenshotter.screenshot(ref=ref)
         return point
 
     def resize_sweep(
@@ -295,7 +306,7 @@ class WindowControl:
         sizes: list[list[int]],
         ref: str | None = None,
         screenshot: bool = True,
-    ) -> JsonObject:
+    ) -> ResizeSweepReply:
         if not sizes:
             raise ValueError("sizes must not be empty")
         if len(sizes) > MAX_SWEEP_SIZES:
@@ -306,7 +317,7 @@ class WindowControl:
         window = self._window(ref)
         original = window.geometry()
         was_normal = _states(window) == ["normal"]
-        points: list[JsonObject] = []
+        points: list[SweepPoint] = []
         try:
             for size in sizes:
                 points.append(self._sweep_point(window, int(size[0]), int(size[1]), screenshot))
@@ -315,10 +326,10 @@ class WindowControl:
                 self._set_size(window, original.width(), original.height())
         return {"window": self._describe(window), "points": points}
 
-    def _clipping_keys(self, window: TopLevel) -> set[tuple[JSON, JSON]]:
+    def _clipping_keys(self, window: TopLevel) -> set[tuple[str, str]]:
         return {(i["type"], i["ref"]) for i in self._issues(window) if i["type"] in CLIPPING_TYPES}
 
-    def _clean(self, window: TopLevel, w: int, h: int, baseline: set[tuple[JSON, JSON]]) -> bool:
+    def _clean(self, window: TopLevel, w: int, h: int, baseline: set[tuple[str, str]]) -> bool:
         actual_w, actual_h = self._set_size(window, w, h)
         if (actual_w, actual_h) != (w, h):
             return False  # a minimum size constraint stopped the shrink
@@ -329,7 +340,7 @@ class WindowControl:
         ref: str | None = None,
         start_width: int | None = None,
         start_height: int | None = None,
-    ) -> JsonObject:
+    ) -> MinSizeReply:
         """Smallest window size that adds no clipping issues compared with the start size."""
         window = self._window(ref)
         original = window.geometry()
@@ -358,7 +369,7 @@ class WindowControl:
             min_h = hi
             final = self._set_size(window, min_w, min_h)
             verified = final == (min_w, min_h) and not (self._clipping_keys(window) - baseline)
-            result: JsonObject = {
+            result: MinSizeReply = {
                 "min_width": min_w,
                 "min_height": min_h,
                 "verified": verified,
@@ -382,7 +393,7 @@ class WindowControl:
             node = node.parentWidget()
         raise ValueError("Widget is not inside a QMainWindow")
 
-    def _dock_info(self, mw: QMainWindow, dock: QDockWidget) -> JsonObject:
+    def _dock_info(self, mw: QMainWindow, dock: QDockWidget) -> DockInfo:
         area = mw.dockWidgetArea(dock)
         area_name = next((k for k, v in _AREAS.items() if v == area), "none")
         return {
@@ -398,7 +409,7 @@ class WindowControl:
             "height": dock.height(),
         }
 
-    def _toolbar_info(self, mw: QMainWindow, bar: QToolBar) -> JsonObject:
+    def _toolbar_info(self, mw: QMainWindow, bar: QToolBar) -> ToolbarInfo:
         area = mw.toolBarArea(bar)
         area_name = next((k for k, v in _TOOLBAR_AREAS.items() if v == area), "none")
         return {
@@ -411,10 +422,12 @@ class WindowControl:
             "visible": bar.isVisible(),
         }
 
-    def _listing(self, mw: QMainWindow) -> JsonObject:
-        docks = [self._dock_info(mw, d) for d in mw.findChildren(QDockWidget)]
-        bars = [self._toolbar_info(mw, b) for b in mw.findChildren(QToolBar)]
-        return {"main_window": self._registry.register(mw, prefix="w"), "items": docks + bars}
+    def _listing(self, mw: QMainWindow) -> DockListing:
+        items: list[DockInfo | ToolbarInfo] = [
+            self._dock_info(mw, d) for d in mw.findChildren(QDockWidget)
+        ]
+        items.extend(self._toolbar_info(mw, b) for b in mw.findChildren(QToolBar))
+        return {"main_window": self._registry.register(mw, prefix="w"), "items": items}
 
     def dock(
         self,
@@ -428,7 +441,7 @@ class WindowControl:
         height: int | None = None,
         name: str = "default",
         state: str | None = None,
-    ) -> JsonObject:
+    ) -> DockListing | DockStateReply | DockInfo | ToolbarInfo:
         if action not in DOCK_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(DOCK_ACTIONS)}")
         obj = self._registry.resolve_or_raise(ref)

@@ -14,6 +14,7 @@ from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_tex
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import InvokeResult
 from qtpy_mcp.probe.slots import invoke as invoke_method
+from qtpy_mcp.reply_types import GetTextReply, SetPropertyReply
 
 QEvent = scoped(QtCore.QEvent)
 QObject = QtCore.QObject
@@ -266,7 +267,7 @@ class Interactor:
 
         return {"ok": True}
 
-    def set_property(self, ref: str, property_name: str, value: object) -> JsonObject:
+    def set_property(self, ref: str, property_name: str, value: object) -> SetPropertyReply:
         """Set a Qt property on a QObject."""
         obj = self._registry.resolve(ref)
         if obj is None:
@@ -369,7 +370,7 @@ class Interactor:
 
         raise TimeoutError(f"Timed out after {timeout_ms}ms waiting for condition: {condition}")
 
-    def get_text(self, ref: str) -> JsonObject:
+    def get_text(self, ref: str) -> GetTextReply:
         """Extract text content from a text-bearing widget."""
         obj = self._registry.resolve(ref)
         if obj is None:
@@ -401,7 +402,7 @@ class Interactor:
             raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
 
         text_value = redact_text(obj, str(text))
-        result: JsonObject = {"text": text_value, "length": len(text_value)}
+        result: GetTextReply = {"text": text_value, "length": len(text_value), "line_count": 1}
 
         if document is None and hasattr(obj, "document"):
             document = obj.document()
