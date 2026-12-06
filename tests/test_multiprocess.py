@@ -35,7 +35,7 @@ pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
 
 ROOT = Path(__file__).resolve().parent.parent
 STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
-STARTUP_TIMEOUT = 60.0
+STARTUP_TIMEOUT = 120.0  # a loaded Windows runner can take over a minute to start three apps
 
 
 @dataclass
