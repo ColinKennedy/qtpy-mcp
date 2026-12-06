@@ -18,7 +18,8 @@ from qtpy_mcp.server.probe_client import ProbeClient
 def test_bootstrap_adds_root_and_queues_install() -> None:
     source = bootstrap_source(Path("C:/work/src"), "attached-app")
     assert "sys.path.insert(0, _qtpy_mcp_root)" in source
-    assert "QTimer.singleShot(0, _qtpy_mcp_app" in source
+    assert "QMetaObject.invokeMethod(" in source
+    assert "QueuedConnection" in source
     assert "_qtpy_mcp_install(name='attached-app')" in source
 
 

@@ -262,13 +262,26 @@ def item_scene_rect(item: Any) -> tuple[float, float, float, float]:
     return (top.x(), top.y(), item.width(), item.height())
 
 
+def parent_item(item: Any) -> Any:
+    """``item.parentItem()``, or ``None`` when PySide hands back a stale wrapper for it.
+
+    PySide6 can return a wrapper of the wrong type (a leftover ``QMetaObject`` wrapper at a
+    reused address) where a QML item should be; such a parent is skipped, with a debug note.
+    """
+    parent = item.parentItem()
+    if parent is not None and not is_alive(parent):
+        log.debug("parentItem() of %s was a stale wrapper; treating it as the top", type(item))
+        return None
+    return parent
+
+
 def effective_opacity(item: Any) -> float:
     """Product of the item's and all its ancestors' ``opacity``."""
     value = 1.0
     current = item
     while current is not None:
         value *= float(current.opacity())
-        current = current.parentItem()
+        current = parent_item(current)
     return value
 
 
@@ -615,11 +628,16 @@ def quick_widgets() -> list[Any]:
         return []
     # Walk the live widget tree: ``allWidgets()`` also lists widgets that are being destroyed,
     # and wrapping one of those crashes PySide (segfault in the Linux CI suite).
+    # Hosts such as Houdini nest top-level windows inside each other, so one QQuickWidget can be
+    # a descendant of several top-level widgets; list each exactly once.
     found: list[Any] = []
+    seen: set[int] = set()
     for top in QtWidgets.QApplication.topLevelWidgets():
-        if isinstance(top, qw.QQuickWidget):
-            found.append(top)
-        found.extend(top.findChildren(qw.QQuickWidget))
+        candidates = [top] if isinstance(top, qw.QQuickWidget) else []
+        for widget in [*candidates, *top.findChildren(qw.QQuickWidget)]:
+            if id(widget) not in seen:
+                seen.add(id(widget))
+                found.append(widget)
     return found
 
 
@@ -638,7 +656,7 @@ def quick_roots(*, visible_only: bool = False) -> list[Any]:
         root = root_item(widget)
         if root is not None:
             roots.append(root)
-    return roots
+    return _unique(roots)
 
 
 def content_item(obj: Any) -> Any | None:
@@ -647,6 +665,17 @@ def content_item(obj: Any) -> Any | None:
     if window is not None and is_quick_window(window):
         return window.contentItem()
     return None
+
+
+def _unique(items: list[Any]) -> list[Any]:
+    """``items`` without repeats (by wrapper identity), keeping the first occurrence."""
+    seen: set[int] = set()
+    unique: list[Any] = []
+    for item in items:
+        if id(item) not in seen:
+            seen.add(id(item))
+            unique.append(item)
+    return unique
 
 
 def content_roots(*, visible_only: bool = False) -> list[Any]:
@@ -658,17 +687,37 @@ def content_roots(*, visible_only: bool = False) -> list[Any]:
     for widget in quick_widgets():
         if not visible_only or widget.isVisible():
             out.append(widget.quickWindow().contentItem())
-    # A window being torn down can still hand out a wrapper for its deleted content item.
-    return [root for root in out if root is not None and is_alive(root)]
+    # A window being torn down can still hand out a wrapper for its deleted content item. A
+    # QQuickWidget's backing window is also a Quick window, so one root may be listed twice.
+    return _unique([root for root in out if root is not None and is_alive(root)])
 
 
-def popup_items() -> list[Any]:
-    """Open ``Popup`` content items. They live under the window overlay, not their parent."""
+# Wrappers walked by the last ``popup_items`` call. A found popup's wrapper is tied to its
+# parents' wrappers, which would be freed (and invalidate it) as soon as the walk returned.
+_popup_walk: list[Any] = []
+
+
+def popup_items(*, visible_only: bool = True) -> list[Any]:
+    """Open ``Popup`` content items (every popup with ``visible_only=False``).
+
+    They live under the window overlay, not under their parent item.
+    """
     found: list[Any] = []
+    walked: list[Any] = []
     for root in content_roots():
-        for item in iter_items(root):
-            if "QQuickPopupItem" in class_chain(item) and item.isVisible():
-                found.append(item)
+        walked.append(root)
+        # Popups are children of the window's overlay, itself a child of the content item: look
+        # two levels down only. (Walking every item and asking each for its meta-object chain
+        # made PySide6 hand back stale wrappers of the wrong type.)
+        for overlay in child_items(root):
+            walked.append(overlay)
+            for item in child_items(overlay):
+                walked.append(item)
+                if "QQuickPopupItem" in class_chain(item) and (
+                    not visible_only or item.isVisible()
+                ):
+                    found.append(item)
+    _popup_walk[:] = walked
     return found
 
 

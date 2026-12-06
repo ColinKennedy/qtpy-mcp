@@ -27,18 +27,21 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "Qt.py>=2.0.3",
     "mcp>=2.0",
     "pillow>=10.0",
     "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
+# A known-working Qt.py from PyPI. Hosts (Houdini, Maya, ...) normally provide their own
+# Qt.py, so it is not a base dependency; installing it into a host's Python could shadow
+# the host's copy. Combines freely with the other extras (for example ``[qt,frida]``).
+qt = ["Qt.py==2.0.7"]
 # Standalone use only. Inside a DCC the host already provides a binding.
-pyside6 = ["PySide6-Essentials>=6.6"]
-pyqt6 = ["PyQt6>=6.6"]
-pyqt5 = ["PyQt5>=5.15"]
-pyside2 = ["PySide2>=5.15"]
+pyside6 = ["PySide6-Essentials>=6.6", "Qt.py==2.0.7"]
+pyqt6 = ["PyQt6>=6.6", "Qt.py==2.0.7"]
+pyqt5 = ["PyQt5>=5.15", "Qt.py==2.0.7"]
+pyside2 = ["PySide2>=5.15", "Qt.py==2.0.7"]
 # Retroactively install the probe into an already-running CPython/Qt process.
 frida = ["frida>=16.0,<18"]
 # Optional integration used by the VTK/PyVista tools.
@@ -58,6 +61,7 @@ qtpy_mcp = "qtpy_mcp.pytest_plugin"
 
 [dependency-groups]
 dev = [
+    "Qt.py>=2.0.3,<3",
     "mypy>=1.11",
     "pip-audit>=2.9",
     "pytest>=8.0",
@@ -124,6 +128,12 @@ module = ["vtk", "vtk.*", "vtkmodules", "vtkmodules.*", "pyvista", "pyvista.*", 
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# The scripts in tests/fixtures/houdini/scripts run inside Houdini, which provides `hou` and its
+# own PySide2; neither can be installed here.
+module = ["hou", "PySide2", "PySide2.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 # shiboken2/shiboken6 and sip ship no type information and are only installed together
 # with their Qt binding (so the lint job, which installs no binding, cannot resolve them).
 # The probe imports them for binding-native wrapper-aliveness checks.
@@ -158,12 +168,13 @@ minversion = "8.0"
 timeout = 120
 timeout_method = "thread"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -m 'not real'"
+addopts = "-ra --strict-markers -m 'not real and not houdini'"
 markers = [
     "requires_socket: requires socket creation support",
     "requires_frida: attaches to a real local Python process using Frida",
     "qt: needs a working Qt binding",
     "real: end-to-end against a real separate Qt process; skipped unless run with -m real",
+    "houdini: drives a real Houdini Apprentice (opt-in: QTPY_MCP_HOUDINI=<install dir> and -m houdini)",
     "realapps: real FOSS QML apps fetched over the network (opt-in: QTPY_MCP_REALAPPS=1 or -m realapps)",
 ]
 

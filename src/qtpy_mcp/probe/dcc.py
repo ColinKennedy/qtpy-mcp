@@ -1,7 +1,8 @@
 """Host helpers for Houdini, Blender, Maya and Nuke.
 
-NOT YET VERIFIED AGAINST HOUDINI, MAYA OR NUKE (docs/VERIFIED.md). Written
-and exercised only against fake modules (``tests/test_dcc.py``). Host modules are
+Verified against Houdini Apprentice 20.5 by the opt-in suite in ``tests/houdini``; NOT YET
+VERIFIED AGAINST MAYA OR NUKE (docs/VERIFIED.md), which are exercised only against fake
+modules (``tests/test_dcc.py``). Host modules are
 looked up lazily and only when already loaded, so this file imports fine anywhere.
 
 Meaning of ``command`` per host:
@@ -46,7 +47,7 @@ def run_command(
 ) -> dict[str, Any]:
     chosen = _resolve(host)
     if chosen == "houdini":
-        import hou  # type: ignore[import-not-found]
+        import hou
 
         out, err = hou.hscript(command)
         return {"host": chosen, "output": out, "error": err}

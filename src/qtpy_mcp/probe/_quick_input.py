@@ -75,7 +75,7 @@ def _is_ancestor(maybe_ancestor: Any, item: Any) -> bool:
     while current is not None:
         if current is maybe_ancestor:
             return True
-        current = current.parentItem()
+        current = _quick.parent_item(current)
     return False
 
 
@@ -88,6 +88,8 @@ def _sorted_children(item: Any) -> list[Any]:
 def _has_pointer_handler(item: Any) -> bool:
     """True when an enabled ``TapHandler``/``PointerHandler`` is attached to ``item``."""
     for child in item.children():
+        if not _quick.is_alive(child):
+            continue  # a stale wrapper PySide handed back for a QObject child
         if "PointerHandler" in _quick.type_chain(child) and child.property("enabled") is not False:
             return True
     return False
@@ -151,20 +153,25 @@ def actionability(registry: RefRegistry | None, item: Any, scene_pt: Any) -> dic
         problems.append("zero size")
     if not (0 <= scene_pt.x() < window.width() and 0 <= scene_pt.y() < window.height()):
         problems.append("point is outside the window")
-    current = item.parentItem()
+    touched: list[Any] = [window]  # temporaries PySide must not free yet, see RefRegistry.hold
+    current = _quick.parent_item(item)
     while current is not None:
+        touched.append(current)
         if current.clip() and not current.contains(current.mapFromScene(scene_pt)):
             problems.append(f"clipped by {_quick.qml_type(current)} {current.objectName()!r}")
             break
-        current = current.parentItem()
+        current = _quick.parent_item(current)
     result: dict[str, Any] = {}
     if not problems:
         hits: list[Any] = []
+        touched.append(hits)
         _receivers(window.contentItem(), scene_pt, hits)
         top = hits[0] if hits else None
         if top is not None and not (_is_ancestor(top, item) or _is_ancestor(item, top)):
             problems.append(f"covered by {_quick.qml_type(top)} {top.objectName()!r}")
             result["covered_by"] = describe_item(registry, top)
+    if registry is not None:
+        registry.hold(*touched)
     result["actionable"] = not problems
     result["problems"] = problems
     return result
@@ -291,6 +298,32 @@ class QuickInput:
             window.requestActivate()
             pump(0)
 
+    def _move_pointer(self, receiver: Any, point: Any, buttons: Sequence[str]) -> None:
+        """Move the pointer; with buttons held, deliver the move *with* those buttons.
+
+        ``QTest.mouseMove`` on a widget (a ``QQuickWidget`` host) sends a button-less move, which
+        Qt Quick treats as hover: the item holding the press never sees the drag.
+        """
+        if buttons and isinstance(receiver, QtWidgets.QWidget):
+            held = Qt.MouseButton.NoButton
+            for name in buttons:
+                held = held | self._button(name)
+            local = QPointF(point)
+            event = QtGui.QMouseEvent(
+                QEvent.Type.MouseMove,
+                local,
+                QPointF(receiver.mapToGlobal(point)),
+                Qt.MouseButton.NoButton,
+                held,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            QtWidgets.QApplication.sendEvent(receiver, event)
+            return
+        test = qtest()
+        if test is None:
+            raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
+        test.QTest.mouseMove(receiver, point)
+
     def _mouse_call(self, fn: str, target: QuickTarget, button: str, mods: Any) -> None:
         test = qtest()
         if test is None:
@@ -339,7 +372,7 @@ class QuickInput:
             if button in self._held:
                 self._held.remove(button)
         elif action in ("move", "hover"):
-            test.QTest.mouseMove(recv, target.qpoint)
+            self._move_pointer(recv, target.qpoint, self._held)
             self._hover_item = target.item
         elif action == "context_menu":
             self._mouse_call("mouseClick", target, "right", mods)
@@ -528,11 +561,29 @@ class QuickInput:
     def focus_item(self, obj: Any) -> None:
         """Give an item active focus (what ``forceActiveFocus`` does in QML)."""
         window = _quick.quick_window_of(obj)
-        if not window.isActive():
+        host = _quick.host_widget(obj)
+        if host is not None:
+            self._focus_host(host)
+        elif not window.isActive():
             window.requestActivate()
             pump(0)
         if _quick.is_item(obj):
             obj.forceActiveFocus()
+        pump(0)
+
+    @staticmethod
+    def _focus_host(host: Any) -> None:
+        """Focus a ``QQuickWidget`` so the scene inside it accepts key events.
+
+        A widget in a host that never made its window active (Houdini keeps focus on its own
+        panes) never gets a real focus-in, and its Qt Quick scene then ignores every key. Send
+        the focus-in the widget would have received.
+        """
+        focus_reason = Qt.FocusReason
+        host.setFocus(focus_reason.OtherFocusReason)
+        if not host.hasFocus():
+            event = QtGui.QFocusEvent(QEvent.Type.FocusIn, focus_reason.ActiveWindowFocusReason)
+            QtWidgets.QApplication.sendEvent(host, event)
         pump(0)
 
     def keys(
@@ -549,6 +600,12 @@ class QuickInput:
         window = self.key_window(obj)
         if obj is not None:
             self.focus_item(obj)
+            if _quick.is_item(obj) and window.activeFocusItem() is None:
+                # The scene never got active focus (its host window is in the background, so
+                # Qt will not hand it one): deliver keys straight to the item, which is what
+                # the window would do for its active-focus item.
+                log.debug("no active-focus item in %r; sending keys to %r", window, obj)
+                window = obj
         result: dict[str, Any] = {"ok": True, "input_mode": "qt", "qml": True}
         if clear_first:
             self._chord(window, "Ctrl+A", "press")
@@ -565,7 +622,7 @@ class QuickInput:
                     pump(delay_ms)
             result["keys"] = sent
         pump(0)
-        focus = window.activeFocusItem()
+        focus = window.activeFocusItem() if _quick.is_quick_window(window) else window
         result["focus"] = describe_item(self._registry, focus) if focus is not None else None
         return result
 
@@ -605,7 +662,7 @@ class QuickInput:
             finally:
                 clipboard.setText(previous)
         elif method == "ime":
-            focus = window.activeFocusItem()
+            focus = window.activeFocusItem() if _quick.is_quick_window(window) else window
             if focus is None:
                 raise ValueError("No active-focus item to receive the input-method text")
             event = QtGui.QInputMethodEvent()
@@ -699,7 +756,7 @@ class QuickInput:
                 for i in range(1, n + 1)
             )
             for pt in path:
-                test.QTest.mouseMove(recv, pt)
+                self._move_pointer(recv, pt, [button])
                 pump(0)
             if hold_ms:
                 pump(hold_ms)

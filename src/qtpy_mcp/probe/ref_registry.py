@@ -14,6 +14,17 @@ class RefRegistry:
         self._generation = 0
         self._refs: dict[str, Any] = {}
         self._reverse: dict[int, str] = {}
+        self._held: list[Any] = []
+
+    def hold(self, *objects: Any) -> None:
+        """Keep Python wrappers alive until the next :meth:`clear`.
+
+        PySide ties wrappers of related Qt objects together: letting a temporary wrapper (for
+        example the ancestors or the window an item walk touched) be garbage collected can turn
+        the wrapper of a registered item into "C++ object already deleted" (seen in Houdini's
+        PySide2 5.15). Holding the temporaries for as long as refs live avoids that.
+        """
+        self._held.extend(objects)
 
     @property
     def generation(self) -> int:
@@ -24,6 +35,7 @@ class RefRegistry:
         self._generation += 1
         self._refs.clear()
         self._reverse.clear()
+        self._held.clear()
 
     def register(self, obj: object, prefix: str = "w") -> str:
         obj_id = builtins.id(obj)
