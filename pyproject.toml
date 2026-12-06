@@ -167,7 +167,7 @@ ignore = [
 "examples/**" = ["TID251", "ANN401"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"typing.Any".msg = "Do not use typing.Any: use object, a Protocol, a TypedDict or the JSON aliases in qtpy_mcp.types. Untyped third-party objects go in qtpy_mcp.untyped."
+"typing.Any".msg = "Do not use typing.Any: use object, a Protocol, a TypedDict. Untyped third-party objects go in qtpy_mcp.untyped."
 "typing_extensions.Any".msg = "Do not use Any: see qtpy_mcp.untyped for untyped third-party objects."
 "typing.cast".msg = "Do not use cast(): narrow with isinstance, or use a `# type: ignore[code]` with the specific error code."
 

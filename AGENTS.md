@@ -40,8 +40,8 @@ writes a property, takes a screenshot or GIF, sends input, waits or asserts must
 
 ## No `Any`, no `cast`
 
-- Never import or write `typing.Any` (ruff enforces it). Use `object`, a `Protocol`, a
-  `TypedDict`, or the JSON aliases in `qtpy_mcp.types`.
+- Never import or write `typing.Any` (ruff enforces it). Use `object`, a `Protocol` or a
+  `TypedDict`.
 - Objects from third-party libraries with no type information get a named class in
   `qtpy_mcp/untyped.py` (the only module allowed to use `Any`), so a signature says which
   library the value came from.
