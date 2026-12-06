@@ -1,0 +1,126 @@
+"""Input, drags and popups in a QQuickWidget whose window is never active (a DCC host).
+
+The scene never receives a real focus-in, so keys must be delivered to the item itself, pointer
+moves with a button held must reach the item that took the press, and popups (which sit beside
+the root item) must be found.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import pytest
+
+from qtpy_mcp.probe import _quick, _quick_input
+from qtpy_mcp.probe.introspector import Introspector
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from tests.qml_core_support import has_quick, load_quick_widget, pump
+
+REQUIRED = os.environ.get("QTPY_MCP_REQUIRE_QUICK") == "1"
+
+pytestmark = [
+    pytest.mark.qt,
+    pytest.mark.skipif(
+        not has_quick() and not REQUIRED, reason="binding has no QtQuick/QtQml/QtQuickWidgets"
+    ),
+]
+
+
+@pytest.fixture
+def host(qapp: Any) -> Any:
+    widget = load_quick_widget("hosted_widget.qml")
+    yield widget
+    widget.close()
+    widget.deleteLater()
+    pump(20)
+
+
+@pytest.fixture
+def registry() -> RefRegistry:
+    return RefRegistry()
+
+
+@pytest.fixture
+def items(host: Any) -> dict[str, Any]:
+    """Every named item of the scene, kept alive for the whole test (PySide frees wrappers)."""
+    found = {}
+    for item in _quick.iter_items(_quick.content_item(host)):
+        if item.objectName():
+            found[item.objectName()] = item
+    return found
+
+
+def ref_of(registry: RefRegistry, items: dict[str, Any], name: str) -> str:
+    return registry.register(items[name], "q")
+
+
+def test_typed_text_reaches_a_field_in_a_background_host(
+    registry: RefRegistry, items: dict[str, Any]
+) -> None:
+    quick = _quick_input.QuickInput(registry)
+
+    quick.keys(ref_of(registry, items, "field"), None, "press", "abc", "type", False, 0)
+
+    assert items["field"].property("text") == "abc"
+
+
+def test_arrow_key_moves_a_slider_in_a_background_host(
+    registry: RefRegistry, items: dict[str, Any]
+) -> None:
+    quick = _quick_input.QuickInput(registry)
+
+    quick.keys(ref_of(registry, items, "slider"), "Right", "press", None, "type", False, 0)
+
+    assert items["slider"].property("value") == 11
+
+
+def test_drag_onto_a_drop_area_drops_the_source(
+    registry: RefRegistry, items: dict[str, Any], host: Any
+) -> None:
+    quick = _quick_input.QuickInput(registry)
+
+    quick.drag(
+        {"ref": ref_of(registry, items, "row")},
+        {"ref": ref_of(registry, items, "zone")},
+        None,
+        "left",
+        None,
+        10,
+        0,
+    )
+    pump(50)
+
+    assert host.rootObject().property("dropped") == "row"
+
+
+def test_manual_press_move_release_drags_the_item(
+    registry: RefRegistry, items: dict[str, Any]
+) -> None:
+    quick = _quick_input.QuickInput(registry)
+    row, zone = ref_of(registry, items, "row"), ref_of(registry, items, "zone")
+    start_x = items["row"].x()
+
+    quick.mouse(row, "press")
+    # Qt Quick starts a drag on the first move past the drag distance and follows on the next;
+    # events are processed between moves, as ``qt_drag`` does.
+    quick.mouse(row, "move", position=(75, 15))
+    pump(20)
+    quick.mouse(zone, "move")
+    pump(20)
+    moved_x = items["row"].x()
+    quick.mouse(zone, "release", force=True)
+
+    assert moved_x > start_x
+
+
+def test_finder_sees_inside_an_open_popup_of_a_hosted_scene(
+    registry: RefRegistry, items: dict[str, Any]
+) -> None:
+    quick = _quick_input.QuickInput(registry)
+    quick.mouse(ref_of(registry, items, "openButton"), "click")
+    pump(150)
+
+    found = Introspector(registry).find_widget(object_name="verboseCheck", visible_only=False)
+
+    assert [w["objectName"] for w in found["widgets"]] == ["verboseCheck"]
