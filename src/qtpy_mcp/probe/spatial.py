@@ -331,7 +331,7 @@ def _candidates(
     root: Scene, *, include_containers: bool, skip_self: bool = True
 ) -> list[SceneObject]:
     """Visible, non-empty widgets/items under ``root`` (and optionally ``root`` itself)."""
-    if not isinstance(root, QWidget):
+    if not isinstance(root, QWidget) or _quick.is_quick_widget(root):
         return [*_item_candidates(root, include_containers=include_containers, skip_self=skip_self)]
     out: list[SceneObject] = []
     for widget in root.findChildren(QWidget):
@@ -583,7 +583,7 @@ class SpatialInspector:
                 measured.append((w, r))
         rows = _group_rows(measured)
 
-        if isinstance(window, QWidget):
+        if isinstance(window, QWidget) and not _quick.is_quick_widget(window):
             title = window.windowTitle()
             lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
         else:
@@ -625,7 +625,11 @@ class SpatialInspector:
                 lines.append(f"  {n}. [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)}")
 
         buddies: list[tuple[QLabel, QWidget]] = []
-        for w in window.findChildren(QLabel) if isinstance(window, QWidget) else []:
+        for w in (
+            window.findChildren(QLabel)
+            if isinstance(window, QWidget) and not _quick.is_quick_widget(window)
+            else []
+        ):
             buddy = optional(w.buddy())
             if buddy is not None and w.isVisible():
                 buddies.append((w, buddy))
@@ -891,7 +895,7 @@ class SpatialInspector:
                 root = windows[0]
         root_w: float
         root_h: float
-        if isinstance(root, QWidget):
+        if isinstance(root, QWidget) and not _quick.is_quick_widget(root):
             pixmap = root.grab()
             origin = root.mapTo(root.window(), QtCore.QPoint(0, 0))
             root_w, root_h = root.width(), root.height()

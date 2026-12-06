@@ -192,7 +192,7 @@ class AutoWaiter:
                 format="jpeg",
                 quality=60,
             )
-        except (RuntimeError, ValueError) as exc:
+        except (RuntimeError, ValueError, AttributeError) as exc:
             log.debug("auto-wait failure screenshot unavailable for %s: %s", ref, exc)
             return message
         return f"{message}\n\n![auto-wait failure](data:image/jpeg;base64,{shot['image']})"

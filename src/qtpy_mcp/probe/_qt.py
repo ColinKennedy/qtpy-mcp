@@ -58,7 +58,11 @@ def resolve_qt_py() -> ModuleType:
         if module is None:
             continue
         if _is_qt_py(module):
-            logger.debug("Using Qt.py from %r (%s)", name, module.__file__)
+            logger.debug(
+                "Using Qt.py from %r (%s)",
+                name,
+                module.__file__ if hasattr(module, "__file__") else None,
+            )
             return module
         logger.debug("Candidate %r is not Qt.py (no __binding__/QtCore); skipping", name)
     raise ImportError(
