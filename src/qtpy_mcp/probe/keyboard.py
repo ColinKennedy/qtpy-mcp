@@ -6,14 +6,17 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from qtpy_mcp.probe import _quick, os_input
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QT_MODULE, QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import check_mode, describe, pump, resolve_widget
 from qtpy_mcp.probe.interactor import _KEY_MAP, _MODIFIER_MAP
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+logger = logging.getLogger(__name__)
 
 QEvent = scoped(QtCore.QEvent)
 Qt = scoped(QtCore.Qt)
@@ -208,9 +211,9 @@ class KeyboardInput:
     @staticmethod
     def _qtest_click(widget: Any, key: str, code: Any, flags: Any) -> bool:
         """QTest also runs the shortcut map, so global shortcuts and mnemonics fire."""
-        try:
-            from Qt import QtTest
-        except ImportError:
+        QtTest = getattr(QT_MODULE, "QtTest", None)
+        if QtTest is None:
+            logger.debug("QtTest is unavailable in this binding; skipping QTest key click")
             return False
         try:
             QtTest.QTest.keyClick(widget, Qt.Key(code) if isinstance(code, int) else code, flags)

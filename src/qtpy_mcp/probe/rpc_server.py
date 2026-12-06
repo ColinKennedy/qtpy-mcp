@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -14,6 +15,8 @@ QTimer = QtCore.QTimer
 Slot = QtCore.Slot
 QHostAddress = QtNetwork.QHostAddress
 QTcpServer = QtNetwork.QTcpServer
+
+logger = logging.getLogger(__name__)
 
 ERROR_METHOD_NOT_FOUND = -32601
 ERROR_INVALID_REQUEST = -32600
@@ -172,7 +175,8 @@ class JsonRpcServer(QObject):
         try:
             result = self._handler(method, params)
             resp = {"jsonrpc": "2.0", "result": result, "id": request_id}
-        except Exception as exc:
+        except Exception as exc:  # the RPC boundary reports every handler failure to the caller
+            logger.debug("probe method %r failed", method, exc_info=True)
             resp = {
                 "jsonrpc": "2.0",
                 "error": {"code": ERROR_INTERNAL, "message": str(exc)},

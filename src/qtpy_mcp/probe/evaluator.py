@@ -32,9 +32,8 @@ import traceback
 from types import CodeType
 from typing import TypedDict
 
-import Qt
-
 from qtpy_mcp.probe._json import JsonValue, to_json
+from qtpy_mcp.probe._qt import QT_MODULE as Qt
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 

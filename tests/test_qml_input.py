@@ -20,7 +20,7 @@ try:
 except ImportError:  # only when the binding has no QtQuick at all; CI installs it
     pytest.skip("QtQuick is not installed", allow_module_level=True)
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, invalidate_wrapper
 from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.dragdrop import DragDrop
@@ -42,6 +42,10 @@ class Scene:
         roots = self.engine.rootObjects()
         assert roots, f"{name} failed to load"
         self.window = roots[0]
+        if not isinstance(self.window, QtCore.QObject):
+            # PySide6 can hand back a leftover wrapper (a QMetaObject) for a reused address.
+            invalidate_wrapper(self.window)
+            self.window = self.engine.rootObjects()[0]
         self.reg = RefRegistry()
         self.mouse = MouseInput(self.reg)
         self.keyboard = KeyboardInput(self.reg)
