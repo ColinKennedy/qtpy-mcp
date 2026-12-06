@@ -141,7 +141,7 @@ def test_popup_content_survives_garbage_collection_between_finds(
     finder = Introspector(registry)
 
     for _ in range(5):
-        finder.find_widget(visible_only=False)
+        finder.find_widget(object_name="openButton", visible_only=False)
         gc.collect()
 
     found = finder.find_widget(object_name="verboseCheck", visible_only=False)
