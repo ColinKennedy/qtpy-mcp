@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import logging
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick, os_input
 from qtpy_mcp.probe._qt import QT_MODULE, QtCore, QtGui, QtWidgets, optional, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import check_mode, describe, pump, resolve_widget
 from qtpy_mcp.probe.interactor import _KEY_MAP, _MODIFIER_MAP
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    InputReply,
+    TargetInfo,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +135,7 @@ class KeyboardInput:
         clear_first: bool = False,
         delay_ms: int = 0,
         input_mode: str = "qt",
-    ) -> JsonObject:
+    ) -> InputReply:
         """Press/hold/release keys or chords, run a sequence, or type/paste text.
 
         ``keys`` is one chord ("Ctrl+Shift+P", "Return", "a") or a list sent in order (a key
@@ -161,7 +164,7 @@ class KeyboardInput:
             if ref:
                 widget.setFocus()
                 pump(0)
-        result: JsonObject = {"ok": True, "input_mode": input_mode}
+        result: InputReply = {"ok": True, "input_mode": input_mode}
         sent: list[str] = []
 
         if clear_first:
@@ -278,12 +281,12 @@ class KeyboardInput:
     # ----------------------------------------------------------------- focus
     def focus(
         self, action: str = "get", ref: str | None = None, steps: int = 1, input_mode: str = "qt"
-    ) -> JsonObject:
+    ) -> InputReply:
         """Read or move keyboard focus: get, set (ref), next/prev (Tab / Shift+Tab walks)."""
         check_mode(input_mode)
         if action not in FOCUS_ACTIONS:
             raise ValueError(f"action must be one of {FOCUS_ACTIONS}, got {action!r}")
-        path: list[JsonObject] = []
+        path: list[TargetInfo] = []
         if self._is_quick_focus(ref) and input_mode == "qt":
             return self._quick.focus(action, ref, steps)
         if action == "set":

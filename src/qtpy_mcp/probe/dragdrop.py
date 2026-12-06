@@ -43,6 +43,11 @@ from qtpy_mcp.probe._targets import (
 from qtpy_mcp.probe.interactor import _BUTTON_MAP
 from qtpy_mcp.probe.mouse import OsPointer, make_pointer, modifier_names
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    DropOutcome,
+    InputReply,
+    TargetInfo,
+)
 
 _DropEventT = TypeVar("_DropEventT", bound=QtGui.QDropEvent)
 
@@ -255,7 +260,7 @@ def _deliver_drop(
     return accepted, names.get(final, "ignore")
 
 
-def describe_item(registry: RefRegistry, item: QtObjectLike) -> JsonObject:
+def describe_item(registry: RefRegistry, item: QtObjectLike) -> TargetInfo:
     """Small description of a Qt Quick item or window (also registers a ref)."""
     return {
         "ref": registry.register(item),
@@ -288,7 +293,7 @@ class DragDrop:
         step_delay_ms: float | None = None,
         hold_ms: int = 0,
         force: bool = False,
-    ) -> JsonObject:
+    ) -> InputReply:
         """Press at ``source``, move in ``steps`` and release at ``target`` (or ``delta``).
 
         A ``source`` that is a QQuickItem is dragged with real pointer events delivered to its
@@ -338,7 +343,7 @@ class DragDrop:
                 opt_int(spec, "column") or 0,
             )
 
-        result: JsonObject = {
+        result: InputReply = {
             "ok": True,
             "kind": kind,
             "input_mode": input_mode,
@@ -391,11 +396,17 @@ class DragDrop:
         wants_drop = kind == "drag" and mode != "mouse" and input_mode == "qt"
         if wants_drop and (mode == "mime" or skip_gesture or not watch.dropped):
             result["method"] = "synthetic-drop"
-            result.update(
-                self._synthetic_drop(
-                    src, source_view, source_index, dst, points, end, mime, button, modifiers
-                )
+            outcome = self._synthetic_drop(
+                src, source_view, source_index, dst, points, end, mime, button, modifiers
             )
+            if "accepted" in outcome:
+                result["accepted"] = outcome["accepted"]
+            if "dropped" in outcome:
+                result["dropped"] = outcome["dropped"]
+            if "removed_source_rows" in outcome:
+                result["removed_source_rows"] = outcome["removed_source_rows"]
+            if "mime_formats" in outcome:
+                result["mime_formats"] = outcome["mime_formats"]
         elif mode == "mime":
             raise ValueError("mode='mime' only applies to kind='drag'")
 
@@ -421,7 +432,7 @@ class DragDrop:
         action: str = "copy",
         drop_position: str = "on",
         modifiers: list[str] | None = None,
-    ) -> JsonObject:
+    ) -> InputReply:
         """Drop external data (files, text, HTML, raw MIME) onto a widget or Qt Quick item.
 
         Like dragging a file from the desktop into the app: delivers real drag-enter, drag-move
@@ -449,18 +460,22 @@ class DragDrop:
         dest: QtWidgets.QWidget | None = dst.widget
         while dest is not None and not dest.acceptDrops():
             dest = dest.parentWidget()
-        result: JsonObject = {
+        result: InputReply = {
             "ok": True,
             "target": describe(self._registry, dst.widget),
             "mime_formats": [*payload.formats()],
         }
         if dest is None:
-            result.update(accepted=False, dropped=False, note="no widget here accepts drops")
+            result["accepted"] = False
+            result["dropped"] = False
+            result["note"] = "no widget here accepts drops"
             return result
         local = dest.mapFromGlobal(dst.global_point)
         accepted, got = _deliver_drop(dest, local, payload, wanted, qmods)
         pump(0)
-        result.update(accepted=accepted, dropped=accepted, action=got)
+        result["accepted"] = accepted
+        result["dropped"] = accepted
+        result["action"] = got
         if dest is not dst.widget:
             result["received_by"] = describe(self._registry, dest)
         return result
@@ -471,7 +486,7 @@ class DragDrop:
         payload: QtCore.QMimeData,
         wanted: QtCore.Qt.DropAction,
         qmods: QtCore.Qt.KeyboardModifier,
-    ) -> JsonObject:
+    ) -> InputReply:
         item = self._quick.resolve(str(spec["ref"]))
         position = opt_float_list(spec, "position")
         window: QtObjectLike | None
@@ -578,7 +593,7 @@ class DragDrop:
         mime_spec: dict[str, str] | None,
         button: str,
         modifiers: list[str] | None,
-    ) -> JsonObject:
+    ) -> DropOutcome:
         if dst is None:
             raise ValueError("No widget under the drop point")
         mime, persistent = self._build_mime(src, source_view, source_index, mime_spec)

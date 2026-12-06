@@ -19,6 +19,7 @@ from qtpy_mcp.reply_types import (
     FoundWidget,
     ListedWindow,
     ListWindowsReply,
+    MenuEntry,
     MenuItemsReply,
     ObjectTreeReply,
     PopupSummary,
@@ -653,9 +654,9 @@ class Introspector:
         if not isinstance(obj, QMenu):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QMenu")
 
-        actions: list[JsonObject] = []
+        actions: list[MenuEntry] = []
         for action in obj.actions():
-            info: JsonObject = {
+            info: MenuEntry = {
                 "text": action.text(),
                 "enabled": action.isEnabled(),
                 "separator": action.isSeparator(),

@@ -13,7 +13,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import os_input
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
@@ -28,6 +27,11 @@ from qtpy_mcp.probe._targets import (
 )
 from qtpy_mcp.probe.interactor import _BUTTON_MAP, _MODIFIER_MAP, _parse_modifiers
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    FlickValues,
+    InputReply,
+    MenuOutcome,
+)
 
 QEvent = scoped(QtCore.QEvent)
 Qt = scoped(QtCore.Qt)
@@ -238,7 +242,7 @@ class MouseInput:
         choose: str | None = None,
         timeout_ms: int = 3000,
         force: bool = False,
-    ) -> JsonObject:
+    ) -> InputReply:
         """One mouse action on a widget, QQuickItem, row/delegate, tab or point.
 
         For Qt Quick targets the event goes to the owning QQuickWindow at the item's scene
@@ -265,10 +269,16 @@ class MouseInput:
             pointer = held  # the widget that got the press keeps the grab
         else:
             pointer = make_pointer(input_mode, target.widget, modifiers)
-        result: JsonObject = {"ok": True, "action": action, "input_mode": input_mode}
+        result: InputReply = {"ok": True, "action": action, "input_mode": input_mode}
 
         if action == "context_menu":
-            result.update(self._context_menu(pointer, target, mods, choose, timeout_ms))
+            outcome = self._context_menu(pointer, target, mods, choose, timeout_ms)
+            if "pending" in outcome:
+                result["pending"] = outcome["pending"]
+            if "note" in outcome:
+                result["note"] = outcome["note"]
+            if "chose" in outcome:
+                result["chose"] = outcome["chose"]
         else:
             pointer.modifiers_down(mods)
             try:
@@ -336,7 +346,7 @@ class MouseInput:
     # --------------------------------------------------------- context menu
     def _context_menu(
         self, pointer: Pointer, target: Target, mods: list[str], choose: str | None, timeout_ms: int
-    ) -> JsonObject:
+    ) -> MenuOutcome:
         gpt = target.global_point
         if isinstance(pointer, OsPointer):
             pointer.move(gpt)
@@ -376,7 +386,7 @@ class MouseInput:
 
     def _choose_after(
         self, state: _MenuState | None, choose: str | None, timeout_ms: int
-    ) -> JsonObject:
+    ) -> MenuOutcome:
         """Wait for a popup menu and pick ``choose`` ("File > Export > PNG") in it."""
         if not choose:
             return {}
@@ -462,7 +472,7 @@ class MouseInput:
         text: str | None = None,
         modifiers: list[str] | None = None,
         input_mode: str = "qt",
-    ) -> JsonObject:
+    ) -> InputReply:
         """Wheel scroll by notches (dy>0 down, dx>0 right), scroll to an end, or into view."""
         check_mode(input_mode)
         if self._quick.wants(ref):
@@ -499,7 +509,7 @@ class MouseInput:
         }
 
     @staticmethod
-    def _scroll_values(area: QtWidgets.QAbstractScrollArea | None) -> JsonObject | None:
+    def _scroll_values(area: QtWidgets.QAbstractScrollArea | None) -> FlickValues | None:
         if area is None:
             return None
         h, v = area.horizontalScrollBar(), area.verticalScrollBar()

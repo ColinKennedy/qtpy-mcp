@@ -26,6 +26,19 @@ from qtpy_mcp.probe._quick_protocols import (
 )
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    ContainerReply,
+    FlickValues,
+    ItemViewReply,
+    MenuEntry,
+    MenuPathReply,
+    PopupClickReply,
+    PopupInfo,
+    QmlViewMatch,
+    SetValueReply,
+    TooltipReply,
+    TriggerActionReply,
+)
 
 log = logging.getLogger(__name__)
 
@@ -50,7 +63,7 @@ def flickable_of(obj: QtObjectLike) -> QuickItemLike | None:
     return None
 
 
-def flick_values(flick: QuickItemLike | None) -> JsonObject | None:
+def flick_values(flick: QuickItemLike | None) -> FlickValues | None:
     if flick is None:
         return None
     return {
@@ -320,8 +333,8 @@ def _popup_item(popup: QtObjectLike) -> QuickItemLike:
     raise ValueError(f"{_quick.qml_type(popup)} is not open (no popup item in any overlay)")
 
 
-def describe_popup(registry: RefRegistry, popup: QtObjectLike) -> JsonObject:
-    info: JsonObject = {
+def describe_popup(registry: RefRegistry, popup: QtObjectLike) -> PopupInfo:
+    info: PopupInfo = {
         "kind": popup_kind(popup),
         "ref": registry.register(popup),
         "class": _quick.qml_type(popup),
@@ -329,6 +342,7 @@ def describe_popup(registry: RefRegistry, popup: QtObjectLike) -> JsonObject:
         "visible": bool(popup.property("visible")),
         "modal": bool(popup.property("modal")),
         "opened": bool(popup.property("opened")),
+        "buttons": [],
     }
     title = popup.property("title")
     if isinstance(title, str):
@@ -382,7 +396,7 @@ def popup_action(
     ref: str | None,
     button: str | None,
     value: object,
-) -> JsonObject:
+) -> PopupInfo | PopupClickReply:
     popup = find_popup(registry, ref)
     if action == "detect":
         return describe_popup(registry, popup)
@@ -461,7 +475,7 @@ def set_value(
     obj: QtObjectLike,
     value: object,
     step: int | None,
-) -> JsonObject:
+) -> SetValueReply:
     """Slider / SpinBox / Switch / CheckBox / RadioButton / ComboBox / TextField."""
     if not _quick.is_item(obj):
         raise ValueError("set_value needs a QQuickItem control")
@@ -494,7 +508,7 @@ def _click(quick_input: qi.QuickInput, item: QuickItemLike) -> None:
 
 def _set_combo(
     quick_input: qi.QuickInput, combo: QuickItemLike, value: object, step: int | None
-) -> JsonObject:
+) -> SetValueReply:
     count = to_int(combo.property("count"))
     current = to_int(combo.property("currentIndex"))
     if step is not None:
@@ -536,7 +550,7 @@ def _js_str(text: str) -> str:
 
 def _set_spin(
     quick_input: qi.QuickInput, spin: QuickItemLike, value: object, step: int | None
-) -> JsonObject:
+) -> SetValueReply:
     stepsize = as_float(spin.property("stepSize")) or 1.0
     lo, hi = to_float(spin.property("from")), to_float(spin.property("to"))
     current = to_float(spin.property("value"))
@@ -559,7 +573,7 @@ def _set_spin(
 
 def _set_slider(
     quick_input: qi.QuickInput, slider: QuickItemLike, value: object, step: int | None
-) -> JsonObject:
+) -> SetValueReply:
     lo, hi = to_float(slider.property("from")), to_float(slider.property("to"))
     current = to_float(slider.property("value"))
     if step is not None:
@@ -592,7 +606,7 @@ def _set_slider(
 
 def container(
     quick_input: qi.QuickInput, obj: QtObjectLike, action: str, target: int | str | None
-) -> JsonObject:
+) -> ContainerReply:
     if not _quick.is_item(obj) or not _quick.is_type(
         obj, "TabBar", "Container", "SwipeView", "StackLayout"
     ):
@@ -634,7 +648,7 @@ def item_view(
     exact: bool,
     value: object,
     limit: int,
-) -> JsonObject:
+) -> ItemViewReply:
     view = view_of(obj)
     if action == "count":
         return {"rows": row_count(view), "class": _quick.qml_type(view), "qml": True,
@@ -646,7 +660,7 @@ def item_view(
         if text is None:
             raise ValueError("find needs text")
         wanted = text.casefold()
-        hits: list[JsonObject] = []
+        hits: list[QmlViewMatch] = []
 
         def matches(label: str) -> bool:
             return label.casefold() == wanted if exact else wanted in label.casefold()
@@ -890,9 +904,9 @@ def menu_items_of(menu: QtObjectLike) -> list[QtObjectLike]:
     return [item for item in items if item is not None]
 
 
-def describe_menu_item(item: QtObjectLike) -> JsonObject:
+def describe_menu_item(item: QtObjectLike) -> MenuEntry:
     chain = _quick.type_chain(item)
-    entry: JsonObject = {
+    entry: MenuEntry = {
         "text": _clean(item.property("text") or item.property("title")),
         "enabled": bool(item.property("enabled")),
         "separator": "MenuSeparator" in chain,
@@ -903,7 +917,7 @@ def describe_menu_item(item: QtObjectLike) -> JsonObject:
     return entry
 
 
-def menu_entries(menu: QtObjectLike) -> list[JsonObject]:
+def menu_entries(menu: QtObjectLike) -> list[MenuEntry]:
     """What ``qt_menu_items`` reports for a QML ``Menu``."""
     return [describe_menu_item(item) for item in menu_items_of(menu)]
 
@@ -929,7 +943,7 @@ def _pick_item(
     raise ValueError(f"No action matching {action_text!r}. Available: {available}")
 
 
-def trigger_item(quick_input: qi.QuickInput, item: QtObjectLike) -> JsonObject:
+def trigger_item(quick_input: qi.QuickInput, item: QtObjectLike) -> TriggerActionReply:
     """Trigger a ``MenuItem`` / button: a real click when it is on screen, else its signal."""
     label = _clean(item.property("text"))
     if "MenuSeparator" in _quick.type_chain(item):
@@ -951,7 +965,7 @@ def trigger_item(quick_input: qi.QuickInput, item: QtObjectLike) -> JsonObject:
 
 def trigger_action(
     quick_input: qi.QuickInput, obj: QtObjectLike, action_text: str | None, action_index: int | None
-) -> JsonObject:
+) -> TriggerActionReply:
     """``qt_trigger_action`` for a QML ``Menu``, ``Action`` or a control with an ``action``."""
     if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
         owner = obj.parent()
@@ -1005,7 +1019,7 @@ def menu_root(registry: RefRegistry, ref: str | None) -> list[QtObjectLike]:
 
 def menu_path(
     quick_input: qi.QuickInput, registry: RefRegistry, ref: str | None, path: str, action: str
-) -> JsonObject:
+) -> MenuPathReply:
     """``File > Export > PNG`` through QML ``MenuBar`` / ``Menu`` objects."""
     if action not in ("trigger", "list", "check"):
         raise ValueError(f"Unknown action {action!r} (trigger, list, check)")
@@ -1053,12 +1067,28 @@ def menu_path(
             "items": menu_entries(current if current is not None else menus[0]),
         }
     if action == "check":
-        return {"ok": True, "path": walked, **describe_menu_item(found)}
+        return _entry_reply(walked, describe_menu_item(found))
     trigger_item(quick_input, found)
-    return {"ok": True, "path": walked, **describe_menu_item(found)}
+    return _entry_reply(walked, describe_menu_item(found))
 
 
-def tooltip_of(obj: QtObjectLike) -> JsonObject:
+def _entry_reply(walked: list[str], entry: MenuEntry) -> MenuPathReply:
+    """A ``menu_path`` reply describing one menu entry."""
+    reply: MenuPathReply = {
+        "ok": True,
+        "path": walked,
+        "text": entry["text"],
+        "enabled": entry["enabled"],
+        "separator": entry["separator"],
+    }
+    if "checked" in entry:
+        reply["checked"] = entry["checked"]
+    if "submenu" in entry:
+        reply["submenu"] = entry["submenu"]
+    return reply
+
+
+def tooltip_of(obj: QtObjectLike) -> TooltipReply:
     """The ``ToolTip.text`` declared on a QML item (attached property or child ``ToolTip``)."""
     text = ""
     for child in obj.children():

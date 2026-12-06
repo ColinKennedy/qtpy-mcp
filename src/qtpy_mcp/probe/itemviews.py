@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import JSON, JsonObject
+from qtpy_mcp.json_types import JSON
 from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, optional, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    ItemViewReply,
+    RowInfo,
+    ViewCountReply,
+    ViewEditReply,
+    ViewExpandAllReply,
+    ViewExpandReply,
+    ViewReadReply,
+    ViewSelectedReply,
+    ViewSortReply,
+)
 
 QApplication = QtWidgets.QApplication
 QAbstractItemView = QtWidgets.QAbstractItemView
@@ -60,7 +71,7 @@ class ItemViewActions:
         order: str = "asc",
         limit: int = DEFAULT_LIMIT,
         all: bool = False,  # noqa: A002
-    ) -> JsonObject:
+    ) -> ItemViewReply:
         """Act on a list/table/tree view.
 
         ``action``:
@@ -147,7 +158,7 @@ class ItemViewActions:
             index = index.parent()
         return rows[::-1]
 
-    def _describe(self, model: Model, index: Index) -> JsonObject:
+    def _describe(self, model: Model, index: Index) -> RowInfo:
         parent = index.parent()
         columns = _column_count(model, parent)
         cells = [
@@ -207,7 +218,7 @@ class ItemViewActions:
 
     # ----------------------------------------------------------------- actions
 
-    def _count(self, model: Model) -> JsonObject:
+    def _count(self, model: Model) -> ViewCountReply:
         total = len(self._walk(model))
         return {
             "rows": model.rowCount(QModelIndex()),
@@ -215,7 +226,7 @@ class ItemViewActions:
             "columns": _column_count(model, QModelIndex()),
         }
 
-    def _read(self, model: Model, limit: int) -> JsonObject:
+    def _read(self, model: Model, limit: int) -> ViewReadReply:
         columns = _column_count(model, QModelIndex())
         headers = [
             _plain(model.headerData(c, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole))
@@ -229,7 +240,7 @@ class ItemViewActions:
             "rows": [self._describe(model, i) for i in rows[:limit]],
         }
 
-    def _selected(self, view: QAbstractItemView) -> JsonObject:
+    def _selected(self, view: QAbstractItemView) -> ViewSelectedReply:
         model = optional(view.model())
         if model is None:
             raise ValueError("View has no model")
@@ -249,7 +260,9 @@ class ItemViewActions:
             "current": self._row_path(current) if current.isValid() else None,
         }
 
-    def _select(self, view: QAbstractItemView, targets: list[Index], mode: str) -> JsonObject:
+    def _select(
+        self, view: QAbstractItemView, targets: list[Index], mode: str
+    ) -> ViewSelectedReply:
         if mode not in ("replace", "add", "toggle"):
             raise ValueError("mode must be replace, add or toggle")
         sel = optional(view.selectionModel())
@@ -290,7 +303,7 @@ class ItemViewActions:
         column: int | None,
         exact: bool,
         everything: bool,
-    ) -> JsonObject:
+    ) -> ViewExpandAllReply | ViewExpandReply:
         if not isinstance(view, QTreeView):
             raise ValueError("expand/collapse needs a tree view")
         if everything:
@@ -313,7 +326,7 @@ class ItemViewActions:
 
     def _edit(
         self, model: Model, targets: list[Index], value: object, column: int | None
-    ) -> JsonObject:
+    ) -> ViewEditReply:
         if value is None:
             raise ValueError("edit needs value")
         index = targets[0]
@@ -331,7 +344,9 @@ class ItemViewActions:
             "new": _plain(model.data(index, Qt.ItemDataRole.EditRole)),
         }
 
-    def _sort(self, view: QAbstractItemView, model: Model, column: int, order: str) -> JsonObject:
+    def _sort(
+        self, view: QAbstractItemView, model: Model, column: int, order: str
+    ) -> ViewSortReply:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
         qt_order = Qt.SortOrder.AscendingOrder if order == "asc" else Qt.SortOrder.DescendingOrder

@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import JsonObject, to_float, to_int
+from qtpy_mcp.json_types import to_float, to_int
 from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtGui, QtWidgets, optional
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    DialogInfo,
+    PopupClickReply,
+    PopupInfo,
+)
 
 QApplication = QtWidgets.QApplication
 QDialog = QtWidgets.QDialog
@@ -52,7 +57,7 @@ class DialogActions:
         font_family: str | None = None,
         font_size: float | None = None,
         value: object = None,
-    ) -> JsonObject:
+    ) -> DialogInfo | PopupInfo | PopupClickReply:
         """Detect, fill, accept or reject a standard dialog.
 
         Without ``ref`` the active modal (or top-most visible) dialog is used.
@@ -111,9 +116,9 @@ class DialogActions:
 
     # --------------------------------------------------------------- describe
 
-    def _describe(self, dialog: QDialog) -> JsonObject:
+    def _describe(self, dialog: QDialog) -> DialogInfo:
         kind = _kind(dialog)
-        info: JsonObject = {
+        info: DialogInfo = {
             "kind": kind,
             "ref": self._registry.register(dialog),
             "class": type(dialog).__name__,
@@ -122,25 +127,23 @@ class DialogActions:
             "visible": dialog.isVisible(),
         }
         if isinstance(dialog, QMessageBox):
-            info.update(
-                text=dialog.text(),
-                informative_text=dialog.informativeText(),
-                detailed_text=dialog.detailedText(),
-                buttons=[_clean(b.text()) for b in dialog.buttons()],
-            )
+            info["text"] = dialog.text()
+            info["informative_text"] = dialog.informativeText()
+            info["detailed_text"] = dialog.detailedText()
+            info["buttons"] = [_clean(b.text()) for b in dialog.buttons()]
         elif isinstance(dialog, QFileDialog):
-            info.update(
-                directory=dialog.directory().absolutePath(),
-                selected=[str(p) for p in dialog.selectedFiles()],
-                name_filters=[str(f) for f in dialog.nameFilters()],
-            )
+            info["directory"] = dialog.directory().absolutePath()
+            info["selected"] = [str(p) for p in dialog.selectedFiles()]
+            info["name_filters"] = [str(f) for f in dialog.nameFilters()]
         elif isinstance(dialog, QColorDialog):
             info["color"] = dialog.currentColor().name()
         elif isinstance(dialog, QFontDialog):
             font = dialog.currentFont()
-            info.update(font_family=font.family(), font_size=font.pointSizeF())
+            info["font_family"] = font.family()
+            info["font_size"] = font.pointSizeF()
         elif isinstance(dialog, QInputDialog):
-            info.update(label=dialog.labelText(), value=self._input_value(dialog))
+            info["label"] = dialog.labelText()
+            info["value"] = self._input_value(dialog)
         else:
             info["buttons"] = [
                 _clean(b.text()) for b in dialog.findChildren(QtWidgets.QPushButton) if b.text()
@@ -210,7 +213,7 @@ class DialogActions:
 
     # ----------------------------------------------------------------- accept
 
-    def _accept(self, dialog: QDialog, button: str | None) -> JsonObject:
+    def _accept(self, dialog: QDialog, button: str | None) -> PopupClickReply:
         kind = _kind(dialog)
         clicked: str | None = None
         if button is not None:
@@ -227,7 +230,7 @@ class DialogActions:
         else:
             dialog.accept()
         QApplication.processEvents()
-        result: JsonObject = {
+        result: PopupClickReply = {
             "ok": True,
             "kind": kind,
             "clicked": clicked,

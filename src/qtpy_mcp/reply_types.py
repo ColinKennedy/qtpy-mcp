@@ -17,21 +17,27 @@ from typing import TypedDict
 from qtpy_mcp.json_types import JSON, JsonObject
 
 __all__ = [
+    "ActionabilityReport",
     "ActivePopupReply",
     "AnimationsReply",
     "BuddyPair",
     "ChildRef",
     "ClipboardReply",
+    "ContainerReply",
     "DescribeLayoutReply",
+    "DialogInfo",
     "DockInfo",
     "DockListing",
     "DockStateReply",
+    "DropOutcome",
     "EmitSignalReply",
     "EnvironmentState",
+    "ExpandedRow",
     "FindRelativeReply",
     "FindReply",
     "FindTargetReply",
     "FindWidgetReply",
+    "FlickValues",
     "FoundWidget",
     "Geometry",
     "GetTextReply",
@@ -41,17 +47,33 @@ __all__ = [
     "HostInfoReply",
     "HostOpenPanelReply",
     "HostSelectionReply",
+    "InputReply",
     "Issue",
     "IssuesReply",
+    "ItemViewReply",
     "ListWindowsReply",
     "ListedWindow",
+    "MenuAction",
+    "MenuEntry",
     "MenuItemsReply",
+    "MenuLabel",
+    "MenuOutcome",
+    "MenuPathReply",
     "MinSizeReply",
     "NeighborsReply",
     "ObjectTreeReply",
     "OccludingWidget",
     "OcclusionReply",
+    "PopupClickReply",
+    "PopupInfo",
     "PopupSummary",
+    "QmlViewCountReply",
+    "QmlViewEditReply",
+    "QmlViewFindReply",
+    "QmlViewMatch",
+    "QmlViewReadReply",
+    "QmlViewSelectReply",
+    "QmlViewSelectedReply",
     "QuitReply",
     "RecordFrame",
     "RecordStartReply",
@@ -60,12 +82,16 @@ __all__ = [
     "RelationInfo",
     "RelativeWidget",
     "ResizeSweepReply",
+    "RowInfo",
     "SceneItemDetails",
     "SceneItemSummary",
     "SceneSnapshotReply",
     "ScoredWidget",
     "ScreenshotReply",
+    "ScrollBarInfo",
     "SetPropertyReply",
+    "SetValueExtra",
+    "SetValueReply",
     "SettingsIsolateReply",
     "SettingsWriteReply",
     "SignalInfo",
@@ -73,20 +99,33 @@ __all__ = [
     "SnapshotReply",
     "SpyReadReply",
     "SpyStartReply",
+    "StatusReply",
     "StubCallsReply",
     "SweepPoint",
+    "TargetInfo",
     "ThreadCheckReply",
     "ThreadInfo",
     "ThreadWarning",
     "ToolbarInfo",
+    "TooltipReply",
     "TraceStartReply",
     "TraceStopReply",
+    "TriggerActionReply",
     "UnstubReply",
+    "ViewCountReply",
+    "ViewEditReply",
+    "ViewExpandAllReply",
+    "ViewExpandReply",
+    "ViewFindReply",
+    "ViewReadReply",
+    "ViewSelectedReply",
+    "ViewSortReply",
     "VtkActorInfo",
     "VtkCameraInfo",
     "VtkSceneErrorReply",
     "VtkSceneInfoReply",
     "VtkScreenshotReply",
+    "WaitReply",
     "WidgetDetailsReply",
     "WindowClosedReply",
     "WindowInfo",
@@ -412,7 +451,7 @@ class ActivePopupReply(_ActivePopupRequired, total=False):
 
 
 class _MenuItemsRequired(TypedDict):
-    actions: list[JsonObject]
+    actions: list[MenuEntry]
 
 
 class MenuItemsReply(_MenuItemsRequired, total=False):
@@ -832,3 +871,494 @@ class HostOpenPanelReply(TypedDict):
 
     host: str
     opened: str
+
+
+# ------------------------------------------------------------------ item views
+_TargetRequired = TypedDict("_TargetRequired", {"class": str})
+_TargetOptional = TypedDict(
+    "_TargetOptional",
+    {
+        "ref": str,
+        "object_name": str,
+        "text": str,
+        "point": list[float],
+        "global": list[int],
+    },
+    total=False,
+)
+
+
+class TargetInfo(_TargetRequired, _TargetOptional):
+    """A widget, QML item or window as an input action saw it.
+
+    ``ref`` and ``object_name`` are missing only when the target is a bare window; ``text`` is the
+    (redacted, truncated) text it shows; ``point`` and ``global`` are where the event landed.
+    """
+
+
+class RowInfo(TypedDict):
+    """One row of a model view: its path from the root and the text of every cell."""
+
+    path: list[int]
+    cells: list[JSON]
+    text: JSON
+
+
+class ViewCountReply(TypedDict):
+    """``item_view`` ``count``."""
+
+    rows: int
+    total_rows: int
+    columns: int
+
+
+class ViewReadReply(TypedDict):
+    """``item_view`` ``read``."""
+
+    headers: list[JSON]
+    total_rows: int
+    truncated: bool
+    rows: list[RowInfo]
+
+
+class ViewFindReply(TypedDict):
+    """``item_view`` ``find``."""
+
+    count: int
+    matches: list[RowInfo]
+
+
+class ViewSelectedReply(TypedDict):
+    """``item_view`` ``select`` / ``selected``."""
+
+    count: int
+    rows: list[RowInfo]
+    current: list[int] | None
+
+
+class ViewExpandAllReply(TypedDict):
+    """``item_view`` ``expand`` / ``collapse`` with ``all=True``."""
+
+    ok: bool
+    all: bool
+
+
+class ExpandedRow(TypedDict):
+    """A tree row and whether it is now expanded."""
+
+    path: list[int]
+    expanded: bool
+
+
+class ViewExpandReply(TypedDict):
+    """``item_view`` ``expand`` / ``collapse`` on specific rows."""
+
+    ok: bool
+    rows: list[ExpandedRow]
+
+
+class ViewEditReply(TypedDict):
+    """``item_view`` ``edit``."""
+
+    ok: bool
+    path: list[int]
+    column: int
+    old: JSON
+    new: JSON
+
+
+class ViewSortReply(TypedDict):
+    """``item_view`` ``sort``: the first few values of the sorted column."""
+
+    ok: bool
+    column: int
+    order: str
+    first_values: list[JSON]
+
+
+_QmlViewCountBase = TypedDict(
+    "_QmlViewCountBase",
+    {"rows": int, "class": str, "qml": bool, "columns": int},
+)
+
+
+class QmlViewCountReply(_QmlViewCountBase):
+    """``item_view`` ``count`` on a QML view."""
+
+
+class QmlViewReadReply(TypedDict):
+    """``item_view`` ``read`` on a QML view."""
+
+    rows: list[JSON]
+    total: int
+    qml: bool
+
+
+class QmlViewMatch(TypedDict):
+    """A QML view row whose text matched."""
+
+    row: int
+    text: str
+
+
+class QmlViewFindReply(TypedDict):
+    """``item_view`` ``find`` on a QML view."""
+
+    count: int
+    matches: list[QmlViewMatch]
+    qml: bool
+
+
+class QmlViewSelectedReply(TypedDict):
+    """``item_view`` ``selected`` on a QML view (``None`` for a ``TableView``)."""
+
+    current_index: int | None
+    qml: bool
+
+
+class QmlViewSelectReply(TypedDict):
+    """``item_view`` ``select`` on a QML view."""
+
+    ok: bool
+    qml: bool
+    delegate: TargetInfo
+    current_index: JSON
+
+
+class QmlViewEditReply(TypedDict):
+    """``item_view`` ``edit`` on a QML view."""
+
+    ok: bool
+    qml: bool
+
+
+ItemViewReply = (
+    ViewCountReply
+    | ViewReadReply
+    | ViewFindReply
+    | ViewSelectedReply
+    | ViewExpandAllReply
+    | ViewExpandReply
+    | ViewEditReply
+    | ViewSortReply
+    | QmlViewCountReply
+    | QmlViewReadReply
+    | QmlViewFindReply
+    | QmlViewSelectedReply
+    | QmlViewSelectReply
+    | QmlViewEditReply
+)
+"""Every reply ``item_view`` can give, by action and by widget or QML view."""
+
+
+class ScrollBarInfo(TypedDict):
+    """One scroll bar of a scroll area."""
+
+    value: int
+    min: int
+    max: int
+
+
+class FlickValues(TypedDict):
+    """A scrollable's position and its maximum, in pixels."""
+
+    x: float
+    y: float
+    max_x: float
+    max_y: float
+
+
+# ----------------------------------------------------------------- input events
+class _InputRequired(TypedDict):
+    ok: bool
+
+
+_InputOptional = TypedDict(
+    "_InputOptional",
+    {
+        "action": str,
+        "kind": str,
+        "input_mode": str,
+        "method": str,
+        "qml": bool,
+        "target": TargetInfo,
+        "source": TargetInfo,
+        "received_by": TargetInfo,
+        "focus": TargetInfo | None,
+        "active_window": str | None,
+        "path": list[TargetInfo],
+        "forced_despite": list[str],
+        "chose": list[str],
+        "pending": bool,
+        "note": str,
+        "typed": int,
+        "keys": list[str],
+        "before": FlickValues | None,
+        "after": FlickValues | None,
+        "scrolled": bool,
+        "from": list[float],
+        "to": list[float],
+        "at": list[float],
+        "sizes": list[int],
+        "items": JsonObject,
+        "drag_started": bool | None,
+        "dropped": bool,
+        "accepted": bool,
+        "mime_formats": list[str],
+        "removed_source_rows": int,
+    },
+    total=False,
+)
+
+
+class InputReply(_InputRequired, _InputOptional):
+    """Reply of a mouse, keyboard, scroll, drag, drop or focus action.
+
+    These methods share one vocabulary and each fills in the subset that applies: ``ok`` is
+    always there; ``target``/``source``/``received_by`` say what the event reached;
+    ``forced_despite`` lists the actionability problems that ``force=True`` skipped.
+    """
+
+
+class _ActionabilityRequired(TypedDict):
+    actionable: bool
+    problems: list[str]
+
+
+class ActionabilityReport(_ActionabilityRequired, total=False):
+    """Why a click on a QML item would (not) reach it; ``covered_by`` names the item on top."""
+
+    covered_by: TargetInfo
+
+
+class DropOutcome(TypedDict, total=False):
+    """What a synthetic drop between two views did."""
+
+    accepted: bool
+    dropped: bool
+    removed_source_rows: int
+    mime_formats: list[str]
+
+
+class MenuOutcome(TypedDict, total=False):
+    """What a context-menu request produced: still pending, or the entries that were chosen."""
+
+    pending: bool
+    note: str
+    chose: list[str]
+
+
+class WaitReply(TypedDict):
+    """``wait_for``: the condition held after ``elapsed_ms``."""
+
+    ok: bool
+    elapsed_ms: int
+
+
+class TriggerActionReply(TypedDict):
+    """``trigger_action``."""
+
+    ok: bool
+    action_text: str
+
+
+class _TooltipRequired(TypedDict):
+    text: str
+    tooltip: str
+    status_tip: str
+
+
+class TooltipReply(_TooltipRequired, total=False):
+    """``read_hint`` for a tooltip; ``qml`` is true for a QML item."""
+
+    qml: bool
+
+
+class SetValueExtra(TypedDict, total=False):
+    """Widget-specific extras of a ``set_value`` reply."""
+
+    index: int
+    min: int | float
+    max: int | float
+
+
+_PopupInfoBase = TypedDict(
+    "_PopupInfoBase",
+    {
+        "kind": str,
+        "ref": str,
+        "class": str,
+        "object_name": str,
+        "visible": bool,
+        "modal": bool,
+        "opened": bool,
+        "buttons": list[str],
+    },
+)
+
+
+class PopupInfo(_PopupInfoBase, total=False):
+    """A QML Popup, Dialog or Menu; ``title`` is set when it has one."""
+
+    title: str
+
+
+class _PopupClickRequired(TypedDict):
+    ok: bool
+    kind: str
+    visible: bool
+
+
+class PopupClickReply(_PopupClickRequired, total=False):
+    """A dialog or popup was accepted or rejected; ``clicked`` is the button that was pressed."""
+
+    clicked: str | None
+    result: int
+    selected: list[str]
+    color: str
+    value: JSON
+
+
+class _MenuEntryRequired(TypedDict):
+    text: str
+    enabled: bool
+    separator: bool
+
+
+class MenuEntry(_MenuEntryRequired, total=False):
+    """One entry of a menu; ``checked`` only for checkable ones, ``submenu`` only in QML."""
+
+    checked: bool
+    submenu: bool
+
+
+class MenuPathReply(TypedDict, total=False):
+    """``menu_path`` (QML): the walked path and either the menu's ``items`` or one entry."""
+
+    ok: bool
+    path: list[str]
+    items: Sequence[MenuEntry | MenuAction | MenuLabel]
+    text: str
+    enabled: bool
+    separator: bool
+    checkable: bool
+    checked: bool
+    submenu: bool
+    shortcut: str
+
+
+class MenuLabel(TypedDict):
+    """A top-level QML menu, listed by title."""
+
+    text: str
+
+
+class MenuAction(TypedDict):
+    """A ``QAction`` of a widget menu as ``menu_path`` reports it."""
+
+    text: str
+    enabled: bool
+    checkable: bool
+    checked: bool
+    submenu: bool
+    shortcut: str
+
+
+class StatusReply(TypedDict):
+    """``read_hint`` for the status bar."""
+
+    text: str
+    widgets: list[str]
+    visible: bool
+
+
+class _SetValueRequired(TypedDict):
+    ok: bool
+
+
+_SetValueOptional = TypedDict(
+    "_SetValueOptional",
+    {
+        "class": str,
+        "old": JSON,
+        "new": JSON,
+        "min": int | float,
+        "max": int | float,
+        "index": int,
+        "checked": bool,
+        "text": str,
+        "current": int,
+        "value": JSON,
+        "qml": bool,
+    },
+    total=False,
+)
+
+
+class SetValueReply(_SetValueRequired, _SetValueOptional):
+    """``set_value``: what the control held before and after; the rest depends on the control."""
+
+
+_ContainerOptional = TypedDict(
+    "_ContainerOptional",
+    {
+        "ok": bool,
+        "class": str,
+        "tabs": list[str],
+        "pages": list[str],
+        "current": int,
+        "label": str,
+        "title": str,
+        "checkable": bool,
+        "checked": bool,
+        "h": ScrollBarInfo,
+        "v": ScrollBarInfo,
+        "x": float,
+        "y": float,
+        "max_x": float,
+        "max_y": float,
+        "count": int,
+        "qml": bool,
+    },
+    total=False,
+)
+
+
+class ContainerReply(_ContainerOptional):
+    """``container``: tabs, pages, group boxes and scroll areas.
+
+    ``info`` reports the state, ``select`` and ``toggle`` the new one and ``scroll`` the new
+    position; which keys are present depends on the widget and the action.
+    """
+
+
+class _DialogOptional(TypedDict, total=False):
+    text: str
+    informative_text: str
+    detailed_text: str
+    buttons: list[str]
+    directory: str
+    selected: list[str]
+    name_filters: list[str]
+    color: str
+    font_family: str
+    font_size: float
+    label: str
+    value: int | float | str
+
+
+_DialogRequired = TypedDict(
+    "_DialogRequired",
+    {
+        "kind": str,
+        "ref": str,
+        "class": str,
+        "title": str,
+        "modal": bool,
+        "visible": bool,
+    },
+)
+
+
+class DialogInfo(_DialogRequired, _DialogOptional):
+    """A widget dialog; the extra keys depend on its kind (message box, file, colour, ...)."""

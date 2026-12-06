@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._json import JsonValue
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, scoped
@@ -14,7 +13,13 @@ from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_tex
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import InvokeResult
 from qtpy_mcp.probe.slots import invoke as invoke_method
-from qtpy_mcp.reply_types import GetTextReply, SetPropertyReply
+from qtpy_mcp.reply_types import (
+    GetTextReply,
+    InputReply,
+    SetPropertyReply,
+    TriggerActionReply,
+    WaitReply,
+)
 
 QEvent = scoped(QtCore.QEvent)
 QObject = QtCore.QObject
@@ -156,7 +161,7 @@ class Interactor:
         button: str = "left",
         modifiers: list[str] | None = None,
         position: list[int] | None = None,
-    ) -> JsonObject:
+    ) -> InputReply:
         """Synthesize a mouse click on a widget or QQuickItem (position is item-local)."""
         if self._quick.wants(ref):
             return self._quick.mouse(ref, "click", button, modifiers, position, force=False)
@@ -192,7 +197,7 @@ class Interactor:
 
     def type_text(
         self, ref: str, text: str, clear_first: bool = False, use_clipboard: bool = False
-    ) -> JsonObject:
+    ) -> InputReply:
         """Type text into a widget by sending key events or via clipboard paste.
 
         Args:
@@ -244,7 +249,7 @@ class Interactor:
         QApplication.processEvents()
         return {"ok": True}
 
-    def key_press(self, key: str, ref: str | None = None) -> JsonObject:
+    def key_press(self, key: str, ref: str | None = None) -> InputReply:
         """Send a key event to a widget or the focused widget."""
         if ref and self._quick.wants(ref):
             return self._quick.keys(ref, key, "press", None, "keys", False, 0)
@@ -304,7 +309,7 @@ class Interactor:
         ref: str | None = None,
         property_name: str | None = None,
         value: object = None,
-    ) -> JsonObject:
+    ) -> WaitReply:
         """Poll for a UI condition within the Qt event loop."""
         app = running_app()
         if app is None:
@@ -422,7 +427,7 @@ class Interactor:
         ref: str,
         action_text: str | None = None,
         action_index: int | None = None,
-    ) -> JsonObject:
+    ) -> TriggerActionReply:
         """Trigger a QAction by text or index from any widget with actions()."""
         obj = self._registry.resolve(ref)
         if obj is None:
