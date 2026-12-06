@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 from typing import Protocol
 
-from qtpy_mcp.json_types import JSON, JsonObject
+from qtpy_mcp.json_types import JSON, JsonObject, as_json
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
@@ -287,7 +287,7 @@ class WindowControl:
         }
         if screenshot:
             ref = self._registry.register(_raw(window), prefix="w")
-            point["screenshot"] = self._screenshotter.screenshot(ref=ref)
+            point["screenshot"] = as_json(self._screenshotter.screenshot(ref=ref))
         return point
 
     def resize_sweep(

@@ -16,6 +16,18 @@ from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
 from qtpy_mcp.probe._quick_protocols import SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    AnimationsReply,
+    ClipboardReply,
+    EmitSignalReply,
+    QuitReply,
+    SettingsIsolateReply,
+    SettingsWriteReply,
+    SpyReadReply,
+    SpyStartReply,
+    StubCallsReply,
+    UnstubReply,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +181,7 @@ class AppControl:
 
     # -- lifecycle -------------------------------------------------------------------
 
-    def app_quit(self) -> JsonObject:
+    def app_quit(self) -> QuitReply:
         """Ask the application to exit: close every window, then ``QApplication.quit()``.
 
         Deferred to the next event-loop turn so this call can still answer. A window that
@@ -195,7 +207,7 @@ class AppControl:
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
         return obj
 
-    def emit_signal(self, ref: str, signal: str, args: JsonList | None = None) -> JsonObject:
+    def emit_signal(self, ref: str, signal: str, args: JsonList | None = None) -> EmitSignalReply:
         """Emit ``signal`` (a name such as ``clicked``; no parentheses needed) with ``args``."""
         obj = self._qobject(ref)
         name = _signal_name(signal)
@@ -209,7 +221,7 @@ class AppControl:
         sig.emit(*(args or []))
         return {"emitted": name, "args": _plain(args or [])}
 
-    def spy_start(self, ref: str, signal: str) -> JsonObject:
+    def spy_start(self, ref: str, signal: str) -> SpyStartReply:
         obj = self._qobject(ref)
         name = _signal_name(signal)
         sig = _signal_of(obj, name)
@@ -222,7 +234,7 @@ class AppControl:
         self._spies[spy_id] = _Spy(obj, name)
         return {"spy_id": spy_id, "signal": name}
 
-    def spy_read(self, spy_id: str, clear: bool = False) -> JsonObject:
+    def spy_read(self, spy_id: str, clear: bool = False) -> SpyReadReply:
         spy = self._spy(spy_id)
         spy.sync()
         events = list(spy.events)
@@ -236,7 +248,7 @@ class AppControl:
             "dropped": spy.dropped,
         }
 
-    def spy_stop(self, spy_id: str) -> JsonObject:
+    def spy_stop(self, spy_id: str) -> SpyReadReply:
         spy = self._spy(spy_id)
         result = self.spy_read(spy_id)
         spy.stop()
@@ -251,7 +263,7 @@ class AppControl:
 
     # -- QSettings ------------------------------------------------------------------
 
-    def settings_isolate(self, directory: str | None = None) -> JsonObject:
+    def settings_isolate(self, directory: str | None = None) -> SettingsIsolateReply:
         """Redirect the default ``QSettings`` (INI format) into a scratch directory.
 
         Only ``QSettings`` objects created *after* this call are affected; ones the
@@ -276,7 +288,9 @@ class AppControl:
             return {"key": key, "exists": bool(s.contains(key)), "value": _plain(s.value(key))}
         return {"file": s.fileName(), "values": {k: _plain(s.value(k)) for k in s.allKeys()}}
 
-    def settings_write(self, key: str, value: object, file: str | None = None) -> JsonObject:
+    def settings_write(
+        self, key: str, value: object, file: str | None = None
+    ) -> SettingsWriteReply:
         s = self._settings(file)
         s.setValue(key, value)
         s.sync()
@@ -284,7 +298,7 @@ class AppControl:
 
     # -- clipboard ------------------------------------------------------------------
 
-    def clipboard(self, text: str | None = None) -> JsonObject:
+    def clipboard(self, text: str | None = None) -> ClipboardReply:
         """Set the clipboard text when ``text`` is given; always return what it holds."""
         cb = QtWidgets.QApplication.clipboard()
         if text is not None:
@@ -293,7 +307,7 @@ class AppControl:
 
     # -- animations (best-effort fake time) -----------------------------------------
 
-    def animations(self, action: str = "list", ms: int = 0) -> JsonObject:
+    def animations(self, action: str = "list", ms: int = 0) -> AnimationsReply:
         """List or fast-forward ``QAbstractAnimation`` objects.
 
         Qt has no public global clock, so this is *not* a fake clock: ``advance`` moves each
@@ -436,7 +450,7 @@ class AppControl:
         QtCore.QTimer.singleShot(0, finish)
         return reply
 
-    def unstub(self) -> JsonObject:
+    def unstub(self) -> UnstubReply:
         """Restore every patched Qt method."""
         count = len(self._originals)
         for (owner, name), original in self._originals.items():
@@ -444,9 +458,9 @@ class AppControl:
         self._originals.clear()
         return {"restored": count}
 
-    def stub_calls(self, clear: bool = False) -> JsonObject:
+    def stub_calls(self, clear: bool = False) -> StubCallsReply:
         """What the application asked the stubs for."""
-        result: JsonObject = {
+        result: StubCallsReply = {
             "dialogs": [*self._dialog_calls],
             "network": [*self._network_calls],
         }

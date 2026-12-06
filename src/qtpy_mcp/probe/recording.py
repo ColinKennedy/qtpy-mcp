@@ -16,6 +16,7 @@ from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import RecordStopReply
 
 QApplication = QtWidgets.QApplication
 QBuffer = QtCore.QBuffer
@@ -148,7 +149,7 @@ class RecordingManager:
         self._recordings[rid] = rec
         return {"recording_id": rid, "ref": ref, "fps": fps, "max_seconds": max_seconds}
 
-    def record_stop(self, recording_id: str) -> JsonObject:
+    def record_stop(self, recording_id: str) -> RecordStopReply:
         rec = self._recordings.pop(recording_id, None)
         if rec is None:
             raise ValueError(f"Unknown recording {recording_id!r} (already stopped?)")

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, optional, running_app
+from qtpy_mcp.reply_types import ThreadCheckReply, ThreadInfo, ThreadWarning
 
 QObject = QtCore.QObject
 QThread = QtCore.QThread
@@ -26,7 +27,7 @@ class _ThreadInfo:
 class ThreadInspector:
     """Walks the QObject tree and reports thread affinity information."""
 
-    def thread_check(self) -> JsonObject:
+    def thread_check(self) -> ThreadCheckReply:
         app = running_app()
         if app is None:
             return {
@@ -47,7 +48,7 @@ class ThreadInspector:
 
         # Group by thread (use Python id of QThread object as key)
         thread_map: dict[int, _ThreadInfo] = {}
-        warnings: list[dict[str, str]] = []
+        warnings: list[ThreadWarning] = []
         qthreads: list[JsonObject] = []
 
         for obj in all_objects:
@@ -94,7 +95,7 @@ class ThreadInspector:
                 except RuntimeError:
                     continue
 
-        threads_out: list[JsonObject] = [
+        threads_out: list[ThreadInfo] = [
             {
                 "name": t.name,
                 "id": t.id,

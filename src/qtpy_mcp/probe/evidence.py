@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
-from qtpy_mcp.json_types import JsonObject, req_str
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._evidence_shared import evidence_root, slugify
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -128,7 +128,7 @@ class VisualRegression:
         shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
         path = _baseline_path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(base64.b64decode(req_str(shot, "image")))
+        path.write_bytes(base64.b64decode(shot["image"]))
         return {
             "name": name,
             "path": str(path),
@@ -153,7 +153,7 @@ class VisualRegression:
         visual regression test has nothing to compare against yet.
         """
         shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
-        current = Image.open(io.BytesIO(base64.b64decode(req_str(shot, "image")))).convert("RGB")
+        current = Image.open(io.BytesIO(base64.b64decode(shot["image"]))).convert("RGB")
 
         path = _baseline_path(name)
         existed = path.exists()
