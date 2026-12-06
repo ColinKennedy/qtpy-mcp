@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-06
+
+### Changed
+
+- Qt.py is no longer a base dependency: hosts such as Houdini bring their own. Install
+  `qtpy-mcp[qt]` for a known-good pinned Qt.py (it combines with `[frida]`). The probe also
+  finds Houdini's `hutil.Qt` and tolerates old Qt.py versions that lack some names.
+
+### Fixed
+
+- `qt_attach` into a Houdini that does not have qtpy-mcp installed: PySide2-safe queueing,
+  the target's traceback in the error, and no helper object destroyed from the wrong thread.
+- QML in a `QQuickWidget` host (Houdini Python Panels): items listed once, no "C++ object
+  already deleted", keys reach items when the host is in the background, popups are found,
+  and drags with a button held are delivered as drags.
+- `qt_find_widget` no longer leaves Qt wrappers to Python's cyclic garbage collector. A parent
+  wrapper freed before its children's made PySide delete the real children: a QML popup in
+  Houdini could end up open and empty.
+- `qt_screenshot(full_window=True)` captures the largest visible top-level window, not a
+  zero-sized helper window some hosts keep around.
+
+### Added
+
+- The `qt` extra (`pip install qtpy-mcp[qt]`) pins a known-good Qt.py.
+- Opt-in Houdini suite (`tests/houdini`, set `QTPY_MCP_HOUDINI`) and `docs/HOUDINI_PLAN.md`.
+
 ## [0.17.8] - 2026-12-05
 
 ### Fixed

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from typing import Any
 
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, running_app
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields, window_rect
@@ -19,6 +20,13 @@ QWidget = QtWidgets.QWidget
 _SKIP_PROPS = {"objectName", "visible", "enabled", "geometry"}
 
 MAX_PROPERTY_LENGTH = 500
+
+# PySide2 (Houdini) deletes the C++ items of a QML scene when the wrappers a find walked are
+# freed right away: later calls fail with "already deleted". The walked wrappers of the last few
+# finds are kept there. PySide6 behaves the opposite way (a kept wrapper is handed back for a
+# new object at the same address, with the wrong type), so nothing is kept for other bindings.
+_KEEP_FIND_WALKS = QT_BINDING == "PySide2"
+_RECENT_FIND_WALKS: deque[list[Any]] = deque(maxlen=64)
 
 WINDOW_RETRY_DELAY_SEC = 0.05
 
@@ -364,9 +372,18 @@ class Introspector:
                 raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
             search_roots: list[Any] = [root]
         elif visible_only:
-            search_roots = [*_visible_top_level_widgets(app), *self._visible_quick_roots()]
+            search_roots = [
+                *_visible_top_level_widgets(app),
+                *self._visible_quick_roots(),
+                # Popups sit beside the root item, so a hosted scene's tree walk misses them.
+                *_quick.popup_items(visible_only=True),
+            ]
         else:
-            search_roots = [*app.topLevelWidgets(), *_quick.content_roots()]
+            search_roots = [
+                *app.topLevelWidgets(),
+                *_quick.content_roots(),
+                *_quick.popup_items(visible_only=False),
+            ]
 
         pattern_lower = pattern.lower()
         class_lower = class_name.lower()
@@ -374,11 +391,19 @@ class Introspector:
         text_lower = text.lower()
 
         matches: list[dict[str, Any]] = []
+        # A QQuickWidget's items are reached through the widget tree and again through the Quick
+        # roots; visit every object once so each match is listed once. The dict also keeps each
+        # wrapper alive: ``id()`` of a freed wrapper is reused by the next one, which would make
+        # a different object look visited.
+        visited: dict[int, Any] = {}
 
         def _walk(widget: Any) -> None:
-            if len(matches) >= max_results:
+            if len(matches) >= max_results or id(widget) in visited:
                 return
+            visited[id(widget)] = widget
             is_item = _quick.is_item(widget)
+            if is_item and not _quick.is_alive(widget):
+                return  # QML destroyed it (a closed popup's content) since it was listed
             if visible_only and not (
                 _quick.effective_visible(widget) if is_item else widget.isVisible()
             ):
@@ -470,6 +495,15 @@ class Introspector:
             if len(matches) >= max_results:
                 break
 
+        # ``_walk`` refers to itself through its closure, a reference cycle that keeps ``visited``
+        # (and so every wrapper it touched) for the cyclic garbage collector. Collected in
+        # arbitrary order, a parent wrapper can go before its children's and PySide then deletes
+        # the C++ children: a QML popup's content vanished from the scene this way. Release the
+        # wrappers here instead, in the order they were visited (parents first; the reverse
+        # order broke PySide2 in Houdini).
+        if _KEEP_FIND_WALKS:
+            _RECENT_FIND_WALKS.append(list(visited.values()))
+        visited.clear()
         return {"widgets": matches, "count": len(matches)}
 
     @staticmethod

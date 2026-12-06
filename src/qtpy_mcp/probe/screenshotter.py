@@ -54,9 +54,10 @@ class Screenshotter:
             app = running_app()
             if app is None:
                 raise ValueError("No QApplication running")
-            windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+            # Hosts keep zero-sized helper windows around; the real window is the biggest.
+            windows = [w for w in app.topLevelWidgets() if w.isVisible() and w.width() > 0]
             if windows:
-                widget = windows[0]
+                widget = max(windows, key=lambda w: w.width() * w.height())
             else:
                 widget = default_quick_window()
                 if widget is None:

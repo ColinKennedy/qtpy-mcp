@@ -17,19 +17,116 @@ Usage::
 from __future__ import annotations
 
 import importlib
-from typing import Any, cast
+import logging
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, cast
 
-import Qt
-from Qt import QtCore, QtGui, QtNetwork, QtWidgets
+if TYPE_CHECKING:
+    import Qt
+    from Qt import QtCore, QtGui, QtNetwork, QtWidgets
+
+logger = logging.getLogger(__name__)
+
+# Where a real Qt.py may live. A host may shadow the top-level name: in an untouched Houdini
+# ``import Qt`` finds Houdini's ``qt`` folder as an empty namespace package (no ``QtCore``),
+# while Houdini ships a real Qt.py as ``hutil.Qt``. The first candidate that is a real Qt.py wins.
+_QT_PY_CANDIDATES = ("Qt", "hutil.Qt")
+
+
+def _import_candidate(name: str) -> ModuleType | None:
+    try:
+        return importlib.import_module(name)
+    except ImportError as exc:
+        logger.debug("Qt.py candidate %r is not importable: %s", name, exc)
+        return None
+
+
+def _is_qt_py(module: ModuleType) -> bool:
+    """A real Qt.py has a binding name and has loaded its ``QtCore``."""
+    return hasattr(module, "__binding__") and hasattr(module, "QtCore")
+
+
+def resolve_qt_py() -> ModuleType:
+    """The Qt.py module to use, wherever the host keeps it.
+
+    Raises:
+        ImportError: No usable Qt.py exists; the message names the fix.
+    """
+    for name in _QT_PY_CANDIDATES:
+        module = _import_candidate(name)
+        if module is None:
+            continue
+        if _is_qt_py(module):
+            logger.debug("Using Qt.py from %r (%s)", name, getattr(module, "__file__", None))
+            return module
+        logger.debug("Candidate %r is not Qt.py (no __binding__/QtCore); skipping", name)
+    raise ImportError(
+        "qtpy-mcp needs Qt.py, and none was found (tried: "
+        + ", ".join(_QT_PY_CANDIDATES)
+        + "). Make Qt.py importable in the target app, or install 'qtpy-mcp[qt]'."
+    )
+
+
+_MISSING = object()
+_MIN_QT_PY = (2, 0, 3)
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for piece in text.split(".")[:3]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
+class _WithNativeFallback:
+    """A Qt.py sub-module that falls back to the binding's own module for missing names.
+
+    Qt.py exposes only a whitelist of names. Hosts may ship an old Qt.py (Houdini 20.5 ships
+    1.2.3, which has no ``QtGui.QWindow``), so a name it lacks is looked up on the real binding
+    (``PySide2.QtGui``) instead.
+    """
+
+    def __init__(self, primary: ModuleType, binding: str, name: str) -> None:
+        self._primary = primary
+        self._native_path = f"{binding}.{name}"
+
+    def __getattr__(self, attribute: str) -> Any:
+        value = getattr(self._primary, attribute, _MISSING)
+        if value is not _MISSING:
+            return value
+        logger.debug(
+            "Qt.py lacks %s.%s; using the binding's own", self._primary.__name__, attribute
+        )
+        return getattr(importlib.import_module(self._native_path), attribute)
+
+
+def _qt_submodule(qt_py: ModuleType, name: str) -> Any:
+    module = getattr(qt_py, name)
+    version = _version_tuple(str(getattr(qt_py, "__version__", "0")))
+    if version >= _MIN_QT_PY:
+        return module
+    return _WithNativeFallback(module, str(qt_py.__binding__), name)
+
+
+if not TYPE_CHECKING:
+    Qt = resolve_qt_py()
+    QtCore, QtGui, QtNetwork, QtWidgets = (
+        _qt_submodule(Qt, name) for name in ("QtCore", "QtGui", "QtNetwork", "QtWidgets")
+    )
+
+QT_MODULE: ModuleType = Qt
 
 __all__ = [
     "QT_BINDING",
+    "QT_MODULE",
     "Q_ARG",
     "QtCore",
     "QtGui",
     "QtNetwork",
     "QtWidgets",
     "native",
+    "resolve_qt_py",
     "running_app",
     "scoped",
 ]

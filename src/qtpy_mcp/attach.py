@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import queue
+import shutil
+import tempfile
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,10 +31,16 @@ def default_package_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def bootstrap_source(package_root: Path, name: str | None = None) -> str:
-    """Build the Python source run inside the target interpreter."""
+def bootstrap_source(
+    package_root: Path, name: str | None = None, error_path: Path | None = None
+) -> str:
+    """Build the Python source run inside the target interpreter.
+
+    The target usually has no console, so with ``error_path`` any exception raised by the
+    bootstrap, or later by the queued probe installation, is written there as a traceback.
+    """
     root = str(package_root.resolve())
-    return textwrap.dedent(
+    body = textwrap.dedent(
         f"""
         import sys
         _qtpy_mcp_root = {root!r}
@@ -40,13 +48,18 @@ def bootstrap_source(package_root: Path, name: str | None = None) -> str:
             sys.path.insert(0, _qtpy_mcp_root)
         from qtpy_mcp.probe import install as _qtpy_mcp_install
         from qtpy_mcp.probe._qt import QtCore as _qtpy_mcp_core, QtWidgets as _qtpy_mcp_widgets
+        from qtpy_mcp.probe._qt import scoped as _qtpy_mcp_scoped
         def _qtpy_mcp_install_on_app_thread():
             _qtpy_mcp_app = _qtpy_mcp_widgets.QApplication.instance()
             if _qtpy_mcp_app is None:
                 raise RuntimeError("target has no QApplication")
-            _probe = _qtpy_mcp_install(name={name!r})
-            if _probe is None:
-                raise RuntimeError("qtpy-mcp probe did not start")
+            try:
+                _probe = _qtpy_mcp_install(name={name!r})
+                if _probe is None:
+                    raise RuntimeError("qtpy-mcp probe did not start")
+            except BaseException:
+                _qtpy_mcp_report()
+                raise
         try:
             import bpy as _qtpy_mcp_bpy
         except ImportError:
@@ -70,9 +83,45 @@ def bootstrap_source(package_root: Path, name: str | None = None) -> str:
             _qtpy_mcp_app = _qtpy_mcp_widgets.QApplication.instance()
             if _qtpy_mcp_app is None:
                 raise RuntimeError("target has no QApplication")
-            _qtpy_mcp_core.QTimer.singleShot(0, _qtpy_mcp_app, _qtpy_mcp_install_on_app_thread)
+            # Run the install on the application thread. QTimer.singleShot(0, app, callable)
+            # is not accepted by PySide2, so post a queued call to an object that lives there.
+            class _QtpyMcpRunner(_qtpy_mcp_core.QObject):
+                @_qtpy_mcp_core.Slot()
+                def run(self):
+                    try:
+                        _qtpy_mcp_install_on_app_thread()
+                    finally:
+                        # Delete it on its own thread. Dropping the Python reference later (a
+                        # second attach rebinds the name) would destroy it from the wrong one.
+                        self.deleteLater()
+            _qtpy_mcp_runner = _QtpyMcpRunner()
+            _qtpy_mcp_runner.moveToThread(_qtpy_mcp_app.thread())
+            _qtpy_mcp_queued = _qtpy_mcp_scoped(_qtpy_mcp_core.Qt).ConnectionType.QueuedConnection
+            _qtpy_mcp_core.QMetaObject.invokeMethod(_qtpy_mcp_runner, "run", _qtpy_mcp_queued)
         """
     ).strip()
+    return _with_error_report(body, error_path)
+
+
+def _with_error_report(body: str, error_path: Path | None) -> str:
+    """Wrap ``body`` so a failure is written to ``error_path`` before it propagates."""
+    if error_path is None:
+        write = "    pass"
+    else:
+        write = (
+            f"    with open({str(error_path)!r}, 'a', encoding='utf-8') as _f:\n"
+            "        _f.write(_qtpy_mcp_tb.format_exc())"
+        )
+    return (
+        "import traceback as _qtpy_mcp_tb\n"
+        "def _qtpy_mcp_report():\n"
+        f"{write}\n"
+        "try:\n"
+        f"{textwrap.indent(body, '    ')}\n"
+        "except BaseException:\n"
+        "    _qtpy_mcp_report()\n"
+        "    raise"
+    )
 
 
 def _agent_source(bootstrap: str) -> str:
@@ -115,6 +164,15 @@ if (ensure === null || release === null || run === null) {{
 """
 
 
+def _with_target_traceback(message: str, error_path: Path) -> str:
+    """Append the traceback the bootstrap wrote inside the target, when there is one."""
+    try:
+        detail = error_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return message
+    return f"{message}\n--- traceback from the target ---\n{detail}"
+
+
 def attach(
     pid: int, *, package_root: Path | None = None, name: str | None = None, timeout: float = 10
 ) -> AttachResult:
@@ -140,8 +198,10 @@ def attach(
         session = frida.attach(pid)
     except Exception as exc:
         raise AttachError(f"Could not attach to pid {pid}: {exc}") from exc
+    report_dir = Path(tempfile.mkdtemp(prefix="qtpy-mcp-attach-"))
+    error_path = report_dir / "error.txt"
     try:
-        bootstrap = bootstrap_source(package_root or default_package_root(), name)
+        bootstrap = bootstrap_source(package_root or default_package_root(), name, error_path)
         script = session.create_script(_agent_source(bootstrap))
         script.on("message", on_message)
         script.load()
@@ -152,8 +212,9 @@ def attach(
                 f"Timed out waiting for pid {pid} to accept the probe bootstrap"
             ) from exc
         if event["kind"] != "ok":
-            raise AttachError(event["message"])
+            raise AttachError(_with_target_traceback(event["message"], error_path))
         audit.record("attach", target_pid=pid, outcome="ok")
         return AttachResult(pid=pid, message=event["message"])
     finally:
         session.detach()
+        shutil.rmtree(report_dir, ignore_errors=True)
