@@ -22,7 +22,7 @@ from qtpy_mcp.attach import AttachError, attach
 from qtpy_mcp.client.codegen import emit_pytest_source
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import terminate
-from qtpy_mcp.json_types import JSON, JsonList, JsonObject, as_json
+from qtpy_mcp.json_types import JSON, JsonObject, as_json, as_json_object
 from qtpy_mcp.locator_types import LocatorResult
 from qtpy_mcp.server import capabilities, config, lifecycle
 from qtpy_mcp.server.capabilities import qt_tool
@@ -46,8 +46,9 @@ DEFAULT_EVAL_OUTPUT_CHARS = 20_000
 SlotScalar = str | int | float | bool | None
 SlotArg = SlotScalar | list[SlotScalar] | dict[str, SlotScalar]
 
-ContentBlock = TextContent | ImageContent
-ContentBlocks = list[ContentBlock]
+# The tool return annotation also becomes the MCP output schema; ``list[object]`` keeps it a plain
+# array, as ``list[Any]`` did, instead of a schema of the content classes.
+ContentBlocks = list[object]
 
 logger = logging.getLogger("qtpy_mcp.server")
 
@@ -1169,7 +1170,7 @@ def _expand_step(step: JsonObject) -> JsonObject:
 
 
 @qt_tool(group="core", read_only=True)
-async def qt_batch(steps: list[JsonObject], instance: str | int | None = None) -> str:
+async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = None) -> str:
     """Run several operations in one round trip. Stops at the first error.
 
     Each step: {"method": str, "params": dict (optional), "wait_ms": int (optional)}.
@@ -1185,9 +1186,9 @@ async def qt_batch(steps: list[JsonObject], instance: str | int | None = None) -
         refusal = capabilities.batch_step_error(str(step.get("method", "")))
         if refusal:
             raise ToolError(f"step {i}: {refusal}")
-    steps = [_expand_step(step) for step in steps]
+    expanded = [_expand_step(as_json_object(step)) for step in steps]
     client = await _ensure_connected(instance)
-    result = await client.call("batch", {"steps": steps})
+    result = await client.call("batch", {"steps": expanded})
 
     results = result.get("results", [])
     completed = result.get("completed", 0)
@@ -1705,8 +1706,8 @@ async def qt_scroll(
 
 @qt_tool(group="input")
 async def qt_drag(
-    source: str | JsonObject,
-    target: str | JsonObject | None = None,
+    source: str | dict[str, object],
+    target: str | dict[str, object] | None = None,
     delta: list[int] | None = None,
     kind: str = "drag",
     handle: int | None = None,
@@ -1747,7 +1748,7 @@ async def qt_drag(
     client = await _ensure_connected(instance)
     params = _optional(
         {
-            "source": source,
+            "source": as_json(source),
             "kind": kind,
             "steps": steps,
             "mode": mode,
@@ -1755,7 +1756,7 @@ async def qt_drag(
             "button": button,
             "hold_ms": hold_ms,
         },
-        target=target,
+        target=as_json(target),
         delta=delta,
         handle=handle,
         mime=mime,
@@ -1768,7 +1769,7 @@ async def qt_drag(
 
 @qt_tool(group="input")
 async def qt_drop(
-    target: str | JsonObject,
+    target: str | dict[str, object],
     files: list[str] | None = None,
     text: str | None = None,
     html: str | None = None,
@@ -1799,7 +1800,7 @@ async def qt_drop(
     """
     client = await _ensure_connected(instance)
     params = _optional(
-        {"target": target, "action": action, "drop_position": drop_position},
+        {"target": as_json(target), "action": action, "drop_position": drop_position},
         files=files,
         text=text,
         html=html,
@@ -2316,7 +2317,7 @@ async def qt_qml_property(
     action: str = "get",
     name: str = "",
     value: object = None,
-    args: JsonList | None = None,
+    args: list[object] | None = None,
     instance: str | int | None = None,
 ) -> str:
     """Read/write QML properties and list or call members of a QML item, window or any object.
@@ -2333,7 +2334,7 @@ async def qt_qml_property(
     if value is not None:
         params["value"] = as_json(value)
     if args:
-        params["args"] = args
+        params["args"] = as_json(args)
     return _json_text(await client.call("qml_property", params))
 
 
@@ -2592,10 +2593,12 @@ async def _call_json(method: str, params: JsonObject, instance: str | int | None
 
 @qt_tool(group="app")
 async def qt_emit_signal(
-    ref: str, signal: str, args: JsonList | None = None, instance: str | int | None = None
+    ref: str, signal: str, args: list[object] | None = None, instance: str | int | None = None
 ) -> str:
     """Emit a signal on a QObject (e.g. signal='clicked', args=[true])."""
-    return await _call_json("emit_signal", {"ref": ref, "signal": signal, "args": args}, instance)
+    return await _call_json(
+        "emit_signal", {"ref": ref, "signal": signal, "args": as_json(args)}, instance
+    )
 
 
 @qt_tool(group="app")
@@ -2669,7 +2672,7 @@ async def qt_stub(
     save_file: str | None = None,
     directory: str | None = None,
     cancel: bool = False,
-    network_rules: list[JsonObject] | None = None,
+    network_rules: list[dict[str, object]] | None = None,
     clear: bool = False,
     instance: str | int | None = None,
 ) -> str:
@@ -2688,7 +2691,7 @@ async def qt_stub(
         }
         return await _call_json("stub_file_dialogs", params, instance)
     if action == "network":
-        return await _call_json("stub_network", {"rules": network_rules}, instance)
+        return await _call_json("stub_network", {"rules": as_json(network_rules)}, instance)
     if action == "calls":
         return await _call_json("stub_calls", {"clear": clear}, instance)
     if action == "off":
@@ -2702,7 +2705,7 @@ async def qt_host(
     command: str | None = None,
     name: str | None = None,
     host: str | None = None,
-    kwargs: JsonObject | None = None,
+    kwargs: dict[str, object] | None = None,
     instance: str | int | None = None,
 ) -> str:
     """DCC helpers (Houdini, Blender, Maya, Nuke). Houdini, Maya, Nuke: see docs/VERIFIED.md.
@@ -2716,7 +2719,7 @@ async def qt_host(
         if not command:
             raise ToolError("run needs a command")
         return await _call_json(
-            "host_run", {"command": command, "host": host, "kwargs": kwargs}, instance
+            "host_run", {"command": command, "host": host, "kwargs": as_json(kwargs)}, instance
         )
     if action == "selection":
         return await _call_json("host_selection", {"host": host}, instance)

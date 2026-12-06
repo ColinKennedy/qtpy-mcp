@@ -69,6 +69,14 @@ def json_float(value: JSON) -> float:
     return float(value)
 
 
+def as_json_object(value: object) -> JsonObject:
+    """``value`` as a JSON object (``as_json``), or ``TypeError`` when it is another JSON type."""
+    result = as_json(value)
+    if not isinstance(result, dict):
+        raise TypeError(f"Expected a JSON object, got {type(value).__name__}")
+    return result
+
+
 def as_json(value: object) -> JSON:
     """``value`` (a result a probe method returned) as JSON, recursively.
 
