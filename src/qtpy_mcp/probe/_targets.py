@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
+from qtpy_mcp.json_types import JsonObject, json_int, opt_int, opt_int_list, opt_str, opt_tab
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -28,12 +28,12 @@ INPUT_MODES = ("qt", "os")
 class Target:
     """The widget that receives the event and the point inside it."""
 
-    widget: Any
-    point: Any  # QPoint in widget coordinates
-    rect: Any = None  # QRect of the item/tab under the point, when known
+    widget: QtWidgets.QWidget
+    point: QtCore.QPoint  # in widget coordinates
+    rect: QtCore.QRect | None = None  # the item/tab under the point, when known
 
     @property
-    def global_point(self) -> Any:
+    def global_point(self) -> QtCore.QPoint:
         return self.widget.mapToGlobal(self.point)
 
 
@@ -42,7 +42,7 @@ def check_mode(input_mode: str) -> None:
         raise ValueError(f"input_mode must be one of {INPUT_MODES}, got {input_mode!r}")
 
 
-def as_spec(value: Any) -> dict[str, Any]:
+def as_spec(value: object) -> JsonObject:
     """A bare ref string means ``{"ref": value}``."""
     if isinstance(value, str):
         return {"ref": value}
@@ -51,7 +51,7 @@ def as_spec(value: Any) -> dict[str, Any]:
     raise ValueError(f"Expected a ref string or an object, got {type(value).__name__}")
 
 
-def resolve_widget(registry: RefRegistry, ref: str) -> Any:
+def resolve_widget(registry: RefRegistry, ref: str) -> QtWidgets.QWidget:
     obj = registry.resolve(ref)
     if obj is None:
         raise ValueError(f"Widget ref not found: {ref}")
@@ -60,7 +60,7 @@ def resolve_widget(registry: RefRegistry, ref: str) -> Any:
     return obj
 
 
-def view_of(widget: Any) -> Any:
+def view_of(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractItemView | None:
     """The item view for ``widget`` (the view itself, or the view owning this viewport)."""
     if isinstance(widget, QAbstractItemView):
         return widget
@@ -70,7 +70,9 @@ def view_of(widget: Any) -> Any:
     return widget.findChild(QAbstractItemView)
 
 
-def find_index(view: Any, row: int | None, text: str | None, column: int = 0) -> Any:
+def find_index(
+    view: QtWidgets.QAbstractItemView, row: int | None, text: str | None, column: int = 0
+) -> QtCore.QModelIndex:
     """Model index of a row number (top level) or the first item whose text matches."""
     model = view.model()
     if model is None:
@@ -91,7 +93,7 @@ def find_index(view: Any, row: int | None, text: str | None, column: int = 0) ->
     raise ValueError(f"No item with text {text!r}")
 
 
-def _tab_bar(widget: Any) -> Any:
+def _tab_bar(widget: QtWidgets.QWidget) -> QtWidgets.QTabBar:
     if isinstance(widget, QTabBar):
         return widget
     if isinstance(widget, QTabWidget):
@@ -102,7 +104,7 @@ def _tab_bar(widget: Any) -> Any:
     return bar
 
 
-def default_point(widget: Any) -> Any:
+def default_point(widget: QtWidgets.QWidget) -> QtCore.QPoint:
     """Where a click on ``widget`` should land when the caller gave no position.
 
     The center, except for buttons whose clickable area is smaller than the widget: a
@@ -120,7 +122,7 @@ def default_point(widget: Any) -> Any:
 
 
 def resolve_target(
-    widget: Any,
+    widget: QtWidgets.QWidget,
     position: list[int] | None = None,
     row: int | None = None,
     text: str | None = None,
@@ -167,27 +169,30 @@ def resolve_target(
     return Target(widget, point)
 
 
-def resolve_spec(registry: RefRegistry, spec: dict[str, Any], edge: str = "on") -> Target:
+def resolve_spec(registry: RefRegistry, spec: JsonObject, edge: str = "on") -> Target:
     return resolve_target(
         resolve_widget(registry, str(spec["ref"])),
-        position=spec.get("position"),
-        row=spec.get("row"),
-        text=spec.get("text"),
-        tab=spec.get("tab"),
-        column=int(spec.get("column", 0)),
+        position=opt_int_list(spec, "position"),
+        row=opt_int(spec, "row"),
+        text=opt_str(spec, "text"),
+        tab=opt_tab(spec, "tab"),
+        column=json_int(spec.get("column", 0)),
         edge=edge,
     )
 
 
-def describe(registry: RefRegistry, widget: Any) -> dict[str, Any]:
+def describe(registry: RefRegistry, widget: QtCore.QObject) -> JsonObject:
     """Small JSON description of a widget (also registers a ref for it)."""
-    info: dict[str, Any] = {
+    info: JsonObject = {
         "ref": registry.register(widget),
         "class": type(widget).__name__,
         "object_name": widget.objectName(),
     }
     for getter in ("text", "windowTitle"):
-        fn = getattr(widget, getter, None)
+        if hasattr(widget, getter):
+            fn = getattr(widget, getter)
+        else:
+            continue
         if callable(fn):
             try:
                 value = fn()
@@ -209,6 +214,15 @@ def pump(ms: float) -> None:
         QtCore.QThread.msleep(1)
 
 
+@dataclass
+class _StepState:
+    """Progress of ``run_steps``: the next step to start, how many finished, the first failure."""
+
+    next: int = 0
+    done: int = 0
+    error: Exception | None = None
+
+
 def run_steps(
     steps: list[Callable[[], None]], interval_ms: float = 5, timeout_ms: float = 20000
 ) -> None:
@@ -217,28 +231,28 @@ def run_steps(
     Driving the gesture from timers (instead of a plain loop) lets a step that opens a nested
     loop (``QDrag.exec``, ``QMenu.exec``) be finished by the steps that follow it.
     """
-    state: dict[str, Any] = {"next": 0, "done": 0, "error": None}
+    state = _StepState()
     total = len(steps)
 
     def tick() -> None:
-        if state["error"] is not None or state["next"] >= total:
+        if state.error is not None or state.next >= total:
             return
-        step = steps[state["next"]]
-        state["next"] += 1
-        if state["next"] < total:
+        step = steps[state.next]
+        state.next += 1
+        if state.next < total:
             QTimer.singleShot(int(interval_ms), tick)
         try:
             step()
         except Exception as exc:
-            state["error"] = exc
-        state["done"] += 1
+            state.error = exc
+        state.done += 1
 
     tick()
     deadline = time.monotonic() + timeout_ms / 1000.0
-    while state["done"] < total and state["error"] is None:
+    while state.done < total and state.error is None:
         if time.monotonic() > deadline:
             raise TimeoutError(f"Input gesture did not finish within {int(timeout_ms)}ms")
         QApplication.processEvents()
         QtCore.QThread.msleep(1)
-    if state["error"] is not None:
-        raise state["error"]
+    if state.error is not None:
+        raise state.error

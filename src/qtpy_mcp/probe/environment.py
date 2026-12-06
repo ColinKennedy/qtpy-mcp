@@ -8,8 +8,9 @@ behave as they would on a high-DPI display. Pixel-sized fixed geometry does not 
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 
@@ -26,7 +27,7 @@ ColorGroup = scoped(QPalette).ColorGroup
 PALETTES = ("light", "dark")
 
 
-def _build_palette(kind: str) -> Any:
+def _build_palette(kind: str) -> QPalette:
     p = QPalette()
     if kind == "dark":
         window, base, text, button = "#353535", "#232323", "#e6e6e6", "#454545"
@@ -53,7 +54,7 @@ def _build_palette(kind: str) -> Any:
     return p
 
 
-def _notify_quick_windows(app: Any) -> None:
+def _notify_quick_windows(app: QtWidgets.QApplication) -> None:
     """Tell Quick windows the app palette changed.
 
     Quick items follow a new palette on their own, but stay on the old one when the palette is
@@ -61,25 +62,37 @@ def _notify_quick_windows(app: Any) -> None:
     Fonts are not refreshed this way: live Quick items keep the font they were created with.
     """
     for window in _quick.quick_windows():
-        app.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.ApplicationPaletteChange))
+        app.sendEvent(
+            _quick.as_qobject(window), QtCore.QEvent(QtCore.QEvent.Type.ApplicationPaletteChange)
+        )
+
+
+@dataclass
+class _OriginalEnvironment:
+    """The application settings captured before the first change, for ``reset``."""
+
+    font: QtGui.QFont
+    palette: QtGui.QPalette
+    direction: QtCore.Qt.LayoutDirection
+    locale: QtCore.QLocale
 
 
 class EnvironmentSimulator:
     """Applies and reverts application-wide appearance settings."""
 
     def __init__(self) -> None:
-        self._original: dict[str, Any] | None = None
+        self._original: _OriginalEnvironment | None = None
 
-    def _remember(self, app: Any) -> None:
+    def _remember(self, app: QtWidgets.QApplication) -> None:
         if self._original is None:
-            self._original = {
-                "font": QFont(app.font()),
-                "palette": QPalette(app.palette()),
-                "direction": app.layoutDirection(),
-                "locale": QLocale(),
-            }
+            self._original = _OriginalEnvironment(
+                font=QFont(app.font()),
+                palette=QPalette(app.palette()),
+                direction=app.layoutDirection(),
+                locale=QLocale(),
+            )
 
-    def state(self) -> dict[str, Any]:
+    def state(self) -> JsonObject:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
@@ -107,7 +120,7 @@ class EnvironmentSimulator:
         locale: str | None = None,
         scale: float | None = None,
         reset: bool = False,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
@@ -122,16 +135,16 @@ class EnvironmentSimulator:
 
         if reset:
             if self._original is not None:
-                app.setFont(self._original["font"])
-                app.setPalette(self._original["palette"])
-                app.setLayoutDirection(self._original["direction"])
-                QLocale.setDefault(self._original["locale"])
+                app.setFont(self._original.font)
+                app.setPalette(self._original.palette)
+                app.setLayoutDirection(self._original.direction)
+                QLocale.setDefault(self._original.locale)
                 self._original = None
         else:
             self._remember(app)
             assert self._original is not None
             if font_family is not None or font_size is not None or scale is not None:
-                font = QFont(self._original["font"])
+                font = QFont(self._original.font)
                 if font_family is not None:
                     font.setFamily(font_family)
                 size = font_size if font_size is not None else font.pointSizeF()

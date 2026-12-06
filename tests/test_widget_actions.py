@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.itemviews import ItemViewActions
+from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.widget_actions import WidgetActions
 
 W = QtWidgets
@@ -28,7 +30,7 @@ def _font_families() -> list[str]:
 
 
 @pytest.fixture
-def win(qapp: Any) -> Iterator[Any]:
+def win(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     """A main window with one of each widget kind under test."""
     w = W.QMainWindow()
     central = W.QWidget()
@@ -98,19 +100,19 @@ def win(qapp: Any) -> Iterator[Any]:
     qapp.processEvents()
 
 
-def ref_of(registry: Any, win: Any, name: str) -> str:
+def ref_of(registry: RefRegistry, win: Any, name: str) -> str:
     return str(registry.register(win.findChild(QtCore.QObject, name)))
 
 
 @pytest.fixture
-def actions(registry: Any) -> WidgetActions:
+def actions(registry: RefRegistry) -> WidgetActions:
     return WidgetActions(registry)
 
 
 # ------------------------------------------------------------------ set_value
 
 
-def test_combo_by_text_index_and_step(registry: Any, actions: Any, win: Any) -> None:
+def test_combo_by_text_index_and_step(registry: RefRegistry, actions: Any, win: Any) -> None:
     ref = ref_of(registry, win, "combo")
     assert actions.set_value(ref, "Blue")["new"] == "Blue"
     assert actions.set_value(ref, 0)["new"] == "Red"
@@ -120,7 +122,7 @@ def test_combo_by_text_index_and_step(registry: Any, actions: Any, win: Any) -> 
         actions.set_value(ref, "Purple")
 
 
-def test_spin_slider_dial(registry: Any, actions: Any, win: Any) -> None:
+def test_spin_slider_dial(registry: RefRegistry, actions: Any, win: Any) -> None:
     spin = ref_of(registry, win, "spin")
     assert actions.set_value(spin, 7)["new"] == 7
     assert actions.set_value(spin, step=-2)["new"] == 5
@@ -133,7 +135,7 @@ def test_spin_slider_dial(registry: Any, actions: Any, win: Any) -> None:
     assert actions.set_value(d, 1.5)["new"] == 1.5
 
 
-def test_date_and_time(registry: Any, actions: Any, win: Any) -> None:
+def test_date_and_time(registry: RefRegistry, actions: Any, win: Any) -> None:
     date = ref_of(registry, win, "date")
     actions.set_value(date, "2024-05-01")
     assert win.findChild(W.QDateEdit, "date").date().toString("yyyy-MM-dd") == "2024-05-01"
@@ -144,7 +146,7 @@ def test_date_and_time(registry: Any, actions: Any, win: Any) -> None:
         actions.set_value(date, "not a date")
 
 
-def test_set_value_needs_value_or_step(registry: Any, actions: Any, win: Any) -> None:
+def test_set_value_needs_value_or_step(registry: RefRegistry, actions: Any, win: Any) -> None:
     with pytest.raises(ValueError, match="value or step"):
         actions.set_value(ref_of(registry, win, "spin"))
     with pytest.raises(ValueError, match="does not support"):
@@ -154,7 +156,7 @@ def test_set_value_needs_value_or_step(registry: Any, actions: Any, win: Any) ->
 # ----------------------------------------------------------------- containers
 
 
-def test_tabs_and_stack(registry: Any, actions: Any, win: Any) -> None:
+def test_tabs_and_stack(registry: RefRegistry, actions: Any, win: Any) -> None:
     tabs = ref_of(registry, win, "tabs")
     assert actions.container(tabs)["tabs"] == ["First", "Second"]
     assert actions.container(tabs, "select", "second")["current"] == 1
@@ -165,7 +167,7 @@ def test_tabs_and_stack(registry: Any, actions: Any, win: Any) -> None:
         actions.container(tabs, "select", "Nope")
 
 
-def test_group_box_toggle_and_scroll(registry: Any, actions: Any, win: Any) -> None:
+def test_group_box_toggle_and_scroll(registry: RefRegistry, actions: Any, win: Any) -> None:
     group = ref_of(registry, win, "group")
     assert actions.container(group, "toggle", checked=False)["checked"] is False
     assert actions.container(group, "toggle")["checked"] is True
@@ -196,14 +198,14 @@ def test_menu_path_list_and_errors(actions: Any, win: Any) -> None:
         actions.menu_path("File > Missing")
 
 
-def test_tool_button_menu(registry: Any, actions: Any, win: Any) -> None:
+def test_tool_button_menu(registry: RefRegistry, actions: Any, win: Any) -> None:
     ref = ref_of(registry, win, "toolbutton")
     assert actions.menu_path("", ref=ref, action="list")["items"][0]["text"] == "One"
     actions.menu_path("One", ref=ref)
     assert win._hits == ["one"]
 
 
-def test_status_and_tooltip(registry: Any, actions: Any, win: Any) -> None:
+def test_status_and_tooltip(registry: RefRegistry, actions: Any, win: Any) -> None:
     assert actions.read_hint("status")["text"] == "Ready"
     tip = ref_of(registry, win, "tip")
     assert actions.read_hint("tooltip", tip)["tooltip"] == "hello tip"
@@ -214,7 +216,7 @@ def test_status_and_tooltip(registry: Any, actions: Any, win: Any) -> None:
 
 
 @pytest.fixture
-def table(qapp: Any) -> Iterator[Any]:
+def table(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     model = QtGui.QStandardItemModel(3, 2)
     model.setHorizontalHeaderLabels(["Name", "Size"])
     for r, (n, s) in enumerate([("pear", "3"), ("apple", "10"), ("fig", "2")]):
@@ -230,7 +232,7 @@ def table(qapp: Any) -> Iterator[Any]:
 
 
 @pytest.fixture
-def tree(qapp: Any) -> Iterator[Any]:
+def tree(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     view = W.QTreeWidget()
     view.setHeaderLabels(["Name"])
     wells = W.QTreeWidgetItem(view, ["Wells"])
@@ -244,7 +246,7 @@ def tree(qapp: Any) -> Iterator[Any]:
 
 
 @pytest.fixture
-def listw(qapp: Any) -> Iterator[Any]:
+def listw(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     view = W.QListWidget()
     for text in ("shot_010", "shot_020", "shot_030"):
         view.addItem(text)
@@ -254,7 +256,7 @@ def listw(qapp: Any) -> Iterator[Any]:
     view.close()
 
 
-def test_list_widget_count_and_read(registry: Any, listw: Any) -> None:
+def test_list_widget_count_and_read(registry: RefRegistry, listw: Any) -> None:
     """Regression: QListWidget's model is a QAbstractListModel, whose columnCount() PySide6
     treats as private. count/read must not call model.columnCount() directly."""
     iv = ItemViewActions(registry)
@@ -268,7 +270,7 @@ def test_list_widget_count_and_read(registry: Any, listw: Any) -> None:
     assert found["matches"][0]["path"] == [1]
 
 
-def test_table_count_read_find(registry: Any, table: Any) -> None:
+def test_table_count_read_find(registry: RefRegistry, table: Any) -> None:
     iv = ItemViewActions(registry)
     ref = registry.register(table)
     assert iv.item_view(ref, "count") == {"rows": 3, "total_rows": 3, "columns": 2}
@@ -281,7 +283,7 @@ def test_table_count_read_find(registry: Any, table: Any) -> None:
     assert iv.item_view(ref, "find", text="10", column=1)["count"] == 1
 
 
-def test_table_select_multi_edit_sort(registry: Any, table: Any) -> None:
+def test_table_select_multi_edit_sort(registry: RefRegistry, table: Any) -> None:
     iv = ItemViewActions(registry)
     ref = registry.register(table)
     sel = iv.item_view(ref, "select", texts=["pear", "fig"])
@@ -298,7 +300,7 @@ def test_table_select_multi_edit_sort(registry: Any, table: Any) -> None:
         iv.item_view(ref, "select", text="kiwi")
 
 
-def test_tree_expand_collapse_and_paths(registry: Any, tree: Any) -> None:
+def test_tree_expand_collapse_and_paths(registry: RefRegistry, tree: Any) -> None:
     iv = ItemViewActions(registry)
     ref = registry.register(tree)
     assert iv.item_view(ref, "count")["total_rows"] == 4
@@ -312,7 +314,7 @@ def test_tree_expand_collapse_and_paths(registry: Any, tree: Any) -> None:
     assert sel["current"] == [0, 1]
 
 
-def test_item_view_rejects_non_views(registry: Any, win: Any) -> None:
+def test_item_view_rejects_non_views(registry: RefRegistry, win: Any) -> None:
     iv = ItemViewActions(registry)
     with pytest.raises(ValueError, match="not an item view"):
         iv.item_view(ref_of(registry, win, "combo"))
@@ -321,7 +323,7 @@ def test_item_view_rejects_non_views(registry: Any, win: Any) -> None:
 # -------------------------------------------------------------------- dialogs
 
 
-def test_message_box_detect_and_click(registry: Any, qapp: Any) -> None:
+def test_message_box_detect_and_click(registry: RefRegistry, qapp: QtWidgets.QApplication) -> None:
     box = W.QMessageBox(W.QMessageBox.Icon.Question, "Sure?", "Delete it?")
     box.setStandardButtons(W.QMessageBox.StandardButton.Yes | W.QMessageBox.StandardButton.No)
     box.show()
@@ -338,7 +340,7 @@ def test_message_box_detect_and_click(registry: Any, qapp: Any) -> None:
     assert box.result() == int(W.QMessageBox.StandardButton.Yes)
 
 
-def test_dialog_reject_and_none_open(registry: Any, qapp: Any) -> None:
+def test_dialog_reject_and_none_open(registry: RefRegistry, qapp: QtWidgets.QApplication) -> None:
     d = DialogActions(registry)
     with pytest.raises(ValueError, match="No dialog"):
         d.dialog("detect")
@@ -348,7 +350,9 @@ def test_dialog_reject_and_none_open(registry: Any, qapp: Any) -> None:
     assert d.dialog("reject")["visible"] is False
 
 
-def test_color_font_input_and_file_dialogs(registry: Any, qapp: Any, tmp_path: Any) -> None:
+def test_color_font_input_and_file_dialogs(
+    registry: RefRegistry, qapp: QtWidgets.QApplication, tmp_path: Path
+) -> None:
     d = DialogActions(registry)
 
     color = W.QColorDialog()
@@ -392,7 +396,7 @@ def test_color_font_input_and_file_dialogs(registry: Any, qapp: Any, tmp_path: A
 # ------------------------------------------------------------ graphics / QML
 
 
-def test_graphics_click_and_drag(registry: Any, qapp: Any) -> None:
+def test_graphics_click_and_drag(registry: RefRegistry, qapp: QtWidgets.QApplication) -> None:
     scene = W.QGraphicsScene(0, 0, 400, 300)
     rect = scene.addRect(0, 0, 40, 40)
     rect.setPos(50, 50)
@@ -421,7 +425,9 @@ def test_graphics_click_and_drag(registry: Any, qapp: Any) -> None:
     view.close()
 
 
-def test_qml_inspection_or_graceful_skip(registry: Any, qapp: Any) -> None:
+def test_qml_inspection_or_graceful_skip(
+    registry: RefRegistry, qapp: QtWidgets.QApplication
+) -> None:
     g = GraphicsQmlActions(registry)
     result = g.qml_items()
     if not result["available"]:
@@ -430,7 +436,7 @@ def test_qml_inspection_or_graceful_skip(registry: Any, qapp: Any) -> None:
     assert result["roots"] == []  # nothing open yet
 
 
-def test_qml_item_tree(registry: Any, qapp: Any, tmp_path: Any) -> None:
+def test_qml_item_tree(registry: RefRegistry, qapp: QtWidgets.QApplication, tmp_path: Path) -> None:
     pytest.importorskip("PySide6.QtQuickWidgets")
     from PySide6.QtCore import QUrl
     from PySide6.QtQuickWidgets import QQuickWidget
@@ -458,7 +464,7 @@ def test_qml_item_tree(registry: Any, qapp: Any, tmp_path: Any) -> None:
 # ------------------------------------------------------------------ dispatch
 
 
-def test_probe_dispatch_routes_new_methods(qapp: Any, win: Any) -> None:
+def test_probe_dispatch_routes_new_methods(qapp: QtWidgets.QApplication, win: Any) -> None:
     from qtpy_mcp.probe import Probe
 
     probe = Probe(qapp)

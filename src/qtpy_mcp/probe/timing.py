@@ -10,11 +10,12 @@ from __future__ import annotations
 import contextlib
 import statistics
 import time
-from collections.abc import Iterator
-from typing import Any
+from collections.abc import Callable, Iterator
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._quick_protocols import QtObjectLike, SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QEvent = scoped(QtCore.QEvent)
@@ -30,13 +31,21 @@ DEFAULT_TIMEOUT_MS = 1000
 
 
 @contextlib.contextmanager
-def _connected(signal: Any, slot: Any) -> Iterator[None]:
+def _connected(signal: SignalLike, slot: Callable[..., object]) -> Iterator[None]:
     """Keep ``slot`` connected to ``signal`` for the duration of the block."""
     signal.connect(slot)
     try:
         yield
     finally:
         signal.disconnect(slot)
+
+
+def _frame_swapped(window: object) -> SignalLike:
+    """The ``frameSwapped`` signal of a ``QQuickWindow``."""
+    signal = window.frameSwapped if hasattr(window, "frameSwapped") else None
+    if not isinstance(signal, SignalLike):
+        raise ValueError(f"{type(window).__name__} has no frameSwapped signal")
+    return signal
 
 
 class _SwapWatcher(QObject):
@@ -57,7 +66,7 @@ class _PaintWatcher(QObject):
         super().__init__()
         self.painted = False
 
-    def eventFilter(self, watched: Any, event: Any) -> bool:
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QEvent.Type.Paint:
             self.painted = True
         return False
@@ -71,7 +80,7 @@ class TimingProbe:
 
     def event_loop_latency(
         self, iterations: int = DEFAULT_ITERATIONS, timeout_ms: int = DEFAULT_TIMEOUT_MS
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Time how long a zero-delay ``QTimer`` takes to fire — a proxy for event-loop lag."""
         app = QApplication.instance()
         if app is None:
@@ -107,7 +116,7 @@ class TimingProbe:
         ref: str,
         repaints: int = 3,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Best-effort time from requesting a repaint to the widget's ``QEvent.Paint``."""
         app = QApplication.instance()
         if app is None:
@@ -116,7 +125,7 @@ class TimingProbe:
         if repaints < 1:
             raise ValueError("repaints must be >= 1")
         if _quick.is_quick(widget):
-            return self._quick_paint_time(ref, widget, repaints, timeout_ms)
+            return self._quick_paint_time(ref, _quick.as_qobject(widget), repaints, timeout_ms)
         if not isinstance(widget, QWidget):
             raise ValueError(f"Ref {ref} is not a QWidget")
 
@@ -148,16 +157,16 @@ class TimingProbe:
         return {"ref": ref, **_stats(samples_ms)}
 
     def _quick_paint_time(
-        self, ref: str, target: Any, repaints: int, timeout_ms: int
-    ) -> dict[str, Any]:
+        self, ref: str, target: QtObjectLike, repaints: int, timeout_ms: int
+    ) -> JsonObject:
         """Time from ``update()`` to the next ``frameSwapped`` of the target's window."""
         app = QApplication.instance()
         window = _quick.owning_window(target)
-        if window is None or not window.isVisible():
+        if window is None or not window.isVisible() or not _quick.is_quick_window(window):
             raise ValueError(f"Ref {ref} is not shown in a visible window")
         samples_ms: list[float] = []
         watcher = _SwapWatcher()
-        with _connected(window.frameSwapped, watcher.on_swap):
+        with _connected(_frame_swapped(window), watcher.on_swap):
             for _ in range(repaints):
                 watcher.swapped = False
                 start = time.perf_counter()
@@ -179,7 +188,7 @@ class TimingProbe:
         return {"ref": ref, "qml": True, **_stats(samples_ms)}
 
 
-def _stats(samples_ms: list[float]) -> dict[str, Any]:
+def _stats(samples_ms: list[float]) -> JsonObject:
     return {
         "samples_ms": [round(s, 3) for s in samples_ms],
         "avg_ms": round(statistics.fmean(samples_ms), 3),

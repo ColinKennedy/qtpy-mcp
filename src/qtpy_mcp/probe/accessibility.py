@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import itertools
 import logging
-from typing import Any
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, running_app, scoped
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import SpatialInspector, _item_is_internal, window_rect
@@ -25,7 +26,7 @@ QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
 QLabel = QtWidgets.QLabel
 # Not individually stubbed (see stubs/Qt/QtWidgets.pyi) — resolved at runtime via Qt.py's
-# own module __getattr__, typed Any, which isinstance() accepts just fine.
+# own module __getattr__, which isinstance() accepts just fine.
 QAbstractButton = QtWidgets.QAbstractButton
 QLineEdit = QtWidgets.QLineEdit
 QComboBox = QtWidgets.QComboBox
@@ -43,9 +44,9 @@ MAX_TAB_CHAIN_STEPS = 500
 """Hard cap on focus-chain traversal so a broken chain can't loop forever."""
 
 
-def _safe_text(widget: Any) -> str:
+def _safe_text(widget: QtCore.QObject) -> str:
     for attr in ("text", "toPlainText", "title"):
-        fn = getattr(widget, attr, None)
+        fn = getattr(widget, attr) if hasattr(widget, attr) else None
         if fn is not None and callable(fn):
             try:
                 val = fn()
@@ -56,7 +57,7 @@ def _safe_text(widget: Any) -> str:
     return ""
 
 
-def _relative_luminance(color: Any) -> float:
+def _relative_luminance(color: QtGui.QColor) -> float:
     def channel(value: int) -> float:
         c = value / 255.0
         return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
@@ -65,7 +66,7 @@ def _relative_luminance(color: Any) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-def contrast_ratio(a: Any, b: Any) -> float:
+def contrast_ratio(a: QtGui.QColor, b: QtGui.QColor) -> float:
     """WCAG 2.x contrast ratio between two ``QColor``s: 1.0 (none) to 21.0 (max)."""
     la, lb = _relative_luminance(a), _relative_luminance(b)
     lighter, darker = max(la, lb), min(la, lb)
@@ -78,7 +79,7 @@ class AccessibilityAuditor:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def audit(self) -> dict[str, Any]:
+    def audit(self) -> JsonObject:
         app = running_app()
         if app is None:
             return {"issues": [], "scanned": 0}
@@ -92,7 +93,7 @@ class AccessibilityAuditor:
         for window in windows:
             self._collect_buddies(window, buddies)
 
-        issues: list[dict[str, Any]] = []
+        issues: list[JsonObject] = []
         scanned = 0
         for window in windows:
             scanned += self._check_widget(window, issues, buddies)
@@ -106,8 +107,8 @@ class AccessibilityAuditor:
         return {"issues": issues, "scanned": scanned}
 
     @staticmethod
-    def _hosted_roots(windows: list[Any]) -> list[Any]:
-        roots: list[Any] = []
+    def _hosted_roots(windows: list[QWidget]) -> list[QuickItemLike]:
+        roots: list[QuickItemLike] = []
         for window in windows:
             for widget in [window, *window.findChildren(QWidget)]:
                 if _quick.is_quick_widget(widget) and widget.isVisible():
@@ -118,9 +119,10 @@ class AccessibilityAuditor:
 
     # ------------------------------------------------------------------ QML
     @staticmethod
-    def _item_accessible_name(item: Any) -> str:
+    def _item_accessible_name(item: QuickItemLike) -> str:
         """Accessible name from the platform interface; falls back to visible text."""
-        accessible = getattr(native("QtGui"), "QAccessible", None)
+        gui = native("QtGui")
+        accessible = gui.QAccessible if hasattr(gui, "QAccessible") else None
         if accessible is not None:
             iface = accessible.queryAccessibleInterface(item)
             if iface is not None:
@@ -141,7 +143,7 @@ class AccessibilityAuditor:
             item.property("placeholderText") if _quick.has_property(item, "placeholderText") else ""
         )
 
-    def _check_item(self, root: Any, top: Any, issues: list[dict[str, Any]]) -> int:
+    def _check_item(self, root: QuickItemLike, top: QuickItemLike, issues: list[JsonObject]) -> int:
         scanned = 0
         for item in _quick.iter_items(root):
             if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
@@ -186,23 +188,23 @@ class AccessibilityAuditor:
         return scanned
 
     @staticmethod
-    def _item_contrast(item: Any) -> float | None:
+    def _item_contrast(item: QuickItemLike) -> float | None:
         """Text colour against the nearest opaque ``Rectangle`` ancestor, if there is one."""
         foreground = item.property("color")
-        if foreground is None or not hasattr(foreground, "red"):
+        if not isinstance(foreground, QtGui.QColor):
             return None
         parent = item.parentItem()
         while parent is not None:
             if "QQuickRectangle" in _quick.class_chain(parent):
                 color = parent.property("color")
-                if color is not None and color.alpha() == 255:
+                if isinstance(color, QtGui.QColor) and color.alpha() == 255:
                     return contrast_ratio(foreground, color)
             parent = parent.parentItem()
         return None
 
-    def _check_item_tab_order(self, root: Any) -> list[dict[str, Any]]:
+    def _check_item_tab_order(self, root: QuickItemLike) -> list[JsonObject]:
         chain = SpatialInspector._item_tab_order(root)
-        issues: list[dict[str, Any]] = []
+        issues: list[JsonObject] = []
         for a, b in itertools.pairwise(chain):
             ay, by = window_rect(a)[1], window_rect(b)[1]
             if by < ay - max(a.height(), b.height()):
@@ -222,7 +224,7 @@ class AccessibilityAuditor:
                 )
         return issues
 
-    def _collect_buddies(self, widget: Any, buddies: set[int]) -> None:
+    def _collect_buddies(self, widget: QWidget, buddies: set[int]) -> None:
         if isinstance(widget, QLabel):
             try:
                 buddy = widget.buddy()
@@ -234,7 +236,7 @@ class AccessibilityAuditor:
             if isinstance(child, QWidget):
                 self._collect_buddies(child, buddies)
 
-    def _check_widget(self, widget: Any, issues: list[dict[str, Any]], buddies: set[int]) -> int:
+    def _check_widget(self, widget: QWidget, issues: list[JsonObject], buddies: set[int]) -> int:
         try:
             if not widget.isVisible():
                 return 0
@@ -292,7 +294,7 @@ class AccessibilityAuditor:
         return scanned
 
     @staticmethod
-    def _has_low_contrast(widget: Any, ref: str) -> bool:
+    def _has_low_contrast(widget: QWidget, ref: str) -> bool:
         """Check enabled state separately so a deleted Qt object is observable."""
         try:
             return bool(widget.isEnabled())
@@ -301,7 +303,7 @@ class AccessibilityAuditor:
             return False
 
     @staticmethod
-    def _contrast_ratio(widget: Any, ref: str) -> float | None:
+    def _contrast_ratio(widget: QWidget, ref: str) -> float | None:
         """Read each palette value in a narrowly-scoped, logged failure path."""
         try:
             palette = widget.palette()
@@ -316,13 +318,13 @@ class AccessibilityAuditor:
             return None
         return contrast_ratio(foreground, background)
 
-    def _check_tab_order(self, window: Any) -> list[dict[str, Any]]:
+    def _check_tab_order(self, window: QWidget) -> list[JsonObject]:
         focusable = self._focusable_descendants(window)
         if len(focusable) < 2:
             return []
         focusable_ids = {id(w) for w in focusable}
 
-        chain: list[Any] = [focusable[0]]
+        chain: list[QWidget] = [focusable[0]]
         seen = {id(focusable[0])}
         current = focusable[0]
         for _ in range(min(MAX_TAB_CHAIN_STEPS, len(focusable) * 2)):
@@ -336,7 +338,7 @@ class AccessibilityAuditor:
             seen.add(id(nxt))
             current = nxt
 
-        issues: list[dict[str, Any]] = []
+        issues: list[JsonObject] = []
         for a, b in itertools.pairwise(chain):
             try:
                 a_top = a.mapTo(window, a.rect().topLeft())
@@ -364,10 +366,10 @@ class AccessibilityAuditor:
                 )
         return issues
 
-    def _focusable_descendants(self, widget: Any) -> list[Any]:
-        result: list[Any] = []
+    def _focusable_descendants(self, widget: QWidget) -> list[QWidget]:
+        result: list[QWidget] = []
 
-        def _walk(w: Any) -> None:
+        def _walk(w: QWidget) -> None:
             try:
                 if not w.isVisible():
                     return

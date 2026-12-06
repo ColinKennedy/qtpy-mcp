@@ -1,3 +1,3 @@
 """qtpy-mcp: MCP server to inspect, screenshot, GIF-record and drive Qt apps via Qt.py."""
 
-__version__ = "0.18.1"
+__version__ = "0.18.2"

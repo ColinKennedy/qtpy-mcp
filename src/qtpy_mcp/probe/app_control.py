@@ -7,13 +7,17 @@ is opt-in per call. Stubs patch Qt classes process-wide until ``unstub`` is call
 from __future__ import annotations
 
 import itertools
+import logging
 import tempfile
 import time
-from typing import Any
 
+from qtpy_mcp.json_types import JSON, JsonList, JsonObject, opt_int
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
+from qtpy_mcp.probe._quick_protocols import SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+logger = logging.getLogger(__name__)
 
 QObject = QtCore.QObject
 QSettings = QtCore.QSettings
@@ -28,7 +32,7 @@ _DIALOG_METHODS = {
 }
 
 
-def _plain(value: Any) -> Any:
+def _plain(value: object) -> JSON:
     """Make a signal argument JSON-safe."""
     if value is None or isinstance(value, bool | int | float | str):
         return value
@@ -45,16 +49,27 @@ def _signal_name(signal: str) -> str:
     return signal.split("(", 1)[0].strip()
 
 
+def _signal_of(obj: object, name: str) -> SignalLike | None:
+    """The Python signal ``name`` on ``obj``; ``None`` when there is none (e.g. QML signals)."""
+    if not hasattr(obj, name):
+        return None
+    signal = getattr(obj, name)
+    return signal if isinstance(signal, SignalLike) else None
+
+
 class _Spy:
-    def __init__(self, obj: Any, name: str) -> None:
+    def __init__(self, obj: QtCore.QObject, name: str) -> None:
         self.obj = obj
         self.name = name
-        self.events: list[dict[str, Any]] = []
+        self.events: list[JsonObject] = []
         self.dropped = 0
         self.slot = self._record
-        getattr(obj, name).connect(self.slot)
+        signal = _signal_of(obj, name)
+        if signal is None:
+            raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+        signal.connect(self.slot)
 
-    def _record(self, *args: Any) -> None:
+    def _record(self, *args: object) -> None:
         if len(self.events) >= SPY_MAX_EVENTS:
             self.events.pop(0)
             self.dropped += 1
@@ -64,19 +79,24 @@ class _Spy:
         return
 
     def stop(self) -> None:
+        signal = _signal_of(self.obj, self.name)
+        if signal is None:
+            return
         try:
-            getattr(self.obj, self.name).disconnect(self.slot)
-        except (RuntimeError, TypeError):
-            pass  # the object is already gone
+            signal.disconnect(self.slot)
+        except (RuntimeError, TypeError) as exc:
+            logger.debug(
+                "spy on %s.%s: already disconnected: %s", type(self.obj).__name__, self.name, exc
+            )
 
 
 class _QmlSpy:
     """Signal spy for QML objects, whose signals are not Python attributes (QSignalSpy)."""
 
-    def __init__(self, obj: Any, name: str) -> None:
+    def __init__(self, obj: QtCore.QObject, name: str) -> None:
         self.obj = obj
         self.name = name
-        self.events: list[dict[str, Any]] = []
+        self.events: list[JsonObject] = []
         self.dropped = 0
         self._spy = _quick_widgets.signal_spy(obj, name)
         self._seen = 0
@@ -101,7 +121,9 @@ class _FakeReplyFactory:
         reply_base = QtNetwork.QNetworkReply
 
         class FakeReply(reply_base):  # type: ignore[misc, valid-type]
-            def __init__(self, parent: Any, url: Any, status: int, body: bytes) -> None:
+            def __init__(
+                self, parent: QtCore.QObject, url: QtCore.QUrl, status: int, body: bytes
+            ) -> None:
                 super().__init__(parent)
                 self._body = body
                 self._pos = 0
@@ -136,18 +158,18 @@ class AppControl:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
-        self._spies: dict[str, _Spy] = {}
+        self._spies: dict[str, _Spy | _QmlSpy] = {}
         self._spy_ids = itertools.count(1)
-        self._originals: dict[tuple[Any, str], Any] = {}
-        self._dialog_calls: list[dict[str, Any]] = []
-        self._network_calls: list[dict[str, Any]] = []
-        self._network_rules: list[dict[str, Any]] = []
+        self._originals: dict[tuple[type, str], object] = {}
+        self._dialog_calls: list[JsonObject] = []
+        self._network_calls: list[JsonObject] = []
+        self._network_rules: list[JsonObject] = []
         self._reply_factory: _FakeReplyFactory | None = None
         self._isolated_dir: str | None = None
 
     # -- lifecycle -------------------------------------------------------------------
 
-    def app_quit(self) -> dict[str, Any]:
+    def app_quit(self) -> JsonObject:
         """Ask the application to exit: close every window, then ``QApplication.quit()``.
 
         Deferred to the next event-loop turn so this call can still answer. A window that
@@ -167,40 +189,40 @@ class AppControl:
 
     # -- signals --------------------------------------------------------------------
 
-    def _qobject(self, ref: str) -> Any:
+    def _qobject(self, ref: str) -> QtCore.QObject:
         obj = self._registry.resolve_or_raise(ref)
         if not isinstance(obj, QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
         return obj
 
-    def emit_signal(self, ref: str, signal: str, args: list[Any] | None = None) -> dict[str, Any]:
+    def emit_signal(self, ref: str, signal: str, args: JsonList | None = None) -> JsonObject:
         """Emit ``signal`` (a name such as ``clicked``; no parentheses needed) with ``args``."""
         obj = self._qobject(ref)
         name = _signal_name(signal)
-        sig = getattr(obj, name, None)
+        sig = _signal_of(obj, name)
         if sig is None and _quick.is_quick(obj):
             # QML signals are not Python attributes: emit by calling the signal in QML.
             _quick_widgets.emit_qml_signal(obj, name, args or [])
             return {"emitted": name, "args": _plain(args or []), "qml": True}
-        if sig is None or not hasattr(sig, "emit"):
+        if sig is None:
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
         sig.emit(*(args or []))
         return {"emitted": name, "args": _plain(args or [])}
 
-    def spy_start(self, ref: str, signal: str) -> dict[str, Any]:
+    def spy_start(self, ref: str, signal: str) -> JsonObject:
         obj = self._qobject(ref)
         name = _signal_name(signal)
-        sig = getattr(obj, name, None)
+        sig = _signal_of(obj, name)
         spy_id = f"spy{next(self._spy_ids)}"
         if sig is None and _quick.is_quick(obj):
-            self._spies[spy_id] = _QmlSpy(obj, name)  # type: ignore[assignment]
+            self._spies[spy_id] = _QmlSpy(obj, name)
             return {"spy_id": spy_id, "signal": name, "qml": True}
-        if sig is None or not hasattr(sig, "connect"):
+        if sig is None:
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
         self._spies[spy_id] = _Spy(obj, name)
         return {"spy_id": spy_id, "signal": name}
 
-    def spy_read(self, spy_id: str, clear: bool = False) -> dict[str, Any]:
+    def spy_read(self, spy_id: str, clear: bool = False) -> JsonObject:
         spy = self._spy(spy_id)
         spy.sync()
         events = list(spy.events)
@@ -214,14 +236,14 @@ class AppControl:
             "dropped": spy.dropped,
         }
 
-    def spy_stop(self, spy_id: str) -> dict[str, Any]:
+    def spy_stop(self, spy_id: str) -> JsonObject:
         spy = self._spy(spy_id)
         result = self.spy_read(spy_id)
         spy.stop()
         del self._spies[spy_id]
         return result
 
-    def _spy(self, spy_id: str) -> _Spy:
+    def _spy(self, spy_id: str) -> _Spy | _QmlSpy:
         spy = self._spies.get(spy_id)
         if spy is None:
             raise ValueError(f"Unknown spy {spy_id!r}; active: {sorted(self._spies)}")
@@ -229,7 +251,7 @@ class AppControl:
 
     # -- QSettings ------------------------------------------------------------------
 
-    def settings_isolate(self, directory: str | None = None) -> dict[str, Any]:
+    def settings_isolate(self, directory: str | None = None) -> JsonObject:
         """Redirect the default ``QSettings`` (INI format) into a scratch directory.
 
         Only ``QSettings`` objects created *after* this call are affected; ones the
@@ -242,19 +264,19 @@ class AppControl:
             QSettings.setPath(QSettings.Format.IniFormat, scope, target)
         return {"directory": target}
 
-    def _settings(self, file: str | None) -> Any:
+    def _settings(self, file: str | None) -> QtCore.QSettings:
         if file:
             return QSettings(file, QSettings.Format.IniFormat)
         return QSettings()
 
-    def settings_read(self, key: str | None = None, file: str | None = None) -> dict[str, Any]:
+    def settings_read(self, key: str | None = None, file: str | None = None) -> JsonObject:
         """Read one key, or all keys when ``key`` is omitted."""
         s = self._settings(file)
         if key is not None:
             return {"key": key, "exists": bool(s.contains(key)), "value": _plain(s.value(key))}
         return {"file": s.fileName(), "values": {k: _plain(s.value(k)) for k in s.allKeys()}}
 
-    def settings_write(self, key: str, value: Any, file: str | None = None) -> dict[str, Any]:
+    def settings_write(self, key: str, value: object, file: str | None = None) -> JsonObject:
         s = self._settings(file)
         s.setValue(key, value)
         s.sync()
@@ -262,7 +284,7 @@ class AppControl:
 
     # -- clipboard ------------------------------------------------------------------
 
-    def clipboard(self, text: str | None = None) -> dict[str, Any]:
+    def clipboard(self, text: str | None = None) -> JsonObject:
         """Set the clipboard text when ``text`` is given; always return what it holds."""
         cb = QtWidgets.QApplication.clipboard()
         if text is not None:
@@ -271,7 +293,7 @@ class AppControl:
 
     # -- animations (best-effort fake time) -----------------------------------------
 
-    def animations(self, action: str = "list", ms: int = 0) -> dict[str, Any]:
+    def animations(self, action: str = "list", ms: int = 0) -> JsonObject:
         """List or fast-forward ``QAbstractAnimation`` objects.
 
         Qt has no public global clock, so this is *not* a fake clock: ``advance`` moves each
@@ -281,14 +303,16 @@ class AppControl:
         if action not in ("list", "advance", "finish"):
             raise ValueError("action must be list, advance or finish")
         app = QtWidgets.QApplication.instance()
-        found: list[Any] = []
+        found: list[QtCore.QAbstractAnimation] = []
         if app is not None:
-            roots: list[Any] = [app, *app.topLevelWidgets()]
+            roots: list[QtCore.QObject] = [app, *app.topLevelWidgets()]
             for root in roots:
                 for anim in root.findChildren(QtCore.QAbstractAnimation):
                     if not any(anim is seen for seen in found):
                         found.append(anim)
-        out = _quick_widgets.animations(action, ms) if _quick.quick_module() is not None else []
+        out: list[JsonObject] = (
+            _quick_widgets.animations(action, ms) if _quick.quick_module() is not None else []
+        )
         for anim in found:
             total = int(anim.totalDuration())
             if action != "list" and total >= 0:
@@ -310,8 +334,14 @@ class AppControl:
 
     # -- stubs ----------------------------------------------------------------------
 
-    def _patch(self, owner: Any, name: str, replacement: Any) -> None:
-        self._originals.setdefault((owner, name), owner.__dict__.get(name, getattr(owner, name)))
+    def _patch(self, owner: type, name: str, replacement: object) -> None:
+        if name in owner.__dict__:
+            original = owner.__dict__[name]
+        elif hasattr(owner, name):
+            original = getattr(owner, name)
+        else:
+            raise ValueError(f"{owner.__name__} has no {name!r} to stub")
+        self._originals.setdefault((owner, name), original)
         setattr(owner, name, replacement)
 
     def stub_file_dialogs(
@@ -320,11 +350,11 @@ class AppControl:
         save: str | None = None,
         directory: str | None = None,
         cancel: bool = False,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Make the static ``QFileDialog`` pickers return canned paths (or cancel)."""
         dlg = QtWidgets.QFileDialog
         open_list = [open] if isinstance(open, str) else list(open or [])
-        canned: dict[str, Any] = {
+        canned: JsonObject = {
             "open": ("" if cancel or not open_list else open_list[0], ""),
             "open_many": ([] if cancel else open_list, ""),
             "save": ("" if cancel or save is None else save, ""),
@@ -332,7 +362,9 @@ class AppControl:
         }
         for kind, method in _DIALOG_METHODS.items():
 
-            def stub(*args: Any, _kind: str = kind, _result: Any = canned[kind], **kw: Any) -> Any:
+            def stub(
+                *args: object, _kind: str = kind, _result: JSON = canned[kind], **kw: object
+            ) -> JSON:
                 self._dialog_calls.append(
                     {"kind": _kind, "args": _plain(args[1:]), "kwargs": _plain(kw)}
                 )
@@ -341,7 +373,7 @@ class AppControl:
             self._patch(dlg, method, staticmethod(stub))
         return {"stubbed": sorted(_DIALOG_METHODS.values()), "canceling": cancel}
 
-    def stub_network(self, rules: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def stub_network(self, rules: list[JsonObject] | None = None) -> JsonObject:
         """Answer ``QNetworkAccessManager`` requests with canned replies.
 
         Each rule: ``{"url_contains": str, "status": 200, "body": str}``; the first match
@@ -355,19 +387,30 @@ class AppControl:
         mgr_cls = QtNetwork.QNetworkAccessManager
         for verb in _NETWORK_VERBS:
 
-            def stub(mgr: Any, request: Any, *args: Any, _verb: str = verb) -> Any:
+            def stub(
+                mgr: QtNetwork.QNetworkAccessManager,
+                request: QtNetwork.QNetworkRequest,
+                *args: object,
+                _verb: str = verb,
+            ) -> QtNetwork.QNetworkReply:
                 return self._fake_reply(mgr, _verb, request, args)
 
             self._patch(mgr_cls, verb, stub)
         return {"rules": len(self._network_rules)}
 
-    def _fake_reply(self, mgr: Any, verb: str, request: Any, args: tuple[Any, ...]) -> Any:
+    def _fake_reply(
+        self,
+        mgr: QtNetwork.QNetworkAccessManager,
+        verb: str,
+        request: QtNetwork.QNetworkRequest,
+        args: tuple[object, ...],
+    ) -> QtNetwork.QNetworkReply:
         url = request.url()
         text = url.toString()
         status, body = 404, b""
         for rule in self._network_rules:
             if str(rule.get("url_contains", "")) in text:
-                status = int(rule.get("status", 200))
+                status = opt_int(rule, "status") or 200
                 body = str(rule.get("body", "")).encode()
                 break
         payload = args[0] if args else None
@@ -393,7 +436,7 @@ class AppControl:
         QtCore.QTimer.singleShot(0, finish)
         return reply
 
-    def unstub(self) -> dict[str, Any]:
+    def unstub(self) -> JsonObject:
         """Restore every patched Qt method."""
         count = len(self._originals)
         for (owner, name), original in self._originals.items():
@@ -401,9 +444,12 @@ class AppControl:
         self._originals.clear()
         return {"restored": count}
 
-    def stub_calls(self, clear: bool = False) -> dict[str, Any]:
+    def stub_calls(self, clear: bool = False) -> JsonObject:
         """What the application asked the stubs for."""
-        result = {"dialogs": list(self._dialog_calls), "network": list(self._network_calls)}
+        result: JsonObject = {
+            "dialogs": [*self._dialog_calls],
+            "network": [*self._network_calls],
+        }
         if clear:
             self._dialog_calls.clear()
             self._network_calls.clear()

@@ -8,11 +8,13 @@ from typing import Any
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtWidgets
+
 pytestmark = pytest.mark.qt
 
 
 @pytest.fixture
-def ui(qapp: Any) -> Iterator[dict[str, Any]]:
+def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
     from qtpy_mcp.probe._qt import QtWidgets
 
     win = QtWidgets.QWidget()
@@ -203,15 +205,15 @@ def test_annotated_screenshot(ui: dict[str, Any]) -> None:
         assert reg.resolve(e["ref"]) is not None
 
 
-def test_probe_dispatch(ui: dict[str, Any], qapp: Any) -> None:
+def test_probe_dispatch(ui: dict[str, Any], qapp: QtWidgets.QApplication) -> None:
     from qtpy_mcp.probe import Probe
 
     probe = Probe(qapp, 0)
     found = probe._dispatch("find_relative", {"relation": "below", "to": "Name:"})
-    ref = found["reference"]["ref"]  # type: ignore[index]
-    assert found["count"] >= 1  # type: ignore[index]
-    assert "above" in probe._dispatch("neighbors", {"ref": ref})  # type: ignore[operator]
-    assert "text" in probe._dispatch("describe_layout", {})  # type: ignore[operator]
-    assert "visible" in probe._dispatch("occlusion", {"ref": ref})  # type: ignore[operator]
-    assert probe._dispatch("screenshot_annotated", {})["legend"]  # type: ignore[index]
+    ref = found["reference"]["ref"]
+    assert found["count"] >= 1
+    assert "above" in probe._dispatch("neighbors", {"ref": ref})
+    assert "text" in probe._dispatch("describe_layout", {})
+    assert "visible" in probe._dispatch("occlusion", {"ref": ref})
+    assert probe._dispatch("screenshot_annotated", {})["legend"]
     probe.setParent(None)

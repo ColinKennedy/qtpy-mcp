@@ -18,8 +18,10 @@ import os
 import re
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Union
+
+from qtpy_mcp.json_types import JSON
 
 __all__ = ["ENV_AUDIT_LOG", "REDACTED", "audit_path", "record", "redact_params"]
 
@@ -30,7 +32,7 @@ MAX_DEPTH = 6
 
 logger = logging.getLogger(__name__)
 
-JsonValue = Union[None, bool, int, float, str, list["JsonValue"], dict[str, "JsonValue"]]  # noqa: UP007
+JsonValue = JSON
 
 _SECRET_KEY = re.compile(
     r"token|password|passwd|passphrase|secret|credential|authorization|api[_-]?key", re.I
@@ -69,7 +71,7 @@ def _clean(value: object, depth: int = 0) -> JsonValue:
     return f"<{type(value).__name__}>"
 
 
-def redact_params(method: str, params: dict[str, object]) -> dict[str, JsonValue]:
+def redact_params(method: str, params: Mapping[str, object]) -> dict[str, JsonValue]:
     """A log-safe copy of ``params`` for probe ``method``."""
     text_keys = _TEXT_PARAMS.get(method, frozenset())
     out: dict[str, JsonValue] = {}

@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, ClassVar, Protocol
+from typing import ClassVar, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from qtpy_mcp import audit
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import config
+from qtpy_mcp.untyped import ProbeResult
 
 SCREENSHOT_STREAM_LIMIT_BYTES = 16 * 1024 * 1024
 
@@ -35,7 +37,7 @@ class CallObserver(Protocol):
     """
 
     async def before_call(
-        self, client: ProbeClient, method: str, params: dict[str, Any]
+        self, client: ProbeClient, method: str, params: JsonObject
     ) -> int | None: ...
 
     def after_call(self, token: int, result: object, ok: bool) -> None: ...
@@ -60,7 +62,7 @@ class ProbeClient:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._reader_task: asyncio.Task[None] | None = None
-        self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
+        self._pending: dict[int, asyncio.Future[JsonObject]] = {}
         self._request_id = 0
 
     async def connect(self, retries: int = 5, delay: float = 1.0) -> None:
@@ -126,8 +128,8 @@ class ProbeClient:
         self._pending.clear()
 
     async def call(
-        self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
-    ) -> Any:
+        self, method: str, params: JsonObject | None = None, timeout: float | None = None
+    ) -> ProbeResult:
         """Send a JSON-RPC request and wait for the response (audited when enabled).
 
         ``timeout`` (seconds) defaults to the configured action timeout.
@@ -147,8 +149,8 @@ class ProbeClient:
             )
 
     async def _observed(
-        self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
-    ) -> Any:
+        self, method: str, params: JsonObject | None = None, timeout: float | None = None
+    ) -> ProbeResult:
         observer = ProbeClient.observer
         if observer is None:
             return await self._send(method, params, timeout)
@@ -164,8 +166,8 @@ class ProbeClient:
         return result
 
     async def _send(
-        self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
-    ) -> Any:
+        self, method: str, params: JsonObject | None = None, timeout: float | None = None
+    ) -> ProbeResult:
         if not self.connected or self._writer is None:
             raise ProbeConnectionError("Not connected to probe")
 
@@ -180,7 +182,7 @@ class ProbeClient:
         if self._token:
             req["token"] = self._token
 
-        waiter: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        waiter: asyncio.Future[JsonObject] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = waiter
         try:
             self._writer.write(json.dumps(req).encode("utf-8") + b"\n")
@@ -202,8 +204,9 @@ class ProbeClient:
 
         if "error" in resp:
             err = resp["error"]
-            raise ProbeError(f"Probe error: {err.get('message', err)}")
-        return resp.get("result")
+            message = err.get("message", err) if isinstance(err, dict) else err
+            raise ProbeError(f"Probe error: {message}")
+        return resp.get("result")  # type: ignore[return-value]  # shape is per method
 
     async def close(self) -> None:
         if self._reader_task is not None:

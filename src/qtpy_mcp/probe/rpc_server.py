@@ -5,10 +5,10 @@ from __future__ import annotations
 import hmac
 import json
 import logging
-from collections.abc import Callable
-from typing import Any, cast
+from collections.abc import Callable, Mapping
 
-from qtpy_mcp.probe._qt import QtCore, QtNetwork, scoped
+from qtpy_mcp.json_types import JSON, JsonObject
+from qtpy_mcp.probe._qt import QtCore, QtNetwork, optional, scoped
 
 QObject = QtCore.QObject
 QTimer = QtCore.QTimer
@@ -49,7 +49,7 @@ class JsonRpcServer(QObject):
 
     def __init__(
         self,
-        handler: Callable[[str, dict[str, Any]], Any],
+        handler: Callable[[str, JsonObject], object],
         parent: QObject | None = None,
         token: str | None = None,
     ) -> None:
@@ -58,7 +58,7 @@ class JsonRpcServer(QObject):
         self._token = token
         self._server = QTcpServer(self)
         self._server.newConnection.connect(self._on_connection)
-        self._buffers: dict[Any, bytes] = {}
+        self._buffers: dict[QtNetwork.QTcpSocket, bytes] = {}
         self._localhost = scoped(QHostAddress).SpecialAddress.LocalHost
 
     def start(self, port: int) -> bool:
@@ -70,14 +70,14 @@ class JsonRpcServer(QObject):
     @Slot()
     def _on_connection(self) -> None:
         # The stubs declare a non-optional socket, but Qt returns None when none is pending.
-        sock = cast("QtNetwork.QTcpSocket | None", self._server.nextPendingConnection())
+        sock = optional(self._server.nextPendingConnection())
         if sock is None:
             return
         self._buffers[sock] = b""
         sock.readyRead.connect(lambda s=sock: self._on_data(s))
         sock.disconnected.connect(lambda s=sock: self._cleanup(s))
 
-    def _on_data(self, sock: Any) -> None:
+    def _on_data(self, sock: QtNetwork.QTcpSocket) -> None:
         raw = bytes(sock.readAll())
         self._buffers[sock] = self._buffers.get(sock, b"") + raw
         while True:
@@ -93,8 +93,9 @@ class JsonRpcServer(QObject):
             if not line:
                 continue
             try:
-                req = json.loads(line)
+                req: JSON = json.loads(line)
             except json.JSONDecodeError:
+                logger.debug("dropped a request line that is not JSON (%d bytes)", len(line))
                 continue
             # Run the handler from the event loop, not from inside readyRead: Qt does not emit
             # readyRead again while a slot for it is running, so a handler that spins a nested
@@ -102,11 +103,11 @@ class JsonRpcServer(QObject):
             # request on this connection unanswered until the dialog closed.
             QTimer.singleShot(0, lambda s=sock, r=req: self._dispatch_later(s, r))
 
-    def _dispatch_later(self, sock: Any, req: Any) -> None:
+    def _dispatch_later(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
         if sock in self._buffers:  # not disconnected in the meantime
             self._dispatch(sock, req)
 
-    def _reject_oversized(self, sock: Any) -> None:
+    def _reject_oversized(self, sock: QtNetwork.QTcpSocket) -> None:
         """Answer an oversized request and drop the connection."""
         self._buffers[sock] = b""
         self._write_response(
@@ -122,11 +123,11 @@ class JsonRpcServer(QObject):
         )
         sock.disconnectFromHost()
 
-    def _write_response(self, sock: Any, resp: dict[str, Any]) -> None:
+    def _write_response(self, sock: QtNetwork.QTcpSocket, resp: Mapping[str, object]) -> None:
         sock.write(json.dumps(resp).encode("utf-8") + b"\n")
         sock.flush()
 
-    def _dispatch(self, sock: Any, req: Any) -> None:
+    def _dispatch(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
         if not isinstance(req, dict):
             self._write_response(
                 sock,
@@ -144,6 +145,19 @@ class JsonRpcServer(QObject):
         method = req.get("method", "")
         params = req.get("params", {})
         request_id = req.get("id")
+        if not isinstance(method, str):
+            self._write_response(
+                sock,
+                {
+                    "jsonrpc": "2.0",
+                    "error": {
+                        "code": ERROR_INVALID_REQUEST,
+                        "message": "Invalid Request: method must be a string",
+                    },
+                    "id": request_id,
+                },
+            )
+            return
 
         if self._token and not _token_matches(req.get("token", ""), self._token):
             self._write_response(
@@ -185,7 +199,7 @@ class JsonRpcServer(QObject):
 
         self._write_response(sock, resp)
 
-    def _cleanup(self, sock: Any) -> None:
+    def _cleanup(self, sock: QtNetwork.QTcpSocket) -> None:
         self._buffers.pop(sock, None)
         try:
             sock.deleteLater()

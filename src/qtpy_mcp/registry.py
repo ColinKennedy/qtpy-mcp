@@ -24,7 +24,8 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+
+from qtpy_mcp.json_types import JsonObject
 
 __all__ = [
     "MIN_TOKEN_LENGTH",
@@ -157,17 +158,18 @@ class InstanceInfo:
     python: str = ""
     exe: str = ""
     started_at: float = field(default_factory=time.time)
-    extra: dict[str, Any] = field(default_factory=dict)
+    extra: JsonObject = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=1)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> InstanceInfo:
+    def from_dict(cls, data: JsonObject) -> InstanceInfo:
         known = set(cls.__dataclass_fields__)
-        return cls(**{k: v for k, v in data.items() if k in known})
+        fields = {k: v for k, v in data.items() if k in known}
+        return cls(**fields)  # type: ignore[arg-type]  # fields come from a trusted registry file
 
-    def public(self) -> dict[str, Any]:
+    def public(self) -> JsonObject:
         """Dict safe to show to a model/user (no auth token)."""
         d = asdict(self)
         d.pop("token", None)

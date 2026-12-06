@@ -48,7 +48,7 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
 
 
 def use(**changes: object) -> config.Settings:
-    settings = replace(config.Settings(), **changes)  # type: ignore[arg-type]
+    settings = replace(config.Settings(), **changes)
     config.apply(settings)
     return settings
 

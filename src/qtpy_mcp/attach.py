@@ -7,9 +7,9 @@ import queue
 import shutil
 import tempfile
 import textwrap
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from qtpy_mcp import audit
 
@@ -185,7 +185,7 @@ def attach(
         raise AttachError('Frida support is not installed; install "qtpy-mcp[frida]"') from exc
     events: queue.Queue[dict[str, str]] = queue.Queue()
 
-    def on_message(message: Any, _data: bytes | None) -> None:
+    def on_message(message: Mapping[str, object], _data: bytes | None) -> None:
         if message.get("type") == "send":
             payload = message.get("payload")
             if isinstance(payload, dict) and isinstance(payload.get("kind"), str):

@@ -12,10 +12,11 @@ QtQuick is imported lazily so hosts without it keep working.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
+from qtpy_mcp.json_types import to_int
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickItemLike, QuickWindowLike, WindowLike
 
 __all__ = [
     "annotation_targets",
@@ -29,27 +30,28 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 
-def is_window_target(obj: Any) -> bool:
+def is_window_target(obj: object) -> bool:
     """A non-widget top-level ``QWindow`` (``QQuickWindow``, ``QQuickView``, ...)."""
     return _quick.is_window(obj)
 
 
-def supported_target(obj: Any) -> bool:
+def supported_target(obj: object) -> bool:
     return isinstance(obj, QtWidgets.QWidget) or is_window_target(obj) or _quick.is_item(obj)
 
 
-def default_quick_window() -> Any | None:
+def default_quick_window() -> QuickWindowLike | None:
     """The focused, else largest, visible top-level ``QQuickWindow`` (``None`` if none)."""
     windows = [w for w in _quick.quick_windows() if w.isVisible()]
     if not windows:
         return None
-    focus = QtGui.QGuiApplication.focusWindow()
-    if focus in windows:
-        return focus
+    focus: object = QtGui.QGuiApplication.focusWindow()
+    for window in windows:
+        if window is focus:
+            return window
     return max(windows, key=lambda w: int(w.width()) * int(w.height()))
 
 
-def _window_pixmap(window: Any) -> Any:
+def _window_pixmap(window: WindowLike) -> QtGui.QPixmap:
     if _quick.is_quick_window(window):
         # renders the scene graph; works offscreen
         return QtGui.QPixmap.fromImage(_quick.grab_window_image(window))
@@ -59,7 +61,7 @@ def _window_pixmap(window: Any) -> Any:
     return screen.grabWindow(window.winId())
 
 
-def grab_target(obj: Any) -> Any:
+def grab_target(obj: object) -> QtGui.QPixmap:
     """Render any supported target to a ``QPixmap`` (raises ``ValueError`` if impossible)."""
     if isinstance(obj, QtWidgets.QWidget):  # includes QQuickWidget
         layout = obj.layout()
@@ -76,36 +78,40 @@ def grab_target(obj: Any) -> Any:
         if pixmap.isNull():
             raise ValueError("The QML item has no visible area (zero size or off-window).")
         return pixmap
-    if is_window_target(obj):
+    if _quick.is_window(obj):
         if not obj.isVisible():
             raise ValueError("The window is not visible, so it cannot be grabbed.")
         return _window_pixmap(obj)
     raise ValueError(f"{type(obj).__name__} is not a widget, QML item or window")
 
 
-def global_rect(obj: Any) -> tuple[int, int, int, int]:
+def global_rect(obj: object) -> tuple[int, int, int, int]:
     """Screen rect ``(x, y, w, h)`` of a widget, QML item or window."""
     if isinstance(obj, QtWidgets.QWidget):
         p = obj.mapToGlobal(obj.rect().topLeft())
         return int(p.x()), int(p.y()), int(obj.width()), int(obj.height())
     if _quick.is_item(obj):
         return _quick.item_screen_rect(obj)
-    if is_window_target(obj):
+    if _quick.is_window(obj):
         return _quick.window_screen_rect(obj)
     raise ValueError(f"{type(obj).__name__} is not a widget, QML item or window")
 
 
-def _interactive(item: Any) -> bool:
+def _interactive(item: QuickItemLike) -> bool:
     buttons = item.acceptedMouseButtons()
-    mask = int(getattr(buttons, "value", buttons))  # Qt6 flag enums vs Qt5 ints
+    mask = to_int(
+        buttons.value if hasattr(buttons, "value") else buttons
+    )  # Qt6 flag enums vs Qt5 ints
     return item.property("text") is not None or mask != 0
 
 
-def annotation_targets(root: Any, include_containers: bool = False) -> list[Any]:
+def annotation_targets(
+    root: QuickItemLike, include_containers: bool = False
+) -> list[QuickItemLike]:
     """Visible descendants of a QML ``root`` item worth a numbered box, in reading order."""
-    found: list[Any] = []
+    found: list[QuickItemLike] = []
 
-    def visit(item: Any) -> None:
+    def visit(item: QuickItemLike) -> None:
         for child in item.childItems():
             if not child.isVisible() or child.width() <= 0 or child.height() <= 0:
                 continue
@@ -120,7 +126,7 @@ def annotation_targets(root: Any, include_containers: bool = False) -> list[Any]
 
     visit(root)
 
-    def key(item: Any) -> tuple[int, float]:
+    def key(item: QuickItemLike) -> tuple[int, float]:
         p = item.mapToItem(root, QtCore.QPointF(0, 0))
         return (round(p.y() / 12), p.x())
 

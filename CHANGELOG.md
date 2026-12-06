@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-06
+
+### Changed
+
+- `typing.Any` and `typing.cast` are gone from `src/`. Qt objects, replies and JSON values now have real
+  types: `qtpy_mcp.json_types` (the `JSON` aliases and narrowing helpers), structural protocols for the
+  lazily imported QtQuick classes (`probe/_quick_protocols.py`), and named classes in
+  `qtpy_mcp/untyped.py` for values from libraries without type information (VTK, Frida, Blender, and
+  the probe's decoded replies). `getattr` is only used after a `hasattr` check.
+- Tests and examples remain on the lint allowlist; converting them is a follow-up. Tests no longer
+  type-check the depth of JSON replies (see the mypy override in `pyproject.toml`).
+
 ## [0.18.1] - 2026-12-06
 
 ### Changed

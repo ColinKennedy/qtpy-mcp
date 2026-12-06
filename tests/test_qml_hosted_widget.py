@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from qtpy_mcp.probe import _quick, _quick_input
+from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from tests.qml_core_support import has_quick, load_quick_widget, pump
@@ -29,7 +30,7 @@ pytestmark = [
 
 
 @pytest.fixture
-def host(qapp: Any) -> Any:
+def host(qapp: QtWidgets.QApplication) -> Any:
     widget = load_quick_widget("hosted_widget.qml")
     yield widget
     widget.close()

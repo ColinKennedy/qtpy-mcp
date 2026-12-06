@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import time
-from typing import Any, cast
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._json import JsonValue
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import default_point
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
@@ -75,23 +75,27 @@ _KEY_MAP: dict[str, int] = {
 
 def _ref_condition(registry: RefRegistry, ref: str, condition: str) -> bool:
     """``visible`` / ``enabled`` / ``exists`` for a widget or QQuickItem ref (False once gone)."""
-    obj = cast("Any", registry.resolve(ref))
+    obj = registry.resolve(ref)
     if obj is None:
         if condition == "exists":
             return False
         raise ValueError(f"Ref not found: {ref}")
-    if _quick.is_quick(obj) and not _quick.is_alive(obj):
+    if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and not _quick.is_alive(obj):
         return False
     if condition == "exists":
         return True
     if condition == "enabled":
-        return bool(obj.isEnabled())
+        if _quick.is_item(obj) or isinstance(obj, QtWidgets.QWidget):
+            return bool(obj.isEnabled())
+        raise ValueError(f"{type(obj).__name__} has no enabled state")
     if _quick.is_item(obj):
         return bool(_quick.effective_visible(obj))
-    return bool(obj.isVisible())
+    if isinstance(obj, (QtWidgets.QWidget, QtGui.QWindow)):
+        return bool(obj.isVisible())
+    raise ValueError(f"{type(obj).__name__} has no visibility")
 
 
-def _parse_modifiers(modifiers: list[str] | None) -> Any:
+def _parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
     result = Qt.KeyboardModifier.NoModifier
     for m in modifiers or []:
         mod = _MODIFIER_MAP.get(m.lower())
@@ -100,7 +104,7 @@ def _parse_modifiers(modifiers: list[str] | None) -> Any:
     return result
 
 
-def _parse_key(key_str: str) -> tuple[int, Any, str]:
+def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
     """Parse key string like 'Ctrl+S' into (qt_key, modifiers, text)."""
     parts = key_str.split("+")
     modifiers = Qt.KeyboardModifier.NoModifier
@@ -132,7 +136,7 @@ def _find_widget_by_name(name: str) -> QWidget | None:
         if tlw.objectName() == name and tlw.isVisible():
             return tlw
         # The stubs say findChild() never returns None; it does when nothing matches.
-        found = cast("QWidget | None", tlw.findChild(QWidget, name))
+        found = optional(tlw.findChild(QWidget, name))
         if found is not None and found.isVisible():
             return found
     return None
@@ -151,7 +155,7 @@ class Interactor:
         button: str = "left",
         modifiers: list[str] | None = None,
         position: list[int] | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Synthesize a mouse click on a widget or QQuickItem (position is item-local)."""
         if self._quick.wants(ref):
             return self._quick.mouse(ref, "click", button, modifiers, position, force=False)
@@ -187,7 +191,7 @@ class Interactor:
 
     def type_text(
         self, ref: str, text: str, clear_first: bool = False, use_clipboard: bool = False
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Type text into a widget by sending key events or via clipboard paste.
 
         Args:
@@ -239,7 +243,7 @@ class Interactor:
         QApplication.processEvents()
         return {"ok": True}
 
-    def key_press(self, key: str, ref: str | None = None) -> dict[str, Any]:
+    def key_press(self, key: str, ref: str | None = None) -> JsonObject:
         """Send a key event to a widget or the focused widget."""
         if ref and self._quick.wants(ref):
             return self._quick.keys(ref, key, "press", None, "keys", False, 0)
@@ -262,7 +266,7 @@ class Interactor:
 
         return {"ok": True}
 
-    def set_property(self, ref: str, property_name: str, value: Any) -> dict[str, Any]:
+    def set_property(self, ref: str, property_name: str, value: object) -> JsonObject:
         """Set a Qt property on a QObject."""
         obj = self._registry.resolve(ref)
         if obj is None:
@@ -298,8 +302,8 @@ class Interactor:
         object_name: str | None = None,
         ref: str | None = None,
         property_name: str | None = None,
-        value: Any = None,
-    ) -> dict[str, Any]:
+        value: object = None,
+    ) -> JsonObject:
         """Poll for a UI condition within the Qt event loop."""
         app = running_app()
         if app is None:
@@ -365,18 +369,18 @@ class Interactor:
 
         raise TimeoutError(f"Timed out after {timeout_ms}ms waiting for condition: {condition}")
 
-    def get_text(self, ref: str) -> dict[str, Any]:
+    def get_text(self, ref: str) -> JsonObject:
         """Extract text content from a text-bearing widget."""
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
-        if _quick.is_quick(obj):
-            qml_text = _quick_widgets.read_text(cast("Any", obj))
+        if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and isinstance(obj, QtCore.QObject):
+            qml_text = _quick_widgets.read_text(obj)
             return {
                 "text": qml_text,
                 "length": len(qml_text),
                 "line_count": qml_text.count(chr(10)) + 1,
-                "read_only": bool(cast("Any", obj).property("readOnly")),
+                "read_only": bool(obj.property("readOnly")),
                 "qml": True,
             }
 
@@ -397,7 +401,7 @@ class Interactor:
             raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
 
         text_value = redact_text(obj, str(text))
-        result: dict[str, Any] = {"text": text_value, "length": len(text_value)}
+        result: JsonObject = {"text": text_value, "length": len(text_value)}
 
         if document is None and hasattr(obj, "document"):
             document = obj.document()
@@ -417,12 +421,12 @@ class Interactor:
         ref: str,
         action_text: str | None = None,
         action_index: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Trigger a QAction by text or index from any widget with actions()."""
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
-        if _quick_widgets.is_quick_actionable(obj):
+        if isinstance(obj, QtCore.QObject) and _quick_widgets.is_quick_actionable(obj):
             return _quick_widgets.trigger_action(self._quick, obj, action_text, action_index)
         if not hasattr(obj, "actions"):
             raise ValueError(f"Widget {type(obj).__name__} has no actions()")
@@ -434,7 +438,7 @@ class Interactor:
         if (action_text is None) == (action_index is None):
             raise ValueError("Provide exactly one of action_text or action_index")
 
-        target: Any = None
+        target: QtGui.QAction | None = None
         if action_index is not None:
             if action_index < 0 or action_index >= len(actions):
                 raise ValueError(
@@ -450,6 +454,8 @@ class Interactor:
             if target is None:
                 available = [a.text() for a in actions if not a.isSeparator()]
                 raise ValueError(f"No action matching '{action_text}'. Available: {available}")
+        if target is None:
+            raise ValueError("Provide exactly one of action_text or action_index")
         if target.isSeparator():
             raise ValueError("Cannot trigger a separator")
         if not target.isEnabled():

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._quick_protocols import WindowLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
@@ -36,7 +36,7 @@ _ELIDE_NONE = scoped(QtCore.Qt).TextElideMode.ElideNone
 def _safe_text(widget: QWidget) -> str | None:
     """Try to read displayable text from a widget."""
     for attr in ("text", "toPlainText", "title"):
-        fn = getattr(widget, attr, None)
+        fn = getattr(widget, attr) if hasattr(widget, attr) else None
         if fn is not None and callable(fn):
             try:
                 val = fn()
@@ -53,12 +53,12 @@ class LayoutInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def layout_check(self) -> dict[str, Any]:
+    def layout_check(self) -> JsonObject:
         app = running_app()
         if app is None:
             return {"issues": [], "scanned": 0}
 
-        issues: list[dict[str, Any]] = []
+        issues: list[JsonObject] = []
         scanned = 0
 
         for window in app.topLevelWidgets():
@@ -72,7 +72,7 @@ class LayoutInspector:
 
         return {"issues": issues, "scanned": scanned}
 
-    def check_quick_window(self, window: Any, issues: list[dict[str, Any]]) -> int:
+    def check_quick_window(self, window: WindowLike, issues: list[JsonObject]) -> int:
         """Append layout issues for a Qt Quick window; returns the number of items scanned.
 
         Quick has no layout-manager hints to compare against, so the checks are the ones that
@@ -91,7 +91,7 @@ class LayoutInspector:
             if w <= 0 or h <= 0:
                 continue
             ref = self._registry.register(item)
-            base = {
+            base: JsonObject = {
                 "ref": ref,
                 "widget_class": _quick.item_class_name(item),
                 "object_name": item.objectName(),
@@ -119,13 +119,13 @@ class LayoutInspector:
                 )
         return scanned
 
-    def check_window(self, window: QWidget) -> list[dict[str, Any]]:
+    def check_window(self, window: QWidget) -> list[JsonObject]:
         """Issues for one top-level window and its children."""
-        issues: list[dict[str, Any]] = []
+        issues: list[JsonObject] = []
         self._check_widget(window, issues)
         return issues
 
-    def _check_widget(self, widget: QWidget, issues: list[dict[str, Any]]) -> int:
+    def _check_widget(self, widget: QWidget, issues: list[JsonObject]) -> int:
         """Check a single widget and recurse into children. Returns count of scanned widgets."""
         try:
             if not widget.isVisible():
@@ -251,7 +251,7 @@ class LayoutInspector:
 
         return scanned
 
-    def _check_text_fit(self, widget: QWidget, ref: str, issues: list[dict[str, Any]]) -> None:
+    def _check_text_fit(self, widget: QWidget, ref: str, issues: list[JsonObject]) -> None:
         """Text that is wider or taller than the room the widget leaves for it."""
         cls = type(widget).__name__
         name = widget.objectName()

@@ -15,5 +15,18 @@ class VtkObject(Any):  # type: ignore[misc]
     """Any object from ``vtk`` / ``vtkmodules`` / ``pyvista`` / ``pyvistaqt`` (no type stubs)."""
 
 
+class BlenderObject(Any):  # type: ignore[misc]
+    """Any object from Blender's ``bpy`` (no type stubs)."""
+
+
 class FridaObject(Any):  # type: ignore[misc]
     """Any object from ``frida`` (no type stubs in the supported range)."""
+
+
+class ProbeResult(Any):  # type: ignore[misc]
+    """A decoded JSON reply from a probe RPC method.
+
+    The reply comes from another process and each method has its own shape, so the type checker
+    cannot know it. Callers that need a checked shape validate it first (``isinstance`` on a
+    ``dict`` / ``list``); the many tool functions that only read a few keys use it as is.
+    """

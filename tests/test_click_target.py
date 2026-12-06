@@ -19,7 +19,7 @@ pytestmark = pytest.mark.qt
 
 
 @pytest.fixture
-def wide_checkbox(qapp: Any) -> Any:
+def wide_checkbox(qapp: QtWidgets.QApplication) -> Any:
     host = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(host)
     box = QtWidgets.QCheckBox("I agree")
@@ -45,7 +45,7 @@ def test_click_without_position_toggles_a_wide_checkbox(wide_checkbox: Any) -> N
     assert wide_checkbox.isChecked()
 
 
-def test_push_button_still_clicks_at_its_center(qapp: Any) -> None:
+def test_push_button_still_clicks_at_its_center(qapp: QtWidgets.QApplication) -> None:
     button = QtWidgets.QPushButton("Go")
     button.resize(100, 30)
     assert default_point(button) == button.rect().center()

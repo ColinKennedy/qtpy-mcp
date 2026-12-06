@@ -25,7 +25,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol, TypeVar
+from typing import Protocol, TypeVar
 
 ENV_CAPABILITIES = "QTPY_MCP_CAPABILITIES"
 ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
@@ -50,7 +50,7 @@ DEFAULT_GROUPS: frozenset[str] = frozenset(GROUPS) - {"eval"}
 #: Groups that cannot be switched off.
 ALWAYS_ON: frozenset[str] = frozenset({"core"})
 
-_F = TypeVar("_F", bound=Callable[..., Any])
+_F = TypeVar("_F", bound=Callable[..., object])
 
 
 class CapabilitiesError(ValueError):
@@ -62,7 +62,7 @@ class ToolSpec:
     name: str
     group: str
     read_only: bool
-    fn: Callable[..., Any]
+    fn: Callable[..., object]
 
 
 @dataclass(frozen=True)
@@ -128,7 +128,7 @@ def config_from_args(
 
 
 class _ToolServer(Protocol):
-    def add_tool(self, fn: Callable[..., Any], name: str | None = None) -> None: ...
+    def add_tool(self, fn: Callable[..., object], name: str | None = None) -> None: ...
     def remove_tool(self, name: str) -> None: ...
 
 

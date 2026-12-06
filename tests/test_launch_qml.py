@@ -93,7 +93,7 @@ def test_qml_command_rejects_bad_arguments(
     kwargs: dict[str, str | list[str]], message: str
 ) -> None:
     with pytest.raises(QtClientError, match=message):
-        qml_command(cwd=str(QML_DIR), **kwargs)  # type: ignore[arg-type]
+        qml_command(cwd=str(QML_DIR), **kwargs)
 
 
 # ------------------------------------------------------------ tool argument rules (no Qt)

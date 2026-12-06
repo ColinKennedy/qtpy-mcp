@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import base64
-from typing import Any
+from typing import Protocol
 
+from qtpy_mcp.json_types import JSON, JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
@@ -44,15 +45,15 @@ _TOOLBAR_AREAS = {
 }
 
 
-def _pump(app: Any, rounds: int = 3) -> None:
+def _pump(app: QtWidgets.QApplication | None, rounds: int = 3) -> None:
     if app is None:
         return
     for _ in range(rounds):
         app.processEvents()
 
 
-def _states(window: Any) -> list[str]:
-    out = []
+def _states(window: TopLevel) -> list[str]:
+    out: list[str] = []
     if window.isMinimized():
         out.append("minimized")
     if window.isMaximized():
@@ -62,18 +63,70 @@ def _states(window: Any) -> list[str]:
     return out or ["normal"]
 
 
-def _visibility(name: str) -> Any:
-    return getattr(QtGui.QWindow.Visibility, name)
+def _visibility(name: str) -> QtGui.QWindow.Visibility:
+    if not hasattr(QtGui.QWindow.Visibility, name):
+        raise ValueError(f"QWindow.Visibility has no {name!r}")
+    visibility: QtGui.QWindow.Visibility = getattr(QtGui.QWindow.Visibility, name)
+    return visibility
+
+
+class TopLevel(Protocol):
+    """The window calls this module makes; a ``QWidget`` window or :class:`_QuickWindow`."""
+
+    def geometry(self) -> QtCore.QRect: ...
+    def minimumSizeHint(self) -> QtCore.QSize: ...
+    def windowTitle(self) -> str: ...
+    def isMinimized(self) -> bool: ...
+    def isMaximized(self) -> bool: ...
+    def isFullScreen(self) -> bool: ...
+    def isVisible(self) -> bool: ...
+    def showNormal(self) -> None: ...
+    def showMaximized(self) -> None: ...
+    def showMinimized(self) -> None: ...
+    def showFullScreen(self) -> None: ...
+    def resize(self, width: int, height: int, /) -> None: ...
+    def move(self, x: int, y: int, /) -> None: ...
+    def width(self) -> int: ...
+    def height(self) -> int: ...
+    def close(self) -> bool: ...
+    def layout(self) -> QtWidgets.QLayout | None: ...
 
 
 class _QuickWindow:
     """A ``QWindow`` that answers the few ``QWidget`` window calls this module makes."""
 
-    def __init__(self, window: Any) -> None:
+    def __init__(self, window: QtGui.QWindow) -> None:
         self.raw = window
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.raw, name)
+    def geometry(self) -> QtCore.QRect:
+        return self.raw.geometry()
+
+    def width(self) -> int:
+        return self.raw.width()
+
+    def height(self) -> int:
+        return self.raw.height()
+
+    def isVisible(self) -> bool:
+        return self.raw.isVisible()
+
+    def close(self) -> bool:
+        return bool(self.raw.close())
+
+    def resize(self, width: int, height: int, /) -> None:
+        self.raw.resize(width, height)
+
+    def showNormal(self) -> None:
+        self.raw.showNormal()
+
+    def showMaximized(self) -> None:
+        self.raw.showMaximized()
+
+    def showMinimized(self) -> None:
+        self.raw.showMinimized()
+
+    def showFullScreen(self) -> None:
+        self.raw.showFullScreen()
 
     def windowTitle(self) -> str:
         return str(self.raw.title())
@@ -81,10 +134,10 @@ class _QuickWindow:
     def move(self, x: int, y: int) -> None:
         self.raw.setPosition(x, y)
 
-    def layout(self) -> None:
+    def layout(self) -> QtWidgets.QLayout | None:
         return None
 
-    def minimumSizeHint(self) -> Any:
+    def minimumSizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self.raw.minimumWidth(), self.raw.minimumHeight())
 
     def isMinimized(self) -> bool:
@@ -95,6 +148,11 @@ class _QuickWindow:
 
     def isFullScreen(self) -> bool:
         return bool(self.raw.visibility() == _visibility("FullScreen"))
+
+
+def _raw(window: TopLevel) -> object:
+    """The object behind ``window`` (the wrapped ``QWindow`` for a Quick window)."""
+    return window.raw if isinstance(window, _QuickWindow) else window
 
 
 class WindowControl:
@@ -113,7 +171,7 @@ class WindowControl:
 
     # --- helpers -----------------------------------------------------------------
 
-    def _window(self, ref: str | None) -> Any:
+    def _window(self, ref: str | None) -> TopLevel:
         if ref:
             obj = self._registry.resolve_or_raise(ref)
             if isinstance(obj, QWidget):
@@ -122,7 +180,7 @@ class WindowControl:
                 window = _quick.owning_window(obj)
                 if window is None:
                     raise ValueError(f"Ref {ref} is not shown in a window")
-                return _QuickWindow(window)
+                return _QuickWindow(_quick.as_qwindow(window))
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget or Quick item")
         app = QApplication.instance()
         if app is None:
@@ -135,21 +193,23 @@ class WindowControl:
                 return w
         for quick_window in _quick.quick_windows():
             if quick_window.isVisible():
-                return _QuickWindow(quick_window)
+                return _QuickWindow(_quick.as_qwindow(quick_window))
         raise ValueError("No visible top-level window")
 
-    def _issues(self, window: Any) -> list[dict[str, Any]]:
+    def _issues(self, window: TopLevel) -> list[JsonObject]:
         if isinstance(window, _QuickWindow):
-            issues: list[dict[str, Any]] = []
+            issues: list[JsonObject] = []
             self._layout.check_quick_window(window.raw, issues)
             return issues
+        if not isinstance(window, QWidget):
+            raise TypeError(f"{type(window).__name__} is not a widget window")
         return self._layout.check_window(window)
 
-    def _describe(self, window: Any) -> dict[str, Any]:
+    def _describe(self, window: TopLevel) -> JsonObject:
         g = window.geometry()
         hint = window.minimumSizeHint()
         return {
-            "ref": self._registry.register(getattr(window, "raw", window), prefix="w"),
+            "ref": self._registry.register(_raw(window), prefix="w"),
             "title": window.windowTitle(),
             "x": g.x(),
             "y": g.y(),
@@ -160,7 +220,7 @@ class WindowControl:
             "min_size_hint": [hint.width(), hint.height()],
         }
 
-    def _set_size(self, window: Any, width: int, height: int) -> tuple[int, int]:
+    def _set_size(self, window: TopLevel, width: int, height: int) -> tuple[int, int]:
         app = QApplication.instance()
         if window.isMaximized() or window.isFullScreen() or window.isMinimized():
             window.showNormal()
@@ -182,7 +242,7 @@ class WindowControl:
         height: int | None = None,
         x: int | None = None,
         y: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         if action not in WINDOW_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(WINDOW_ACTIONS)}")
         window = self._window(ref)
@@ -215,10 +275,10 @@ class WindowControl:
 
     # --- responsive layout -------------------------------------------------------
 
-    def _sweep_point(self, window: Any, w: int, h: int, screenshot: bool) -> dict[str, Any]:
+    def _sweep_point(self, window: TopLevel, w: int, h: int, screenshot: bool) -> JsonObject:
         actual_w, actual_h = self._set_size(window, w, h)
         issues = self._issues(window)
-        point: dict[str, Any] = {
+        point: JsonObject = {
             "requested": [w, h],
             "actual": [actual_w, actual_h],
             "constrained": (actual_w, actual_h) != (w, h),
@@ -226,7 +286,7 @@ class WindowControl:
             "clipping": sum(1 for i in issues if i["type"] in CLIPPING_TYPES),
         }
         if screenshot:
-            ref = self._registry.register(getattr(window, "raw", window), prefix="w")
+            ref = self._registry.register(_raw(window), prefix="w")
             point["screenshot"] = self._screenshotter.screenshot(ref=ref)
         return point
 
@@ -235,7 +295,7 @@ class WindowControl:
         sizes: list[list[int]],
         ref: str | None = None,
         screenshot: bool = True,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         if not sizes:
             raise ValueError("sizes must not be empty")
         if len(sizes) > MAX_SWEEP_SIZES:
@@ -246,7 +306,7 @@ class WindowControl:
         window = self._window(ref)
         original = window.geometry()
         was_normal = _states(window) == ["normal"]
-        points = []
+        points: list[JsonObject] = []
         try:
             for size in sizes:
                 points.append(self._sweep_point(window, int(size[0]), int(size[1]), screenshot))
@@ -255,10 +315,10 @@ class WindowControl:
                 self._set_size(window, original.width(), original.height())
         return {"window": self._describe(window), "points": points}
 
-    def _clipping_keys(self, window: Any) -> set[tuple[Any, ...]]:
+    def _clipping_keys(self, window: TopLevel) -> set[tuple[JSON, JSON]]:
         return {(i["type"], i["ref"]) for i in self._issues(window) if i["type"] in CLIPPING_TYPES}
 
-    def _clean(self, window: Any, w: int, h: int, baseline: set[tuple[Any, ...]]) -> bool:
+    def _clean(self, window: TopLevel, w: int, h: int, baseline: set[tuple[JSON, JSON]]) -> bool:
         actual_w, actual_h = self._set_size(window, w, h)
         if (actual_w, actual_h) != (w, h):
             return False  # a minimum size constraint stopped the shrink
@@ -269,7 +329,7 @@ class WindowControl:
         ref: str | None = None,
         start_width: int | None = None,
         start_height: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Smallest window size that adds no clipping issues compared with the start size."""
         window = self._window(ref)
         original = window.geometry()
@@ -298,7 +358,7 @@ class WindowControl:
             min_h = hi
             final = self._set_size(window, min_w, min_h)
             verified = final == (min_w, min_h) and not (self._clipping_keys(window) - baseline)
-            result: dict[str, Any] = {
+            result: JsonObject = {
                 "min_width": min_w,
                 "min_height": min_h,
                 "verified": verified,
@@ -312,17 +372,17 @@ class WindowControl:
 
     # --- docks and toolbars ------------------------------------------------------
 
-    def _main_window(self, obj: Any) -> Any:
+    def _main_window(self, obj: object) -> QMainWindow:
         if isinstance(obj, QMainWindow):
             return obj
-        node = obj.parentWidget() if hasattr(obj, "parentWidget") else None
+        node = obj.parentWidget() if isinstance(obj, QWidget) else None
         while node is not None:
             if isinstance(node, QMainWindow):
                 return node
             node = node.parentWidget()
         raise ValueError("Widget is not inside a QMainWindow")
 
-    def _dock_info(self, mw: Any, dock: Any) -> dict[str, Any]:
+    def _dock_info(self, mw: QMainWindow, dock: QDockWidget) -> JsonObject:
         area = mw.dockWidgetArea(dock)
         area_name = next((k for k, v in _AREAS.items() if v == area), "none")
         return {
@@ -338,7 +398,7 @@ class WindowControl:
             "height": dock.height(),
         }
 
-    def _toolbar_info(self, mw: Any, bar: Any) -> dict[str, Any]:
+    def _toolbar_info(self, mw: QMainWindow, bar: QToolBar) -> JsonObject:
         area = mw.toolBarArea(bar)
         area_name = next((k for k, v in _TOOLBAR_AREAS.items() if v == area), "none")
         return {
@@ -351,7 +411,7 @@ class WindowControl:
             "visible": bar.isVisible(),
         }
 
-    def _listing(self, mw: Any) -> dict[str, Any]:
+    def _listing(self, mw: QMainWindow) -> JsonObject:
         docks = [self._dock_info(mw, d) for d in mw.findChildren(QDockWidget)]
         bars = [self._toolbar_info(mw, b) for b in mw.findChildren(QToolBar)]
         return {"main_window": self._registry.register(mw, prefix="w"), "items": docks + bars}
@@ -368,7 +428,7 @@ class WindowControl:
         height: int | None = None,
         name: str = "default",
         state: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         if action not in DOCK_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(DOCK_ACTIONS)}")
         obj = self._registry.resolve_or_raise(ref)
@@ -410,8 +470,8 @@ class WindowControl:
 
     def _dock_action(
         self,
-        mw: Any,
-        dock: Any,
+        mw: QMainWindow,
+        dock: QDockWidget,
         action: str,
         area: str | None,
         other_ref: str | None,
@@ -460,7 +520,13 @@ class WindowControl:
             raise ValueError(f"Action {action!r} does not apply to a dock widget")
 
     def _toolbar_action(
-        self, mw: Any, bar: Any, action: str, area: str | None, x: int | None, y: int | None
+        self,
+        mw: QMainWindow,
+        bar: QToolBar,
+        action: str,
+        area: str | None,
+        x: int | None,
+        y: int | None,
     ) -> None:
         if action in ("dock", "move") and area is not None:
             if area not in _TOOLBAR_AREAS:

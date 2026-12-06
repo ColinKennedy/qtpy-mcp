@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from typing import Any
 
+from qtpy_mcp.json_types import JsonObject, to_int
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, running_app
+from qtpy_mcp.probe._quick_protocols import QtObjectLike, QuickItemLike, SceneObject
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields, window_rect
@@ -26,7 +27,7 @@ MAX_PROPERTY_LENGTH = 500
 # finds are kept there. PySide6 behaves the opposite way (a kept wrapper is handed back for a
 # new object at the same address, with the wrong type), so nothing is kept for other bindings.
 _KEEP_FIND_WALKS = QT_BINDING == "PySide2"
-_RECENT_FIND_WALKS: deque[list[Any]] = deque(maxlen=64)
+_RECENT_FIND_WALKS: deque[list[object]] = deque(maxlen=64)
 
 WINDOW_RETRY_DELAY_SEC = 0.05
 
@@ -48,22 +49,22 @@ _SIZE_POLICIES = (
 )
 
 
-def _policy_name(policy: Any) -> str:
+def _policy_name(policy: object) -> str:
     """Name of a QSizePolicy.Policy value (PyQt5 enums are plain ints without ``.name``)."""
-    name = getattr(policy, "name", None)
+    name = policy.name if hasattr(policy, "name") else None
     if isinstance(name, bytes):
         return name.decode()
     if isinstance(name, str):
         return name
     holder = QtWidgets.QSizePolicy
-    scope = getattr(holder, "Policy", holder)
+    scope = holder.Policy if hasattr(holder, "Policy") else holder
     for candidate in _SIZE_POLICIES:
-        if getattr(scope, candidate, None) == policy:
+        if hasattr(scope, candidate) and getattr(scope, candidate) == policy:
             return candidate
     return str(policy)
 
 
-def _safe_text(obj: Any) -> str | None:
+def _safe_text(obj: object) -> str | None:
     """Try to read .text() from widget, return None on failure."""
     if not hasattr(obj, "text"):
         return None
@@ -74,14 +75,14 @@ def _safe_text(obj: Any) -> str | None:
         return None
 
 
-def _read_properties(obj: Any) -> dict[str, Any]:
+def _read_properties(obj: QtObjectLike) -> JsonObject:
     """Read all QMetaObject properties, skipping ones in the header."""
     meta = obj.metaObject()
-    props: dict[str, Any] = {}
+    props: JsonObject = {}
     secret = is_secret(obj)
     for i in range(meta.propertyCount()):
         prop = meta.property(i)
-        name = prop.name()
+        name = _quick.text_of(prop.name())
         if name in _SKIP_PROPS:
             continue
         try:
@@ -100,23 +101,18 @@ def _read_properties(obj: Any) -> dict[str, Any]:
     return props
 
 
-def _read_tree_widget_items(tree_widget: Any, registry: RefRegistry) -> list[dict[str, Any]]:
+def _read_tree_widget_items(
+    tree_widget: QtWidgets.QTreeWidget, registry: RefRegistry
+) -> list[JsonObject]:
     """Extract items from QTreeWidget."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtW
+    items: list[JsonObject] = []
 
-    QTreeWidget = _QtW.QTreeWidget
-
-    if not isinstance(tree_widget, QTreeWidget):
-        return []
-
-    items: list[dict[str, Any]] = []
-
-    def _walk_item(item: Any, depth: int) -> None:
+    def _walk_item(item: QtWidgets.QTreeWidgetItem, depth: int) -> None:
         text = item.text(0)
         ref = registry.register(item, prefix="i")
         expanded = item.isExpanded()
         child_count = item.childCount()
-        info: dict[str, Any] = {
+        info: JsonObject = {
             "ref": ref,
             "text": text,
             "depth": depth,
@@ -125,11 +121,15 @@ def _read_tree_widget_items(tree_widget: Any, registry: RefRegistry) -> list[dic
         }
         items.append(info)
         for i in range(child_count):
-            _walk_item(item.child(i), depth + 1)
+            sub = item.child(i)
+            if sub is not None:
+                _walk_item(sub, depth + 1)
 
     top_count = tree_widget.topLevelItemCount()
     for i in range(top_count):
-        _walk_item(tree_widget.topLevelItem(i), 0)
+        top = tree_widget.topLevelItem(i)
+        if top is not None:
+            _walk_item(top, 0)
 
     return items
 
@@ -149,7 +149,7 @@ class Introspector:
         max_depth: int = 10,
         root_ref: str | None = None,
         skip_hidden: bool = False,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Build widget tree snapshot from all top-level windows."""
         app = running_app()
         if app is None:
@@ -203,14 +203,14 @@ class Introspector:
             "generation": self._registry.generation,
         }
 
-    def widget_details(self, ref: str) -> dict[str, Any]:
+    def widget_details(self, ref: str) -> JsonObject:
         """Get detailed properties of a specific widget."""
-        obj: Any = self._registry.resolve_or_raise(ref)
+        obj = self._registry.resolve_or_raise(ref)
         if _quick.is_item(obj) or (_quick.is_window(obj) and not isinstance(obj, QWidget)):
             return self._item_details(obj)
 
         meta = obj.metaObject() if isinstance(obj, QObject) else None
-        result: dict[str, Any] = {
+        result: JsonObject = {
             "class": type(obj).__name__,
             "objectName": obj.objectName() if isinstance(obj, QObject) else "",
         }
@@ -254,11 +254,11 @@ class Introspector:
             except RuntimeError:
                 pass
 
-        if meta is not None:
+        if isinstance(obj, QObject) and meta is not None:
             result["properties"] = _read_properties(obj)
             # Parent chain
             chain: list[str] = []
-            p: Any = obj.parent()
+            p: QtCore.QObject | None = obj.parent()
             while p is not None:
                 chain.append(f"{type(p).__name__}({p.objectName()})")
                 p = p.parent()
@@ -272,10 +272,10 @@ class Introspector:
 
         return result
 
-    def _item_details(self, obj: Any) -> dict[str, Any]:
+    def _item_details(self, obj: QtObjectLike) -> JsonObject:
         """Details of a QML item or Quick/plain QWindow."""
         reg = self._registry
-        result: dict[str, Any] = {"objectName": obj.objectName(), "kind": "item"}
+        result: JsonObject = {"objectName": obj.objectName(), "kind": "item"}
         if _quick.is_item(obj):
             result["class"] = _quick.item_class_name(obj)
             result["class_chain"] = _quick.class_chain(obj)
@@ -293,8 +293,8 @@ class Introspector:
                 result["popup"] = {
                     "ref": reg.register(popup, prefix="q"),
                     "objectName": popup.objectName(),
-                    "opened": popup.property("opened"),
-                    "modal": popup.property("modal"),
+                    "opened": bool(popup.property("opened")),
+                    "modal": bool(popup.property("modal")),
                 }
             window = obj.window()
             if window is not None:
@@ -317,15 +317,16 @@ class Introspector:
                 if not _item_is_internal(c, obj) or c.objectName()
             ][:100]
         else:
+            qwin = _quick.as_qwindow(obj)
             result["class"] = type(obj).__name__
             result["geometry"] = {
-                "x": obj.x(),
-                "y": obj.y(),
-                "width": obj.width(),
-                "height": obj.height(),
+                "x": qwin.x(),
+                "y": qwin.y(),
+                "width": qwin.width(),
+                "height": qwin.height(),
             }
-            result["visible"] = obj.isVisible()
-            result["title"] = obj.title()
+            result["visible"] = qwin.isVisible()
+            result["title"] = qwin.title()
             root = _quick.root_item(obj)
             if root is not None:
                 result["root_item"] = reg.register(root, prefix="q")
@@ -343,7 +344,7 @@ class Introspector:
         root_ref: str | None = None,
         visible_only: bool = True,
         max_results: int = 20,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Search the widget tree for widgets matching criteria.
 
         At least one of pattern, class_name, object_name, or text must be set.
@@ -365,12 +366,13 @@ class Introspector:
             return {"widgets": [], "count": 0}
 
         if root_ref:
-            root = self._registry.resolve_or_raise(root_ref)
+            root: object = self._registry.resolve_or_raise(root_ref)
             if _quick.is_window(root) and not isinstance(root, QWidget):
                 root = _quick.content_item(root)
-            if not isinstance(root, QWidget) and not _quick.is_item(root):
+            if isinstance(root, QWidget) or _quick.is_item(root):
+                search_roots: list[SceneObject] = [root]
+            else:
                 raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
-            search_roots: list[Any] = [root]
         elif visible_only:
             search_roots = [
                 *_visible_top_level_widgets(app),
@@ -390,38 +392,39 @@ class Introspector:
         object_lower = object_name.lower()
         text_lower = text.lower()
 
-        matches: list[dict[str, Any]] = []
+        matches: list[JsonObject] = []
         # A QQuickWidget's items are reached through the widget tree and again through the Quick
         # roots; visit every object once so each match is listed once. The dict also keeps each
         # wrapper alive: ``id()`` of a freed wrapper is reused by the next one, which would make
         # a different object look visited.
-        visited: dict[int, Any] = {}
+        visited: dict[int, SceneObject] = {}
 
-        def _walk(widget: Any) -> None:
+        def _walk(widget: SceneObject) -> None:
             if len(matches) >= max_results or id(widget) in visited:
                 return
             visited[id(widget)] = widget
-            is_item = _quick.is_item(widget)
-            if is_item and not _quick.is_alive(widget):
+            qitem = widget if _quick.is_item(widget) else None
+            if qitem is not None and not _quick.is_alive(qitem):
                 return  # QML destroyed it (a closed popup's content) since it was listed
             if visible_only and not (
-                _quick.effective_visible(widget) if is_item else widget.isVisible()
+                _quick.effective_visible(qitem) if qitem is not None else widget.isVisible()
             ):
                 return
 
-            w_class = _quick.item_class_name(widget) if is_item else type(widget).__name__
+            w_class = _quick.item_class_name(qitem) if qitem is not None else type(widget).__name__
             w_name = widget.objectName()
-            w_text = (_quick.item_text(widget) if is_item else _safe_text(widget)) or ""
-            if is_item:
-                popup = _quick.popup_object(widget)
-                w_id = _quick.item_id(widget)
+            w_text = (_quick.item_text(qitem) if qitem is not None else _safe_text(widget)) or ""
+            w_id = ""
+            if qitem is not None:
+                popup = _quick.popup_object(qitem)
+                w_id = _quick.item_id(qitem)
                 w_name = w_name or (popup.objectName() if popup is not None else "") or w_id
 
             # All explicit filters must match (AND logic)
             ok = True
             if class_name and not (
-                _quick.class_matches(widget, class_name)
-                if is_item
+                _quick.class_matches(qitem, class_name)
+                if qitem is not None
                 else w_class.lower() == class_lower
             ):
                 ok = False
@@ -440,8 +443,8 @@ class Introspector:
             ):
                 ok = False
 
-            if ok and is_item:
-                ref = self._registry.register(widget, prefix="q")
+            if ok and qitem is not None:
+                ref = self._registry.register(qitem, prefix="q")
                 matches.append(
                     {
                         "ref": ref,
@@ -450,13 +453,13 @@ class Introspector:
                         "objectName": w_name,
                         "id": w_id,
                         "text": w_text or None,
-                        "geometry": _quick.item_geometry(widget),
-                        "visible": _quick.effective_visible(widget),
-                        "enabled": widget.isEnabled(),
-                        **rect_fields(widget),
+                        "geometry": _quick.item_geometry(qitem),
+                        "visible": _quick.effective_visible(qitem),
+                        "enabled": qitem.isEnabled(),
+                        **rect_fields(qitem),
                     }
                 )
-            elif ok:
+            elif ok and isinstance(widget, QWidget):
                 ref = self._registry.register(widget, prefix="w")
                 g = widget.geometry()
                 matches.append(
@@ -477,15 +480,15 @@ class Introspector:
                     }
                 )
 
-            if is_item:
-                for child_item in _quick.child_items(widget):
+            if qitem is not None:
+                for child_item in _quick.child_items(qitem):
                     if len(matches) < max_results:
                         _walk(child_item)
                 return
             for child in widget.children():
                 if isinstance(child, QWidget) and len(matches) < max_results:
                     _walk(child)
-            if _quick.is_quick_widget(widget):
+            if isinstance(widget, QWidget) and _quick.is_quick_widget(widget):
                 hosted = _quick.content_item(widget)
                 if hosted is not None and len(matches) < max_results:
                     _walk(hosted)
@@ -502,18 +505,18 @@ class Introspector:
         # wrappers here instead, in the order they were visited (parents first; the reverse
         # order broke PySide2 in Houdini).
         if _KEEP_FIND_WALKS:
-            _RECENT_FIND_WALKS.append(list(visited.values()))
+            _RECENT_FIND_WALKS.append([*visited.values()])
         visited.clear()
         return {"widgets": matches, "count": len(matches)}
 
     @staticmethod
-    def _visible_quick_roots() -> list[Any]:
+    def _visible_quick_roots() -> list[QuickItemLike]:
         """Content items of visible Quick windows that are not hosted by a QQuickWidget."""
         return [
             r for r in _quick.content_roots(visible_only=True) if _quick.quick_widget_for(r) is None
         ]
 
-    def list_windows(self, skip_hidden: bool = True) -> dict[str, Any]:
+    def list_windows(self, skip_hidden: bool = True) -> JsonObject:
         """List all top-level windows."""
         app = running_app()
         if app is None:
@@ -523,7 +526,7 @@ class Introspector:
         if skip_hidden:
             widgets = [w for w in widgets if w.isVisible()]
 
-        windows: list[dict[str, Any]] = []
+        windows: list[JsonObject] = []
         for w in widgets:
             try:
                 windows.append(
@@ -552,11 +555,11 @@ class Introspector:
             )
         return {"windows": windows}
 
-    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> dict[str, Any]:
+    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> JsonObject:
         """Get the full QObject tree (not just visible widgets)."""
         if root_ref:
             # Issue #2: resolve FIRST, then walk WITHOUT clearing
-            root = self._registry.resolve_or_raise(root_ref)
+            root = _quick.as_qobject(self._registry.resolve_or_raise(root_ref))
             lines: list[str] = []
             count = self._walk_object(root, 0, max_depth, lines)
             return {"tree": "\n".join(lines), "count": count}
@@ -579,16 +582,16 @@ class Introspector:
             except RuntimeError:
                 continue
         for qwin in _quick.quick_windows():
-            count += self._walk_object(qwin, 1, max_depth, lines)
+            count += self._walk_object(_quick.as_qobject(qwin), 1, max_depth, lines)
         return {"tree": "\n".join(lines), "count": count}
 
-    def active_popup(self) -> dict[str, Any]:
+    def active_popup(self) -> JsonObject:
         """Check for active popup/modal widgets."""
         app = running_app()
         if app is None:
             return {"popup": None, "modal": None}
 
-        result: dict[str, Any] = {"popup": None, "modal": None}
+        result: JsonObject = {"popup": None, "modal": None}
 
         popup = app.activePopupWidget()
         if popup and popup.isVisible():
@@ -606,7 +609,7 @@ class Introspector:
                 "size": f"{modal.width()}x{modal.height()}",
             }
 
-        popups = []
+        popups: list[JsonObject] = []
         for item in _quick.popup_items():
             owner = _quick.popup_object(item)
             popups.append(
@@ -627,7 +630,7 @@ class Introspector:
                 result["modal"] = modal_popups[0]
         return result
 
-    def menu_items(self, ref: str) -> dict[str, Any]:
+    def menu_items(self, ref: str) -> JsonObject:
         """Enumerate actions in a QMenu."""
         QMenu = QtWidgets.QMenu
 
@@ -635,14 +638,16 @@ class Introspector:
         if _quick_widgets.is_menu(obj) or (
             _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj)
         ):
-            menu: Any = obj.parent() if _quick.is_item(obj) else obj  # type: ignore[attr-defined]
+            menu = obj.parent() if _quick.is_item(obj) else obj
+            if menu is None:
+                raise ValueError(f"Ref {ref} has no menu parent")
             return {"actions": _quick_widgets.menu_entries(menu), "qml": True}
         if not isinstance(obj, QMenu):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QMenu")
 
-        actions: list[dict[str, Any]] = []
+        actions: list[JsonObject] = []
         for action in obj.actions():
-            info: dict[str, Any] = {
+            info: JsonObject = {
                 "text": action.text(),
                 "enabled": action.isEnabled(),
                 "separator": action.isSeparator(),
@@ -692,7 +697,7 @@ class Introspector:
             parts.append("[disabled]")
 
         # Issue #10: checked state
-        checker = getattr(widget, "isChecked", None)
+        checker = widget.isChecked if hasattr(widget, "isChecked") else None
         if checker is not None and callable(checker):
             try:
                 if checker():
@@ -725,7 +730,7 @@ class Introspector:
         if isinstance(widget, QTreeWidget):
             items = _read_tree_widget_items(widget, self._registry)
             for item in items:
-                item_indent = "  " * (depth + 1 + item["depth"])
+                item_indent = "  " * (depth + 1 + to_int(item["depth"]))
                 exp = " [expanded]" if item["expanded"] else ""
                 lines.append(
                     f'{item_indent}- QTreeWidgetItem "{item["text"]}" [ref={item["ref"]}]{exp}'
@@ -746,7 +751,7 @@ class Introspector:
         return count
 
     def _walk_quick_root(
-        self, obj: Any, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
+        self, obj: QtObjectLike, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
     ) -> int:
         """Snapshot lines for a Quick window, QQuickWidget content or a single item."""
         if _quick.is_item(obj):
@@ -767,7 +772,7 @@ class Introspector:
         return count
 
     def _walk_item(
-        self, item: Any, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
+        self, item: QuickItemLike, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
     ) -> int:
         """Snapshot lines for a QML item and its visual children."""
         if depth > max_depth:
@@ -807,14 +812,15 @@ class Introspector:
             lines.append(f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]")
         return count
 
-    def _walk_object(self, obj: Any, depth: int, max_depth: int, lines: list[str]) -> int:
+    def _walk_object(
+        self, obj: QtCore.QObject, depth: int, max_depth: int, lines: list[str]
+    ) -> int:
         """Recursively walk QObject tree (all objects, not just widgets)."""
         if depth > max_depth:
             return 0
 
-        is_item = _quick.is_item(obj)
         ref = self._registry.register(obj, prefix=_quick.ref_prefix(obj))
-        cls = _quick.item_class_name(obj) if is_item else type(obj).__name__
+        cls = _quick.item_class_name(obj) if _quick.is_item(obj) else type(obj).__name__
         name = obj.objectName()
         indent = "  " * depth
 
@@ -827,13 +833,15 @@ class Introspector:
         count = 1
 
         dead = 0
-        if is_item:
-            children: list[Any]
-            children, dead = _quick.child_items_and_dead(obj)
+        children: list[QtCore.QObject]
+        if _quick.is_item(obj):
+            kids, dead = _quick.child_items_and_dead(obj)
+            children = [_quick.as_qobject(k) for k in kids]
         elif _quick.is_quick_window(obj):
-            children = [obj.contentItem()]
+            content = _quick.content_item(obj)
+            children = [_quick.as_qobject(content)] if content is not None else []
         else:
-            children = list(obj.children())
+            children = [*obj.children()]
         for child in children:
             count += self._walk_object(child, depth + 1, max_depth, lines)
         if dead:

@@ -15,7 +15,9 @@ Meaning of ``command`` per host:
 from __future__ import annotations
 
 import sys
-from typing import Any
+
+from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.untyped import BlenderObject
 
 _HOST_MODULES = {"houdini": "hou", "blender": "bpy", "maya": "maya.cmds", "nuke": "nuke"}
 
@@ -38,13 +40,13 @@ def _resolve(host: str | None) -> str:
     return chosen
 
 
-def host_info() -> dict[str, Any]:
+def host_info() -> JsonObject:
     return {"host": detect_host()}
 
 
 def run_command(
-    command: str, host: str | None = None, kwargs: dict[str, Any] | None = None
-) -> dict[str, Any]:
+    command: str, host: str | None = None, kwargs: JsonObject | None = None
+) -> JsonObject:
     chosen = _resolve(host)
     if chosen == "houdini":
         import hou
@@ -61,13 +63,15 @@ def run_command(
         return {"host": chosen, "output": str(nuke.tcl(command))}
     import bpy  # type: ignore[import-not-found]
 
-    op: Any = bpy.ops
+    op: BlenderObject = bpy.ops
     for part in command.split("."):
+        if not hasattr(op, part):
+            raise ValueError(f"Blender has no operator {command!r} (missing {part!r})")
         op = getattr(op, part)
     return {"host": chosen, "output": sorted(op(**(kwargs or {})))}
 
 
-def read_selection(host: str | None = None) -> dict[str, Any]:
+def read_selection(host: str | None = None) -> JsonObject:
     chosen = _resolve(host)
     if chosen == "houdini":
         import hou
@@ -88,7 +92,7 @@ def read_selection(host: str | None = None) -> dict[str, Any]:
     return {"host": chosen, "selection": items}
 
 
-def open_panel(name: str, host: str | None = None) -> dict[str, Any]:
+def open_panel(name: str, host: str | None = None) -> JsonObject:
     """Open or show a panel by name.
 
     houdini: a ``hou.paneTabType`` member (``NetworkEditor``) in a floating pane.
@@ -100,9 +104,9 @@ def open_panel(name: str, host: str | None = None) -> dict[str, Any]:
     if chosen == "houdini":
         import hou
 
-        tab_type = getattr(hou.paneTabType, name, None)
-        if tab_type is None:
+        if not hasattr(hou.paneTabType, name):
             raise ValueError(f"Unknown hou.paneTabType {name!r}")
+        tab_type = getattr(hou.paneTabType, name)
         hou.ui.curDesktop().createFloatingPaneTab(tab_type)
     elif chosen == "maya":
         import maya.cmds as cmds

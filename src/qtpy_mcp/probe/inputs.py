@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
 
 from qtpy_mcp.probe.dragdrop import DragDrop
 from qtpy_mcp.probe.keyboard import KeyboardInput
@@ -18,7 +17,7 @@ class InputController:
         self.mouse = MouseInput(registry)
         self.drag = DragDrop(registry)
         self.keyboard = KeyboardInput(registry)
-        self.methods: dict[str, Callable[..., Any]] = {
+        self.methods: dict[str, Callable[..., object]] = {
             "mouse": self.mouse.mouse,
             "scroll": self.mouse.scroll,
             "drag": self.drag.drag,

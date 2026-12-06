@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from qtpy_mcp.probe._qt import QT_BINDING
+from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
 from qtpy_mcp.probe.evidence import VisualRegression
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.interactor import Interactor
@@ -166,7 +166,7 @@ def test_get_text_reads_a_quick_text_item(
     assert interactor.get_text(str(label["ref"]))["text"] == "Hello QML"
 
 
-def test_drop_reaches_a_quick_drop_area(qapp: Any) -> None:
+def test_drop_reaches_a_quick_drop_area(qapp: QtWidgets.QApplication) -> None:
     from tests.test_qml_input import Scene, _destroy
 
     scene = Scene(qapp, "drop.qml")

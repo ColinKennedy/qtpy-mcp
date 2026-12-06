@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._qt import QtCore
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -14,7 +14,7 @@ QMetaMethod = QtCore.QMetaMethod
 logger = logging.getLogger(__name__)
 
 
-def _is_connected(obj: Any, method: Any) -> bool | None:
+def _is_connected(obj: QtCore.QObject, method: QtCore.QMetaMethod) -> bool | None:
     """Whether a signal has receivers, or None when the binding refuses to say.
 
     PyQt blocks the protected ``isSignalConnected`` for objects it did not create from Python
@@ -27,7 +27,7 @@ def _is_connected(obj: Any, method: Any) -> bool | None:
         return None
 
 
-def _receiver_count_or_none(obj: Any, name: str, signature: str) -> int | None:
+def _receiver_count_or_none(obj: QtCore.QObject, name: str, signature: str) -> int | None:
     """`_receiver_count`, or None when the binding blocks the protected ``receivers`` call."""
     try:
         return _receiver_count(obj, name, signature)
@@ -36,14 +36,16 @@ def _receiver_count_or_none(obj: Any, name: str, signature: str) -> int | None:
         return None
 
 
-def _receiver_count(obj: Any, name: str, signature: str) -> int:
+def _receiver_count(obj: QtCore.QObject, name: str, signature: str) -> int:
     """Number of receivers of a signal. PySide takes the SIGNAL() string, PyQt a bound signal."""
     try:
         return int(obj.receivers(f"2{signature}"))  # SIGNAL() macro prefix
     except TypeError:
+        if not hasattr(obj, name):
+            return 0
         try:
             return int(obj.receivers(getattr(obj, name)))
-        except (TypeError, AttributeError):
+        except TypeError:
             return 0
 
 
@@ -53,14 +55,14 @@ class ApiInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def signals(self, ref: str) -> dict[str, Any]:
+    def signals(self, ref: str) -> JsonObject:
         """Enumerate all signals on a QObject and report connection state."""
         obj = self._registry.resolve_or_raise(ref)
         if not isinstance(obj, QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
 
         meta = obj.metaObject()
-        result_signals: list[dict[str, Any]] = []
+        result_signals: list[JsonObject] = []
 
         for i in range(meta.methodCount()):
             method = meta.method(i)

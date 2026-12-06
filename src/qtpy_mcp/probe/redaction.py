@@ -9,9 +9,8 @@ typed password never reaches the model or an on-disk trace.
 
 from __future__ import annotations
 
-from typing import Any
-
-from qtpy_mcp.probe._qt import QtWidgets, scoped
+from qtpy_mcp.json_types import to_int
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 
 __all__ = ["REDACTED", "SECRET_PROPERTY", "TEXT_PROPS", "is_secret", "redact_text"]
 
@@ -21,21 +20,20 @@ TEXT_PROPS = frozenset({"text", "displayText", "selectedText", "plainText", "htm
 SECRET_PROPERTY = "qtpy_mcp_secret"
 
 
-def _echo_mode_is_hidden(widget: Any) -> bool:
+def _echo_mode_is_hidden(widget: object) -> bool:
     if not isinstance(widget, QtWidgets.QLineEdit):
         return False
     return bool(widget.echoMode() != scoped(QtWidgets.QLineEdit).EchoMode.Normal)
 
 
-def _quick_echo_is_hidden(item: Any) -> bool:
+def _quick_echo_is_hidden(item: object) -> bool:
     """QML ``TextInput`` / ``TextField`` with ``echoMode`` other than ``TextInput.Normal`` (0)."""
     if isinstance(item, QtWidgets.QWidget):
         return False  # widgets are handled by the QLineEdit check
-    meta_object = getattr(item, "metaObject", None)
-    if not callable(meta_object):
+    if not isinstance(item, QtCore.QObject):
         return False
     try:
-        if meta_object().indexOfProperty("echoMode") < 0:
+        if item.metaObject().indexOfProperty("echoMode") < 0:
             return False
     except RuntimeError:  # underlying C++ object already deleted
         return False
@@ -44,25 +42,24 @@ def _quick_echo_is_hidden(item: Any) -> bool:
     try:
         # Read through the QML engine: PySide6 cannot convert the EchoMode enum directly.
         mode = _quick.qml_eval(item, "echoMode")
-        return int(getattr(mode, "value", mode)) != 0
+        return to_int(mode.value if hasattr(mode, "value") else mode) != 0
     except (RuntimeError, TypeError, ValueError):
         return True  # cannot tell: hide the text rather than risk leaking it
 
 
-def is_secret(widget: Any) -> bool:
+def is_secret(widget: object) -> bool:
     """Whether ``widget`` hides what is typed into it."""
     if _echo_mode_is_hidden(widget) or _quick_echo_is_hidden(widget):
         return True
-    prop = getattr(widget, "property", None)
-    if callable(prop):
+    if isinstance(widget, QtCore.QObject):
         try:
-            return bool(prop(SECRET_PROPERTY))
+            return bool(widget.property(SECRET_PROPERTY))
         except RuntimeError:  # underlying C++ object already deleted
             return False
     return False
 
 
-def redact_text(widget: Any, text: str) -> str:
+def redact_text(widget: object, text: str) -> str:
     """``text`` unchanged, or :data:`REDACTED` when ``widget`` is secret and ``text`` is set."""
     if text and is_secret(widget):
         return REDACTED
