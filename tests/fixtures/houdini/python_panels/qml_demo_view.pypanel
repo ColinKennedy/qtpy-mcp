@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pythonPanelDocument>
+  <interface name="qml_demo_view" label="QML Demo" icon="MISC_python" showNetworkNavigationBar="false" help_url="">
+    <script><![CDATA[
+import hou
+from PySide2 import QtCore, QtQuickWidgets
+
+PARM = "/obj/qml_demo/tx"
+
+
+class Bridge(QtCore.QObject):
+    """The Python side of the QML app: it links the QML controls to the Houdini scene."""
+
+    houdiniValueChanged = QtCore.Signal()
+    nodeNamesChanged = QtCore.Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._houdini_value = 0.0
+        self._node_names = []
+        self.drops = []
+        timer = QtCore.QTimer(self)
+        timer.timeout.connect(self._poll)
+        timer.start(100)
+
+    def _get_value(self):
+        return self._houdini_value
+
+    houdiniValue = QtCore.Property(float, _get_value, notify=houdiniValueChanged)
+
+    def _get_names(self):
+        return self._node_names
+
+    nodeNames = QtCore.Property("QStringList", _get_names, notify=nodeNamesChanged)
+
+    def _poll(self):
+        parm = hou.parm(PARM)
+        if parm is not None and abs(parm.eval() - self._houdini_value) > 1e-6:
+            self._houdini_value = parm.eval()
+            self.houdiniValueChanged.emit()
+        names = sorted(n.name() for n in hou.node("/obj").children())
+        if names != self._node_names:
+            self._node_names = names
+            self.nodeNamesChanged.emit()
+
+    @QtCore.Slot(float)
+    def setAmount(self, value):
+        parm = hou.parm(PARM)
+        if parm is not None and abs(parm.eval() - value) > 1e-6:
+            parm.set(value)
+
+    @QtCore.Slot(str, str)
+    def createNode(self, name, kind):
+        hou.node("/obj").createNode("geo", name)
+
+    @QtCore.Slot(str)
+    def noteDrop(self, name):
+        self.drops.append(name)
+
+
+def onCreateInterface():
+    """A QQuickView in a window container: unlike QQuickWidget, it paints inside Houdini."""
+    from PySide2 import QtQuick, QtWidgets
+
+    view = QtQuick.QQuickView()
+    view.setResizeMode(QtQuick.QQuickView.SizeRootObjectToView)
+    bridge = Bridge(view)
+    view.rootContext().setContextProperty("bridge", bridge)
+    view.setSource(QtCore.QUrl.fromLocalFile(hou.findFile("qml/demo_panel.qml")))
+    container = QtWidgets.QWidget.createWindowContainer(view)
+    container.setObjectName("qmlDemoViewContainer")
+    container.setMinimumSize(300, 300)
+    container.view = view
+    container.bridge = bridge
+    return container
+]]></script>
+    <includeInToolbarMenu menu_position="1" create_separator="false"/>
+    <help><![CDATA[]]></help>
+  </interface>
+</pythonPanelDocument>

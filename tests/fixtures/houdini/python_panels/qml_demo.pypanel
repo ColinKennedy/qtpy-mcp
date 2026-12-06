@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <pythonPanelDocument>
-  <interface name="qml_demo" label="QML Demo" icon="MISC_python" showNetworkNavigationBar="false" help_url="">
+  <interface name="qml_demo" label="QML Demo (QQuickWidget host: blank on screen in Houdini)" icon="MISC_python" showNetworkNavigationBar="false" help_url="">
     <script><![CDATA[
 import hou
 from PySide2 import QtCore, QtQuickWidgets

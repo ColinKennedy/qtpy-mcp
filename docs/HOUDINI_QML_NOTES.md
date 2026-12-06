@@ -3,6 +3,25 @@
 Things learned while proving qtpy-mcp on Houdini Apprentice 20.5.654 (Python 3.11, PySide2 / Qt 5.15).
 Read this before debugging a Houdini-hosted or PySide-hosted failure.
 
+## A QQuickWidget panel is blank on screen; use QQuickView in a container
+
+Found when a person opened the demo panel in a live Houdini and saw an empty grey area, while
+every test passed. A `QQuickWidget` in a Python Panel loads without errors (`status()` is Ready,
+`errors()` empty), has the right size, and has all its items: every qtpy-mcp tool reads and
+drives it, and `qt_screenshot` (a widget grab) even shows the controls. But nothing reaches the
+screen. `QT_QUICK_BACKEND=software` did not help.
+
+What paints: a `QQuickView` wrapped with `QWidget.createWindowContainer(view)` and returned from
+`onCreateInterface`. Same QML, same tools. Use that for any QML panel a person must see:
+`tests/fixtures/houdini/python_panels/qml_demo_view.pypanel` (label "QML Demo"). The older
+`qml_demo.pypanel` (QQuickWidget) is kept because the tests cover QQuickWidget hosts; its label
+says it is blank on screen.
+
+Lesson: item-tree tests and widget grabs cannot see a panel that never paints. The only check is
+the window's real pixels: `tests/houdini/winshot.py` captures one window of the Houdini process
+with `PrintWindow` (never the screen) and `test_zz_visible_panel.py` asserts the controls paint.
+Do not call `QQuickWidget.grabFramebuffer()` in a live Houdini: it crashed one.
+
 ## Driving Houdini: use `qt_attach`, never a start-up script
 
 Start Houdini normally and call `qt_attach` with its process id. The probe is injected in

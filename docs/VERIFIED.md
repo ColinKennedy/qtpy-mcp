@@ -100,7 +100,7 @@ macOS CGEvent input: **UNVERIFIED**.
 | `qt_host` info / run / selection | Blender | - | CI, same job, extended in this change. UNVERIFIED until the job is seen green |
 | `qt_attach` into an untouched Houdini (no qtpy-mcp installed there) | Houdini Apprentice 20.5.654, PySide2 / Qt 5.15.2, Python 3.11.7 | 2026-12-05 | PASS, opt-in suite `tests/houdini` (`QTPY_MCP_HOUDINI=<install dir>`); not run in CI |
 | `qt_host` (hscript run, info, selection, open_panel) | Houdini Apprentice 20.5.654 | 2026-12-05 | PASS, same suite |
-| Tool families on a QML app docked as a Python Panel (find, details, property, click, type, keys, hover, popup, locator, layout, signal spy, drag, drop) | Houdini Apprentice 20.5.654 | 2026-12-06 | PASS, same suite (54 tests, none expected to fail); see docs/HOUDINI_PLAN.md section 0b and docs/HOUDINI_QML_NOTES.md |
+| Tool families on a QML app docked as a Python Panel (find, details, property, click, type, keys, hover, popup, locator, layout, signal spy, drag, drop) | Houdini Apprentice 20.5.654 | 2026-12-06 | PASS, same suite (55 tests, none expected to fail; a QQuickWidget panel paints blank on screen, so the visible demo is a QQuickView panel); see docs/HOUDINI_PLAN.md section 0b and docs/HOUDINI_QML_NOTES.md |
 | QML slider / button / list / DropArea against Houdini parameters and nodes | Houdini Apprentice 20.5.654 | 2026-12-05 | PASS, checked by value, same suite |
 | `qt_screenshot`, `qt_record_gif` on the docked QML panel and a Houdini Qt window | Houdini Apprentice 20.5.654 | 2026-12-05 | PASS (size and colour checks, 4 captures), same suite |
 | `qt_codegen` over a QML session in Houdini | Houdini Apprentice 20.5.654 | 2026-12-05 | PASS: the recorded script compiles and replays against the live Houdini |
