@@ -27,6 +27,22 @@ def call_with_params(func: Callable[..., _R], params: Mapping[str, JSON]) -> _R:
     return func(**params)
 
 
+def as_shape(shape: Callable[..., _R], value: object, what: str) -> _R:
+    """``value`` (a decoded reply) as the ``TypedDict`` ``shape``, after checking its keys.
+
+    Passing the class itself as ``shape`` makes the result typed as that ``TypedDict``. Only the
+    top level is checked: it must be an object holding every required key. Values are trusted to
+    be what the probe sends; a probe from a different version fails here instead of later.
+    """
+    if not isinstance(value, dict):
+        raise TypeError(f"{what} returned {type(value).__name__}, expected an object")
+    required = shape.__required_keys__ if hasattr(shape, "__required_keys__") else ()
+    missing = sorted(key for key in required if key not in value)
+    if missing:
+        raise TypeError(f"{what} reply is missing {missing}")
+    return shape(**value)
+
+
 def as_int(value: object, default: int = 0) -> int:
     """``value`` as an int for a Qt property read as ``object``; anything else is ``default``."""
     if isinstance(value, (bool, int, float)):
