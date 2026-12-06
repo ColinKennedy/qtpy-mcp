@@ -7,6 +7,7 @@ the root item) must be found.
 
 from __future__ import annotations
 
+import gc
 import os
 from typing import Any
 
@@ -123,4 +124,25 @@ def test_finder_sees_inside_an_open_popup_of_a_hosted_scene(
 
     found = Introspector(registry).find_widget(object_name="verboseCheck", visible_only=False)
 
+    assert [w["objectName"] for w in found["widgets"]] == ["verboseCheck"]
+
+
+def test_popup_content_survives_garbage_collection_between_finds(
+    registry: RefRegistry, items: dict[str, Any]
+) -> None:
+    """A find must not leave wrappers for the cyclic collector to free in arbitrary order.
+
+    The walk used to leave a reference cycle holding every wrapper it touched. Collected later,
+    a parent wrapper could go before its children's and PySide then deleted the real QML items.
+    """
+    quick = _quick_input.QuickInput(registry)
+    quick.mouse(ref_of(registry, items, "openButton"), "click")
+    pump(150)
+    finder = Introspector(registry)
+
+    for _ in range(5):
+        finder.find_widget(visible_only=False)
+        gc.collect()
+
+    found = finder.find_widget(object_name="verboseCheck", visible_only=False)
     assert [w["objectName"] for w in found["widgets"]] == ["verboseCheck"]
