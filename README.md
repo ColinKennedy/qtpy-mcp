@@ -39,8 +39,9 @@ Being straight about the limits:
   Pass `input_mode="os"` for real cursor and key events; this is best effort and needs a real
   desktop session.
 - **DPI changes are best effort**: they scale the application font, because Qt reads
-  `QT_SCALE_FACTOR` only at startup. `qt_animations` is not a global clock. `qt_host` has not
-  been run against Houdini, Maya or Nuke (they need a licence).
+  `QT_SCALE_FACTOR` only at startup. `qt_animations` is not a global clock. `qt_host` has been run
+  against Houdini Apprentice 20.5 (see docs/VERIFIED.md), not against Maya or Nuke (they need a
+  licence).
 - **What has really been run** is listed in [docs/VERIFIED.md](docs/VERIFIED.md), tool by tool
   and environment by environment. Anything not listed there as PASS is unverified.
 
@@ -80,7 +81,7 @@ display; **no group has yet been verified against a real third-party application
 | Real OS-level input (`input_mode="os"`) | Experimental | Needs a real desktop; not run in CI |
 | `qt_eval` (off by default) | Experimental | Equivalent to code execution; gated by capability and environment variable |
 | `qt_attach` (Frida injection) | Experimental | Real-process tests are opt-in and skipped in CI |
-| `qt_host` (Houdini, Blender, Maya, Nuke) | Experimental | Only a Blender smoke test; no real DCC suite |
+| `qt_host` (Houdini, Blender, Maya, Nuke) | Experimental | Real-Houdini opt-in suite (`tests/houdini`, not run in CI) and a Blender smoke test; none for Maya or Nuke |
 | VTK tools (`qt_vtk_screenshot`, `qt_vtk_scene_info`) | Experimental | Optional dependency; barely covered |
 
 What 1.0 requires is written in [CONTRIBUTING.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/CONTRIBUTING.md#10-criteria).
@@ -98,6 +99,10 @@ uvx qtpy-mcp                      # or: pip install qtpy-mcp
 hython -m pip install --no-deps qtpy-mcp Qt.py          # Houdini
 <blender-python> -m pip install --no-deps qtpy-mcp Qt.py PySide6-Essentials   # Blender
 ```
+
+Qt.py is not a base dependency, because hosts such as Houdini bring their own. Install
+`qtpy-mcp[qt]` for a known-good Qt.py (it combines with other extras, for example
+`qtpy-mcp[qt,frida]`).
 
 Standalone apps can use an extra: `pip install "qtpy-mcp[pyside6]"` (or `pyqt6`, `pyqt5`, `pyside2`).
 To attach to apps that are already running, add the `frida` extra: `pip install "qtpy-mcp[frida]"`.
