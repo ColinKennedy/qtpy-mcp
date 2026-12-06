@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from typing import Any
 
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, running_app
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields, window_rect
@@ -19,6 +20,13 @@ QWidget = QtWidgets.QWidget
 _SKIP_PROPS = {"objectName", "visible", "enabled", "geometry"}
 
 MAX_PROPERTY_LENGTH = 500
+
+# PySide2 (Houdini) deletes the C++ items of a QML scene when the wrappers a find walked are
+# freed right away: later calls fail with "already deleted". The walked wrappers of the last few
+# finds are kept there. PySide6 behaves the opposite way (a kept wrapper is handed back for a
+# new object at the same address, with the wrong type), so nothing is kept for other bindings.
+_KEEP_FIND_WALKS = QT_BINDING == "PySide2"
+_RECENT_FIND_WALKS: deque[list[Any]] = deque(maxlen=64)
 
 WINDOW_RETRY_DELAY_SEC = 0.05
 
@@ -493,6 +501,8 @@ class Introspector:
         # the C++ children: a QML popup's content vanished from the scene this way. Release the
         # wrappers here instead, in the order they were visited (parents first; the reverse
         # order broke PySide2 in Houdini).
+        if _KEEP_FIND_WALKS:
+            _RECENT_FIND_WALKS.append(list(visited.values()))
         visited.clear()
         return {"widgets": matches, "count": len(matches)}
 

@@ -54,8 +54,11 @@ Lessons: never keep self-referencing closures that hold PySide wrappers; free th
   allocated at the same address, the old wrapper can be handed back for the new object, with the
   wrong type. PySide6 shows it as `'QMetaObject' object has no attribute 'opacity'` /
   `'metaObject'` / `.property` called with wrong argument types.
-- Holding on to old wrappers (we tried a 64-entry deque of finder walks) makes this **worse**:
-  stale wrappers stay in the address map. Release wrappers promptly instead.
+- PySide6 and PySide2 want opposite things. On PySide6, holding old wrappers makes the stale
+  type confusion **worse** (stale wrappers stay in the address map): free them promptly. On
+  PySide2 (Houdini), freeing the walked wrappers right away deletes the C++ items of the QML
+  scene ("already deleted" on later calls): the finder keeps the wrappers of its last 64 walks,
+  for PySide2 only (`_KEEP_FIND_WALKS` in `introspector.py`).
 - Guard walks that touch `children()` and `parentItem()`: skip a result that
   `_quick.is_alive()` rejects (`_quick.parent_item()` does this).
 - "C++ object already deleted" means the QML item was destroyed since it was listed (a closed
