@@ -17,18 +17,41 @@ from typing import TypedDict
 from qtpy_mcp.json_types import JSON, JsonObject
 
 __all__ = [
+    "ActivePopupReply",
     "AnimationsReply",
+    "BuddyPair",
+    "ChildRef",
     "ClipboardReply",
+    "DescribeLayoutReply",
     "EmitSignalReply",
+    "FindRelativeReply",
+    "FindReply",
+    "FindTargetReply",
+    "FindWidgetReply",
+    "FoundWidget",
+    "Geometry",
     "HighlightReply",
     "HighlightStopReply",
+    "ListWindowsReply",
+    "ListedWindow",
+    "MenuItemsReply",
+    "NeighborsReply",
+    "ObjectTreeReply",
+    "OccludingWidget",
+    "OcclusionReply",
+    "PopupSummary",
     "QuitReply",
     "RecordFrame",
     "RecordStartReply",
     "RecordStopReply",
+    "RectFields",
+    "RelationInfo",
+    "RelativeWidget",
+    "ScoredWidget",
     "ScreenshotReply",
     "SettingsIsolateReply",
     "SettingsWriteReply",
+    "SnapshotReply",
     "SpyReadReply",
     "SpyStartReply",
     "StubCallsReply",
@@ -38,6 +61,7 @@ __all__ = [
     "TraceStartReply",
     "TraceStopReply",
     "UnstubReply",
+    "WidgetDetailsReply",
 ]
 
 
@@ -218,3 +242,274 @@ class AnimationsReply(TypedDict):
     action: str
     count: int
     animations: list[JsonObject]
+
+
+# ----------------------------------------------------------------- introspection
+class Geometry(TypedDict):
+    """A rectangle as ``x``, ``y``, ``width``, ``height`` (parent-relative or window-relative)."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class RectFields(TypedDict, total=False):
+    """``window_rect`` / ``screen_rect``; both are missing when the C++ object is gone."""
+
+    window_rect: Geometry
+    screen_rect: Geometry
+
+
+class SnapshotReply(TypedDict):
+    """``snapshot``: the widget tree as indented text."""
+
+    tree: str
+    widget_count: int
+    generation: int
+
+
+class ObjectTreeReply(TypedDict):
+    """``object_tree``: the QObject tree as indented text."""
+
+    tree: str
+    count: int
+
+
+_FoundWidgetBase = TypedDict(
+    "_FoundWidgetBase",
+    {
+        "ref": str,
+        "class": str,
+        "objectName": str,
+        "text": str | None,
+        "geometry": Geometry,
+        "visible": bool,
+        "enabled": bool,
+    },
+)
+
+
+class FoundWidget(_FoundWidgetBase, RectFields, total=False):
+    """One ``find_widget`` match. ``kind`` (``"item"``) and ``id`` are only set for QML items."""
+
+    kind: str
+    id: str | None
+    window: str
+
+
+class RelationInfo(TypedDict, total=False):
+    """How a ``find_relative`` match relates to the reference widget."""
+
+    relation: str
+    gap: float
+    aligned: bool
+    overlap_px: int
+
+
+class ScoredWidget(FoundWidget, RelationInfo, total=False):
+    """A ``find`` / ``find_relative`` match: the summary plus how it matched or how it relates."""
+
+    score: float
+    matched_field: str
+    matched_value: str
+
+
+class FindReply(TypedDict):
+    """``find``: ranked matches, best first."""
+
+    widgets: list[ScoredWidget]
+    count: int
+
+
+class FindTargetReply(TypedDict):
+    """``find_target``: the widget to act on (``ref``/``target``), what matched, and the rest."""
+
+    ref: str
+    target: ScoredWidget
+    matched: ScoredWidget
+    note: str
+    alternatives: list[ScoredWidget]
+
+
+class FindWidgetReply(TypedDict):
+    """``find_widget``."""
+
+    widgets: list[FoundWidget]
+    count: int
+
+
+_ListedWindowBase = TypedDict(
+    "_ListedWindowBase",
+    {"class": str, "objectName": str, "size": str, "visible": bool},
+)
+
+
+class ListedWindow(_ListedWindowBase, total=False):
+    """A top-level window; ``title``, ``kind`` and ``ref`` are only set for Quick windows."""
+
+    title: str
+    kind: str
+    ref: str
+
+
+class ListWindowsReply(TypedDict):
+    """``list_windows``."""
+
+    windows: list[ListedWindow]
+
+
+_PopupSummaryBase = TypedDict(
+    "_PopupSummaryBase",
+    {"class": str, "objectName": str, "size": str},
+)
+
+
+class PopupSummary(_PopupSummaryBase, total=False):
+    """An active popup or modal; ``ref`` and ``modal`` are only set for QML popups."""
+
+    ref: str
+    modal: bool
+
+
+class _ActivePopupRequired(TypedDict):
+    popup: PopupSummary | None
+    modal: PopupSummary | None
+
+
+class ActivePopupReply(_ActivePopupRequired, total=False):
+    """``active_popup``; ``qml_popups`` is missing when no QApplication is running."""
+
+    qml_popups: list[PopupSummary]
+
+
+class _MenuItemsRequired(TypedDict):
+    actions: list[JsonObject]
+
+
+class MenuItemsReply(_MenuItemsRequired, total=False):
+    """``menu_items``; ``qml`` is true for a QML menu."""
+
+    qml: bool
+
+
+class _WidgetRef(TypedDict):
+    ref: str
+    objectName: str
+    opened: bool
+    modal: bool
+
+
+class _WindowRef(TypedDict):
+    ref: str
+    title: str
+
+
+ChildRef = TypedDict("ChildRef", {"ref": str, "class": str})
+
+
+_WidgetDetailsBase = TypedDict(
+    "_WidgetDetailsBase",
+    {"class": str, "objectName": str},
+    total=False,
+)
+
+
+class WidgetDetailsReply(_WidgetDetailsBase, RectFields, total=False):
+    """``widget_details`` for a widget, a QML item or a QWindow.
+
+    Which keys are present depends on the target: ``size_hint``, ``layout`` and ``margins`` are
+    widget-only; ``kind`` through ``children`` are QML-item-only; ``title`` and ``root_item``
+    are QWindow-only.
+    """
+
+    kind: str
+    id: str | None
+    class_chain: list[str]
+    geometry: Geometry
+    visible: bool
+    enabled: bool
+    opacity: float
+    z: float
+    clip: bool
+    declared_properties: JsonObject
+    popup: _WidgetRef
+    window: _WindowRef
+    quick_widget: str
+    children: list[ChildRef]
+    title: str
+    root_item: str
+    size_hint: tuple[int, int]
+    min_size_hint: tuple[int, int]
+    size_policy: str
+    layout: str
+    margins: tuple[int, int, int, int]
+    properties: JsonObject
+    parent_chain: list[str]
+    items: list[JsonObject]
+    signals: list[str]
+    methods: list[str]
+
+
+# --------------------------------------------------------------------- spatial
+RelativeWidget = ScoredWidget
+"""A ``find_relative`` match: a ``ScoredWidget`` with ``relation``, ``gap`` and so on filled in."""
+
+
+class FindRelativeReply(TypedDict):
+    """``find_relative``: widgets related to ``reference``, best match first."""
+
+    widgets: list[RelativeWidget]
+    count: int
+    relation: str
+    reference: ScoredWidget
+
+
+class NeighborsReply(TypedDict):
+    reference: ScoredWidget
+    above: RelativeWidget | None
+    below: RelativeWidget | None
+    left_of: RelativeWidget | None
+    right_of: RelativeWidget | None
+
+
+"""``neighbors``: the closest widget in each direction, or ``None``."""
+
+
+class BuddyPair(TypedDict):
+    """A label and the widget it is a buddy of."""
+
+    label: str
+    buddy: str
+
+
+class DescribeLayoutReply(TypedDict):
+    """``describe_layout``: a text map of a window plus its tab order and label/buddy pairs."""
+
+    text: str
+    rows: int
+    widgets: int
+    tab_order: list[str]
+    buddies: list[BuddyPair]
+
+
+OccludingWidget = ScoredWidget
+"""A widget that covers the one ``occlusion`` was asked about."""
+
+_OcclusionBase = TypedDict("_OcclusionBase", {"ref": str, "class": str, "z_index": int})
+
+
+class OcclusionReply(_OcclusionBase, total=False):
+    """``occlusion``: how much of a widget the user can actually see.
+
+    ``reason`` is only set when the widget is hidden or has no size; the fractions are always
+    there otherwise, and ``occluders`` lists up to five widgets covering it.
+    """
+
+    visible: bool
+    reason: str
+    fully_visible: bool
+    visible_fraction: float
+    covered_fraction: float
+    clipped_fraction: float
+    occluders: list[ScoredWidget]

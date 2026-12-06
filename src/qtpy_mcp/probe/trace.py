@@ -14,7 +14,7 @@ import json
 import time
 from pathlib import Path
 
-from qtpy_mcp.json_types import JsonObject, req_str
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._evidence_shared import evidence_root, slugify
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -97,7 +97,7 @@ class TraceRecorder:
                 self._introspector.snapshot(root_ref=ref) if ref else self._introspector.snapshot()
             )
             tree_path = trace.dir / f"{base_name}.tree.txt"
-            tree_path.write_text(req_str(snap, "tree"), encoding="utf-8")
+            tree_path.write_text(snap["tree"], encoding="utf-8")
             entry["tree"] = tree_path.name
             entry["widget_count"] = snap["widget_count"]
 

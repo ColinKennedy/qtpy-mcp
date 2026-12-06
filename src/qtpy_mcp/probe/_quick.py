@@ -40,6 +40,7 @@ from qtpy_mcp.probe._quick_protocols import (
 )
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import Geometry
 
 if TYPE_CHECKING:
     from typing_extensions import TypeIs
@@ -387,7 +388,7 @@ def window_screen_rect(window: WindowLike) -> Rect:
     return (geo.x(), geo.y(), geo.width(), geo.height())
 
 
-def item_geometry(item: QuickItemLike) -> dict[str, int]:
+def item_geometry(item: QuickItemLike) -> Geometry:
     """Parent-relative geometry as ``{"x", "y", "width", "height"}``."""
     return {
         "x": _round(item.x()),

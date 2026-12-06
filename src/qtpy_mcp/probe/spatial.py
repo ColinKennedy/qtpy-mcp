@@ -22,6 +22,17 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, 
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, Scene, SceneObject
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    DescribeLayoutReply,
+    FindRelativeReply,
+    Geometry,
+    NeighborsReply,
+    OcclusionReply,
+    RectFields,
+    RelationInfo,
+    RelativeWidget,
+    ScoredWidget,
+)
 
 if TYPE_CHECKING:
     from qtpy_mcp.probe.finder import SemanticFinder
@@ -57,7 +68,7 @@ Rect = tuple[int, int, int, int]
 
 
 # ------------------------------------------------------------------ rectangles
-def _rect_dict(rect: Rect) -> dict[str, int]:
+def _rect_dict(rect: Rect) -> Geometry:
     return {"x": rect[0], "y": rect[1], "width": rect[2], "height": rect[3]}
 
 
@@ -81,7 +92,7 @@ def screen_rect(widget: Scene) -> Rect:
     return (top.x(), top.y(), widget.width(), widget.height())
 
 
-def rect_fields(widget: Scene) -> dict[str, dict[str, int]]:
+def rect_fields(widget: Scene) -> RectFields:
     """``window_rect`` and ``screen_rect`` entries for a widget summary."""
     try:
         return {
@@ -90,6 +101,14 @@ def rect_fields(widget: Scene) -> dict[str, dict[str, int]]:
         }
     except RuntimeError:
         return {}
+
+
+def add_rect_fields(widget: Scene, target: RectFields) -> None:
+    """Add ``window_rect`` and ``screen_rect`` to ``target`` in place (none if the object died)."""
+    fields = rect_fields(widget)
+    if "window_rect" in fields and "screen_rect" in fields:
+        target["window_rect"] = fields["window_rect"]
+        target["screen_rect"] = fields["screen_rect"]
 
 
 def _safe_item_rect(item: QuickItemLike) -> Rect | None:
@@ -451,7 +470,7 @@ class SpatialInspector:
             raise ValueError(f"No widget matched to={to!r}; give a ref or a closer description")
         return hits[0][0]
 
-    def _summary(self, widget: SceneObject) -> JsonObject:
+    def _summary(self, widget: SceneObject) -> ScoredWidget:
         from qtpy_mcp.probe.finder import _summary
 
         return _summary(self._registry.register(widget, prefix=_quick.ref_prefix(widget)), widget)
@@ -471,7 +490,7 @@ class SpatialInspector:
         max_results: int = 20,
         include_containers: bool = False,
         root_ref: str | None = None,
-    ) -> JsonObject:
+    ) -> FindRelativeReply:
         """Widgets in ``relation`` to the reference ``to``, nearest first, with pixel gaps."""
         if relation not in RELATIONS:
             raise ValueError(f"relation must be one of {RELATIONS}")
@@ -501,7 +520,7 @@ class SpatialInspector:
             pool = _candidates(window, include_containers=containers, skip_self=False)
 
         ref_ancestors = _ancestors(ref_widget)
-        ranked: list[tuple[tuple[float, ...], SceneObject, JsonObject]] = []
+        ranked: list[tuple[tuple[float, ...], SceneObject, RelationInfo]] = []
         for cand in pool:
             if cand is ref_widget:
                 continue
@@ -510,7 +529,7 @@ class SpatialInspector:
                 continue  # wrapper died mid-scene (QML controls rebuild internals)
             is_ancestor = id(cand) in ref_ancestors
             is_descendant = id(ref_widget) in _ancestors(cand)
-            info: JsonObject = {"relation": relation}
+            info: RelationInfo = {"relation": relation}
             if relation in DIRECTIONS:
                 if is_ancestor or is_descendant:
                     continue
@@ -518,7 +537,8 @@ class SpatialInspector:
                 if hit is None:
                     continue
                 gap, perp = hit
-                info.update(gap=gap, aligned=perp > 0)
+                info["gap"] = gap
+                info["aligned"] = perp > 0
                 key: tuple[float, ...] = (0 if perp > 0 else 1, gap, -perp)
             elif relation == "inside":
                 if is_ancestor or not _contains(ref_rect, c_rect):
@@ -545,10 +565,9 @@ class SpatialInspector:
             ranked.append((key, cand, info))
 
         ranked.sort(key=lambda r: r[0])
-        out: list[JsonObject] = []
+        out: list[RelativeWidget] = []
         for _key, cand, info in ranked[:max_results]:
-            item = self._summary(cand)
-            item.update(info)
+            item: RelativeWidget = {**self._summary(cand), **info}
             out.append(item)
         return {
             "widgets": out,
@@ -557,19 +576,28 @@ class SpatialInspector:
             "reference": self._summary(ref_widget),
         }
 
-    def neighbors(self, ref: str, include_containers: bool = False) -> JsonObject:
+    def neighbors(self, ref: str, include_containers: bool = False) -> NeighborsReply:
         """Closest widget in each direction, with the pixel gap."""
         widget = self._widget(ref)
-        result: JsonObject = {"reference": self._summary(widget)}
-        for direction in DIRECTIONS:
+
+        def closest(direction: str) -> RelativeWidget | None:
             found = self.find_relative(
                 direction, ref, max_results=1, include_containers=include_containers
             )["widgets"]
-            result[direction] = found[0] if isinstance(found, list) and found else None
-        return result
+            return found[0] if found else None
+
+        return {
+            "reference": self._summary(widget),
+            "above": closest("above"),
+            "below": closest("below"),
+            "left_of": closest("left_of"),
+            "right_of": closest("right_of"),
+        }
 
     # ---------------------------------------------------------------- layout
-    def describe_layout(self, ref: str | None = None, window_title: str = "") -> JsonObject:
+    def describe_layout(
+        self, ref: str | None = None, window_title: str = ""
+    ) -> DescribeLayoutReply:
         """Text map of a window: rows, columns, tab order and label/buddy pairs."""
         window = self._pick_window(ref, window_title)
         widgets = _candidates(window, include_containers=False)
@@ -732,12 +760,12 @@ class SpatialInspector:
         return order
 
     # ------------------------------------------------------------- occlusion
-    def occlusion(self, ref: str, grid: int = 7) -> JsonObject:
+    def occlusion(self, ref: str, grid: int = 7) -> OcclusionReply:
         """Is the widget actually visible: not hidden, not clipped, not covered?"""
         widget = self._widget(ref)
         if _quick.is_item(widget):
             return self._item_occlusion(widget, ref, grid)
-        info: JsonObject = {"ref": ref, "class": type(widget).__name__}
+        info: OcclusionReply = {"ref": ref, "class": type(widget).__name__, "z_index": 0}
         parent = widget.parentWidget()
         info["z_index"] = (
             [c for c in parent.children() if isinstance(c, QWidget)].index(widget)
@@ -745,7 +773,9 @@ class SpatialInspector:
             else 0
         )
         if not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
-            info.update(visible=False, reason="hidden or zero size", visible_fraction=0.0)
+            info["visible"] = False
+            info["reason"] = "hidden or zero size"
+            info["visible_fraction"] = 0.0
             return info
 
         window = widget.window()
@@ -783,23 +813,23 @@ class SpatialInspector:
         covered = hidden / total
         clipped_fraction = clipped / total
         fraction = 1.0 - covered - clipped_fraction
-        info.update(
-            visible=fraction > 0,
-            fully_visible=hidden == 0 and clipped == 0,
-            visible_fraction=round(fraction, 3),
-            covered_fraction=round(covered, 3),
-            clipped_fraction=round(clipped_fraction, 3),
-            occluders=[self._summary(o) for o in list(occluders.values())[:5]],
-        )
+        info["visible"] = fraction > 0
+        info["fully_visible"] = hidden == 0 and clipped == 0
+        info["visible_fraction"] = round(fraction, 3)
+        info["covered_fraction"] = round(covered, 3)
+        info["clipped_fraction"] = round(clipped_fraction, 3)
+        info["occluders"] = [self._summary(o) for o in list(occluders.values())[:5]]
         return info
 
-    def _item_occlusion(self, item: QuickItemLike, ref: str, grid: int) -> JsonObject:
+    def _item_occlusion(self, item: QuickItemLike, ref: str, grid: int) -> OcclusionReply:
         """Occlusion for a QML item: ancestor ``clip``, window bounds, later-painted items."""
-        info: JsonObject = {"ref": ref, "class": _class_name(item)}
+        info: OcclusionReply = {"ref": ref, "class": _class_name(item), "z_index": 0}
         parent = item.parentItem()
         info["z_index"] = list(parent.childItems()).index(item) if parent is not None else 0
         if not _quick.effective_visible(item) or item.width() <= 0 or item.height() <= 0:
-            info.update(visible=False, reason="hidden or zero size", visible_fraction=0.0)
+            info["visible"] = False
+            info["reason"] = "hidden or zero size"
+            info["visible_fraction"] = 0.0
             return info
 
         window = item.window()
@@ -857,14 +887,12 @@ class SpatialInspector:
         covered = hidden / total
         clipped_fraction = clipped / total
         fraction = 1.0 - covered - clipped_fraction
-        info.update(
-            visible=fraction > 0,
-            fully_visible=hidden == 0 and clipped == 0,
-            visible_fraction=round(fraction, 3),
-            covered_fraction=round(covered, 3),
-            clipped_fraction=round(clipped_fraction, 3),
-            occluders=[self._summary(o) for o in list(occluders.values())[:5]],
-        )
+        info["visible"] = fraction > 0
+        info["fully_visible"] = hidden == 0 and clipped == 0
+        info["visible_fraction"] = round(fraction, 3)
+        info["covered_fraction"] = round(covered, 3)
+        info["clipped_fraction"] = round(clipped_fraction, 3)
+        info["occluders"] = [self._summary(o) for o in list(occluders.values())[:5]]
         return info
 
     # ----------------------------------------------------------- screenshots
