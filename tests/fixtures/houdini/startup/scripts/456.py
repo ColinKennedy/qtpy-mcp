@@ -1,0 +1,25 @@
+"""Houdini start-up script: turn the probe on without installing qtpy-mcp into Houdini.
+
+``QTPY_MCP_SRC`` names the folder that holds the ``qtpy_mcp`` package (a checkout's ``src``).
+The probe needs a running ``QApplication``, which may not exist yet when this runs, so the
+install is retried from Houdini's event loop until it succeeds.
+"""
+
+import os
+import sys
+
+import hou
+
+_source = os.environ["QTPY_MCP_SRC"]
+if _source not in sys.path:
+    sys.path.insert(0, _source)
+
+
+def _install_probe():
+    from qtpy_mcp.probe import install
+
+    if install(name="houdini-startup") is not None:
+        hou.ui.removeEventLoopCallback(_install_probe)
+
+
+hou.ui.addEventLoopCallback(_install_probe)
