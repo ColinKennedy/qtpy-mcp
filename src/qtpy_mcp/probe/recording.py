@@ -12,11 +12,13 @@ import itertools
 import logging
 import time
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.reply_types import RecordStopReply
+from qtpy_mcp.reply_types import (
+    RecordStartReply,
+    RecordStopReply,
+)
 
 QApplication = QtWidgets.QApplication
 QBuffer = QtCore.QBuffer
@@ -123,7 +125,7 @@ class RecordingManager:
         fps: float = 10.0,
         max_seconds: float = 10.0,
         max_width: int = 640,
-    ) -> JsonObject:
+    ) -> RecordStartReply:
         if not 0 < fps <= MAX_FPS:
             raise ValueError(f"fps must be in (0, {MAX_FPS:g}]")
         if not 0 < max_seconds <= MAX_SECONDS:

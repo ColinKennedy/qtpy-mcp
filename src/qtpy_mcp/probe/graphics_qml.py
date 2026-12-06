@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import JsonList, JsonObject
+from qtpy_mcp.json_types import JsonList
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import Q_ARG, QT_BINDING, QtCore, QtGui, QtWidgets, native, scoped
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    GraphicsReply,
+    QmlItem,
+    QmlItemsReply,
+    QmlPropertyReply,
+)
 
 QApplication = QtWidgets.QApplication
 QGraphicsView = QtWidgets.QGraphicsView
@@ -37,7 +43,7 @@ class GraphicsQmlActions:
         to_item: int | None = None,
         button: str = "left",
         double: bool = False,
-    ) -> JsonObject:
+    ) -> GraphicsReply:
         """Click, double-click or drag a scene item in a QGraphicsView.
 
         ``item`` is the index from ``qt_scene_snapshot`` (or pass ``text`` to match a text
@@ -148,7 +154,7 @@ class GraphicsQmlActions:
 
     # -------------------------------------------------------------------- QML
 
-    def qml_items(self, ref: str | None = None, max_depth: int = 8) -> JsonObject:
+    def qml_items(self, ref: str | None = None, max_depth: int = 8) -> QmlItemsReply:
         """List the QQuickItem tree of a QQuickWidget / QQuickView / QQuickWindow.
 
         Without ``ref`` every open Quick window is searched (popups included). Returns
@@ -170,9 +176,9 @@ class GraphicsQmlActions:
         trees = [self._item(r, max_depth, counter) for r in roots]
         return {"available": True, "roots": trees, "truncated": counter[0] >= MAX_QML_NODES}
 
-    def _item(self, item: QuickItemLike, depth: int, counter: list[int]) -> JsonObject:
+    def _item(self, item: QuickItemLike, depth: int, counter: list[int]) -> QmlItem:
         counter[0] += 1
-        info: JsonObject = {
+        info: QmlItem = {
             "ref": self._registry.register(item, "q"),
             "class": _quick.item_class_name(item),
             "objectName": item.objectName(),
@@ -203,7 +209,7 @@ class GraphicsQmlActions:
         name: str = "",
         value: object = None,
         args: JsonList | None = None,
-    ) -> JsonObject:
+    ) -> QmlPropertyReply:
         """Read/write properties and list members of a QML item, window or any QObject.
 
         ``action``: ``get`` / ``set`` (need ``name``; ``set`` also ``value``), ``list``
@@ -213,7 +219,7 @@ class GraphicsQmlActions:
         obj = self._registry.resolve_or_raise(ref)
         if _quick.is_quick_widget(obj):
             obj = _quick.root_item(obj) or obj
-        info: JsonObject = {"ref": ref, "class": self._class(obj)}
+        info: QmlPropertyReply = {"ref": ref, "class": self._class(obj)}
         qobj = _quick.as_qobject(obj)
         if action == "list":
             info["properties"] = _quick.list_properties(qobj)
@@ -223,14 +229,17 @@ class GraphicsQmlActions:
             info["methods"] = _quick.list_methods(qobj)
         elif action == "get":
             self._need_name(name, action)
-            info.update(name=name, value=_quick.plain(_quick.read_property(qobj, name)))
+            info["name"] = name
+            info["value"] = _quick.plain(_quick.read_property(qobj, name))
         elif action == "set":
             self._need_name(name, action)
-            info.update(name=name, value=_quick.plain(_quick.write_property(qobj, name, value)))
+            info["name"] = name
+            info["value"] = _quick.plain(_quick.write_property(qobj, name, value))
             QApplication.processEvents()
         elif action == "call":
             self._need_name(name, action)
-            info.update(name=name, result=_quick.plain(self._call(qobj, name, args or [])))
+            info["name"] = name
+            info["result"] = _quick.plain(self._call(qobj, name, args or []))
             QApplication.processEvents()
         else:
             raise ValueError(f"Unknown action {action!r} (get, set, list, signals, methods, call)")

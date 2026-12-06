@@ -14,10 +14,13 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._evidence_shared import evidence_root, slugify
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.reply_types import (
+    BaselineSaveReply,
+    DiffReply,
+)
 
 __all__ = ["DEFAULT_PIXEL_THRESHOLD", "DEFAULT_TOLERANCE", "VisualRegression", "compute_diff"]
 
@@ -56,7 +59,7 @@ def compute_diff(
     tolerance: float = DEFAULT_TOLERANCE,
     pixel_threshold: int = DEFAULT_PIXEL_THRESHOLD,
     ignore_regions: list[list[int]] | None = None,
-) -> JsonObject:
+) -> DiffReply:
     """Pure pixel diff between two images: no Qt, no disk I/O — easy to unit test.
 
     Returns a dict with ``match`` (bool), ``diff_ratio`` (0-1), pixel counts, and a
@@ -123,7 +126,7 @@ class VisualRegression:
         name: str,
         ref: str | None = None,
         full_window: bool = False,
-    ) -> JsonObject:
+    ) -> BaselineSaveReply:
         """Capture the current widget/window and store it as the named baseline."""
         shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
         path = _baseline_path(name)
@@ -145,7 +148,7 @@ class VisualRegression:
         pixel_threshold: int = DEFAULT_PIXEL_THRESHOLD,
         ignore_regions: list[list[int]] | None = None,
         update_baseline: bool = False,
-    ) -> JsonObject:
+    ) -> DiffReply:
         """Compare the current screenshot against the named baseline.
 
         If no baseline exists yet (or ``update_baseline`` is True), this call saves the

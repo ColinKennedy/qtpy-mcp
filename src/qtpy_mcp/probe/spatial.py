@@ -16,16 +16,17 @@ import math
 import re
 from typing import TYPE_CHECKING
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, scoped
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, Scene, SceneObject
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
+    AnnotatedScreenshotReply,
     DescribeLayoutReply,
     FindRelativeReply,
     Geometry,
+    LegendEntry,
     NeighborsReply,
     OcclusionReply,
     RectFields,
@@ -905,7 +906,7 @@ class SpatialInspector:
         format: str = "png",
         quality: int = 80,
         include_containers: bool = False,
-    ) -> JsonObject:
+    ) -> AnnotatedScreenshotReply:
         """Screenshot with a numbered box on each widget, plus a legend (number -> ref)."""
         root: SceneObject | None
         if ref:
@@ -942,7 +943,7 @@ class SpatialInspector:
         sy = pixmap.height() / max(1, root_h)
 
         painter = QtGui.QPainter(pixmap)
-        legend: list[JsonObject] = []
+        legend: list[LegendEntry] = []
         try:
             font = painter.font()
             font.setPixelSize(max(9, int(11 * sx)))

@@ -19,13 +19,19 @@ from qtpy_mcp.json_types import JSON, JsonObject
 __all__ = [
     "ActionabilityReport",
     "ActivePopupReply",
+    "AnimationInfo",
     "AnimationsReply",
+    "AnnotatedScreenshotReply",
+    "BaselineSaveReply",
+    "BatchReply",
+    "BatchResult",
     "BuddyPair",
     "ChildRef",
     "ClipboardReply",
     "ContainerReply",
     "DescribeLayoutReply",
     "DialogInfo",
+    "DiffReply",
     "DockInfo",
     "DockListing",
     "DockStateReply",
@@ -33,6 +39,7 @@ __all__ = [
     "EmitSignalReply",
     "EnvironmentState",
     "ExpandedRow",
+    "ExpectReply",
     "FindRelativeReply",
     "FindReply",
     "FindTargetReply",
@@ -41,6 +48,7 @@ __all__ = [
     "FoundWidget",
     "Geometry",
     "GetTextReply",
+    "GraphicsReply",
     "HighlightReply",
     "HighlightStopReply",
     "HostCommandReply",
@@ -48,9 +56,12 @@ __all__ = [
     "HostOpenPanelReply",
     "HostSelectionReply",
     "InputReply",
+    "InstanceDescription",
+    "InstanceInfoReply",
     "Issue",
     "IssuesReply",
     "ItemViewReply",
+    "LegendEntry",
     "ListWindowsReply",
     "ListedWindow",
     "MenuAction",
@@ -59,14 +70,21 @@ __all__ = [
     "MenuLabel",
     "MenuOutcome",
     "MenuPathReply",
+    "MessagesReply",
+    "MethodInfo",
     "MinSizeReply",
     "NeighborsReply",
     "ObjectTreeReply",
     "OccludingWidget",
     "OcclusionReply",
+    "PaintTimeReply",
     "PopupClickReply",
     "PopupInfo",
     "PopupSummary",
+    "PropertyInfo",
+    "QmlItem",
+    "QmlItemsReply",
+    "QmlPropertyReply",
     "QmlViewCountReply",
     "QmlViewEditReply",
     "QmlViewFindReply",
@@ -74,6 +92,7 @@ __all__ = [
     "QmlViewReadReply",
     "QmlViewSelectReply",
     "QmlViewSelectedReply",
+    "QtMessage",
     "QuitReply",
     "RecordFrame",
     "RecordStartReply",
@@ -93,14 +112,18 @@ __all__ = [
     "SetValueExtra",
     "SetValueReply",
     "SettingsIsolateReply",
+    "SettingsReadReply",
     "SettingsWriteReply",
     "SignalInfo",
     "SignalsReply",
     "SnapshotReply",
     "SpyReadReply",
     "SpyStartReply",
+    "StatsReply",
     "StatusReply",
     "StubCallsReply",
+    "StubDialogsReply",
+    "StubNetworkReply",
     "SweepPoint",
     "TargetInfo",
     "ThreadCheckReply",
@@ -108,8 +131,11 @@ __all__ = [
     "ThreadWarning",
     "ToolbarInfo",
     "TooltipReply",
+    "TraceCaptureReply",
+    "TraceEntry",
     "TraceStartReply",
     "TraceStopReply",
+    "TreeItemInfo",
     "TriggerActionReply",
     "UnstubReply",
     "ViewCountReply",
@@ -126,6 +152,7 @@ __all__ = [
     "VtkSceneInfoReply",
     "VtkScreenshotReply",
     "WaitReply",
+    "WaitUntilReply",
     "WidgetDetailsReply",
     "WindowClosedReply",
     "WindowInfo",
@@ -303,12 +330,27 @@ class StubCallsReply(TypedDict):
     network: list[JSON]
 
 
+AnimationInfo = TypedDict(
+    "AnimationInfo",
+    {
+        "class": str,
+        "object_name": str,
+        "state": str,
+        "current_ms": int | None,
+        "total_ms": int,
+        "qml": bool,
+    },
+    total=False,
+)
+"""One animation; ``qml`` is true for a QML ``Animation`` (which has no ``current_ms``)."""
+
+
 class AnimationsReply(TypedDict):
     """``animations``: each entry describes one running animation (Qt or QML)."""
 
     action: str
     count: int
-    animations: list[JsonObject]
+    animations: list[AnimationInfo]
 
 
 # ----------------------------------------------------------------- introspection
@@ -513,7 +555,7 @@ class WidgetDetailsReply(_WidgetDetailsBase, RectFields, total=False):
     margins: tuple[int, int, int, int]
     properties: JsonObject
     parent_chain: list[str]
-    items: list[JsonObject]
+    items: list[TreeItemInfo]
     signals: list[str]
     methods: list[str]
 
@@ -1362,3 +1404,308 @@ _DialogRequired = TypedDict(
 
 class DialogInfo(_DialogRequired, _DialogOptional):
     """A widget dialog; the extra keys depend on its kind (message box, file, colour, ...)."""
+
+
+# ------------------------------------------------- evidence, timing and traces
+class _DiffRequired(TypedDict):
+    match: bool
+    diff_ratio: float
+    width: int
+    height: int
+
+
+class DiffReply(_DiffRequired, total=False):
+    """``visual_diff`` / pixel diff of two images.
+
+    A size mismatch gives ``error`` and no counts; a first run gives the ``baseline_*`` fields
+    and no counts either.
+    """
+
+    error: str
+    diff_pixel_count: int
+    total_pixels: int
+    tolerance: float
+    pixel_threshold: int
+    diff_image: str
+    name: str
+    baseline_path: str
+    baseline_created: bool
+    baseline_updated: bool
+
+
+class BaselineSaveReply(TypedDict):
+    """``visual_baseline_save``."""
+
+    name: str
+    path: str
+    width: int
+    height: int
+
+
+class _TraceEntryRequired(TypedDict):
+    seq: int
+    label: str
+    phase: str
+    image: str
+    width: int
+    height: int
+    timestamp: float
+
+
+class TraceEntry(_TraceEntryRequired, total=False):
+    """One capture in a trace; the tree fields exist when the widget tree was saved too."""
+
+    tree: str
+    widget_count: int
+
+
+class TraceCaptureReply(TraceEntry):
+    """``trace_capture``: the new entry and the trace it belongs to."""
+
+    trace_id: str
+
+
+LegendEntry = TypedDict(
+    "LegendEntry",
+    {"n": int, "ref": str, "class": str, "objectName": str, "text": str},
+)
+"""One numbered box of an annotated screenshot."""
+
+
+class AnnotatedScreenshotReply(ScreenshotReply):
+    """``screenshot_annotated``: the image plus the legend (number -> ref)."""
+
+    legend: list[LegendEntry]
+
+
+class StatsReply(TypedDict):
+    """Timing samples in milliseconds and their summary."""
+
+    samples_ms: list[float]
+    avg_ms: float
+    max_ms: float
+    min_ms: float
+    iterations: int
+
+
+class _PaintTimeRequired(TypedDict):
+    ref: str
+    samples_ms: list[float]
+
+
+class PaintTimeReply(_PaintTimeRequired, total=False):
+    """``paint_time``: ``note`` replaces the statistics when no paint was observed."""
+
+    avg_ms: float
+    max_ms: float
+    min_ms: float
+    iterations: int
+    note: str
+    qml: bool
+
+
+class ExpectReply(TypedDict):
+    """``expect``: the check held; ``actual`` is the (redacted) value that was read."""
+
+    ok: bool
+    ref: str
+    kind: str
+    actual: JSON
+
+
+class _WaitUntilRequired(TypedDict):
+    ok: bool
+    elapsed_ms: int
+
+
+class WaitUntilReply(_WaitUntilRequired, total=False):
+    """``wait_until``; ``ref`` names the window found and ``args`` the arguments of a signal."""
+
+    ref: str
+    args: Sequence[JSON]
+
+
+# ------------------------------------------------------------ QML and graphics
+class _PropertyRequired(TypedDict):
+    name: str
+    type: str
+    writable: bool
+
+
+class PropertyInfo(_PropertyRequired, total=False):
+    """A declared property; ``value`` is missing when values were not requested."""
+
+    value: JSON
+
+
+class MethodInfo(TypedDict):
+    """A signal, slot or invokable method of a QObject."""
+
+    name: str
+    signature: str
+    parameters: list[str]
+    return_type: str
+
+
+GraphicsReply = TypedDict(
+    "GraphicsReply",
+    {"ok": bool, "class": str, "pos": list[float], "selected": bool},
+)
+
+_QmlItemBase = TypedDict(
+    "_QmlItemBase",
+    {
+        "ref": str,
+        "class": str,
+        "objectName": str,
+        "id": str | None,
+        "x": float,
+        "y": float,
+        "width": float,
+        "height": float,
+        "visible": bool,
+        "enabled": bool,
+    },
+)
+
+
+class _QmlItemOptional(TypedDict, total=False):
+    text: JSON
+    source: JSON
+    color: JSON
+    checked: JSON
+    value: JSON
+    currentIndex: JSON
+    children: list[QmlItem]
+    children_hidden: int
+
+
+class QmlItem(_QmlItemBase, _QmlItemOptional):
+    """One node of the QML item tree; ``children`` is cut at the depth or node limit."""
+
+
+class _QmlItemsRequired(TypedDict):
+    available: bool
+
+
+class QmlItemsReply(_QmlItemsRequired, total=False):
+    """``qml_items``; without QtQuick only ``available`` (false) and ``reason`` are set."""
+
+    reason: str
+    roots: list[QmlItem]
+    truncated: bool
+
+
+_QmlPropertyBase = TypedDict("_QmlPropertyBase", {"ref": str, "class": str})
+
+
+class _QmlPropertyOptional(TypedDict, total=False):
+    properties: list[PropertyInfo]
+    signals: list[MethodInfo]
+    methods: list[MethodInfo]
+    name: str
+    value: JSON
+    result: JSON
+
+
+class QmlPropertyReply(_QmlPropertyBase, _QmlPropertyOptional):
+    """``qml_property``; which keys are present depends on the ``action``."""
+
+
+class TreeItemInfo(TypedDict):
+    """A ``QTreeWidgetItem`` of ``widget_details``."""
+
+    ref: str
+    text: str
+    depth: int
+    expanded: bool
+    children: int
+
+
+# ------------------------------------------------- instances, messages, batches
+class InstanceDescription(TypedDict, total=False):
+    """A running probe as shown to a model or user (the auth token is left out).
+
+    The registry fields are all present for a registered probe; ``windows`` and
+    ``active_window`` come from the live probe, ``error`` when it could not be reached, and
+    ``selected`` marks the instance tools use by default.
+    """
+
+    id: str
+    name: str
+    pid: int
+    port: int
+    host: str
+    binding: str
+    qt_version: str
+    python: str
+    exe: str
+    started_at: float
+    extra: JsonObject
+    windows: list[str]
+    active_window: str | None
+    error: str
+    selected: bool
+
+
+InstanceInfoReply = InstanceDescription
+"""``instance_info``: the same description, without ``error`` and ``selected``."""
+
+
+class QtMessage(TypedDict):
+    """A message Qt printed (``qWarning`` and friends) as the probe captured it."""
+
+    level: str
+    message: str
+    timestamp: float
+
+
+class MessagesReply(TypedDict):
+    """``qt_messages``."""
+
+    messages: list[QtMessage]
+    count: int
+
+
+class _BatchResultRequired(TypedDict):
+    ok: bool
+
+
+class BatchResult(_BatchResultRequired, total=False):
+    """One step of a batch: its ``result``, or the ``error`` that stopped it."""
+
+    result: JSON
+    error: str
+
+
+class BatchReply(TypedDict):
+    """``batch``: the steps that ran and where it stopped (``None`` when all succeeded)."""
+
+    results: list[BatchResult]
+    completed: int
+    failed_at: int | None
+
+
+class _SettingsReadOptional(TypedDict, total=False):
+    key: str
+    exists: bool
+    value: JSON
+    file: str
+    values: JsonObject
+
+
+SettingsReadReply = _SettingsReadOptional
+"""``settings_read``: ``key``/``exists``/``value`` for one key, ``file``/``values`` for all."""
+
+
+class StubDialogsReply(TypedDict):
+    """``stub_file_dialogs``."""
+
+    stubbed: list[str]
+    canceling: bool
+
+
+class StubNetworkReply(TypedDict):
+    """``stub_network``: how many rules are active."""
+
+    rules: int

@@ -17,15 +17,19 @@ from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
 from qtpy_mcp.probe._quick_protocols import SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
+    AnimationInfo,
     AnimationsReply,
     ClipboardReply,
     EmitSignalReply,
     QuitReply,
     SettingsIsolateReply,
+    SettingsReadReply,
     SettingsWriteReply,
     SpyReadReply,
     SpyStartReply,
     StubCallsReply,
+    StubDialogsReply,
+    StubNetworkReply,
     UnstubReply,
 )
 
@@ -281,7 +285,7 @@ class AppControl:
             return QSettings(file, QSettings.Format.IniFormat)
         return QSettings()
 
-    def settings_read(self, key: str | None = None, file: str | None = None) -> JsonObject:
+    def settings_read(self, key: str | None = None, file: str | None = None) -> SettingsReadReply:
         """Read one key, or all keys when ``key`` is omitted."""
         s = self._settings(file)
         if key is not None:
@@ -324,7 +328,7 @@ class AppControl:
                 for anim in root.findChildren(QtCore.QAbstractAnimation):
                     if not any(anim is seen for seen in found):
                         found.append(anim)
-        out: list[JsonObject] = (
+        out: list[AnimationInfo] = (
             _quick_widgets.animations(action, ms) if _quick.quick_module() is not None else []
         )
         for anim in found:
@@ -364,7 +368,7 @@ class AppControl:
         save: str | None = None,
         directory: str | None = None,
         cancel: bool = False,
-    ) -> JsonObject:
+    ) -> StubDialogsReply:
         """Make the static ``QFileDialog`` pickers return canned paths (or cancel)."""
         dlg = QtWidgets.QFileDialog
         open_list = [open] if isinstance(open, str) else list(open or [])
@@ -387,7 +391,7 @@ class AppControl:
             self._patch(dlg, method, staticmethod(stub))
         return {"stubbed": sorted(_DIALOG_METHODS.values()), "canceling": cancel}
 
-    def stub_network(self, rules: list[JsonObject] | None = None) -> JsonObject:
+    def stub_network(self, rules: list[JsonObject] | None = None) -> StubNetworkReply:
         """Answer ``QNetworkAccessManager`` requests with canned replies.
 
         Each rule: ``{"url_contains": str, "status": 200, "body": str}``; the first match

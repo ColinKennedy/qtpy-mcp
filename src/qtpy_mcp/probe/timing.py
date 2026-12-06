@@ -12,11 +12,14 @@ import statistics
 import time
 from collections.abc import Callable, Iterator
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe._quick_protocols import QtObjectLike, SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    PaintTimeReply,
+    StatsReply,
+)
 
 QEvent = scoped(QtCore.QEvent)
 QObject = QtCore.QObject
@@ -80,7 +83,7 @@ class TimingProbe:
 
     def event_loop_latency(
         self, iterations: int = DEFAULT_ITERATIONS, timeout_ms: int = DEFAULT_TIMEOUT_MS
-    ) -> JsonObject:
+    ) -> StatsReply:
         """Time how long a zero-delay ``QTimer`` takes to fire — a proxy for event-loop lag."""
         app = QApplication.instance()
         if app is None:
@@ -116,7 +119,7 @@ class TimingProbe:
         ref: str,
         repaints: int = 3,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
-    ) -> JsonObject:
+    ) -> PaintTimeReply:
         """Best-effort time from requesting a repaint to the widget's ``QEvent.Paint``."""
         app = QApplication.instance()
         if app is None:
@@ -154,11 +157,11 @@ class TimingProbe:
                 ),
             }
 
-        return {"ref": ref, **_stats(samples_ms)}
+        return _paint_reply(ref, samples_ms, qml=False)
 
     def _quick_paint_time(
         self, ref: str, target: QtObjectLike, repaints: int, timeout_ms: int
-    ) -> JsonObject:
+    ) -> PaintTimeReply:
         """Time from ``update()`` to the next ``frameSwapped`` of the target's window."""
         app = QApplication.instance()
         window = _quick.owning_window(target)
@@ -185,10 +188,25 @@ class TimingProbe:
                 "qml": True,
                 "note": "No frame was swapped: the window may be hidden or not rendering.",
             }
-        return {"ref": ref, "qml": True, **_stats(samples_ms)}
+        return _paint_reply(ref, samples_ms, qml=True)
 
 
-def _stats(samples_ms: list[float]) -> JsonObject:
+def _paint_reply(ref: str, samples_ms: list[float], *, qml: bool) -> PaintTimeReply:
+    stats = _stats(samples_ms)
+    reply: PaintTimeReply = {
+        "ref": ref,
+        "samples_ms": stats["samples_ms"],
+        "avg_ms": stats["avg_ms"],
+        "max_ms": stats["max_ms"],
+        "min_ms": stats["min_ms"],
+        "iterations": stats["iterations"],
+    }
+    if qml:
+        reply["qml"] = True
+    return reply
+
+
+def _stats(samples_ms: list[float]) -> StatsReply:
     return {
         "samples_ms": [round(s, 3) for s in samples_ms],
         "avg_ms": round(statistics.fmean(samples_ms), 3),

@@ -14,12 +14,16 @@ import json
 import time
 from pathlib import Path
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._evidence_shared import evidence_root, slugify
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
-from qtpy_mcp.reply_types import TraceStartReply, TraceStopReply
+from qtpy_mcp.reply_types import (
+    TraceCaptureReply,
+    TraceEntry,
+    TraceStartReply,
+    TraceStopReply,
+)
 
 __all__ = ["TraceRecorder"]
 
@@ -30,7 +34,7 @@ class _Trace:
     def __init__(self, trace_id: str, directory: Path) -> None:
         self.id = trace_id
         self.dir = directory
-        self.entries: list[JsonObject] = []
+        self.entries: list[TraceEntry] = []
         self.seq = itertools.count(1)
 
 
@@ -67,7 +71,7 @@ class TraceRecorder:
         ref: str | None = None,
         full_window: bool = False,
         include_tree: bool = True,
-    ) -> JsonObject:
+    ) -> TraceCaptureReply:
         """Capture a screenshot (and optionally the widget tree) into a running trace."""
         trace = self._traces.get(trace_id)
         if trace is None:
@@ -82,7 +86,7 @@ class TraceRecorder:
         image_path = trace.dir / f"{base_name}.png"
         image_path.write_bytes(base64.b64decode(shot["image"]))
 
-        entry: JsonObject = {
+        entry: TraceEntry = {
             "seq": seq,
             "label": label,
             "phase": phase,

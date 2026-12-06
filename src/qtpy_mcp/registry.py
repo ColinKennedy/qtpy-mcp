@@ -26,6 +26,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.reply_types import (
+    InstanceDescription,
+)
 
 __all__ = [
     "MIN_TOKEN_LENGTH",
@@ -169,11 +172,21 @@ class InstanceInfo:
         fields = {k: v for k, v in data.items() if k in known}
         return cls(**fields)  # type: ignore[arg-type]  # fields come from a trusted registry file
 
-    def public(self) -> JsonObject:
+    def public(self) -> InstanceDescription:
         """Dict safe to show to a model/user (no auth token)."""
-        d = asdict(self)
-        d.pop("token", None)
-        return d
+        return {
+            "id": self.id,
+            "name": self.name,
+            "pid": self.pid,
+            "port": self.port,
+            "host": self.host,
+            "binding": self.binding,
+            "qt_version": self.qt_version,
+            "python": self.python,
+            "exe": self.exe,
+            "started_at": self.started_at,
+            "extra": self.extra,
+        }
 
 
 def _path_for(instance_id: str) -> Path:

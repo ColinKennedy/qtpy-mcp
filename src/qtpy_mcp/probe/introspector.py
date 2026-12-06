@@ -24,6 +24,7 @@ from qtpy_mcp.reply_types import (
     ObjectTreeReply,
     PopupSummary,
     SnapshotReply,
+    TreeItemInfo,
     WidgetDetailsReply,
 )
 
@@ -117,16 +118,16 @@ def _read_properties(obj: QtObjectLike) -> JsonObject:
 
 def _read_tree_widget_items(
     tree_widget: QtWidgets.QTreeWidget, registry: RefRegistry
-) -> list[JsonObject]:
+) -> list[TreeItemInfo]:
     """Extract items from QTreeWidget."""
-    items: list[JsonObject] = []
+    items: list[TreeItemInfo] = []
 
     def _walk_item(item: QtWidgets.QTreeWidgetItem, depth: int) -> None:
         text = item.text(0)
         ref = registry.register(item, prefix="i")
         expanded = item.isExpanded()
         child_count = item.childCount()
-        info: JsonObject = {
+        info: TreeItemInfo = {
             "ref": ref,
             "text": text,
             "depth": depth,

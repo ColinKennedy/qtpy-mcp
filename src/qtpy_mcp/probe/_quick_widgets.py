@@ -27,6 +27,7 @@ from qtpy_mcp.probe._quick_protocols import (
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
+    AnimationInfo,
     ContainerReply,
     FlickValues,
     ItemViewReply,
@@ -836,9 +837,9 @@ def _qml_animations() -> list[QtObjectLike]:
     return found
 
 
-def animations(action: str, ms: int) -> list[JsonObject]:
+def animations(action: str, ms: int) -> list[AnimationInfo]:
     """QML ``Animation`` objects (list, or ``finish`` them via ``complete()``)."""
-    out: list[JsonObject] = []
+    out: list[AnimationInfo] = []
     for anim in _qml_animations():
         running = bool(anim.property("running"))
         if action == "finish" and running:
