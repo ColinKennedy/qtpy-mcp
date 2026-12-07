@@ -72,8 +72,12 @@ def _pixels(image: QtGui.QImage) -> array.array[int]:
     """The pixels of an RGB32 image as unsigned 32-bit integers, row after row."""
     if image.bytesPerLine() != image.width() * 4:
         raise RuntimeError("RGB32 rows are expected to be tightly packed")
+    size = image.width() * image.height() * 4
+    bits = image.constBits()
+    if hasattr(bits, "setsize"):  # PyQt hands back a sized-less sip.voidptr
+        bits.setsize(size)
     words = array.array("I")
-    words.frombytes(bytes(image.constBits())[: image.width() * image.height() * 4])
+    words.frombytes(bytes(bits)[:size])
     return words
 
 
