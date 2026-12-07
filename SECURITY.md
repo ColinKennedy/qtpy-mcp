@@ -89,11 +89,11 @@ Text in a line edit (or a QML `TextInput` / `TextField`) whose echo mode is Pass
 PasswordEchoOnEdit or NoEcho, or in any widget or item with the dynamic property
 `qtpy_mcp_secret=True`, is returned as `[REDACTED]` by
 snapshots, widget details, `qt_get_text`, search results, `qt_expect` output and trace
-folders. `qt_expect` still compares against the real value. **Not covered:** secrets
+folders. `qt_expect` refuses to compare the text of such a field (a pass/fail answer would let an agent guess it); `expected=""` checks that it is empty. **Not covered:** secrets
 shown in screenshots, copied to the clipboard, or in non-password widgets; typing a secret
 with `qt_type` is possible, the typed text then lives in the agent's own context. Use the
-server's `--secrets` placeholders (`${secret:NAME}`) so the value never enters the model's
-context; `qt_codegen` records typed text as given, so do not record sessions that type
+server's `--secrets` placeholders (`${secret:NAME}`) with `qt_type` (and typing steps of
+`qt_batch`) so the value never enters the model's context; `qt_keys` does not expand them; `qt_codegen` records typed text as given, so do not record sessions that type
 real passwords.
 
 ### Audit log
@@ -101,7 +101,7 @@ real passwords.
 Set `QTPY_MCP_AUDIT_LOG=<path>` to append one JSON line per probe call and attach attempt
 made by the MCP server (method, redacted parameters, outcome; never results). Credentials
 keys are replaced by `[REDACTED]`, typed or pasted text is reduced to its length, long
-strings are truncated, and the file is created owner-only. Calls made directly through
+strings are truncated, and the file is created owner-only on POSIX (on Windows it inherits the folder's permissions). Calls made directly through
 `qtpy_mcp.client` are not logged.
 
 ### Not defended against

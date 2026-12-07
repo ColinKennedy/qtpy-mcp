@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-07
+
+### Fixed
+
+- Fixed-port mode (`QTPY_MCP_PORT`) with a `QTPY_MCP_TOKEN` shorter than 16 characters failed to
+  authenticate, because the probe ignores such a token. The server now stops at start-up with a
+  message that says so.
+- `qt_expect` on a password / `qtpy_mcp_secret` field could be used to guess its value (a
+  `contains` check reveals it character by character). Comparisons against a secret field are
+  now refused; `expected=""` still checks that it is empty.
+- The audit log reduces typed text to its length for `qt_keys`, `qt_set_value` and `qt_dialog` too.
+- `SECURITY.md`: the owner-only audit file is POSIX only; `--secrets` placeholders work for
+  `qt_type`/batch typing only, not `qt_keys`.
+
 ## [0.19.1] - 2026-12-07
 
 ### Fixed
