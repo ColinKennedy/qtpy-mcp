@@ -21,6 +21,7 @@ from qtpy_mcp.reply_types import (
     FindWidgetReply,
     GetTextReply,
     InstanceInfoReply,
+    InvokeResult,
     IssuesReply,
     ListWindowsReply,
     MenuItemsReply,
@@ -192,7 +193,7 @@ class AsyncQtClient:
 
     async def invoke_slot(
         self, ref: str, method_name: str, args: JsonList | None = None
-    ) -> JsonObject:
+    ) -> InvokeResult:
         """Call a slot/method on a QObject by ref with JSON ``args``.
 
         Returns ``{"ok", "result", "result_type", "lossy"}``.
@@ -200,7 +201,7 @@ class AsyncQtClient:
         params: JsonObject = {"ref": ref, "method_name": method_name}
         if args:
             params["args"] = args
-        return await self._call_dict("invoke_slot", **params)
+        return await self._call_typed(InvokeResult, "invoke_slot", **params)
 
     async def trigger_action(
         self, ref: str, action_text: str | None = None, action_index: int | None = None

@@ -14,12 +14,13 @@ from types import TracebackType
 from typing import TypeVar
 
 from qtpy_mcp.client._async import AsyncQtClient
-from qtpy_mcp.json_types import JSON, JsonList, JsonObject
+from qtpy_mcp.json_types import JSON, JsonList
 from qtpy_mcp.reply_types import (
     ActivePopupReply,
     FindWidgetReply,
     GetTextReply,
     InstanceInfoReply,
+    InvokeResult,
     IssuesReply,
     ListWindowsReply,
     MenuItemsReply,
@@ -161,7 +162,7 @@ class QtClient:
     def set_property(self, ref: str, property_name: str, value: object) -> SetPropertyReply:
         return self._loop_thread.run(self._async.set_property(ref, property_name, value))
 
-    def invoke_slot(self, ref: str, method_name: str, args: JsonList | None = None) -> JsonObject:
+    def invoke_slot(self, ref: str, method_name: str, args: JsonList | None = None) -> InvokeResult:
         return self._loop_thread.run(self._async.invoke_slot(ref, method_name, args))
 
     def trigger_action(

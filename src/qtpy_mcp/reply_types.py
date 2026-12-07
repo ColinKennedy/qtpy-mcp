@@ -58,6 +58,7 @@ __all__ = [
     "InputReply",
     "InstanceDescription",
     "InstanceInfoReply",
+    "InvokeResult",
     "Issue",
     "IssuesReply",
     "ItemViewReply",
@@ -1709,3 +1710,15 @@ class StubNetworkReply(TypedDict):
     """``stub_network``: how many rules are active."""
 
     rules: int
+
+
+class InvokeResult(TypedDict):
+    """``invoke_slot``: what the called slot, signal or ``Q_INVOKABLE`` returned."""
+
+    ok: bool
+    #: What the method returned, converted to JSON (``None`` for void methods).
+    result: JSON
+    #: Qt's declared return type (``"void"``, ``"int"``, ``"QString"`` ...).
+    result_type: str
+    #: True when ``result`` is the ``repr`` of something JSON cannot express.
+    lossy: bool

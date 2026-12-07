@@ -11,11 +11,11 @@ from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import default_point
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.slots import InvokeResult
 from qtpy_mcp.probe.slots import invoke as invoke_method
 from qtpy_mcp.reply_types import (
     GetTextReply,
     InputReply,
+    InvokeResult,
     SetPropertyReply,
     TriggerActionReply,
     WaitReply,
