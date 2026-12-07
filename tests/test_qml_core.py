@@ -297,6 +297,7 @@ def test_occlusion_detects_covering_item(view: Any, registry: RefRegistry) -> No
 
 
 # -------------------------------------------------------------- accessibility
+@flaky.QML_STALE_WRAPPER
 def test_accessibility_audits_qml(view: Any, registry: RefRegistry) -> None:
     result = AccessibilityAuditor(registry).audit()
     assert result["scanned"] > 10

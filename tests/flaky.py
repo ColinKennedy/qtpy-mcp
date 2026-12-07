@@ -15,6 +15,9 @@ passed unchanged when re-run, and PRs #48 and #49 (no related changes) were gree
   failed ``test_multiprocess.py::test_ambiguous_name_is_an_error_that_lists_candidates``
   ("apps did not register within 120.0s: started 3, registered 2").
 
+* Run 47739003639: ``Qt . pyside6 . py3.12 . ubuntu`` failed ``test_accessibility_audits_qml``
+  with ``'QMetaObject' object has no attribute 'isVisible'`` (a stale PySide wrapper).
+
 The QML failures are all a first ``find`` that returns no widgets right after the window shows;
 the cause is not understood yet. Remove the markers once it is fixed.
 """
@@ -28,5 +31,9 @@ QML_FIND_RACE = pytest.mark.skip(
 )
 SLOW_APP_REGISTRATION = pytest.mark.skip(
     reason="flaky on CI: launched apps sometimes miss the 120s registration window "
+    "(see tests/flaky.py)"
+)
+QML_STALE_WRAPPER = pytest.mark.skip(
+    reason="flaky on CI: PySide returns a stale QMetaObject wrapper for a QML item "
     "(see tests/flaky.py)"
 )

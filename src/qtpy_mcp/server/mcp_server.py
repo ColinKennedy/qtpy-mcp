@@ -31,6 +31,7 @@ from qtpy_mcp.reply_types import (
     AnnotatedScreenshotReply,
     BatchReply,
     DescribeLayoutReply,
+    DockInfo,
     DockListing,
     DockStateReply,
     ExpectReply,
@@ -57,6 +58,7 @@ from qtpy_mcp.reply_types import (
     SignalsReply,
     SnapshotReply,
     ThreadCheckReply,
+    ToolbarInfo,
     TraceCaptureReply,
     TraceStartReply,
     TraceStopReply,
@@ -2093,7 +2095,11 @@ async def qt_dock(
     if "state" in raw:
         saved = as_shape(DockStateReply, raw, "dock_control")
         return f'Saved layout "{saved["name"]}" ({saved["bytes"]} bytes). state={saved["state"]}'
-    items = as_shape(DockListing, raw, "dock_control")["items"]
+    items: list[DockInfo | ToolbarInfo]
+    if "items" in raw:
+        items = as_shape(DockListing, raw, "dock_control")["items"]
+    else:  # float, dock, tabify ...: the one dock or toolbar that changed
+        items = [as_shape(ToolbarInfo, raw, "dock_control")]  # the keys docks and toolbars share
     lines = []
     for item in items:
         flags = "floating" if item["floating"] else item["area"]
