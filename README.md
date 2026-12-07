@@ -40,8 +40,8 @@ Being straight about the limits:
   desktop session.
 - **DPI changes are best effort**: they scale the application font, because Qt reads
   `QT_SCALE_FACTOR` only at startup. `qt_animations` is not a global clock. `qt_host` has been run
-  against Houdini Apprentice 20.5 (see docs/VERIFIED.md), not against Maya or Nuke (they need a
-  licence).
+  against Houdini Apprentice 20.5 and Nuke 17.1 non-commercial (see docs/VERIFIED.md), not
+  against Maya (it needs a licence); Nuke 15 is unverified.
 - **What has really been run** is listed in [docs/VERIFIED.md](docs/VERIFIED.md), tool by tool
   and environment by environment. Anything not listed there as PASS is unverified.
 
@@ -81,7 +81,7 @@ display; **no group has yet been verified against a real third-party application
 | Real OS-level input (`input_mode="os"`) | Experimental | Needs a real desktop; not run in CI |
 | `qt_eval` (off by default) | Experimental | Equivalent to code execution; gated by capability and environment variable |
 | `qt_attach` (Frida injection) | Experimental | Real-process tests are opt-in and skipped in CI |
-| `qt_host` (Houdini, Blender, Maya, Nuke) | Experimental | Real-Houdini opt-in suite (`tests/houdini`, not run in CI) and a Blender smoke test; none for Maya or Nuke |
+| `qt_host` (Houdini, Blender, Maya, Nuke) | Experimental | Real-Houdini and real-Nuke opt-in suites (`tests/houdini`, `tests/nuke`, not run in CI) and a Blender smoke test; none for Maya |
 | VTK tools (`qt_vtk_screenshot`, `qt_vtk_scene_info`) | Experimental | Optional dependency; barely covered |
 
 What 1.0 requires is written in [CONTRIBUTING.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/CONTRIBUTING.md#10-criteria).
@@ -173,7 +173,7 @@ Routing is covered by tests against fake probes, and against real separate Qt pr
 | Evidence | `qt_visual_diff`, `qt_trace`, `qt_highlight`, `qt_accessibility_audit`, `qt_timing` |
 | Widgets | `qt_set_value` (combo, spin box, slider, dial, date/time; `step`), `qt_item_view` (list/table/tree: find, select, expand, edit, sort, read, count), `qt_menu` (`File > Export > PNG`, tool-button menus), `qt_read_hint` (status bar, tooltips), `qt_container` (tabs, stacked pages, group boxes, scroll areas), `qt_dialog` (message, file, colour, font, input), `qt_graphics` (click/drag scene items), `qt_qml` (QQuickItem tree), `qt_qml_property` (Quick property access) |
 | Reliability | Every input/action tool auto-waits for its target to be visible, enabled and positionally stable (per-call timeout `wait_timeout_ms`; a screenshot is attached to the timeout error). `qt_expect` (text, enabled, checked, visible, focused, count, geometry, property, model data; readable diff on mismatch; optional retry `timeout_ms`). `qt_wait_until` (window/dialog appears or closes, busy cursor ends, animation finished, event loop idle, signal emitted) |
-| App control | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations` (best effort, not a global clock), `qt_stub` (file dialogs, network), `qt_host` (Houdini/Blender/Maya/Nuke; Houdini, Maya and Nuke unverified, see [docs/VERIFIED.md](docs/VERIFIED.md)) |
+| App control | `qt_emit_signal`, `qt_signal_spy`, `qt_settings`, `qt_clipboard`, `qt_animations` (best effort, not a global clock), `qt_stub` (file dialogs, network), `qt_host` (Houdini/Blender/Maya/Nuke; Maya unverified, see [docs/VERIFIED.md](docs/VERIFIED.md)) |
 | Locators and codegen | `qt_generate_locator` (stable, ref-free locator with explanation and uniqueness check), `qt_codegen` (`start`/`status`/`stop`: record tool calls into a runnable pytest file; see [Locators and generated tests](#locators-and-generated-tests)) |
 
 ## Capability groups

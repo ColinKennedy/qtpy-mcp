@@ -43,11 +43,11 @@ def _connected(signal: SignalLike, slot: Callable[..., object]) -> Iterator[None
         signal.disconnect(slot)
 
 
-def _frame_swapped(window: object) -> SignalLike:
-    """The ``frameSwapped`` signal of a ``QQuickWindow``."""
-    signal = window.frameSwapped if hasattr(window, "frameSwapped") else None
+def _frame_swapped(window: object, name: str = "frameSwapped") -> SignalLike:
+    """A frame signal (``frameSwapped``, or ``afterRendering``) of a ``QQuickWindow``."""
+    signal = getattr(window, name) if hasattr(window, name) else None
     if not isinstance(signal, SignalLike):
-        raise ValueError(f"{type(window).__name__} has no frameSwapped signal")
+        raise ValueError(f"{type(window).__name__} has no {name} signal")
     return signal
 
 
@@ -165,17 +165,25 @@ class TimingProbe:
         """Time from ``update()`` to the next ``frameSwapped`` of the target's window."""
         app = QApplication.instance()
         window = _quick.owning_window(target)
-        if window is None or not window.isVisible() or not _quick.is_quick_window(window):
+        # A QQuickWidget draws its QQuickWindow into a texture: that window is never "visible"
+        # and never swaps; the widget showing it is what the user sees, and the window's
+        # ``afterRendering`` marks each finished frame.
+        host = _quick.quick_widget_for(target)
+        shown = host.isVisible() if host is not None else window is not None and window.isVisible()
+        if window is None or not shown or not _quick.is_quick_window(window):
             raise ValueError(f"Ref {ref} is not shown in a visible window")
         samples_ms: list[float] = []
         watcher = _SwapWatcher()
-        with _connected(_frame_swapped(window), watcher.on_swap):
+        name = "afterRendering" if host is not None else "frameSwapped"
+        with _connected(_frame_swapped(window, name), watcher.on_swap):
             for _ in range(repaints):
                 watcher.swapped = False
                 start = time.perf_counter()
                 if _quick.is_item(target):
                     target.update()
                 window.update()
+                if host is not None:
+                    host.update()
                 deadline = start + timeout_ms / 1000.0
                 while not watcher.swapped and time.perf_counter() < deadline:
                     app.processEvents()

@@ -816,5 +816,18 @@ class QuickInput:
             "to": [end.x(), end.y()],
         }
         if src.item is not None:
-            result["source"] = describe_item(self._registry, src.item)
+            described = self._describe_or_none(src.item)
+            if described is None:
+                # QML removed the dragged item (a drop that reshapes its model): the drag worked.
+                result["source_deleted"] = True
+            else:
+                result["source"] = described
         return result
+
+    def _describe_or_none(self, item: QuickItemLike) -> TargetInfo | None:
+        """``describe_item``, or ``None`` when QML deleted ``item`` in the meantime."""
+        try:
+            return describe_item(self._registry, item)
+        except RuntimeError:
+            log.debug("the dragged %s was deleted by QML during the drag", type(item).__name__)
+            return None

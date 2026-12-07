@@ -11,16 +11,20 @@ from __future__ import annotations
 import base64
 import io
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from PIL import Image, ImageChops, ImageDraw, ImageStat
-
+from qtpy_mcp.probe import _qt_image
 from qtpy_mcp.probe._evidence_shared import evidence_root, slugify
+from qtpy_mcp.probe._pillow import pillow_available
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.reply_types import (
     BaselineSaveReply,
     DiffReply,
 )
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 __all__ = ["DEFAULT_PIXEL_THRESHOLD", "DEFAULT_TOLERANCE", "VisualRegression", "compute_diff"]
 
@@ -42,6 +46,8 @@ def _apply_ignore_regions(image: Image.Image, regions: list[list[int]]) -> Image
     """Paint ignore regions solid black on a copy so they never register as a diff."""
     if not regions:
         return image
+    from PIL import ImageDraw
+
     masked = image.copy()
     draw = ImageDraw.Draw(masked)
     for region in regions:
@@ -68,6 +74,9 @@ def compute_diff(
     """
     if not (0.0 <= tolerance <= 1.0):
         raise ValueError("tolerance must be between 0.0 and 1.0")
+
+    from PIL import Image as PilImage
+    from PIL import ImageChops, ImageStat
 
     if baseline.size != current.size:
         return {
@@ -96,8 +105,8 @@ def compute_diff(
     diff_pixels = int(ImageStat.Stat(mask).sum[0] / 255) if total_pixels else 0
     diff_ratio = diff_pixels / total_pixels if total_pixels else 0.0
 
-    overlay = Image.new("RGB", cur_rgb.size, DIFF_HIGHLIGHT_COLOR)
-    diff_image = Image.composite(overlay, cur_rgb, mask)
+    overlay = PilImage.new("RGB", cur_rgb.size, DIFF_HIGHLIGHT_COLOR)
+    diff_image = PilImage.composite(overlay, cur_rgb, mask)
     buf = io.BytesIO()
     diff_image.save(buf, format="PNG")
 
@@ -155,8 +164,14 @@ class VisualRegression:
         current screenshot as the new baseline and reports a match — the first run of a
         visual regression test has nothing to compare against yet.
         """
+        if not pillow_available():
+            return self._visual_diff_qt(
+                name, ref, full_window, tolerance, pixel_threshold, ignore_regions, update_baseline
+            )
+        from PIL import Image as PilImage
+
         shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
-        current = Image.open(io.BytesIO(base64.b64decode(shot["image"]))).convert("RGB")
+        current = PilImage.open(io.BytesIO(base64.b64decode(shot["image"]))).convert("RGB")
 
         path = _baseline_path(name)
         existed = path.exists()
@@ -174,10 +189,50 @@ class VisualRegression:
                 "diff_ratio": 0.0,
             }
 
-        baseline = Image.open(path)
+        baseline = PilImage.open(path)
         result = compute_diff(
             baseline,
             current,
+            tolerance=tolerance,
+            pixel_threshold=pixel_threshold,
+            ignore_regions=ignore_regions,
+        )
+        result["name"] = name
+        result["baseline_path"] = str(path)
+        result["baseline_created"] = False
+        result["baseline_updated"] = False
+        return result
+
+    def _visual_diff_qt(
+        self,
+        name: str,
+        ref: str | None,
+        full_window: bool,
+        tolerance: float,
+        pixel_threshold: int,
+        ignore_regions: list[list[int]] | None,
+        update_baseline: bool,
+    ) -> DiffReply:
+        """:meth:`visual_diff` with Qt only, for applications that ship no Pillow (Nuke)."""
+        shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
+        path = _baseline_path(name)
+        existed = path.exists()
+        if not existed or update_baseline:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(base64.b64decode(shot["image"]))
+            return {
+                "name": name,
+                "match": True,
+                "baseline_created": not existed,
+                "baseline_updated": existed and update_baseline,
+                "baseline_path": str(path),
+                "width": shot["width"],
+                "height": shot["height"],
+                "diff_ratio": 0.0,
+            }
+        result = _qt_image.diff_images(
+            _qt_image.load_png(str(path)),
+            _qt_image.decode_png(shot["image"]),
             tolerance=tolerance,
             pixel_threshold=pixel_threshold,
             ignore_regions=ignore_regions,

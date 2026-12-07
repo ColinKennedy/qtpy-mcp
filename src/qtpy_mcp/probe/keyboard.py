@@ -10,7 +10,8 @@ import logging
 
 from qtpy_mcp.probe import _quick, os_input
 from qtpy_mcp.probe._qt import QT_MODULE, QtCore, QtGui, QtWidgets, optional, scoped
-from qtpy_mcp.probe._quick_input import QuickInput
+from qtpy_mcp.probe._quick_input import QuickInput, describe_item
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe._targets import check_mode, describe, pump, resolve_widget
 from qtpy_mcp.probe.interactor import _KEY_MAP, _MODIFIER_MAP
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -324,12 +325,27 @@ class KeyboardInput:
                     path.append(describe(self._registry, after))
         current = QApplication.focusWidget()
         active = QApplication.activeWindow()
+        inside = self._quick_focus_inside(current)
+        focus: TargetInfo | None = None
+        if inside is not None:
+            focus = describe_item(self._registry, inside)
+        elif current is not None:
+            focus = describe(self._registry, current)
         return {
             "ok": True,
-            "focus": describe(self._registry, current) if current is not None else None,
+            "focus": focus,
             "path": path,
             "active_window": active.windowTitle() if active is not None else None,
         }
+
+    @staticmethod
+    def _quick_focus_inside(widget: QtWidgets.QWidget | None) -> QuickItemLike | None:
+        """The QML item with active focus inside a focused ``QQuickWidget`` (else ``None``)."""
+        if widget is None or not _quick.is_quick_widget(widget):
+            return None
+        item = widget.quickWindow().activeFocusItem()
+        # The scene's root item holds focus when nothing inside it does: that is the widget.
+        return item if item is not None and item is not widget.rootObject() else None
 
     @staticmethod
     def _focus_step(current: QtWidgets.QWidget, forward: bool) -> None:

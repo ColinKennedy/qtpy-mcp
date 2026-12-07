@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-07
+
+### Added
+- Nuke opt-in suite (`tests/nuke`, `QTPY_MCP_NUKE=<install dir>`): drives an untouched Nuke
+  through `qt_attach` only. Covers Nuke's own knobs, menus and dialogs, two QML demos in a
+  QQuickWidget and a QQuickView, capture, codegen and the remaining tools.
+- `qt_attach` supplies the server's `Qt.py` to a target that has none (Nuke), in memory only.
+- Visual diff and highlight work in hosts without Pillow, using Qt's `QImage`.
+
+### Fixed
+- `qt_environment` raised on item views (`QHeaderView.update()`).
+- `qt_wait_for`, `qt_focus` and `qt_timing` (paint) did not see QML items inside a `QQuickWidget`.
+- `qt_set_value` on a QML slider with a step size could end one step off; it now settles exactly.
+- `qt_describe_layout` and `qt_drag` failed when QML destroyed an item during the call.
+- The probe no longer imports Pillow at start-up.
+
 ## [0.18.2] - 2026-12-06
 
 ### Changed

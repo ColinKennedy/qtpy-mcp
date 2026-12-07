@@ -110,7 +110,15 @@ macOS CGEvent input: **UNVERIFIED**.
 | Modal Qt dialog opened inside Houdini (`QMessageBox`), answered with `qt_click` | Houdini Apprentice 20.5.654 | 2026-12-06 | PASS, same suite |
 | Houdini's own `hou.ui.displayMessage` box | Houdini Apprentice 20.5.654 | 2026-12-06 | PASS for answering by key: `qt_keys` Return takes the default button, Escape the close choice. Its buttons are not Qt widgets, so they cannot be clicked |
 | `qt_host` and probe | Maya | - | **UNVERIFIED** (needs a licence) |
-| `qt_host` and probe | Nuke | - | **UNVERIFIED** (needs a licence) |
+| Attach into an untouched Nuke (`--nc`, nothing of qtpy-mcp in its environment, no start-up script), `qt_host` | Nuke 17.1v3 (non-commercial) | 2026-12-06 | PASS: `tests/nuke` (opt-in, `QTPY_MCP_NUKE=<install dir>`, `-m nuke`) |
+| Nuke's own Properties-panel knobs (checkbox, float fields, name field, tabs) read and written through the widget tools and checked against `nuke` knob values, both directions | Nuke 17.1v3 | 2026-12-06 | PASS, same suite |
+| Nuke menu bar (`qt_menu` list and trigger: Select All, Disable/Enable, Delete) and dialogs (`nuke.message`, `nuke.ask`, `nuke.getInput` answered through the tools) | Nuke 17.1v3 | 2026-12-06 | PASS, same suite. `getInput` is a plain `QDialog`, driven with widget tools |
+| Two QML demos (plain QtQuick, QtQuick.Controls) as a QQuickWidget and as a QQuickView window in Nuke: every QML tool family, cross-boundary links (slider and knob, node creation, drag and drop), screenshot, GIF, visual diff, codegen replay, on-screen paint check | Nuke 17.1v3 (PySide6 6.5.3) | 2026-12-06 | PASS, same suite. Both hostings paint on screen. Nuke ships no QML modules: the tests fetch the matching PySide wheel's `qml` folder |
+| Image diff and highlight in a host without Pillow (Nuke) | Nuke 17.1v3 | 2026-12-06 | PASS: Qt's `QImage` is used when Pillow is missing |
+| Nuke 15 / PySide2 | Nuke 15 | - | **UNVERIFIED**: not run; nothing in the code is tied to PySide6 or Nuke 17 |
+| `qt_scene_snapshot`, `qt_graphics` on a `QGraphicsView` built inside Nuke; `qt_close` on an attached Nuke (script cleared first) | Nuke 17.1v3 | 2026-12-06 | PASS, same suite (`test_inventory_graphics.py`, `test_zz_close.py`) |
+| `qt_launch`, `qt_vtk_scene_info` | Nuke 17.1v3 | 2026-12-07 | `qt_launch`: NOT APPLICABLE (Nuke is attached, not launched with the probe; same as Houdini). `qt_vtk_scene_info` refuses a non-VTK widget with a clear error (no pyvista in Nuke), tested |
+| `qt_vtk_screenshot` | Nuke 17.1v3 | 2026-12-07 | PASS: grabs any widget with `QWidget.grab()` first, so it works without VTK (`test_vtk_screenshot_grabs_any_widget_without_vtk`) |
 
 To verify a licensed host, run the checklist inside it and paste the row it prints (only if
 every step passed) into the table above, with the host version:

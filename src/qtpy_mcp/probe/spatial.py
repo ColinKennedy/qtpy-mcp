@@ -134,6 +134,42 @@ def _safe_window_rect(widget: Scene) -> Rect | None:
         return None
 
 
+def _safe_next_in_chain(item: QuickItemLike) -> QuickItemLike | None:
+    """The next item of the focus chain, or ``None`` when ``item`` was deleted on the way."""
+    try:
+        return item.nextItemInFocusChain(True)
+    except RuntimeError:
+        logger.debug("focus chain ended at a deleted %s", type(item).__name__)
+        return None
+
+
+def _safe_is_tab_stop(item: QuickItemLike) -> bool:
+    """Whether Tab stops on ``item``; a deleted item is not a stop."""
+    try:
+        return bool(item.isVisible() and item.isEnabled() and item.activeFocusOnTab())
+    except RuntimeError:
+        logger.debug("skipping a deleted %s in the tab order", type(item).__name__)
+        return False
+
+
+def _register_safe(registry: RefRegistry, widget: SceneObject) -> str | None:
+    """A ref for ``widget``, or ``None`` when its C++ object died before it could be named."""
+    try:
+        return registry.register(widget, prefix=_quick.ref_prefix(widget))
+    except RuntimeError:
+        logger.debug("no ref for a deleted %s", type(widget).__name__)
+        return None
+
+
+def _safe_label_and_flags(widget: SceneObject) -> tuple[str, bool] | None:
+    """``(label, enabled)`` of a widget or item, or ``None`` when its C++ object just died."""
+    try:
+        return _label(widget), bool(widget.isEnabled())
+    except RuntimeError:
+        logger.debug("skipping a deleted %s: its C++ object is gone", type(widget).__name__)
+        return None
+
+
 def _safe_screen_rect(widget: Scene) -> Rect | None:
     """``screen_rect`` with the same dead-wrapper guard as :func:`_safe_window_rect`."""
     try:
@@ -606,10 +642,13 @@ class SpatialInspector:
         widgets = widgets[:MAX_LAYOUT_WIDGETS]
         reg = self._registry
         measured: list[tuple[SceneObject, Rect]] = []
+        described: dict[int, tuple[str, bool]] = {}
         for w in widgets:
             r = _safe_window_rect(w)
-            if r is not None:
+            info = _safe_label_and_flags(w) if r is not None else None
+            if r is not None and info is not None:
                 measured.append((w, r))
+                described[id(w)] = info
         rows = _group_rows(measured)
 
         if isinstance(window, QWidget) and not _quick.is_quick_widget(window):
@@ -627,20 +666,23 @@ class SpatialInspector:
             bottom = max(r[1] + r[3] for _w, r in row)
             lines.append(f"  Row {i} (y {top}..{bottom}):")
             for w, r in row:
-                flags = "" if w.isEnabled() else " [disabled]"
-                lines.append(
-                    f"    [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)} "
-                    f"@{r[0]},{r[1]} {r[2]}x{r[3]}{flags}"
-                )
+                row_label, enabled = described[id(w)]
+                flags = "" if enabled else " [disabled]"
+                w_ref = _register_safe(reg, w)
+                if w_ref is None:
+                    continue
+                lines.append(f"    [{w_ref}] {row_label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}")
 
         columns = self._columns(rows)
         if columns:
             lines.append("Columns (widgets sharing a left edge):")
             for x, members in columns:
-                refs = ", ".join(reg.register(w, prefix=_quick.ref_prefix(w)) for w in members)
+                member_refs = [_register_safe(reg, w) for w in members]
+                refs = ", ".join(ref_ for ref_ in member_refs if ref_ is not None)
                 lines.append(f"  x={x}: {refs}")
 
         tab: list[SceneObject]
+        tab_refs: list[str] = []
         if isinstance(window, QWidget):
             tab = [*self._tab_order(window)]
         elif _quick.is_item(window):
@@ -650,8 +692,15 @@ class SpatialInspector:
             tab = [*self._item_tab_order(root)] if root is not None else []
         if tab:
             lines.append("Tab order:")
-            for n, w in enumerate(tab, 1):
-                lines.append(f"  {n}. [{reg.register(w, prefix=_quick.ref_prefix(w))}] {_label(w)}")
+            named: list[tuple[str, str]] = []
+            for w in tab:
+                tab_ref = _register_safe(reg, w)
+                tab_info = _safe_label_and_flags(w)
+                if tab_ref is not None and tab_info is not None:
+                    named.append((tab_ref, tab_info[0]))
+            tab_refs = [ref_ for ref_, _text in named]
+            for n, (tab_ref, tab_label) in enumerate(named, 1):
+                lines.append(f"  {n}. [{tab_ref}] {tab_label}")
 
         buddies: list[tuple[QLabel, QWidget]] = []
         for w in (
@@ -676,7 +725,7 @@ class SpatialInspector:
             "text": "\n".join(lines),
             "rows": len(rows),
             "widgets": len(widgets),
-            "tab_order": [reg.register(w, prefix=_quick.ref_prefix(w)) for w in tab],
+            "tab_order": tab_refs,
             "buddies": [
                 {
                     "label": reg.register(a, prefix=_quick.ref_prefix(a)),
@@ -691,6 +740,8 @@ class SpatialInspector:
             owner = self._widget(ref)
             found = owner.window()
             if found is None:
+                if _quick.is_item(owner):
+                    raise ValueError(f"{ref} was deleted by QML; find it again")
                 raise ValueError(f"Ref {ref} is not shown in a window")
             return found
         app = running_app()
@@ -730,12 +781,12 @@ class SpatialInspector:
         """Items reachable with Tab: follows ``nextItemInFocusChain`` from the root."""
         order: list[QuickItemLike] = []
         seen: set[int] = set()
-        current = root.nextItemInFocusChain(True)
+        current = _safe_next_in_chain(root)
         while current is not None and id(current) not in seen and len(seen) < 5000:
             seen.add(id(current))
-            if current.isVisible() and current.isEnabled() and current.activeFocusOnTab():
+            if _safe_is_tab_stop(current):
                 order.append(current)
-            current = current.nextItemInFocusChain(True)
+            current = _safe_next_in_chain(current)
         return order
 
     @staticmethod
