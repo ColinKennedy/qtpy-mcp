@@ -96,13 +96,12 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
 def _call(
     obj: QObject, method_name: str, converted: list[object], candidate: _Candidate
 ) -> InvokeResult:
-    attribute = getattr(obj, method_name, None)
+    attribute = getattr(obj, method_name) if hasattr(obj, method_name) else None
     value: object = None
     if candidate["is_signal"]:
-        emit = getattr(attribute, "emit", None)
-        if emit is None:
+        if attribute is None or not hasattr(attribute, "emit"):
             raise ValueError(f"{method_name!r} is a signal this binding cannot emit from Python")
-        emit(*converted)
+        attribute.emit(*converted)
     elif callable(attribute):
         value = attribute(*converted)
     elif Q_ARG is not None:

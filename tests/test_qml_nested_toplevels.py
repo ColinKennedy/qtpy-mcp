@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from typing import Any
 
 import pytest
 
@@ -21,7 +20,7 @@ pytestmark = [
 ]
 
 
-def test_quick_widget_in_nested_top_levels_is_listed_once(qapp: Any) -> None:
+def test_quick_widget_in_nested_top_levels_is_listed_once(qapp: QtWidgets.QApplication) -> None:
     outer = QtWidgets.QWidget()
     # A window that is also a child of ``outer``: both are top-level widgets, and ``quick`` is
     # a descendant of each.

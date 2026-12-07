@@ -16,12 +16,19 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from types import ModuleType
 
+from qtpy_mcp.json_types import JsonObject, json_int, opt_float_list, opt_int, opt_str, opt_tab
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, scoped
+from qtpy_mcp.probe._quick_protocols import (
+    QtObjectLike,
+    QuickItemLike,
+    QuickWidgetLike,
+    QuickWindowLike,
+)
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -32,11 +39,11 @@ QPointF = QtCore.QPointF
 QPoint = QtCore.QPoint
 QEvent = scoped(QtCore.QEvent)
 
-_MODULES: dict[str, Any] = {}
+_MODULES: dict[str, ModuleType | None] = {}
 SETTLE_MS = 1000
 
 
-def _module(package: str) -> Any | None:
+def _module(package: str) -> ModuleType | None:
     """The binding's ``package`` module or ``None`` when it is not installed (cached)."""
     if package not in _MODULES:
         try:
@@ -47,7 +54,7 @@ def _module(package: str) -> Any | None:
     return _MODULES[package]
 
 
-def qtest() -> Any | None:
+def qtest() -> ModuleType | None:
     return _module("QtTest")
 
 
@@ -60,7 +67,7 @@ def pump(ms: int = 0) -> None:
         QtCore.QThread.msleep(1)
 
 
-def wait_until(predicate: Any, timeout_ms: int, what: str) -> None:
+def wait_until(predicate: Callable[[], object], timeout_ms: int, what: str) -> None:
     """Pump events until ``predicate()`` is true; raise ``TimeoutError`` naming ``what``."""
     deadline = time.monotonic() + timeout_ms / 1000.0
     while not predicate():
@@ -70,8 +77,8 @@ def wait_until(predicate: Any, timeout_ms: int, what: str) -> None:
         QtCore.QThread.msleep(5)
 
 
-def _is_ancestor(maybe_ancestor: Any, item: Any) -> bool:
-    current = item
+def _is_ancestor(maybe_ancestor: QuickItemLike, item: QuickItemLike) -> bool:
+    current: QuickItemLike | None = item
     while current is not None:
         if current is maybe_ancestor:
             return True
@@ -79,13 +86,13 @@ def _is_ancestor(maybe_ancestor: Any, item: Any) -> bool:
     return False
 
 
-def _sorted_children(item: Any) -> list[Any]:
+def _sorted_children(item: QuickItemLike) -> list[QuickItemLike]:
     children = _quick.child_items(item)
     order = {id(c): i for i, c in enumerate(children)}
     return sorted(children, key=lambda c: (c.z(), order[id(c)]))
 
 
-def _has_pointer_handler(item: Any) -> bool:
+def _has_pointer_handler(item: QuickItemLike) -> bool:
     """True when an enabled ``TapHandler``/``PointerHandler`` is attached to ``item``."""
     for child in item.children():
         if not _quick.is_alive(child):
@@ -95,12 +102,12 @@ def _has_pointer_handler(item: Any) -> bool:
     return False
 
 
-def _takes_pointer_input(item: Any) -> bool:
+def _takes_pointer_input(item: QuickItemLike) -> bool:
     """A MouseArea-style item (accepts buttons) or an item with a pointer handler."""
     return item.acceptedMouseButtons() != Qt.MouseButton.NoButton or _has_pointer_handler(item)
 
 
-def _receivers(item: Any, scene_pt: Any, out: list[Any]) -> None:
+def _receivers(item: QuickItemLike, scene_pt: QtCore.QPointF, out: list[QuickItemLike]) -> None:
     """Items under ``scene_pt`` that accept mouse buttons, topmost first."""
     if not item.isVisible() or item.opacity() <= 0:
         return
@@ -115,7 +122,7 @@ def _receivers(item: Any, scene_pt: Any, out: list[Any]) -> None:
         out.append(item)
 
 
-def _overlay_blocks(overlay: Any) -> bool:
+def _overlay_blocks(overlay: QuickItemLike) -> bool:
     for child in _quick.child_items(overlay):
         popup = _quick.popup_object(child)
         if popup is not None and child.isVisible() and popup.property("modal"):
@@ -123,8 +130,8 @@ def _overlay_blocks(overlay: Any) -> bool:
     return False
 
 
-def describe_item(registry: RefRegistry | None, item: Any) -> dict[str, Any]:
-    info: dict[str, Any] = {
+def describe_item(registry: RefRegistry | None, item: QuickItemLike) -> JsonObject:
+    info: JsonObject = {
         "class": _quick.qml_type(item),
         "object_name": item.objectName(),
     }
@@ -136,7 +143,17 @@ def describe_item(registry: RefRegistry | None, item: Any) -> dict[str, Any]:
     return info
 
 
-def actionability(registry: RefRegistry | None, item: Any, scene_pt: Any) -> dict[str, Any]:
+def _problems(report: JsonObject) -> list[str]:
+    """The ``problems`` of an ``actionability`` report as strings."""
+    problems = report["problems"]
+    if isinstance(problems, str) or not isinstance(problems, Sequence):
+        return []
+    return [str(problem) for problem in problems]
+
+
+def actionability(
+    registry: RefRegistry | None, item: QuickItemLike, scene_pt: QtCore.QPointF
+) -> JsonObject:
     """Why a click on ``item`` at ``scene_pt`` would (not) reach it."""
     problems: list[str] = []
     window = item.window()
@@ -153,7 +170,7 @@ def actionability(registry: RefRegistry | None, item: Any, scene_pt: Any) -> dic
         problems.append("zero size")
     if not (0 <= scene_pt.x() < window.width() and 0 <= scene_pt.y() < window.height()):
         problems.append("point is outside the window")
-    touched: list[Any] = [window]  # temporaries PySide must not free yet, see RefRegistry.hold
+    touched: list[object] = [window]  # temporaries PySide must not free yet, see RefRegistry.hold
     current = _quick.parent_item(item)
     while current is not None:
         touched.append(current)
@@ -161,9 +178,9 @@ def actionability(registry: RefRegistry | None, item: Any, scene_pt: Any) -> dic
             problems.append(f"clipped by {_quick.qml_type(current)} {current.objectName()!r}")
             break
         current = _quick.parent_item(current)
-    result: dict[str, Any] = {}
+    result: JsonObject = {}
     if not problems:
-        hits: list[Any] = []
+        hits: list[QuickItemLike] = []
         touched.append(hits)
         _receivers(window.contentItem(), scene_pt, hits)
         top = hits[0] if hits else None
@@ -184,23 +201,23 @@ def actionability(registry: RefRegistry | None, item: Any, scene_pt: Any) -> dic
 class QuickTarget:
     """Where an event goes: the window (or QQuickWidget host) and the scene point."""
 
-    obj: Any  # the item (or window) the caller named
-    item: Any | None
-    window: Any
-    host: Any | None
-    point: Any  # QPointF in window/scene coordinates
+    obj: QtObjectLike  # the item (or window) the caller named
+    item: QuickItemLike | None
+    window: QuickWindowLike
+    host: QuickWidgetLike | None
+    point: QtCore.QPointF  # in window/scene coordinates
     position_is_center: bool = False  # re-derive the point if the item moves while settling
 
     @property
-    def receiver(self) -> Any:
+    def receiver(self) -> QuickWidgetLike | QuickWindowLike:
         return self.host if self.host is not None else self.window
 
     @property
-    def qpoint(self) -> Any:
+    def qpoint(self) -> QtCore.QPoint:
         return QPoint(round(self.point.x()), round(self.point.y()))
 
     @property
-    def local(self) -> Any:
+    def local(self) -> QtCore.QPointF:
         return self.item.mapFromScene(self.point) if self.item is not None else self.point
 
 
@@ -210,10 +227,10 @@ class QuickInput:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
         self._held: list[str] = []
-        self._hover_item: Any = None
+        self._hover_item: QuickItemLike | None = None
 
     # -------------------------------------------------------------- resolve
-    def resolve(self, ref: str) -> Any:
+    def resolve(self, ref: str) -> QuickItemLike | QuickWindowLike:
         return _quick.resolve_quick(self._registry, ref)
 
     def wants(self, ref: str | None) -> bool:
@@ -222,7 +239,7 @@ class QuickInput:
 
     def target(
         self,
-        obj: Any,
+        obj: QuickItemLike | QuickWindowLike,
         position: Sequence[float] | None = None,
         row: int | None = None,
         text: str | None = None,
@@ -235,7 +252,7 @@ class QuickInput:
 
         window = _quick.quick_window_of(obj)
         host = _quick.quick_widget_for(window)
-        item = None if _quick.is_quick_window(obj) else obj
+        item: QuickItemLike | None = obj if _quick.is_item(obj) else None
         if item is not None and tab is not None:
             item = qw.tab_button(item, tab)
         elif item is not None and (row is not None or text is not None):
@@ -252,7 +269,7 @@ class QuickInput:
         )
         return QuickTarget(obj, item, window, host, point, centered)
 
-    def check(self, target: QuickTarget, force: bool) -> dict[str, Any] | None:
+    def check(self, target: QuickTarget, force: bool) -> JsonObject | None:
         if target.item is None:
             return None
         report = actionability(self._registry, target.item, target.point)
@@ -262,7 +279,7 @@ class QuickInput:
         while (
             not report["actionable"]
             and not force
-            and "disabled" not in report["problems"]
+            and "disabled" not in _problems(report)
             and time.monotonic() < deadline
         ):
             pump(30)
@@ -275,19 +292,19 @@ class QuickInput:
         if not report["actionable"] and not force:
             raise ValueError(
                 f"{_quick.qml_type(target.item)} {target.item.objectName()!r} is not actionable: "
-                f"{'; '.join(report['problems'])} (pass force=true to send the event anyway)"
+                f"{'; '.join(_problems(report))} (pass force=true to send the event anyway)"
             )
         return report
 
     # --------------------------------------------------------------- events
     @staticmethod
-    def _qmods(modifiers: list[str] | None) -> Any:
+    def _qmods(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
         from qtpy_mcp.probe.interactor import _parse_modifiers
 
         return _parse_modifiers(modifiers)
 
     @staticmethod
-    def _button(name: str) -> Any:
+    def _button(name: str) -> QtCore.Qt.MouseButton:
         from qtpy_mcp.probe.interactor import _BUTTON_MAP
 
         return _BUTTON_MAP[name]
@@ -298,7 +315,12 @@ class QuickInput:
             window.requestActivate()
             pump(0)
 
-    def _move_pointer(self, receiver: Any, point: Any, buttons: Sequence[str]) -> None:
+    def _move_pointer(
+        self,
+        receiver: QuickWidgetLike | QuickWindowLike,
+        point: QtCore.QPointF | QtCore.QPoint,
+        buttons: Sequence[str],
+    ) -> None:
         """Move the pointer; with buttons held, deliver the move *with* those buttons.
 
         ``QTest.mouseMove`` on a widget (a ``QQuickWidget`` host) sends a button-less move, which
@@ -324,10 +346,14 @@ class QuickInput:
             raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
         test.QTest.mouseMove(receiver, point)
 
-    def _mouse_call(self, fn: str, target: QuickTarget, button: str, mods: Any) -> None:
+    def _mouse_call(
+        self, fn: str, target: QuickTarget, button: str, mods: QtCore.Qt.KeyboardModifier
+    ) -> None:
         test = qtest()
         if test is None:
             raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
+        if not hasattr(test.QTest, fn):
+            raise ValueError(f"QTest has no {fn}() in this binding")
         getattr(test.QTest, fn)(target.receiver, self._button(button), mods, target.qpoint)
 
     def mouse(
@@ -344,7 +370,7 @@ class QuickInput:
         choose: str | None = None,
         timeout_ms: int = 3000,
         input_mode: str = "qt",
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         obj = self.resolve(ref)
         target = self.target(obj, position, row, text, tab)
         report = self.check(target, force) if action != "move" else None
@@ -355,7 +381,7 @@ class QuickInput:
         if test is None:
             raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
         self._activate(target)
-        result: dict[str, Any] = {"ok": True, "action": action, "input_mode": "qt", "qml": True}
+        result: JsonObject = {"ok": True, "action": action, "input_mode": "qt", "qml": True}
         recv = target.receiver
         if action == "click":
             self._mouse_call("mouseClick", target, button, mods)
@@ -381,16 +407,18 @@ class QuickInput:
         else:
             raise ValueError(f"Unknown mouse action {action!r}")
         pump(0)
-        if target.item is not None:
-            result["target"] = describe_item(self._registry, target.item)
-        else:
-            result["target"] = {"ref": ref, "class": "QQuickWindow"}
-        result["target"]["point"] = [target.point.x(), target.point.y()]
+        described: JsonObject = (
+            describe_item(self._registry, target.item)
+            if target.item is not None
+            else {"ref": ref, "class": "QQuickWindow"}
+        )
+        described["point"] = [target.point.x(), target.point.y()]
+        result["target"] = described
         if report is not None and report["problems"]:
             result["forced_despite"] = report["problems"]
         return result
 
-    def _global(self, target: QuickTarget) -> Any:
+    def _global(self, target: QuickTarget) -> QtCore.QPoint:
         return target.receiver.mapToGlobal(target.qpoint)
 
     def _os_mouse(
@@ -400,8 +428,8 @@ class QuickInput:
         action: str,
         button: str,
         modifiers: list[str] | None,
-        report: dict[str, Any] | None,
-    ) -> dict[str, Any]:
+        report: JsonObject | None,
+    ) -> JsonObject:
         """Real cursor and buttons (needs a visible, non-offscreen window)."""
         from qtpy_mcp.probe import os_input
         from qtpy_mcp.probe.mouse import OsPointer, modifier_names
@@ -426,22 +454,22 @@ class QuickInput:
         finally:
             pointer.modifiers_up(mods)
         pump(0)
-        result: dict[str, Any] = {"ok": True, "action": action, "input_mode": "os", "qml": True}
+        result: JsonObject = {"ok": True, "action": action, "input_mode": "os", "qml": True}
         if target.item is not None:
             result["target"] = describe_item(self._registry, target.item)
         if report is not None and report["problems"]:
             result["forced_despite"] = report["problems"]
         return result
 
-    def _choose_menu(self, window: Any, choose: str, timeout_ms: int) -> list[str]:
+    def _choose_menu(self, window: QuickWindowLike, choose: str, timeout_ms: int) -> list[str]:
         """Click ``"File > Export > PNG"`` through the open QML ``Menu`` popups."""
         from qtpy_mcp.probe import _quick_widgets as qw
 
         picked: list[str] = []
         for wanted in [p.strip() for p in choose.split(">") if p.strip()]:
-            found: list[Any] = []
+            found: list[QuickItemLike] = []
 
-            def look(wanted: str = wanted, found: list[Any] = found) -> bool:
+            def look(wanted: str = wanted, found: list[QuickItemLike] = found) -> bool:
                 found[:] = qw.menu_items(window, wanted)
                 return bool(found)
 
@@ -467,7 +495,7 @@ class QuickInput:
         text: str | None = None,
         modifiers: list[str] | None = None,
         input_mode: str = "qt",
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         from qtpy_mcp.probe import _quick_widgets as qw
 
         obj = self.resolve(ref)
@@ -478,7 +506,7 @@ class QuickInput:
                 raise ValueError(f"{_quick.qml_type(obj)} is not inside a Flickable/ListView")
             qw.flick_to(flick, to)
         elif into_view:
-            if flick is None:
+            if flick is None or not _quick.is_item(obj):
                 raise ValueError(f"{_quick.qml_type(obj)} is not inside a Flickable/ListView")
             qw.flick_into_view(flick, obj, row, text)
         else:
@@ -524,12 +552,12 @@ class QuickInput:
         )
         for _ in range(max(abs(int(dx)), abs(int(dy)))):
             event = _make_wheel_event(local, gpt, angle, mods)
-            QtWidgets.QApplication.sendEvent(target.receiver, event)
+            QtWidgets.QApplication.sendEvent(_quick.as_qobject(target.receiver), event)
             pump(0)
         self._settle(target.item)
 
     @staticmethod
-    def _settle(item: Any) -> None:
+    def _settle(item: QuickItemLike | None) -> None:
         """Wait until a wheel-driven Flickable stops moving (Qt animates wheel scrolling)."""
         from qtpy_mcp.probe import _quick_widgets as qw
 
@@ -546,7 +574,7 @@ class QuickInput:
             last = now
 
     # ------------------------------------------------------------ keyboard
-    def key_window(self, obj: Any | None) -> Any:
+    def key_window(self, obj: QtObjectLike | None) -> QuickWindowLike:
         """The Qt Quick window that should receive keys (the focus window by default)."""
         if obj is not None:
             return _quick.quick_window_of(obj)
@@ -558,11 +586,11 @@ class QuickInput:
                 return window
         raise ValueError("No focused Qt Quick window and no ref provided")
 
-    def focus_item(self, obj: Any) -> None:
+    def focus_item(self, obj: QtObjectLike) -> None:
         """Give an item active focus (what ``forceActiveFocus`` does in QML)."""
         window = _quick.quick_window_of(obj)
         host = _quick.host_widget(obj)
-        if host is not None:
+        if isinstance(host, QtWidgets.QWidget):
             self._focus_host(host)
         elif not window.isActive():
             window.requestActivate()
@@ -572,7 +600,7 @@ class QuickInput:
         pump(0)
 
     @staticmethod
-    def _focus_host(host: Any) -> None:
+    def _focus_host(host: QtWidgets.QWidget) -> None:
         """Focus a ``QQuickWidget`` so the scene inside it accepts key events.
 
         A widget in a host that never made its window active (Houdini keeps focus on its own
@@ -595,18 +623,19 @@ class QuickInput:
         method: str,
         clear_first: bool,
         delay_ms: int,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         obj = self.resolve(ref) if ref else None
-        window = self.key_window(obj)
+        key_window = self.key_window(obj)
+        window: QuickWindowLike | QuickItemLike = key_window
         if obj is not None:
             self.focus_item(obj)
-            if _quick.is_item(obj) and window.activeFocusItem() is None:
+            if _quick.is_item(obj) and key_window.activeFocusItem() is None:
                 # The scene never got active focus (its host window is in the background, so
                 # Qt will not hand it one): deliver keys straight to the item, which is what
                 # the window would do for its active-focus item.
                 log.debug("no active-focus item in %r; sending keys to %r", window, obj)
                 window = obj
-        result: dict[str, Any] = {"ok": True, "input_mode": "qt", "qml": True}
+        result: JsonObject = {"ok": True, "input_mode": "qt", "qml": True}
         if clear_first:
             self._chord(window, "Ctrl+A", "press")
             self._chord(window, "Delete", "press")
@@ -614,7 +643,7 @@ class QuickInput:
             self._text(window, text, method)
             result["typed"] = len(text)
         if keys is not None:
-            sent = []
+            sent: list[str] = []
             for chord in [keys] if isinstance(keys, str) else list(keys):
                 self._chord(window, chord, action)
                 sent.append(chord)
@@ -623,14 +652,22 @@ class QuickInput:
             result["keys"] = sent
         pump(0)
         focus = window.activeFocusItem() if _quick.is_quick_window(window) else window
-        result["focus"] = describe_item(self._registry, focus) if focus is not None else None
+        result["focus"] = describe_item(self._registry, focus) if _quick.is_item(focus) else None
         return result
 
     @staticmethod
-    def _send_key(window: Any, kind: Any, key: Any, mods: Any, text: str) -> None:
-        QtWidgets.QApplication.sendEvent(window, QtGui.QKeyEvent(kind, key, mods, text))
+    def _send_key(
+        window: QuickWindowLike | QuickItemLike,
+        kind: QtCore.QEvent.Type,
+        key: int,
+        mods: QtCore.Qt.KeyboardModifier,
+        text: str,
+    ) -> None:
+        QtWidgets.QApplication.sendEvent(
+            _quick.as_qobject(window), QtGui.QKeyEvent(kind, key, mods, text)
+        )
 
-    def _chord(self, window: Any, chord: str, action: str) -> None:
+    def _chord(self, window: QuickWindowLike | QuickItemLike, chord: str, action: str) -> None:
         from qtpy_mcp.probe.interactor import _MODIFIER_MAP
         from qtpy_mcp.probe.keyboard import _MODIFIER_KEYS, _flags, _qt_key, parse_chord
 
@@ -650,7 +687,7 @@ class QuickInput:
                 self._send_key(window, release, _MODIFIER_KEYS[mods[i]], _flags(mods[:i]), "")
         pump(0)
 
-    def _text(self, window: Any, text: str, method: str) -> None:
+    def _text(self, window: QuickWindowLike | QuickItemLike, text: str, method: str) -> None:
         from qtpy_mcp.probe.keyboard import _special_char
 
         if method == "paste":
@@ -667,7 +704,7 @@ class QuickInput:
                 raise ValueError("No active-focus item to receive the input-method text")
             event = QtGui.QInputMethodEvent()
             event.setCommitString(text)
-            QtWidgets.QApplication.sendEvent(focus, event)
+            QtWidgets.QApplication.sendEvent(_quick.as_qobject(focus), event)
         else:
             no_mod = Qt.KeyboardModifier.NoModifier
             for char in text:
@@ -676,7 +713,7 @@ class QuickInput:
                 self._send_key(window, QEvent.Type.KeyRelease, code, no_mod, key_text)
         pump(0)
 
-    def focus(self, action: str, ref: str | None, steps: int) -> dict[str, Any]:
+    def focus(self, action: str, ref: str | None, steps: int) -> JsonObject:
         obj = self.resolve(ref) if ref else None
         window = self.key_window(obj)
         if action == "set":
@@ -699,34 +736,34 @@ class QuickInput:
     # ----------------------------------------------------------------- drag
     def drag(
         self,
-        source: dict[str, Any],
-        target: dict[str, Any] | None,
+        source: JsonObject,
+        target: JsonObject | None,
         delta: list[int] | None,
         button: str,
         modifiers: list[str] | None,
         steps: int,
         hold_ms: int,
         force: bool = False,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         src_obj = self.resolve(str(source["ref"]))
         src = self.target(
             src_obj,
-            source.get("position"),
-            source.get("row"),
-            source.get("text"),
-            source.get("tab"),
-            int(source.get("column", 0)),
+            opt_float_list(source, "position"),
+            opt_int(source, "row"),
+            opt_str(source, "text"),
+            opt_tab(source, "tab"),
+            json_int(source.get("column", 0)),
         )
         self.check(src, force)
         if target is not None:
             dst_obj = self.resolve(str(target["ref"]))
             dst = self.target(
                 dst_obj,
-                target.get("position"),
-                target.get("row"),
-                target.get("text"),
-                target.get("tab"),
-                int(target.get("column", 0)),
+                opt_float_list(target, "position"),
+                opt_int(target, "row"),
+                opt_str(target, "text"),
+                opt_tab(target, "tab"),
+                json_int(target.get("column", 0)),
             )
             end = dst.point
         elif delta is not None:
@@ -747,7 +784,7 @@ class QuickInput:
             slop = QtGui.QGuiApplication.styleHints().startDragDistance() + 2
             dx, dy = end.x() - start.x(), end.y() - start.y()
             length = (dx * dx + dy * dy) ** 0.5
-            path = []
+            path: list[QtCore.QPoint] = []
             if length > slop + 1:
                 path.append(QPoint(round(start.x() + dx / length * slop),
                                    round(start.y() + dy / length * slop)))  # fmt: skip
@@ -766,7 +803,7 @@ class QuickInput:
             )
             self._mouse_call("mouseRelease", release, button, mods)
         pump(0)
-        result: dict[str, Any] = {
+        result: JsonObject = {
             "ok": True,
             "qml": True,
             "kind": "drag",

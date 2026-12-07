@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import base64
-from typing import Any
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.untyped import VtkObject
 
 QWidget = QtWidgets.QWidget
 
@@ -21,11 +22,14 @@ def _try_import_vtk() -> bool:
         return False
 
 
-def _invoke(obj: Any, method_name: str) -> Any:
-    method = getattr(obj, method_name, None)
-    if method is None or not callable(method):
+def _invoke(obj: VtkObject | None, method_name: str) -> VtkObject | None:
+    if obj is None or not hasattr(obj, method_name):
         return None
-    return method()
+    method = getattr(obj, method_name)
+    if not callable(method):
+        return None
+    result: VtkObject = method()
+    return result
 
 
 class VtkInspector:
@@ -34,7 +38,7 @@ class VtkInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def vtk_scene_info(self, ref: str) -> dict[str, Any]:
+    def vtk_scene_info(self, ref: str) -> JsonObject:
         """Get VTK scene state from a widget that wraps a VTK render window."""
         widget = self._resolve(ref)
         render_window = self._get_render_window(widget)
@@ -46,7 +50,7 @@ class VtkInspector:
 
         # Camera
         camera = _invoke(renderer, "GetActiveCamera")
-        camera_info: dict[str, Any] = {}
+        camera_info: JsonObject = {}
         if camera:
             camera_info = {
                 "position": list(_invoke(camera, "GetPosition") or []),
@@ -56,7 +60,7 @@ class VtkInspector:
             }
 
         # Actors
-        actors: list[dict[str, Any]] = []
+        actors: list[JsonObject] = []
         actor_collection = _invoke(renderer, "GetActors")
         _invoke(actor_collection, "InitTraversal")
         actor_count = int(_invoke(actor_collection, "GetNumberOfItems") or 0)
@@ -64,7 +68,7 @@ class VtkInspector:
             actor = _invoke(actor_collection, "GetNextActor")
             if actor is None:
                 break
-            info: dict[str, Any] = {
+            info: JsonObject = {
                 "class": type(actor).__name__,
                 "visibility": bool(_invoke(actor, "GetVisibility")),
                 "bounds": list(_invoke(actor, "GetBounds") or []),
@@ -89,7 +93,7 @@ class VtkInspector:
             "size": list(size),
         }
 
-    def vtk_screenshot(self, ref: str) -> dict[str, Any]:
+    def vtk_screenshot(self, ref: str) -> JsonObject:
         """Capture VTK render window to base64 PNG."""
         widget = self._resolve(ref)
 
@@ -140,13 +144,15 @@ class VtkInspector:
             raise ValueError(f"Ref {ref} is not a QWidget")
         return obj
 
-    def _get_render_window(self, widget: QWidget) -> Any:
+    def _get_render_window(self, widget: QWidget) -> VtkObject:
         """Extract vtkRenderWindow from a PyVista or VTK Qt widget."""
         # pyvistaqt.QtInteractor
         if hasattr(widget, "GetRenderWindow"):
-            return widget.GetRenderWindow()
+            window: VtkObject = widget.GetRenderWindow()
+            return window
         # Try finding child with render window
         for child in widget.children():
             if hasattr(child, "GetRenderWindow"):
-                return child.GetRenderWindow()
+                child_window: VtkObject = child.GetRenderWindow()
+                return child_window
         raise ValueError(f"No VTK render window found in {type(widget).__name__}")

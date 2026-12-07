@@ -25,6 +25,7 @@ from pathlib import Path
 
 from qtpy_mcp.client._sync import QtClient
 from qtpy_mcp.client.errors import QtClientError
+from qtpy_mcp.json_types import JSON, as_json
 from qtpy_mcp.locator_types import Locator, ResolveResult
 
 __all__ = [
@@ -38,7 +39,7 @@ __all__ = [
     "locate",
 ]
 
-JsonValue = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
+JsonValue = JSON
 """What a recorded call's parameters may hold: whatever survives a JSON round trip."""
 
 PLACEHOLDER_COMMAND = "REPLACE-WITH-THE-COMMAND-THAT-STARTS-YOUR-APP"
@@ -68,7 +69,7 @@ def locate(
     deadline = time.monotonic() + timeout
     while True:
         result: ResolveResult = qt.call(
-            "resolve_locator", locator=locator, visible_only=visible_only
+            "resolve_locator", locator=as_json(locator), visible_only=visible_only
         )
         if result["count"] == 1 or time.monotonic() >= deadline:
             break

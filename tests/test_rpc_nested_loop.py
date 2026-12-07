@@ -15,13 +15,15 @@ from typing import Any
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtCore
+from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
 
 pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
 
 
-def test_second_request_is_answered_while_the_first_runs_a_nested_loop(qapp: Any) -> None:
+def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
+    qapp: QtWidgets.QApplication,
+) -> None:
     release = {"flag": False}
 
     def handler(method: str, params: dict[str, Any]) -> str:

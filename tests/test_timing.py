@@ -6,11 +6,14 @@ from typing import Any
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.timing import TimingProbe
 
 
-def test_event_loop_latency_returns_stats(qapp: Any, registry: RefRegistry) -> None:
+def test_event_loop_latency_returns_stats(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     probe = TimingProbe(registry)
 
     result = probe.event_loop_latency(iterations=3, timeout_ms=1000)
@@ -21,7 +24,9 @@ def test_event_loop_latency_returns_stats(qapp: Any, registry: RefRegistry) -> N
     assert result["min_ms"] <= result["avg_ms"] <= result["max_ms"]
 
 
-def test_event_loop_latency_rejects_zero_iterations(qapp: Any, registry: RefRegistry) -> None:
+def test_event_loop_latency_rejects_zero_iterations(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     probe = TimingProbe(registry)
 
     with pytest.raises(ValueError, match="iterations"):
@@ -29,7 +34,7 @@ def test_event_loop_latency_rejects_zero_iterations(qapp: Any, registry: RefRegi
 
 
 def test_paint_time_returns_stats_or_note(
-    qapp: Any, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
@@ -57,7 +62,7 @@ def test_paint_time_rejects_non_widget_ref(registry: RefRegistry) -> None:
 
 
 def test_paint_time_rejects_zero_repaints(
-    qapp: Any, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 

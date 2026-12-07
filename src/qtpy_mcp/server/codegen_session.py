@@ -16,11 +16,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from qtpy_mcp.client.codegen import JsonValue, RecordedCall, Recorder
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.locator_types import Locator, LocatorResult
 from qtpy_mcp.server.probe_client import ProbeClient
 
@@ -100,7 +100,7 @@ class CodegenSession:
         return result["locator"], note
 
     async def _build(
-        self, client: ProbeClient, method: str, params: dict[str, Any]
+        self, client: ProbeClient, method: str, params: JsonObject
     ) -> RecordedCall | None:
         locators: dict[str, Locator] = {}
         notes: list[str] = []
@@ -121,9 +121,7 @@ class CodegenSession:
             app=self._app_name(client),
         )
 
-    async def before_call(
-        self, client: ProbeClient, method: str, params: dict[str, Any]
-    ) -> int | None:
+    async def before_call(self, client: ProbeClient, method: str, params: JsonObject) -> int | None:
         staged: list[_Staged] = []
         if self.port is not None and client.port != self.port:
             return None
@@ -152,7 +150,7 @@ class CodegenSession:
         if not ok:
             return
         for position, item in enumerate(staged):
-            step_result: dict[str, Any] | None
+            step_result: JsonObject | None
             if item.step is None:
                 step_result = result if isinstance(result, dict) else {}
             else:
@@ -179,7 +177,7 @@ class _Staged:
     call: RecordedCall
 
 
-def _batch_step_result(result: object, step: int) -> dict[str, Any] | None:
+def _batch_step_result(result: object, step: int) -> JsonObject | None:
     """The result dict of batch step ``step`` if it ran and succeeded."""
     if not isinstance(result, dict):
         return None

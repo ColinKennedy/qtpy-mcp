@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import importlib
 import logging
+from collections.abc import Callable
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     import Qt
@@ -57,7 +58,11 @@ def resolve_qt_py() -> ModuleType:
         if module is None:
             continue
         if _is_qt_py(module):
-            logger.debug("Using Qt.py from %r (%s)", name, getattr(module, "__file__", None))
+            logger.debug(
+                "Using Qt.py from %r (%s)",
+                name,
+                module.__file__ if hasattr(module, "__file__") else None,
+            )
             return module
         logger.debug("Candidate %r is not Qt.py (no __binding__/QtCore); skipping", name)
     raise ImportError(
@@ -67,7 +72,6 @@ def resolve_qt_py() -> ModuleType:
     )
 
 
-_MISSING = object()
 _MIN_QT_PY = (2, 0, 3)
 
 
@@ -77,6 +81,9 @@ def _version_tuple(text: str) -> tuple[int, ...]:
         digits = "".join(ch for ch in piece if ch.isdigit())
         parts.append(int(digits) if digits else 0)
     return tuple(parts)
+
+
+_T = TypeVar("_T")
 
 
 class _WithNativeFallback:
@@ -91,19 +98,23 @@ class _WithNativeFallback:
         self._primary = primary
         self._native_path = f"{binding}.{name}"
 
-    def __getattr__(self, attribute: str) -> Any:
-        value = getattr(self._primary, attribute, _MISSING)
-        if value is not _MISSING:
-            return value
+    def __getattr__(self, attribute: str) -> object:
+        if hasattr(self._primary, attribute):
+            return getattr(self._primary, attribute)
         logger.debug(
             "Qt.py lacks %s.%s; using the binding's own", self._primary.__name__, attribute
         )
-        return getattr(importlib.import_module(self._native_path), attribute)
+        native = importlib.import_module(self._native_path)
+        if not hasattr(native, attribute):
+            raise AttributeError(f"{self._native_path} has no attribute {attribute!r}")
+        return getattr(native, attribute)
 
 
-def _qt_submodule(qt_py: ModuleType, name: str) -> Any:
-    module = getattr(qt_py, name)
-    version = _version_tuple(str(getattr(qt_py, "__version__", "0")))
+def _qt_submodule(qt_py: ModuleType, name: str) -> ModuleType | _WithNativeFallback:
+    if not hasattr(qt_py, name):
+        raise AttributeError(f"Qt.py has no submodule {name!r}")
+    module: ModuleType = getattr(qt_py, name)
+    version = _version_tuple(str(qt_py.__version__) if hasattr(qt_py, "__version__") else "0")
     if version >= _MIN_QT_PY:
         return module
     return _WithNativeFallback(module, str(qt_py.__binding__), name)
@@ -126,6 +137,7 @@ __all__ = [
     "QtNetwork",
     "QtWidgets",
     "native",
+    "optional",
     "resolve_qt_py",
     "running_app",
     "scoped",
@@ -134,12 +146,21 @@ __all__ = [
 QT_BINDING: str = str(Qt.__binding__)
 
 
-def native(module: str) -> Any:
+def native(module: str) -> ModuleType:
     """The selected binding's own module (``native("QtCore")``).
 
     Qt.py does not re-export everything (``Q_ARG`` is one example); this reaches past it.
     """
     return importlib.import_module(f"{QT_BINDING}.{module}")
+
+
+def optional(value: _T) -> _T | None:
+    """``value`` typed as possibly ``None``.
+
+    Some Qt stubs declare a result non-optional (``findChild``, ``scene()``, ``thread()``) that
+    is ``None`` at runtime; passing it through here lets the type checker see that.
+    """
+    return value
 
 
 def running_app() -> QtWidgets.QApplication | None:
@@ -148,42 +169,51 @@ def running_app() -> QtWidgets.QApplication | None:
     The PySide6 stubs declare ``QApplication.instance()`` as never ``None``, but at runtime
     it returns ``None`` before the application is created (and after it is destroyed).
     """
-    return cast("QtWidgets.QApplication | None", QtWidgets.QApplication.instance())
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return None  # type: ignore[unreachable]
+    return app
 
 
 # PySide2 does not provide Q_ARG; callers fall back to calling the method directly.
-Q_ARG: Any = getattr(native("QtCore"), "Q_ARG", None)
+Q_ARG: Callable[..., object] | None = (
+    native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
+)
 
 
 class _Scope:
     """``owner.<scope>.<name>`` with a fallback to the Qt5 flat ``owner.<name>``."""
 
-    def __init__(self, owner: Any, scope: str) -> None:
+    def __init__(self, owner: object, scope: str) -> None:
         self._owner = owner
         self._scope = scope
 
-    def __getattr__(self, name: str) -> Any:
-        scope = getattr(self._owner, self._scope, None)
-        if scope is not None and hasattr(scope, name):
-            return getattr(scope, name)
+    def __getattr__(self, name: str) -> object:
+        if hasattr(self._owner, self._scope):
+            scope = getattr(self._owner, self._scope)
+            if scope is not None and hasattr(scope, name):
+                return getattr(scope, name)
+        if not hasattr(self._owner, name):
+            raise AttributeError(f"{type(self._owner).__name__} has no attribute {name!r}")
         return getattr(self._owner, name)
 
 
 class _Scoped:
-    def __init__(self, owner: Any) -> None:
+    def __init__(self, owner: object) -> None:
         self._owner = owner
 
     def __getattr__(self, scope: str) -> _Scope:
         return _Scope(self._owner, scope)
 
 
-def scoped(owner: Any) -> Any:
+def scoped(owner: _T) -> _T:
     """Wrap a Qt class/module so ``scoped(Qt).MouseButton.LeftButton`` works everywhere.
 
     Qt6 bindings expose enums as ``Qt.MouseButton.LeftButton``; Qt5 bindings expose
     ``Qt.LeftButton``. The wrapper tries the scoped form and falls back to the flat one.
     """
-    return _Scoped(owner)
+    # The proxy answers every attribute the owner has, so to callers it *is* the owner.
+    return _Scoped(owner)  # type: ignore[return-value]
 
 
 def owned_by_python(obj: object) -> bool:

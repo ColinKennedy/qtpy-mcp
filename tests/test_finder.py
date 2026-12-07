@@ -7,11 +7,13 @@ from typing import Any
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtWidgets
+
 pytestmark = pytest.mark.qt
 
 
 @pytest.fixture
-def ui(qapp: Any) -> Iterator[dict[str, Any]]:
+def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
     from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 
     win = QtWidgets.QMainWindow()

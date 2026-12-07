@@ -37,9 +37,11 @@ def _err(text: str) -> None:
 
 def _enum(owner: object, scope: str, name: str) -> object:
     """``owner.<scope>.<name>`` (Qt6, PyQt6) or the flat ``owner.<name>`` (Qt5 bindings)."""
-    scoped = getattr(owner, scope, None)
+    scoped = getattr(owner, scope) if hasattr(owner, scope) else None
     if scoped is not None and hasattr(scoped, name):
         return getattr(scoped, name)
+    if not hasattr(owner, name):
+        raise AttributeError(f"{type(owner).__name__} has no attribute {name!r}")
     return getattr(owner, name)
 
 
@@ -152,7 +154,7 @@ def main(argv: list[str]) -> int:
     if probe.install() is None:
         _err("qtpy-mcp probe could not start, so this app cannot be driven")
         return EXIT_LOAD
-    run = getattr(app, "exec", None) or app.exec_  # PySide2 (Qt5) only has exec_
+    run = app.exec if hasattr(app, "exec") else app.exec_  # PySide2 (Qt5) only has exec_
     return int(run())
 
 

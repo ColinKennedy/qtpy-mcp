@@ -23,17 +23,20 @@ Runs inside the target app: standard library + Qt.py only.
 from __future__ import annotations
 
 import contextlib
+import logging
 import time
-from typing import Any
+from collections.abc import Callable
 
+from qtpy_mcp.json_types import JSON, JsonObject, opt_int, to_int
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._quick_protocols import SceneObject
 from qtpy_mcp.probe.redaction import REDACTED, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 
 
-def window_rect(widget: Any) -> tuple[int, int, int, int]:
+def window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
     """Rect relative to the widget's top-level window's client area.
 
     Duplicated from ``qtpy_mcp.probe.spatial.window_rect`` (PR1, a separate branch not
@@ -44,6 +47,8 @@ def window_rect(widget: Any) -> tuple[int, int, int, int]:
     top = widget.mapTo(widget.window(), QtCore.QPoint(0, 0))
     return (top.x(), top.y(), widget.width(), widget.height())
 
+
+log = logging.getLogger(__name__)
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -90,7 +95,7 @@ class AutoWaitTimeout(RuntimeError):
     """A widget did not become visible, enabled and positionally stable in time."""
 
 
-def _ref_from(value: Any) -> str | None:
+def _ref_from(value: object) -> str | None:
     """A plain ref string, or the ``"ref"`` key of a target spec dict (as ``qt_drag`` takes)."""
     if isinstance(value, str):
         return value
@@ -107,14 +112,16 @@ class AutoWaiter:
         self._registry = registry
         self._screenshotter = screenshotter
 
-    def ensure_ready(self, method: str, params: dict[str, Any]) -> None:
+    def ensure_ready(self, method: str, params: JsonObject) -> None:
         """No-op unless ``method`` is an action with a resolvable widget target ref."""
         if method not in ACTION_METHODS:
             return
         widget = self._widget_for(params)
         if widget is None:
             return
-        timeout_ms = int(params.get("wait_timeout_ms", DEFAULT_AUTO_WAIT_TIMEOUT_MS))
+        timeout_ms = opt_int(params, "wait_timeout_ms") or (
+            0 if params.get("wait_timeout_ms") == 0 else DEFAULT_AUTO_WAIT_TIMEOUT_MS
+        )
         if timeout_ms <= 0:
             return
         app = running_app()
@@ -157,7 +164,7 @@ class AutoWaiter:
             QThread.msleep(AUTO_WAIT_POLL_MS)
             app.processEvents()
 
-    def _widget_for(self, params: dict[str, Any]) -> Any:
+    def _widget_for(self, params: JsonObject) -> SceneObject | None:
         for key in ("ref", "source", "target"):
             ref = _ref_from(params.get(key))
             if ref is None:
@@ -167,7 +174,9 @@ class AutoWaiter:
                 return obj
         return None
 
-    def _timeout_message(self, method: str, widget: Any, reason: str, timeout_ms: int) -> str:
+    def _timeout_message(
+        self, method: str, widget: SceneObject, reason: str, timeout_ms: int
+    ) -> str:
         ref = self._registry.register(widget, prefix="w")
         cls = _quick.qml_type(widget) if _quick.is_item(widget) else type(widget).__name__
         name = widget.objectName()
@@ -183,7 +192,8 @@ class AutoWaiter:
                 format="jpeg",
                 quality=60,
             )
-        except Exception:
+        except (RuntimeError, ValueError, AttributeError) as exc:
+            log.debug("auto-wait failure screenshot unavailable for %s: %s", ref, exc)
             return message
         return f"{message}\n\n![auto-wait failure](data:image/jpeg;base64,{shot['image']})"
 
@@ -210,43 +220,45 @@ class ExpectationError(AssertionError):
     """Raised by :meth:`Expectations.expect`; the message is a readable diff."""
 
 
-def _require(obj: Any, attr: str) -> Any:
-    fn = getattr(obj, attr, None)
+def _require(obj: object, attr: str) -> Callable[[], object]:
+    fn = getattr(obj, attr) if hasattr(obj, attr) else None
     if not callable(fn):
         raise ValueError(f"{type(obj).__name__} has no {attr}()")
-    return fn
+    method: Callable[[], object] = fn
+    return method
 
 
-def _widget_text(obj: Any) -> str:
+def _widget_text(obj: object) -> str:
     for attr in ("text", "toPlainText", "currentText"):
-        fn = getattr(obj, attr, None)
+        fn = getattr(obj, attr) if hasattr(obj, attr) else None
         if callable(fn):
             try:
                 value = fn()
-            except Exception:
+            except (RuntimeError, TypeError) as exc:
+                log.debug("%s.%s() failed: %s", type(obj).__name__, attr, exc)
                 continue
             if isinstance(value, str):
                 return value
     raise ValueError(f"{type(obj).__name__} has no readable text")
 
 
-def _count_of(obj: Any) -> int:
-    count = getattr(obj, "count", None)
+def _count_of(obj: object) -> int:
+    count = obj.count if hasattr(obj, "count") else None
     if callable(count):
         try:
-            return int(count())
-        except TypeError:
-            pass
-    model_fn = getattr(obj, "model", None)
+            return to_int(count())
+        except TypeError as exc:
+            log.debug("%s.count() needs arguments: %s", type(obj).__name__, exc)
+    model_fn = obj.model if hasattr(obj, "model") else None
     if callable(model_fn):
         model = model_fn()
         if model is not None and hasattr(model, "rowCount"):
-            return int(model.rowCount())
+            return to_int(model.rowCount())
     raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
 
 
-def _model_data(obj: Any, row: int, column: int) -> Any:
-    model_fn = getattr(obj, "model", None)
+def _model_data(obj: object, row: int, column: int) -> object:
+    model_fn = obj.model if hasattr(obj, "model") else None
     if not callable(model_fn):
         raise ValueError(f"{type(obj).__name__} has no model()")
     model = model_fn()
@@ -255,36 +267,40 @@ def _model_data(obj: Any, row: int, column: int) -> Any:
     return model.index(row, column).data()
 
 
-def _rect_dict(widget: Any) -> dict[str, int]:
+def _rect_dict(widget: object) -> dict[str, int]:
+    if not isinstance(widget, QWidget):
+        raise ValueError(f"kind='geometry' needs a widget, got {type(widget).__name__}")
     x, y, width, height = window_rect(widget)
     return {"x": x, "y": y, "width": width, "height": height}
 
 
-def _text_matches(actual: str, expected: Any, mode: str) -> bool:
+def _text_matches(actual: str, expected: object, mode: str) -> bool:
     if mode == "contains":
         return expected is not None and str(expected) in actual
     return bool(actual == expected)
 
 
 def _check_kind(
-    obj: Any,
+    obj: object,
     kind: str,
-    expected: Any,
+    expected: object,
     mode: str,
     property_name: str | None,
     row: int | None,
     column: int,
     tolerance: int,
-) -> tuple[Any, bool]:
+) -> tuple[object, bool]:
     want_bool = True if expected is None else bool(expected)
     if _quick.is_quick(obj) and kind not in ("property", "model_data"):
-        got = _quick_widgets.expect_value(obj, kind, property_name)
+        got = _quick_widgets.expect_value(_quick.as_qobject(obj), kind, property_name)
         if got is not None:
             return _check_quick(kind, got[0], expected, mode, want_bool, tolerance)
     elif kind == "actionable":
         raise ValueError("kind='actionable' is only for Qt Quick items")
     if kind == "model_data" and _quick.is_quick(obj):
-        actual = _quick_widgets.model_data(obj, int(row if row is not None else -1), column)
+        actual = _quick_widgets.model_data(
+            _quick.as_qobject(obj), row if row is not None else -1, column
+        )
         return actual, _text_matches(str(actual), expected, mode)
     if kind == "text":
         text_actual = _widget_text(obj)
@@ -306,19 +322,19 @@ def _check_kind(
         if expected is None:
             raise ValueError("kind='count' needs expected=<int>")
         actual_count = _count_of(obj)
-        return actual_count, actual_count == int(expected)
+        return actual_count, actual_count == to_int(expected)
     if kind == "geometry":
         if not isinstance(expected, dict):
             raise ValueError(
                 "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
             )
         rect = _rect_dict(obj)
-        ok = all(abs(rect[k] - int(v)) <= tolerance for k, v in expected.items() if k in rect)
+        ok = all(abs(rect[k] - to_int(v)) <= tolerance for k, v in expected.items() if k in rect)
         return rect, ok
     if kind == "property":
         if not property_name:
             raise ValueError("kind='property' needs property_name")
-        actual = _quick.read_value(obj, property_name)
+        actual = _quick.read_value(_quick.as_qobject(obj), property_name)
         return actual, actual == expected
     if kind == "model_data":
         if row is None:
@@ -329,30 +345,36 @@ def _check_kind(
 
 
 def _check_quick(
-    kind: str, actual: Any, expected: Any, mode: str, want_bool: bool, tolerance: int
-) -> tuple[Any, bool]:
+    kind: str, actual: object, expected: object, mode: str, want_bool: bool, tolerance: int
+) -> tuple[object, bool]:
     if kind == "text":
-        return actual, _text_matches(actual, expected, mode)
+        return actual, _text_matches(str(actual), expected, mode)
     if kind == "count":
         if expected is None:
             raise ValueError("kind='count' needs expected=<int>")
-        return actual, actual == int(expected)
+        return actual, actual == to_int(expected)
     if kind == "geometry":
         if not isinstance(expected, dict):
             raise ValueError(
                 "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
             )
-        ok = all(abs(actual[k] - int(v)) <= tolerance for k, v in expected.items() if k in actual)
+        if not isinstance(actual, dict):
+            raise ValueError("QML geometry is not a rect")
+        ok = all(
+            abs(to_int(actual[k]) - to_int(v)) <= tolerance
+            for k, v in expected.items()
+            if k in actual
+        )
         return actual, ok
     return actual, bool(actual) == want_bool
 
 
 def _diff_message(
     ref: str,
-    obj: Any,
+    obj: object,
     kind: str,
-    expected: Any,
-    actual: Any,
+    expected: object,
+    actual: object,
     mode: str,
     negate: bool,
     property_name: str | None,
@@ -362,7 +384,7 @@ def _diff_message(
     if obj is None:
         where = f"{ref} (not found)"
     else:
-        name = obj.objectName() if hasattr(obj, "objectName") else ""
+        name = obj.objectName() if isinstance(obj, QtCore.QObject) else ""
         where = f"{ref} ({type(obj).__name__} {name!r})"
     extra = ""
     if kind == "property":
@@ -388,7 +410,7 @@ class Expectations:
         self,
         ref: str,
         kind: str,
-        expected: Any = None,
+        expected: object = None,
         mode: str = "equals",
         property_name: str | None = None,
         row: int | None = None,
@@ -396,7 +418,7 @@ class Expectations:
         tolerance: int = 0,
         timeout_ms: int = 0,
         negate: bool = False,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Check ``kind`` on ``ref`` against ``expected``; retry until ``timeout_ms`` elapses."""
         if kind not in EXPECT_KINDS:
             raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
@@ -404,8 +426,8 @@ class Expectations:
             raise ValueError(f"mode must be one of {EXPECT_MODES}, got {mode!r}")
         app = running_app()
         deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
-        obj: Any = None
-        actual: Any = None
+        obj: object = None
+        actual: object = None
         ok = False
         while True:
             obj = self._registry.resolve(ref)
@@ -430,7 +452,7 @@ class Expectations:
             actual = redact_text(obj, str(actual)) if actual else actual
             expected = REDACTED if expected else expected
         if ok:
-            return {"ok": True, "ref": ref, "kind": kind, "actual": actual}
+            return {"ok": True, "ref": ref, "kind": kind, "actual": _quick.plain(actual)}
         raise ExpectationError(
             _diff_message(
                 ref, obj, kind, expected, actual, mode, negate, property_name, row, column
@@ -458,16 +480,17 @@ class WaitTimeout(TimeoutError):
     """Raised by :meth:`Waiter.wait_until` when the condition never becomes true."""
 
 
-def _matches_window(window: Any, window_title: str, class_name: str) -> bool:
+def _matches_window(window: object, window_title: str, class_name: str) -> bool:
     title = (
-        window.property("title")
+        _quick.as_qobject(window).property("title")
         if _quick.is_quick(window) or not hasattr(window, "windowTitle")
         else window.windowTitle()
     )
     if window_title and window_title.casefold() not in str(title or "").casefold():
         return False
     if class_name and (_quick.is_quick(window) or not hasattr(window, "windowTitle")):
-        if class_name.casefold() not in {n.casefold() for n in _quick.type_chain(window)}:
+        chain = _quick.type_chain(_quick.as_qobject(window))
+        if class_name.casefold() not in {n.casefold() for n in chain}:
             return False
     elif class_name:
         names = {c.__name__.casefold() for c in type(window).__mro__}
@@ -482,11 +505,11 @@ class Waiter:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def _visible_windows(self, *, dialogs_only: bool) -> list[Any]:
+    def _visible_windows(self, *, dialogs_only: bool) -> list[object]:
         app = running_app()
         if app is None:
             return []
-        out = []
+        out: list[object] = []
         for widget in app.topLevelWidgets():
             if not widget.isWindow() or not widget.isVisible():
                 continue
@@ -505,7 +528,7 @@ class Waiter:
         ref: str | None = None,
         signal_name: str | None = None,
         idle_ms: int = 100,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         if condition not in WAIT_CONDITIONS:
             raise ValueError(f"condition must be one of {WAIT_CONDITIONS}, got {condition!r}")
         app = running_app()
@@ -563,10 +586,11 @@ class Waiter:
             if not ref:
                 raise ValueError("ref is required for condition='animation_finished'")
             obj = self._registry.resolve_or_raise(ref)
-            if "AbstractAnimation" in _quick.type_chain(obj) and not hasattr(obj, "state"):
+            qobj = _quick.as_qobject(obj)
+            if "AbstractAnimation" in _quick.type_chain(qobj) and not hasattr(obj, "state"):
                 while True:
                     app.processEvents()
-                    if not _quick_widgets.animation_running(obj):
+                    if not _quick_widgets.animation_running(qobj):
                         return self._ok(start)
                     if time.monotonic() >= deadline:
                         break
@@ -587,7 +611,7 @@ class Waiter:
         elif condition == "event_loop_idle":
             quiet_target = max(0, idle_ms) / 1000.0
             quiet_since = time.monotonic()
-            has_pending = getattr(app, "hasPendingEvents", None)
+            has_pending = app.hasPendingEvents if hasattr(app, "hasPendingEvents") else None
             while True:
                 app.processEvents()
                 pending = bool(has_pending()) if callable(has_pending) else False
@@ -604,19 +628,23 @@ class Waiter:
             if not ref or not signal_name:
                 raise ValueError("ref and signal_name are required for condition='signal_emitted'")
             obj = self._registry.resolve_or_raise(ref)
-            signal = getattr(obj, signal_name, None)
+            signal = getattr(obj, signal_name) if hasattr(obj, signal_name) else None
             if signal is None and _quick.is_quick(obj):
-                got = _quick_widgets.wait_signal(obj, signal_name, timeout_ms)
+                got = _quick_widgets.wait_signal(_quick.as_qobject(obj), signal_name, timeout_ms)
                 if got is None:
                     raise WaitTimeout(
                         f"Timed out after {timeout_ms}ms waiting for condition={condition!r}"
                     )
                 return self._ok(start, args=got)
-            if signal is None or not hasattr(signal, "connect"):
+            if (
+                signal is None
+                or not hasattr(signal, "connect")
+                or not hasattr(signal, "disconnect")
+            ):
                 raise ValueError(f"{type(obj).__name__} has no signal {signal_name!r}")
-            fired: list[tuple[Any, ...]] = []
+            fired: list[tuple[object, ...]] = []
 
-            def _on(*args: Any) -> None:
+            def _on(*args: object) -> None:
                 fired.append(args)
 
             signal.connect(_on)
@@ -635,6 +663,6 @@ class Waiter:
         raise WaitTimeout(f"Timed out after {timeout_ms}ms waiting for condition={condition!r}")
 
     @staticmethod
-    def _ok(start: float, **extra: Any) -> dict[str, Any]:
+    def _ok(start: float, **extra: JSON) -> JsonObject:
         elapsed = int((time.monotonic() - start) * 1000)
         return {"ok": True, "elapsed_ms": elapsed, **extra}

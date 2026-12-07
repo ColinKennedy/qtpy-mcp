@@ -39,7 +39,9 @@ class DropLabel(QtWidgets.QLabel):
 
 
 @pytest.fixture
-def host(qapp: Any) -> Iterator[tuple[QtWidgets.QWidget, DropLabel, RefRegistry]]:
+def host(
+    qapp: QtWidgets.QApplication,
+) -> Iterator[tuple[QtWidgets.QWidget, DropLabel, RefRegistry]]:
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
     label = DropLabel()
@@ -98,7 +100,7 @@ def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRe
         drop(ref, text="x", action="explode")
 
 
-def test_drop_onto_a_qml_drop_area(qapp: Any) -> None:
+def test_drop_onto_a_qml_drop_area(qapp: QtWidgets.QApplication) -> None:
     from qtpy_mcp.probe._qt import QT_BINDING
 
     if QT_BINDING == "PySide2":

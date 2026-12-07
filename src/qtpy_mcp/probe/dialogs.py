@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
-
+from qtpy_mcp.json_types import JsonObject, to_float, to_int
 from qtpy_mcp.probe import _quick_input, _quick_widgets
-from qtpy_mcp.probe._qt import QtGui, QtWidgets
+from qtpy_mcp.probe._qt import QtGui, QtWidgets, optional
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
@@ -19,7 +18,7 @@ QColor = QtGui.QColor
 QFont = QtGui.QFont
 
 
-def _kind(dialog: Any) -> str:
+def _kind(dialog: object) -> str:
     for name, cls in (
         ("message", QMessageBox),
         ("file", QFileDialog),
@@ -52,8 +51,8 @@ class DialogActions:
         color: str | None = None,
         font_family: str | None = None,
         font_size: float | None = None,
-        value: Any = None,
-    ) -> dict[str, Any]:
+        value: object = None,
+    ) -> JsonObject:
         """Detect, fill, accept or reject a standard dialog.
 
         Without ``ref`` the active modal (or top-most visible) dialog is used.
@@ -93,7 +92,7 @@ class DialogActions:
         )
         return not widget_dialog and _quick_widgets.has_open_popup()
 
-    def _resolve(self, ref: str | None) -> Any:
+    def _resolve(self, ref: str | None) -> QDialog:
         if ref is not None:
             obj = self._registry.resolve_or_raise(ref)
             if not isinstance(obj, QDialog):
@@ -112,9 +111,9 @@ class DialogActions:
 
     # --------------------------------------------------------------- describe
 
-    def _describe(self, dialog: Any) -> dict[str, Any]:
+    def _describe(self, dialog: QDialog) -> JsonObject:
         kind = _kind(dialog)
-        info: dict[str, Any] = {
+        info: JsonObject = {
             "kind": kind,
             "ref": self._registry.register(dialog),
             "class": type(dialog).__name__,
@@ -149,7 +148,7 @@ class DialogActions:
         return info
 
     @staticmethod
-    def _input_value(dialog: Any) -> Any:
+    def _input_value(dialog: QInputDialog) -> int | float | str:
         mode = dialog.inputMode()
         if mode == QInputDialog.InputMode.IntInput:
             return dialog.intValue()
@@ -161,12 +160,12 @@ class DialogActions:
 
     def _fill(
         self,
-        dialog: Any,
+        dialog: QDialog,
         path: str | list[str] | None,
         color: str | None,
         font_family: str | None,
         font_size: float | None,
-        value: Any,
+        value: object,
     ) -> None:
         if path is not None:
             if not isinstance(dialog, QFileDialog):
@@ -176,11 +175,9 @@ class DialogActions:
             # selectFile ignores files the (asynchronous) model has not listed yet, so
             # type the name too, which is what accept() reads.
             # The stubs say findChild() never returns None; it does when nothing matches.
-            edit = cast(
-                "QtWidgets.QLineEdit | None", dialog.findChild(QtWidgets.QLineEdit, "fileNameEdit")
-            )
+            edit = optional(dialog.findChild(QtWidgets.QLineEdit, "fileNameEdit"))
             if edit is None:
-                edit = cast("QtWidgets.QLineEdit | None", dialog.findChild(QtWidgets.QLineEdit))
+                edit = optional(dialog.findChild(QtWidgets.QLineEdit))
             if edit is not None:
                 edit.setText(paths[0] if len(paths) == 1 else " ".join(f'"{p}"' for p in paths))
         if color is not None:
@@ -204,16 +201,16 @@ class DialogActions:
                 raise ValueError("value only applies to input dialogs")
             mode = dialog.inputMode()
             if mode == QInputDialog.InputMode.IntInput:
-                dialog.setIntValue(int(value))
+                dialog.setIntValue(to_int(value))
             elif mode == QInputDialog.InputMode.DoubleInput:
-                dialog.setDoubleValue(float(value))
+                dialog.setDoubleValue(to_float(value))
             else:
                 dialog.setTextValue(str(value))
         QApplication.processEvents()
 
     # ----------------------------------------------------------------- accept
 
-    def _accept(self, dialog: Any, button: str | None) -> dict[str, Any]:
+    def _accept(self, dialog: QDialog, button: str | None) -> JsonObject:
         kind = _kind(dialog)
         clicked: str | None = None
         if button is not None:
@@ -230,7 +227,7 @@ class DialogActions:
         else:
             dialog.accept()
         QApplication.processEvents()
-        result: dict[str, Any] = {
+        result: JsonObject = {
             "ok": True,
             "kind": kind,
             "clicked": clicked,

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.highlight import Highlighter, box_rect
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -25,7 +26,7 @@ def test_box_rect_zero_padding() -> None:
 
 
 def test_highlight_returns_annotated_image(
-    qapp: Any, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
@@ -49,7 +50,7 @@ def test_highlight_returns_annotated_image(
 
 
 def test_highlight_without_capture_omits_image(
-    qapp: Any, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
@@ -67,7 +68,7 @@ def test_highlight_without_capture_omits_image(
 
 
 def test_highlight_stop_removes_overlay(
-    qapp: Any, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
@@ -87,7 +88,7 @@ def test_highlight_stop_removes_overlay(
 
 
 def test_highlight_invalid_color_raises(
-    qapp: Any, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 

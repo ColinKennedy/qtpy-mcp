@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
+
+from qtpy_mcp.probe._qt import QtWidgets
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -22,7 +23,7 @@ from tests.test_qml_input import QtQuick, Scene, _destroy
 
 
 class ParityScene(Scene):
-    def __init__(self, qapp: Any) -> None:
+    def __init__(self, qapp: QtWidgets.QApplication) -> None:
         super().__init__(qapp, "parity.qml")
         self.introspector = Introspector(self.reg)
         self.layout = LayoutInspector(self.reg)
@@ -31,7 +32,7 @@ class ParityScene(Scene):
 
 
 @pytest.fixture
-def scene(qapp: Any) -> Iterator[ParityScene]:
+def scene(qapp: QtWidgets.QApplication) -> Iterator[ParityScene]:
     s = ParityScene(qapp)
     yield s
     _destroy(qapp, s.window, s.engine)

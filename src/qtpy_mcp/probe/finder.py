@@ -13,10 +13,11 @@ from __future__ import annotations
 import fnmatch
 import html
 import re
-from typing import Any
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtWidgets, running_app
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
+from qtpy_mcp.probe._quick_protocols import QuickItemLike, SceneObject
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -36,8 +37,10 @@ def _plain(text: str) -> str:
     return text.strip()
 
 
-def _call_str(widget: Any, method: str) -> str:
-    fn = getattr(widget, method, None)
+def _call_str(widget: object, method: str) -> str:
+    if not hasattr(widget, method):
+        return ""
+    fn = getattr(widget, method)
     if not callable(fn):
         return ""
     try:
@@ -47,7 +50,7 @@ def _call_str(widget: Any, method: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _dynamic_properties(widget: Any) -> str:
+def _dynamic_properties(widget: QtCore.QObject) -> str:
     parts: list[str] = []
     try:
         names = widget.dynamicPropertyNames()
@@ -64,7 +67,7 @@ def _dynamic_properties(widget: Any) -> str:
     return " | ".join(parts)
 
 
-def widget_fields(widget: Any) -> dict[str, str]:
+def widget_fields(widget: QtWidgets.QWidget) -> dict[str, str]:
     """Every searchable description of ``widget`` (keys match ``fuzzy.FIELD_WEIGHTS``)."""
     text = ""
     for method in ("text", "currentText", "toPlainText"):
@@ -99,12 +102,12 @@ def widget_fields(widget: Any) -> dict[str, str]:
     }
 
 
-def _owner_name(item: Any) -> str:
+def _owner_name(item: QuickItemLike) -> str:
     popup = _quick.popup_object(item)
     return str(popup.objectName()) if popup is not None else ""
 
 
-def item_fields(item: Any) -> dict[str, str]:
+def item_fields(item: QuickItemLike) -> dict[str, str]:
     """Searchable descriptions of a QML item (same keys as :func:`widget_fields`)."""
     declared = _quick.declared_properties(item)
     props = [f"{k} {v}" for k, v in declared.items() if isinstance(v, str | int | float | bool)]
@@ -138,37 +141,37 @@ def item_fields(item: Any) -> dict[str, str]:
     }
 
 
-def _inside_widget_window(root: Any) -> bool:
+def _inside_widget_window(root: QuickItemLike) -> bool:
     """True for QQuickWidget roots: their widget is already searched as a widget."""
     return _quick.quick_widget_for(root) is not None
 
 
-def _window_title(win: Any) -> str:
-    if _quick.is_item(win):
-        window = win.window()
-        return str(window.title()) if window is not None else ""
-    return _call_str(win, "windowTitle")
+def _window_title(win: SceneObject) -> str:
+    if isinstance(win, QtWidgets.QWidget):
+        return _call_str(win, "windowTitle")
+    window = win.window()
+    return str(window.title()) if window is not None else ""
 
 
-def _name_matches(widget: Any, pattern: str) -> bool:
+def _name_matches(widget: SceneObject, pattern: str) -> bool:
     """objectName glob; a QML item also matches by its ``id``."""
     if fnmatch.fnmatchcase(_call_str(widget, "objectName"), pattern):
         return True
-    if not _quick.is_item(widget):
+    if isinstance(widget, QtWidgets.QWidget):
         return False
     return fnmatch.fnmatchcase(_quick.item_id(widget), pattern) or fnmatch.fnmatchcase(
         _owner_name(widget), pattern
     )
 
 
-def _class_matches(widget: Any, wanted: str) -> bool:
-    if _quick.is_item(widget):
+def _class_matches(widget: SceneObject, wanted: str) -> bool:
+    if not isinstance(widget, QtWidgets.QWidget):
         return _quick.class_matches(widget, wanted)
     name = wanted.casefold()
     return any(c.__name__.casefold() == name for c in type(widget).__mro__)
 
 
-def _item_summary(ref: str, item: Any) -> dict[str, Any]:
+def _item_summary(ref: str, item: QuickItemLike) -> JsonObject:
     window = item.window()
     return {
         "ref": ref,
@@ -185,8 +188,8 @@ def _item_summary(ref: str, item: Any) -> dict[str, Any]:
     }
 
 
-def _summary(ref: str, widget: Any) -> dict[str, Any]:
-    if _quick.is_item(widget):
+def _summary(ref: str, widget: SceneObject) -> JsonObject:
+    if not isinstance(widget, QtWidgets.QWidget):
         return _item_summary(ref, widget)
     g = widget.geometry()
     return {
@@ -210,11 +213,11 @@ class SemanticFinder:
         self._registry = registry
 
     # ----------------------------------------------------------------- search
-    def _windows(self, visible_only: bool) -> list[Any]:
+    def _windows(self, visible_only: bool) -> list[SceneObject]:
         app = running_app()
         if app is None:
             return []
-        wins: list[Any] = [
+        wins: list[SceneObject] = [
             w for w in app.topLevelWidgets() if w.isWindow() and (w.isVisible() or not visible_only)
         ]
         wins.extend(
@@ -235,7 +238,7 @@ class SemanticFinder:
         min_score: float,
         visible_only: bool,
         root_ref: str | None,
-    ) -> list[tuple[Any, float, str, str]]:
+    ) -> list[tuple[SceneObject, float, str, str]]:
         if not (describe or window_title or class_name or object_name):
             raise ValueError(
                 "Give at least one of: describe, window_title, class_name, object_name"
@@ -254,12 +257,12 @@ class SemanticFinder:
                 root = _quick.content_item(root) if _quick.is_window(root) else root
                 if root is None or not _quick.is_item(root):
                     raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
-            roots: list[Any] = [root]
+            roots: list[SceneObject] = [root]
         else:
             roots = self._windows(visible_only)
 
         windows_only = bool(window_title) and not (describe or class_name or object_name)
-        hits: list[tuple[Any, float, str, str]] = []
+        hits: list[tuple[SceneObject, float, str, str]] = []
         seen: set[int] = set()
         for win in roots:
             title = _window_title(win)
@@ -271,11 +274,12 @@ class SemanticFinder:
                     seen.add(id(win))
                     hits.append((win, title_score, "window_title", title))
                 continue
-            if _quick.is_item(win):
-                members: list[Any] = list(_quick.iter_items(win))
-            else:
+            members: list[SceneObject]
+            if isinstance(win, QWidget):
                 members = [win, *win.findChildren(QWidget)]
                 members.extend(self._hosted_items(members))
+            else:
+                members = list(_quick.iter_items(win))
             for widget in members:
                 if id(widget) in seen:
                     continue
@@ -294,7 +298,9 @@ class SemanticFinder:
                 seen.add(id(widget))
                 if describe:
                     fields = (
-                        item_fields(widget) if _quick.is_item(widget) else widget_fields(widget)
+                        widget_fields(widget)
+                        if isinstance(widget, QWidget)
+                        else item_fields(widget)
                     )
                     match = best_match(describe, fields, only=only)
                     if match is None or match.score < min_score:
@@ -306,9 +312,9 @@ class SemanticFinder:
         return hits
 
     @staticmethod
-    def _hosted_items(widgets: list[Any]) -> list[Any]:
+    def _hosted_items(widgets: list[SceneObject]) -> list[QuickItemLike]:
         """QML items inside any QQuickWidget among ``widgets``."""
-        out: list[Any] = []
+        out: list[QuickItemLike] = []
         for widget in widgets:
             if _quick.is_quick_widget(widget):
                 root = _quick.content_item(widget)
@@ -327,7 +333,7 @@ class SemanticFinder:
         visible_only: bool = True,
         max_results: int = 20,
         root_ref: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Ranked matches (best first), each with a ref and why it matched."""
         hits = self._search(
             describe=describe,
@@ -339,7 +345,7 @@ class SemanticFinder:
             visible_only=visible_only,
             root_ref=root_ref,
         )[:max_results]
-        out = []
+        out: list[JsonObject] = []
         for widget, sc, field, value in hits:
             ref = self._registry.register(widget, prefix=_quick.ref_prefix(widget))
             item = _summary(ref, widget)
@@ -351,11 +357,11 @@ class SemanticFinder:
         return {"widgets": out, "count": len(out)}
 
     # ----------------------------------------------------------------- target
-    def expand(self, widget: Any, mode: str) -> tuple[Any, str]:
+    def expand(self, widget: SceneObject, mode: str) -> tuple[SceneObject, str]:
         """Choose what to capture relative to a match. Returns ``(target, note)``."""
         if mode not in EXPAND_MODES:
             raise ValueError(f"expand must be one of {EXPAND_MODES}")
-        if _quick.is_item(widget):
+        if not isinstance(widget, QWidget):
             return self._expand_item(widget, mode)
         if mode == "window":
             return widget.window(), ""
@@ -365,7 +371,7 @@ class SemanticFinder:
                 return widget, "Matched widget has no parent; captured it directly."
             return parent, ""
         if mode == "buddy":
-            buddy = widget.buddy() if hasattr(widget, "buddy") else None
+            buddy = widget.buddy() if isinstance(widget, QLabel) else None
             if buddy is None:
                 return widget, "Matched widget has no buddy; captured it directly."
             return buddy, ""
@@ -379,7 +385,7 @@ class SemanticFinder:
         return widget, ""
 
     @staticmethod
-    def _expand_item(item: Any, mode: str) -> tuple[Any, str]:
+    def _expand_item(item: QuickItemLike, mode: str) -> tuple[SceneObject, str]:
         if mode == "window":
             root = _quick.root_item(item.window()) if item.window() is not None else None
             return (root if root is not None else item), ""
@@ -404,7 +410,7 @@ class SemanticFinder:
         expand: str = "auto",
         index: int = 0,
         root_ref: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Resolve a description to the one widget to capture (plus alternatives)."""
         hits = self._search(
             describe=describe,

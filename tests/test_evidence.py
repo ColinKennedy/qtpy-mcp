@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from qtpy_mcp.probe._qt import QT_BINDING
+from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
 from qtpy_mcp.probe.evidence import VisualRegression, compute_diff
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -139,7 +139,7 @@ def test_compute_diff_image_is_valid_png() -> None:
 
 
 def test_visual_baseline_save_writes_file(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
@@ -152,7 +152,7 @@ def test_visual_baseline_save_writes_file(
 
 
 def test_visual_diff_first_run_creates_baseline(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
@@ -165,7 +165,7 @@ def test_visual_diff_first_run_creates_baseline(
 
 
 def test_visual_diff_matches_unchanged_window(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
@@ -183,7 +183,7 @@ def test_visual_diff_matches_unchanged_window(
     reason="PySide2's offscreen grab does not repaint the changed label reliably",
 )
 def test_visual_diff_detects_changed_widget(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
@@ -205,7 +205,7 @@ def test_visual_diff_detects_changed_widget(
 
 
 def test_visual_diff_update_baseline_overwrites(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)

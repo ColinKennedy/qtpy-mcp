@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-from typing import Any
 
 
 class RefRegistry:
@@ -12,11 +11,11 @@ class RefRegistry:
     def __init__(self) -> None:
         self._counter = 0
         self._generation = 0
-        self._refs: dict[str, Any] = {}
+        self._refs: dict[str, object] = {}
         self._reverse: dict[int, str] = {}
-        self._held: list[Any] = []
+        self._held: list[object] = []
 
-    def hold(self, *objects: Any) -> None:
+    def hold(self, *objects: object) -> None:
         """Keep Python wrappers alive until the next :meth:`clear`.
 
         PySide ties wrappers of related Qt objects together: letting a temporary wrapper (for

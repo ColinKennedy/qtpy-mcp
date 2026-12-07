@@ -91,7 +91,7 @@ def test_nuke(host: str) -> None:
 
 
 @pytest.mark.requires_socket
-def test_stub_process_with_fake_host(tmp_path: Any) -> None:
+def test_stub_process_with_fake_host(tmp_path: Path) -> None:
     """The stub DCC process (own QApplication + probe) answers host_* over JSON-RPC."""
     import socket
 

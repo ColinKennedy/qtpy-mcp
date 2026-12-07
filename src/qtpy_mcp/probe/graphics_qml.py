@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
+from qtpy_mcp.json_types import JsonList, JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import Q_ARG, QT_BINDING, QtCore, QtGui, QtWidgets, native, scoped
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QApplication = QtWidgets.QApplication
@@ -37,7 +37,7 @@ class GraphicsQmlActions:
         to_item: int | None = None,
         button: str = "left",
         double: bool = False,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         """Click, double-click or drag a scene item in a QGraphicsView.
 
         ``item`` is the index from ``qt_scene_snapshot`` (or pass ``text`` to match a text
@@ -82,34 +82,47 @@ class GraphicsQmlActions:
         }
 
     @staticmethod
-    def _pick(items: list[Any], index: int | None, text: str | None) -> Any:
+    def _pick(
+        items: list[QtWidgets.QGraphicsItem], index: int | None, text: str | None
+    ) -> QtWidgets.QGraphicsItem:
         if index is not None:
             if index < 0 or index >= len(items):
                 raise ValueError(f"item {index} out of range (0..{len(items) - 1})")
             return items[index]
         if text is not None:
             for candidate in items:
-                if hasattr(candidate, "toPlainText") and text in candidate.toPlainText():
+                if (
+                    isinstance(candidate, QtWidgets.QGraphicsTextItem)
+                    and text in candidate.toPlainText()
+                ):
                     return candidate
             raise ValueError(f"No text item containing {text!r}")
         raise ValueError("Provide item (index) or text")
 
     @staticmethod
-    def _viewport_point(view: Any, scene_pos: Any) -> tuple[QPointF, QPointF]:
+    def _viewport_point(view: QGraphicsView, scene_pos: QPointF) -> tuple[QPointF, QPointF]:
         local = view.mapFromScene(scene_pos)
         point = QPointF(float(local.x()), float(local.y()))
         viewport = view.viewport()
         return point, QPointF(viewport.mapToGlobal(local))
 
     def _send(
-        self, view: Any, kind: Any, scene_pos: Any, button: Any, buttons: Any, mods: Any = None
+        self,
+        view: QGraphicsView,
+        kind: QtCore.QEvent.Type,
+        scene_pos: QPointF,
+        button: QtCore.Qt.MouseButton,
+        buttons: QtCore.Qt.MouseButton,
+        mods: QtCore.Qt.KeyboardModifier | None = None,
     ) -> None:
         local, global_pos = self._viewport_point(view, scene_pos)
         mods = Qt.KeyboardModifier.NoModifier if mods is None else mods
         event = QMouseEvent(kind, local, global_pos, button, buttons, mods)
         QApplication.sendEvent(view.viewport(), event)
 
-    def _press_release(self, view: Any, pos: Any, button: Any, double: bool) -> None:
+    def _press_release(
+        self, view: QGraphicsView, pos: QPointF, button: QtCore.Qt.MouseButton, double: bool
+    ) -> None:
         none = Qt.MouseButton.NoButton
         press = QEvent.Type.MouseButtonPress
         release = QEvent.Type.MouseButtonRelease
@@ -119,7 +132,9 @@ class GraphicsQmlActions:
             self._send(view, QEvent.Type.MouseButtonDblClick, pos, button, button)
             self._send(view, release, pos, button, none)
 
-    def _drag(self, view: Any, start: Any, end: Any, button: Any) -> None:
+    def _drag(
+        self, view: QGraphicsView, start: QPointF, end: QPointF, button: QtCore.Qt.MouseButton
+    ) -> None:
         none = Qt.MouseButton.NoButton
         self._send(view, QEvent.Type.MouseButtonPress, start, button, button)
         for step in range(1, DRAG_STEPS + 1):
@@ -133,7 +148,7 @@ class GraphicsQmlActions:
 
     # -------------------------------------------------------------------- QML
 
-    def qml_items(self, ref: str | None = None, max_depth: int = 8) -> dict[str, Any]:
+    def qml_items(self, ref: str | None = None, max_depth: int = 8) -> JsonObject:
         """List the QQuickItem tree of a QQuickWidget / QQuickView / QQuickWindow.
 
         Without ``ref`` every open Quick window is searched (popups included). Returns
@@ -142,7 +157,7 @@ class GraphicsQmlActions:
         if _quick.quick_module() is None:
             return {"available": False, "reason": f"{QT_BINDING}.QtQuick is not installed"}
 
-        roots: list[Any] = []
+        roots: list[QuickItemLike] = []
         if ref is not None:
             obj = self._registry.resolve_or_raise(ref)
             root = _quick.root_item(obj)
@@ -155,9 +170,9 @@ class GraphicsQmlActions:
         trees = [self._item(r, max_depth, counter) for r in roots]
         return {"available": True, "roots": trees, "truncated": counter[0] >= MAX_QML_NODES}
 
-    def _item(self, item: Any, depth: int, counter: list[int]) -> dict[str, Any]:
+    def _item(self, item: QuickItemLike, depth: int, counter: list[int]) -> JsonObject:
         counter[0] += 1
-        info: dict[str, Any] = {
+        info: JsonObject = {
             "ref": self._registry.register(item, "q"),
             "class": _quick.item_class_name(item),
             "objectName": item.objectName(),
@@ -186,9 +201,9 @@ class GraphicsQmlActions:
         ref: str,
         action: str = "get",
         name: str = "",
-        value: Any = None,
-        args: list[Any] | None = None,
-    ) -> dict[str, Any]:
+        value: object = None,
+        args: JsonList | None = None,
+    ) -> JsonObject:
         """Read/write properties and list members of a QML item, window or any QObject.
 
         ``action``: ``get`` / ``set`` (need ``name``; ``set`` also ``value``), ``list``
@@ -198,30 +213,31 @@ class GraphicsQmlActions:
         obj = self._registry.resolve_or_raise(ref)
         if _quick.is_quick_widget(obj):
             obj = _quick.root_item(obj) or obj
-        info: dict[str, Any] = {"ref": ref, "class": self._class(obj)}
+        info: JsonObject = {"ref": ref, "class": self._class(obj)}
+        qobj = _quick.as_qobject(obj)
         if action == "list":
-            info["properties"] = _quick.list_properties(obj)
+            info["properties"] = _quick.list_properties(qobj)
         elif action == "signals":
-            info["signals"] = _quick.list_signals(obj)
+            info["signals"] = _quick.list_signals(qobj)
         elif action == "methods":
-            info["methods"] = _quick.list_methods(obj)
+            info["methods"] = _quick.list_methods(qobj)
         elif action == "get":
             self._need_name(name, action)
-            info.update(name=name, value=_quick.plain(_quick.read_property(obj, name)))
+            info.update(name=name, value=_quick.plain(_quick.read_property(qobj, name)))
         elif action == "set":
             self._need_name(name, action)
-            info.update(name=name, value=_quick.plain(_quick.write_property(obj, name, value)))
+            info.update(name=name, value=_quick.plain(_quick.write_property(qobj, name, value)))
             QApplication.processEvents()
         elif action == "call":
             self._need_name(name, action)
-            info.update(name=name, result=_quick.plain(self._call(obj, name, args or [])))
+            info.update(name=name, result=_quick.plain(self._call(qobj, name, args or [])))
             QApplication.processEvents()
         else:
             raise ValueError(f"Unknown action {action!r} (get, set, list, signals, methods, call)")
         return info
 
     @staticmethod
-    def _class(obj: Any) -> str:
+    def _class(obj: object) -> str:
         return _quick.item_class_name(obj) if _quick.is_item(obj) else type(obj).__name__
 
     @staticmethod
@@ -230,7 +246,7 @@ class GraphicsQmlActions:
             raise ValueError(f"action {action!r} needs name")
 
     @staticmethod
-    def _call(obj: Any, name: str, args: list[Any]) -> Any:
+    def _call(obj: QtCore.QObject, name: str, args: JsonList) -> object:
         """Invoke a QML function / ``Q_INVOKABLE`` / slot by name with plain-value arguments."""
         known = {m["name"] for m in _quick.list_methods(obj, include_base=True)}
         if name not in known:
@@ -238,14 +254,14 @@ class GraphicsQmlActions:
         if Q_ARG is None:
             # PySide2 ships no Q_ARG/Q_RETURN_ARG; its meta-object methods (a QML
             # ``function`` shows up as a ``Method``/``Slot``) are still callable directly.
-            attribute = getattr(obj, name)
+            attribute = getattr(obj, name) if hasattr(obj, name) else None
             if not callable(attribute):
                 raise ValueError(f"{type(obj).__name__} has no invokable method {name!r}")
             return attribute(*args)
         meta_object = QtCore.QMetaObject
         direct = Qt.ConnectionType.DirectConnection
-        q_return = getattr(native("QtCore"), "Q_RETURN_ARG", None)
-        ret = q_return("QVariant") if q_return is not None else None
+        core = native("QtCore")
+        ret = core.Q_RETURN_ARG("QVariant") if hasattr(core, "Q_RETURN_ARG") else None
         call_args = [Q_ARG("QVariant", a) for a in args]
         if ret is not None:
             return meta_object.invokeMethod(obj, name, direct, ret, *call_args)  # type: ignore[call-overload]

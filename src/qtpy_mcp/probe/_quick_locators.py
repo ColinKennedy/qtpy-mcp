@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from typing import Any, Literal
+from typing import Literal
 
 from qtpy_mcp.locator_types import (
     LOCATOR_VERSION,
@@ -25,6 +25,7 @@ from qtpy_mcp.locator_types import (
     Strategy,
 )
 from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 KIND: Literal["quick"] = "quick"
@@ -39,7 +40,7 @@ _DIGIT = re.compile(r"\d")
 _QT_INTERNAL_PREFIX = "qt_"
 
 
-def _walk(visible_only: bool) -> Iterator[Any]:
+def _walk(visible_only: bool) -> Iterator[QuickItemLike]:
     seen: set[int] = set()
     for root in _quick.content_roots():
         for item in _quick.iter_items(root):
@@ -51,14 +52,14 @@ def _walk(visible_only: bool) -> Iterator[Any]:
             yield item
 
 
-def _step_matches(item: Any, step: PathStep) -> bool:
+def _step_matches(item: QuickItemLike, step: PathStep) -> bool:
     return (
         _quick.item_class_name(item) == step["class_name"]
         and item.objectName() == step["object_name"]
     )
 
 
-def _follow_path(path: list[PathStep], visible_only: bool) -> list[Any]:
+def _follow_path(path: list[PathStep], visible_only: bool) -> list[QuickItemLike]:
     if not path:
         return []
     roots = [r for r in _quick.content_roots() if _step_matches(r, path[0])]
@@ -73,7 +74,7 @@ def _follow_path(path: list[PathStep], visible_only: bool) -> list[Any]:
     return [current]
 
 
-def matching(locator: Locator, visible_only: bool) -> list[Any]:
+def matching(locator: Locator, visible_only: bool) -> list[QuickItemLike]:
     """Every Quick item ``locator`` matches right now, in tree order."""
     if locator.get("version", LOCATOR_VERSION) != LOCATOR_VERSION:
         raise ValueError(f"Unsupported locator version {locator.get('version')!r}")
@@ -99,12 +100,12 @@ def matching(locator: Locator, visible_only: bool) -> list[Any]:
     raise ValueError(f"Unknown locator strategy {strategy!r} for kind 'quick'")
 
 
-def _path_to(item: Any) -> list[PathStep]:
-    chain: list[Any] = []
-    node: Any = item
-    while node is not None:
-        chain.append(node)
-        node = node.parentItem()
+def _path_to(item: QuickItemLike) -> list[PathStep]:
+    chain: list[QuickItemLike] = []
+    cursor: QuickItemLike | None = item
+    while cursor is not None:
+        chain.append(cursor)
+        cursor = cursor.parentItem()
     chain.reverse()
     steps: list[PathStep] = []
     for depth, node in enumerate(chain):
@@ -120,7 +121,7 @@ def _path_to(item: Any) -> list[PathStep]:
     return steps
 
 
-def _candidate(item: Any, strategy: Strategy) -> tuple[Locator | None, str]:
+def _candidate(item: QuickItemLike, strategy: Strategy) -> tuple[Locator | None, str]:
     base: Locator = {"version": LOCATOR_VERSION, "kind": KIND, "strategy": strategy}
     if strategy == "object_name":
         name = item.objectName()
@@ -170,7 +171,7 @@ _WHY: dict[Strategy, str] = {
 }
 
 
-def generate(registry: RefRegistry, ref: str, item: Any) -> LocatorResult:
+def generate(registry: RefRegistry, ref: str, item: QuickItemLike) -> LocatorResult:
     """The most stable locator for ``item`` that matches only that item right now."""
     tried: list[LocatorAttempt] = []
     chosen: tuple[Strategy, Locator, int] | None = None

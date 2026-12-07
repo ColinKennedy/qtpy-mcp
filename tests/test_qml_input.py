@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtWidgets
+
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 try:
@@ -36,7 +38,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
 
 class Scene:
-    def __init__(self, qapp: Any, name: str) -> None:
+    def __init__(self, qapp: QtWidgets.QApplication, name: str) -> None:
         self.engine = QtQml.QQmlApplicationEngine()
         self.engine.load(str(FIXTURES / name))
         roots = self.engine.rootObjects()
@@ -57,7 +59,7 @@ class Scene:
         self.expect = Expectations(self.reg).expect
         self.waiter = Waiter(self.reg)
         self.app_control = AppControl(self.reg)
-        self.auto_wait = AutoWaiter(self.reg, None)  # type: ignore[arg-type]
+        self.auto_wait = AutoWaiter(self.reg, None)
         test = native("QtTest")
         test.QTest.qWaitForWindowExposed(self.window)
 
@@ -70,7 +72,7 @@ class Scene:
         return self.window.property(name)
 
 
-def _destroy(qapp: Any, *objects: Any) -> None:
+def _destroy(qapp: QtWidgets.QApplication, *objects: Any) -> None:
     """Close and delete Qt Quick objects so later tests see no stray windows."""
     for obj in objects:
         if hasattr(obj, "close"):
@@ -81,7 +83,7 @@ def _destroy(qapp: Any, *objects: Any) -> None:
 
 
 @pytest.fixture
-def scene(qapp: Any) -> Iterator[Scene]:
+def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "input_basic.qml")
     yield s
     _destroy(qapp, s.window, s.engine)
@@ -126,7 +128,7 @@ def test_covered_item_is_not_actionable(scene: Scene) -> None:
     assert scene.prop("status") == "idle"
 
 
-def test_item_with_a_tap_handler_covers_what_is_below(qapp: Any) -> None:
+def test_item_with_a_tap_handler_covers_what_is_below(qapp: QtWidgets.QApplication) -> None:
     s = Scene(qapp, "input_handlers.qml")
     try:
         with pytest.raises(ValueError, match="covered by"):
@@ -331,7 +333,7 @@ def test_non_quick_ref_still_errors_clearly(scene: Scene) -> None:
 # ---------------------------------------------------------------- other hosts
 
 
-def _load_view(qapp: Any) -> Any:
+def _load_view(qapp: QtWidgets.QApplication) -> Any:
     view = QtQuick.QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "input_view.qml")))
     assert view.status() == QtQuick.QQuickView.Status.Ready, view.errors()
@@ -341,7 +343,7 @@ def _load_view(qapp: Any) -> Any:
 
 
 @pytest.fixture
-def view_scene(qapp: Any) -> Iterator[tuple[Any, RefRegistry, MouseInput]]:
+def view_scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, RefRegistry, MouseInput]]:
     view = _load_view(qapp)
     reg = RefRegistry()
     yield view, reg, MouseInput(reg)
@@ -390,7 +392,7 @@ def test_tableview_cells(view_scene: Any) -> None:
     assert view.rootObject().property("picked") == "pear"
 
 
-def test_quickwidget_host(qapp: Any) -> None:
+def test_quickwidget_host(qapp: QtWidgets.QApplication) -> None:
     from qtpy_mcp.probe._qt import QtWidgets
 
     widgets = native("QtQuickWidgets")

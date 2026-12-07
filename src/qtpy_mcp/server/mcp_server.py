@@ -10,7 +10,6 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
@@ -23,6 +22,7 @@ from qtpy_mcp.attach import AttachError, attach
 from qtpy_mcp.client.codegen import emit_pytest_source
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import terminate
+from qtpy_mcp.json_types import JSON, JsonObject, as_json, as_json_object
 from qtpy_mcp.locator_types import LocatorResult
 from qtpy_mcp.server import capabilities, config, lifecycle
 from qtpy_mcp.server.capabilities import qt_tool
@@ -31,6 +31,7 @@ from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
+from qtpy_mcp.untyped import ProbeResult
 
 _log = logging.getLogger(__name__)
 
@@ -44,6 +45,10 @@ DEFAULT_EVAL_OUTPUT_CHARS = 20_000
 #: One JSON argument for qt_invoke_slot: a scalar, or a list or map of scalars.
 SlotScalar = str | int | float | bool | None
 SlotArg = SlotScalar | list[SlotScalar] | dict[str, SlotScalar]
+
+# The tool return annotation also becomes the MCP output schema; ``list[object]`` keeps it a plain
+# array, as ``list[Any]`` did, instead of a schema of the content classes.
+ContentBlocks = list[object]
 
 logger = logging.getLogger("qtpy_mcp.server")
 
@@ -99,7 +104,7 @@ class _CompactServer(MCPServer):
     """
 
     async def call_tool(
-        self, name: str, arguments: dict[str, Any], context: Context[object, object] | None = None
+        self, name: str, arguments: JsonObject, context: Context[object, object] | None = None
     ) -> CallToolResult | InputRequiredResult:
         settings = config.current()
         if not settings.secrets and not settings.redact:
@@ -169,8 +174,8 @@ def _selector_params(
     search_fields: list[str] | None,
     min_score: float,
     visible_only: bool = True,
-) -> dict[str, Any]:
-    params: dict[str, Any] = {
+) -> JsonObject:
+    params: JsonObject = {
         "describe": describe,
         "window_title": window_title,
         "class_name": class_name,
@@ -183,7 +188,7 @@ def _selector_params(
     return params
 
 
-def _format_widgets(result: dict[str, Any], *, header: str = "") -> str:
+def _format_widgets(result: ProbeResult, *, header: str = "") -> str:
     widgets = result.get("widgets", [])
     if not widgets:
         return "No widgets found matching criteria."
@@ -211,7 +216,7 @@ def _format_widgets(result: dict[str, Any], *, header: str = "") -> str:
     return "\n".join(lines)
 
 
-def _format_legend(legend: list[dict[str, Any]]) -> str:
+def _format_legend(legend: list[JsonObject]) -> str:
     lines = ["Numbered boxes:"]
     for e in legend:
         name = f' "{e["objectName"]}"' if e.get("objectName") else ""
@@ -285,8 +290,9 @@ async def qt_list_instances() -> str:
             continue
         if it.get("active_window"):
             lines.append(f"      active window: {it['active_window']}")
-        if it.get("windows"):
-            lines.append("      windows: " + "; ".join(it["windows"][:8]))
+        windows = it.get("windows")
+        if isinstance(windows, list) and windows:
+            lines.append("      windows: " + "; ".join(str(w) for w in windows[:8]))
     return "\n".join(lines)
 
 
@@ -469,7 +475,7 @@ async def qt_snapshot(
     Use the refs to interact with specific widgets via other tools.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"max_depth": max_depth}
+    params: JsonObject = {"max_depth": max_depth}
     if root_ref:
         params["root_ref"] = root_ref
     if skip_hidden:
@@ -543,7 +549,7 @@ async def qt_find_widget(
         if root_ref:
             sem["root_ref"] = root_ref
         return _format_widgets(await client.call("find_semantic", sem))
-    params: dict[str, Any] = {
+    params: JsonObject = {
         "pattern": pattern,
         "class_name": class_name,
         "object_name": object_name,
@@ -574,7 +580,7 @@ async def qt_screenshot(
     min_score: float = 0.5,
     instance: str | int | None = None,
     annotate: bool = False,
-) -> list[Any]:
+) -> ContentBlocks:
     """Screenshot a window or widget, by ref or by description (same filters as qt_find_widget).
 
     e.g. describe="Name goes here:" (captures the field that label belongs to) or
@@ -616,7 +622,7 @@ async def qt_screenshot(
                 + "; ".join(f"{a['class']} [ref={a['ref']}] score {a['score']}" for a in alts)
             )
     settings = config.current()
-    params: dict[str, Any] = {
+    params: JsonObject = {
         "max_width": min(max_width or settings.screenshot_max_width, settings.screenshot_max_width),
         "max_height": min(
             max_height or settings.screenshot_max_height, settings.screenshot_max_height
@@ -652,7 +658,7 @@ async def qt_screenshot(
 # --- GIF recording ---
 
 
-def _gif_result(rec: dict[str, Any], note: str = "") -> list[Any]:
+def _gif_result(rec: ProbeResult, note: str = "") -> ContentBlocks:
     frames = [(base64.b64decode(f["png"]), float(f["t"])) for f in rec["frames"]]
     if not frames:
         raise ToolError("The recording captured no frames.")
@@ -684,10 +690,10 @@ async def _start_recording(
     fps: float,
     max_seconds: float,
     max_width: int,
-    sel: dict[str, Any],
+    sel: JsonObject,
     expand: str,
     index: int,
-) -> tuple[str, ProbeClient, dict[str, Any], str]:
+) -> tuple[str, ProbeClient, JsonObject, str]:
     instance_id, client = await _target(instance)
     note = ""
     if not ref and (
@@ -720,7 +726,7 @@ async def qt_record_gif(
     min_score: float = 0.5,
     max_width: int = GIF_MAX_WIDTH,
     instance: str | int | None = None,
-) -> list[Any]:
+) -> ContentBlocks:
     """Record an animated GIF of a window or widget for `duration` seconds (max 30).
 
     Choose the target like qt_screenshot. The app keeps running; interact with it
@@ -775,7 +781,7 @@ async def qt_record_start(
 
 
 @qt_tool(group="evidence", read_only=True)
-async def qt_record_stop(recording_id: str) -> list[Any]:
+async def qt_record_stop(recording_id: str) -> ContentBlocks:
     """Stop a recording started with qt_record_start and return the GIF.
 
     Args:
@@ -817,7 +823,7 @@ async def qt_find_anywhere(
     )
     sel["max_results"] = max_results
 
-    async def one(info_id: str) -> tuple[str, Any]:
+    async def one(info_id: str) -> tuple[str, ProbeResult | str]:
         try:
             client = await _instances.client(info_id)
             return info_id, await asyncio.wait_for(client.call("find_semantic", sel), timeout=15)
@@ -903,7 +909,7 @@ async def qt_click(
         position: [x, y] relative to widget top-left. Default: center.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref, "button": button}
+    params: JsonObject = {"ref": ref, "button": button}
     if modifiers:
         params["modifiers"] = modifiers
     if position:
@@ -948,7 +954,7 @@ async def qt_key_press(key: str, ref: str | None = None, instance: str | int | N
         ref: Widget ref. If omitted, sends to the currently focused widget.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"key": key}
+    params: JsonObject = {"key": key}
     if ref:
         params["ref"] = ref
     await client.call("key_press", params)
@@ -991,7 +997,7 @@ async def qt_invoke_slot(
     Returns the method's return value as JSON when it has one.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref, "method_name": method_name}
+    params: JsonObject = {"ref": ref, "method_name": method_name}
     if args:
         params["args"] = args
     result = await client.call("invoke_slot", params)
@@ -1037,7 +1043,7 @@ async def qt_eval(
             "set QTPY_MCP_ALLOW_EVAL=1 in the app"
         )
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {
+    params: JsonObject = {
         "code": code,
         "timeout_ms": timeout_ms,
         "max_output_chars": max_output_chars,
@@ -1107,7 +1113,7 @@ async def qt_trigger_action(
         raise ToolError("Provide exactly one of action_text or action_index")
 
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref}
+    params: JsonObject = {"ref": ref}
     if action_text is not None:
         params["action_text"] = action_text
     if action_index is not None:
@@ -1136,7 +1142,7 @@ async def qt_wait_for(
     settings = config.current()
     wait_ms = settings.wait_timeout_ms if timeout_ms is None else timeout_ms
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"condition": condition, "timeout_ms": wait_ms}
+    params: JsonObject = {"condition": condition, "timeout_ms": wait_ms}
     if object_name:
         params["object_name"] = object_name
     if ref:
@@ -1152,7 +1158,7 @@ async def qt_wait_for(
     return f"Condition met after {elapsed}ms."
 
 
-def _expand_step(step: dict[str, Any]) -> dict[str, Any]:
+def _expand_step(step: JsonObject) -> JsonObject:
     """Resolve ``${secret:NAME}`` in the text of a ``type_text`` step."""
     params = step.get("params")
     if step.get("method") != "type_text" or not isinstance(params, dict):
@@ -1164,7 +1170,7 @@ def _expand_step(step: dict[str, Any]) -> dict[str, Any]:
 
 
 @qt_tool(group="core", read_only=True)
-async def qt_batch(steps: list[dict[str, Any]], instance: str | int | None = None) -> str:
+async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = None) -> str:
     """Run several operations in one round trip. Stops at the first error.
 
     Each step: {"method": str, "params": dict (optional), "wait_ms": int (optional)}.
@@ -1180,9 +1186,9 @@ async def qt_batch(steps: list[dict[str, Any]], instance: str | int | None = Non
         refusal = capabilities.batch_step_error(str(step.get("method", "")))
         if refusal:
             raise ToolError(f"step {i}: {refusal}")
-    steps = [_expand_step(step) for step in steps]
+    expanded = [_expand_step(as_json_object(step)) for step in steps]
     client = await _ensure_connected(instance)
-    result = await client.call("batch", {"steps": steps})
+    result = await client.call("batch", {"steps": expanded})
 
     results = result.get("results", [])
     completed = result.get("completed", 0)
@@ -1248,7 +1254,7 @@ async def qt_batch(steps: list[dict[str, Any]], instance: str | int | None = Non
 async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None = None) -> str:
     """List all top-level windows and their types."""
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {}
+    params: JsonObject = {}
     if skip_hidden:
         params["skip_hidden"] = skip_hidden
     result = await client.call("list_windows", params)
@@ -1274,7 +1280,7 @@ async def qt_object_tree(
         max_depth: Maximum traversal depth.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"max_depth": max_depth}
+    params: JsonObject = {"max_depth": max_depth}
     if root_ref:
         params["root_ref"] = root_ref
     result = await client.call("object_tree", params)
@@ -1494,7 +1500,7 @@ async def qt_vtk_scene_info(ref: str, instance: str | int | None = None) -> str:
 
 
 @qt_tool(group="vtk", read_only=True)
-async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> list[Any]:
+async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> ContentBlocks:
     """Capture a VTK render window to an image.
 
     Args:
@@ -1549,7 +1555,7 @@ async def qt_describe_layout(
     window is used.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"window_title": window_title}
+    params: JsonObject = {"window_title": window_title}
     if ref:
         params["ref"] = ref
     result = await client.call("describe_layout", params)
@@ -1580,7 +1586,7 @@ async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
 
 
 # ------------------------------------------------------------------ input (mouse, drag, keys)
-def _input_summary(label: str, result: dict[str, Any]) -> str:
+def _input_summary(label: str, result: ProbeResult) -> str:
     """One readable line for an input tool result (details the agent may need, no noise)."""
     parts = [label]
     target = result.get("target")
@@ -1601,7 +1607,7 @@ def _input_summary(label: str, result: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _optional(params: dict[str, Any], **values: Any) -> dict[str, Any]:
+def _optional(params: JsonObject, **values: JSON) -> JsonObject:
     """Add the given values to ``params`` unless they are None."""
     params.update({k: v for k, v in values.items() if v is not None})
     return params
@@ -1700,8 +1706,8 @@ async def qt_scroll(
 
 @qt_tool(group="input")
 async def qt_drag(
-    source: str | dict[str, Any],
-    target: str | dict[str, Any] | None = None,
+    source: str | dict[str, object],
+    target: str | dict[str, object] | None = None,
     delta: list[int] | None = None,
     kind: str = "drag",
     handle: int | None = None,
@@ -1742,7 +1748,7 @@ async def qt_drag(
     client = await _ensure_connected(instance)
     params = _optional(
         {
-            "source": source,
+            "source": as_json(source),
             "kind": kind,
             "steps": steps,
             "mode": mode,
@@ -1750,7 +1756,7 @@ async def qt_drag(
             "button": button,
             "hold_ms": hold_ms,
         },
-        target=target,
+        target=as_json(target),
         delta=delta,
         handle=handle,
         mime=mime,
@@ -1763,7 +1769,7 @@ async def qt_drag(
 
 @qt_tool(group="input")
 async def qt_drop(
-    target: str | dict[str, Any],
+    target: str | dict[str, object],
     files: list[str] | None = None,
     text: str | None = None,
     html: str | None = None,
@@ -1794,7 +1800,7 @@ async def qt_drop(
     """
     client = await _ensure_connected(instance)
     params = _optional(
-        {"target": target, "action": action, "drop_position": drop_position},
+        {"target": as_json(target), "action": action, "drop_position": drop_position},
         files=files,
         text=text,
         html=html,
@@ -1880,7 +1886,7 @@ async def qt_focus(
 # --- Windows and responsive layout ---
 
 
-def _format_window(info: dict[str, Any]) -> str:
+def _format_window(info: ProbeResult) -> str:
     return (
         f'Window "{info["title"]}" [ref={info["ref"]}] {info["width"]}x{info["height"]} '
         f"at ({info['x']}, {info['y']}), state: {', '.join(info['state'])}"
@@ -1900,7 +1906,7 @@ async def qt_window(
     """Control a top-level window."""
     client = await _ensure_connected(instance)
     given = {"width": width, "height": height, "x": x, "y": y}
-    params: dict[str, Any] = {"action": action, "ref": ref}
+    params: JsonObject = {"action": action, "ref": ref}
     params.update({k: v for k, v in given.items() if v is not None})
     result = await client.call("window_control", params)
     if action == "close":
@@ -1915,13 +1921,13 @@ async def qt_resize_sweep(
     ref: str | None = None,
     screenshots: bool = True,
     instance: str | int | None = None,
-) -> list[Any]:
+) -> ContentBlocks:
     """Resize a window through sizes and report layout issues at each size."""
     client = await _ensure_connected(instance)
     result = await client.call(
         "resize_sweep", {"sizes": sizes, "ref": ref, "screenshot": screenshots}
     )
-    content: list[Any] = []
+    content: ContentBlocks = []
     for point in result["points"]:
         req, act = point["requested"], point["actual"]
         head = f"{req[0]}x{req[1]}"
@@ -1951,7 +1957,7 @@ async def qt_find_min_size(
 ) -> str:
     """Find the smallest window size at which no new clipping appears."""
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref}
+    params: JsonObject = {"ref": ref}
     if start_width is not None:
         params["start_width"] = start_width
     if start_height is not None:
@@ -1992,7 +1998,7 @@ async def qt_dock(
         "height": height,
         "state": state,
     }
-    params: dict[str, Any] = {"action": action, "ref": ref, "name": name}
+    params: JsonObject = {"action": action, "ref": ref, "name": name}
     params.update({k: v for k, v in given.items() if v is not None})
     result = await client.call("dock_control", params)
     if "state" in result:
@@ -2030,7 +2036,7 @@ async def qt_environment(
         "locale": locale,
         "scale": scale,
     }
-    params: dict[str, Any] = {key: value for key, value in given.items() if value is not None}
+    params: JsonObject = {key: value for key, value in given.items() if value is not None}
     method = "environment"
     if not params and not reset:
         method = "environment_state"
@@ -2049,11 +2055,11 @@ async def qt_environment(
 # --- Widget-specific actions ---
 
 
-def _present(pairs: tuple[tuple[str, Any], ...]) -> dict[str, Any]:
+def _present(pairs: tuple[tuple[str, JSON], ...]) -> JsonObject:
     return {k: v for k, v in pairs if v is not None}
 
 
-def _json_text(data: Any) -> str:
+def _json_text(data: object) -> str:
     import json
 
     return json.dumps(data, indent=2, default=str)
@@ -2078,7 +2084,7 @@ async def qt_set_value(
     if value is None and step is None:
         raise ToolError("Provide value or step")
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref}
+    params: JsonObject = {"ref": ref}
     if value is not None:
         params["value"] = value
     if step is not None:
@@ -2123,7 +2129,7 @@ async def qt_item_view(
         all: expand/collapse every row.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref, "action": action, "exact": exact}
+    params: JsonObject = {"ref": ref, "action": action, "exact": exact}
     params.update(mode=mode, order=order, limit=limit, all=all)
     params.update(
         _present(
@@ -2156,7 +2162,7 @@ async def qt_menu(
         action: trigger (default) | list (items at that path) | check (read action state).
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"path": path, "action": action}
+    params: JsonObject = {"path": path, "action": action}
     if ref:
         params["ref"] = ref
     return _json_text(await client.call("menu_path", params))
@@ -2175,7 +2181,7 @@ async def qt_read_hint(
         ref: Required for tooltip. For status, any widget in the window (default: active one).
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"kind": kind}
+    params: JsonObject = {"kind": kind}
     if ref:
         params["ref"] = ref
     return _json_text(await client.call("read_hint", params))
@@ -2203,7 +2209,7 @@ async def qt_container(
         child_ref: Scroll so this widget is visible (QScrollArea).
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref, "action": action}
+    params: JsonObject = {"ref": ref, "action": action}
     params.update(
         _present(
             (
@@ -2242,7 +2248,7 @@ async def qt_dialog(
         value: Text/number for an input dialog.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"action": action}
+    params: JsonObject = {"action": action}
     params.update(
         _present(
             (
@@ -2281,7 +2287,7 @@ async def qt_graphics(
         button: left | right. double: double-click.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref, "action": action, "button": button, "double": double}
+    params: JsonObject = {"ref": ref, "action": action, "button": button, "double": double}
     params.update(_present((("item", item), ("text", text), ("to", to), ("to_item", to_item))))
     return _json_text(await client.call("graphics", params))
 
@@ -2299,7 +2305,7 @@ async def qt_qml(
         max_depth: How deep to descend.
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"max_depth": max_depth}
+    params: JsonObject = {"max_depth": max_depth}
     if ref:
         params["ref"] = ref
     return _json_text(await client.call("qml_items", params))
@@ -2310,8 +2316,8 @@ async def qt_qml_property(
     ref: str,
     action: str = "get",
     name: str = "",
-    value: Any = None,
-    args: list[Any] | None = None,
+    value: object = None,
+    args: list[object] | None = None,
     instance: str | int | None = None,
 ) -> str:
     """Read/write QML properties and list or call members of a QML item, window or any object.
@@ -2324,11 +2330,11 @@ async def qt_qml_property(
         args: Arguments for ``call`` (QML functions take plain values).
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"ref": ref, "action": action, "name": name}
+    params: JsonObject = {"ref": ref, "action": action, "name": name}
     if value is not None:
-        params["value"] = value
+        params["value"] = as_json(value)
     if args:
-        params["args"] = args
+        params["args"] = as_json(args)
     return _json_text(await client.call("qml_property", params))
 
 
@@ -2367,7 +2373,7 @@ async def qt_expect(
         negate: Assert the opposite (expected does NOT match).
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {
+    params: JsonObject = {
         "ref": ref,
         "kind": kind,
         "mode": mode,
@@ -2413,7 +2419,7 @@ async def qt_wait_until(
             (event_loop_idle).
     """
     client = await _ensure_connected(instance)
-    params: dict[str, Any] = {"condition": condition, "timeout_ms": timeout_ms, "idle_ms": idle_ms}
+    params: JsonObject = {"condition": condition, "timeout_ms": timeout_ms, "idle_ms": idle_ms}
     if window_title:
         params["window_title"] = window_title
     if class_name:
@@ -2436,9 +2442,9 @@ async def qt_visual_diff(
     ignore_regions: list[list[int]] | None = None,
     update_baseline: bool = False,
     instance: str | int | None = None,
-) -> list[Any]:
+) -> ContentBlocks:
     """Compare the current screenshot with a named visual-regression baseline."""
-    params: dict[str, Any] = {
+    params: JsonObject = {
         "name": name,
         "full_window": full_window,
         "tolerance": tolerance,
@@ -2499,7 +2505,7 @@ async def qt_trace(
         return f"Trace saved: {result['entries']} entrie(s) in {shown}"
     if not label:
         raise ToolError("label is required for action='capture'")
-    params: dict[str, Any] = {
+    params: JsonObject = {
         "trace_id": probe_trace_id,
         "label": label,
         "phase": phase,
@@ -2521,7 +2527,7 @@ async def qt_highlight(
     duration_ms: int = 1500,
     capture: bool = True,
     instance: str | int | None = None,
-) -> list[Any]:
+) -> ContentBlocks:
     """Highlight a widget and optionally return an annotated screenshot."""
     result = await (await _ensure_connected(instance)).call(
         "highlight",
@@ -2579,7 +2585,7 @@ async def qt_timing(
 # --- Application control ---
 
 
-async def _call_json(method: str, params: dict[str, Any], instance: str | int | None) -> str:
+async def _call_json(method: str, params: JsonObject, instance: str | int | None) -> str:
     client = await _ensure_connected(instance)
     result = await client.call(method, params)
     return json.dumps(result, indent=2, default=str)
@@ -2587,10 +2593,12 @@ async def _call_json(method: str, params: dict[str, Any], instance: str | int | 
 
 @qt_tool(group="app")
 async def qt_emit_signal(
-    ref: str, signal: str, args: list[Any] | None = None, instance: str | int | None = None
+    ref: str, signal: str, args: list[object] | None = None, instance: str | int | None = None
 ) -> str:
     """Emit a signal on a QObject (e.g. signal='clicked', args=[true])."""
-    return await _call_json("emit_signal", {"ref": ref, "signal": signal, "args": args}, instance)
+    return await _call_json(
+        "emit_signal", {"ref": ref, "signal": signal, "args": as_json(args)}, instance
+    )
 
 
 @qt_tool(group="app")
@@ -2604,7 +2612,7 @@ async def qt_signal_spy(
 ) -> str:
     """Record signal emissions. action: 'start' (ref+signal), 'read' (spy_id), 'stop' (spy_id)."""
     if action == "start":
-        params: dict[str, Any] = {"ref": ref, "signal": signal}
+        params: JsonObject = {"ref": ref, "signal": signal}
     elif action == "read":
         params = {"spy_id": spy_id, "clear": clear}
     elif action == "stop":
@@ -2618,7 +2626,7 @@ async def qt_signal_spy(
 async def qt_settings(
     action: str,
     key: str | None = None,
-    value: Any = None,
+    value: object = None,
     file: str | None = None,
     directory: str | None = None,
     instance: str | int | None = None,
@@ -2633,7 +2641,7 @@ async def qt_settings(
         if key is None:
             raise ToolError("write needs a key")
         return await _call_json(
-            "settings_write", {"key": key, "value": value, "file": file}, instance
+            "settings_write", {"key": key, "value": as_json(value), "file": file}, instance
         )
     if action == "isolate":
         return await _call_json("settings_isolate", {"directory": directory}, instance)
@@ -2664,7 +2672,7 @@ async def qt_stub(
     save_file: str | None = None,
     directory: str | None = None,
     cancel: bool = False,
-    network_rules: list[dict[str, Any]] | None = None,
+    network_rules: list[dict[str, object]] | None = None,
     clear: bool = False,
     instance: str | int | None = None,
 ) -> str:
@@ -2675,7 +2683,7 @@ async def qt_stub(
     'off' (restore the real behaviour).
     """
     if action == "file_dialogs":
-        params: dict[str, Any] = {
+        params: JsonObject = {
             "open": open_files,
             "save": save_file,
             "directory": directory,
@@ -2683,7 +2691,7 @@ async def qt_stub(
         }
         return await _call_json("stub_file_dialogs", params, instance)
     if action == "network":
-        return await _call_json("stub_network", {"rules": network_rules}, instance)
+        return await _call_json("stub_network", {"rules": as_json(network_rules)}, instance)
     if action == "calls":
         return await _call_json("stub_calls", {"clear": clear}, instance)
     if action == "off":
@@ -2697,7 +2705,7 @@ async def qt_host(
     command: str | None = None,
     name: str | None = None,
     host: str | None = None,
-    kwargs: dict[str, Any] | None = None,
+    kwargs: dict[str, object] | None = None,
     instance: str | int | None = None,
 ) -> str:
     """DCC helpers (Houdini, Blender, Maya, Nuke). Houdini, Maya, Nuke: see docs/VERIFIED.md.
@@ -2711,7 +2719,7 @@ async def qt_host(
         if not command:
             raise ToolError("run needs a command")
         return await _call_json(
-            "host_run", {"command": command, "host": host, "kwargs": kwargs}, instance
+            "host_run", {"command": command, "host": host, "kwargs": as_json(kwargs)}, instance
         )
     if action == "selection":
         return await _call_json("host_selection", {"host": host}, instance)

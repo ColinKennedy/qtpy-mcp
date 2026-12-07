@@ -297,7 +297,7 @@ def test_titles_stripped_from_schemas_but_not_property_named_title() -> None:
 def test_listed_schemas_have_no_titles() -> None:
     async def fetch() -> str:
         async with Client(mcp_server.mcp) as client:
-            return (await client.list_tools()).model_dump_json(by_alias=True)
+            return str((await client.list_tools()).model_dump_json(by_alias=True))
 
     assert '"title":"Max Depth"' not in run(fetch).replace(" ", "")
 

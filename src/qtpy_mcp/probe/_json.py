@@ -11,7 +11,9 @@ from __future__ import annotations
 import math
 from typing import TypeAlias
 
-JsonValue: TypeAlias = str | int | float | bool | list["JsonValue"] | dict[str, "JsonValue"] | None
+from qtpy_mcp.json_types import JSON
+
+JsonValue: TypeAlias = JSON
 
 MAX_DEPTH = 8
 MAX_ITEMS = 10_000

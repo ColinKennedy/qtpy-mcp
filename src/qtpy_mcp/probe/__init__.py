@@ -14,10 +14,11 @@ import os
 import re
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JsonList, JsonObject, as_json, call_with_params, json_int
 from qtpy_mcp.probe import dcc
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.accessibility import AccessibilityAuditor
@@ -142,7 +143,7 @@ class Probe(QObject):
         self._evaluator = Evaluator(self._registry)
 
         # Qt message capture ring buffer
-        self._messages: collections.deque[dict[str, Any]] = collections.deque(
+        self._messages: collections.deque[dict[str, str | float]] = collections.deque(
             maxlen=MESSAGE_BUFFER_MAX
         )
         self._previous_handler = QtCore.qInstallMessageHandler(self._message_handler)
@@ -150,7 +151,9 @@ class Probe(QObject):
         self._rpc = JsonRpcServer(self._dispatch_guarded, parent=self, token=self._token)
         self._port = port
 
-    def _message_handler(self, msg_type: Any, context: Any, message: str) -> None:
+    def _message_handler(
+        self, msg_type: QtCore.QtMsgType, context: QtCore.QMessageLogContext, message: str
+    ) -> None:
         """Callback for qInstallMessageHandler — captures Qt internal warnings."""
         level = _MSG_TYPE_MAP.get(msg_type, "warning")
         self._messages.append(
@@ -164,10 +167,12 @@ class Probe(QObject):
         if self._previous_handler is not None:
             self._previous_handler(msg_type, context, message)
 
-    def _get_messages(self, level: str = "info") -> dict[str, Any]:
+    def _get_messages(self, level: str = "info") -> JsonObject:
         """Return captured Qt messages at or above the given severity level, then clear."""
         min_severity = _LEVEL_SEVERITY.get(level, 1)
-        filtered = [m for m in self._messages if _LEVEL_SEVERITY.get(m["level"], 0) >= min_severity]
+        filtered = [
+            m for m in self._messages if _LEVEL_SEVERITY.get(str(m["level"]), 0) >= min_severity
+        ]
         self._messages.clear()
         return {"messages": filtered, "count": len(filtered)}
 
@@ -214,7 +219,7 @@ class Probe(QObject):
         if self._info is not None:
             registry.unregister(self._info.id)
 
-    def _instance_info(self) -> dict[str, Any]:
+    def _instance_info(self) -> JsonObject:
         app = running_app()
         active = app.activeWindow() if app is not None else None
         windows = [
@@ -227,146 +232,146 @@ class Probe(QObject):
         info["active_window"] = active.windowTitle() if active is not None else None
         return info
 
-    def _dispatch(self, method: str, params: dict[str, Any]) -> object:
+    def _dispatch(self, method: str, params: JsonObject) -> object:
         if method == "ping":
             return "pong"
         if method == "instance_info":
             return self._instance_info()
         if method == "snapshot":
-            return self._introspector.snapshot(**params)
+            return call_with_params(self._introspector.snapshot, params)
         if method == "screenshot":
-            return self._screenshotter.screenshot(**params)
+            return call_with_params(self._screenshotter.screenshot, params)
         if method == "widget_details":
-            return self._introspector.widget_details(**params)
+            return call_with_params(self._introspector.widget_details, params)
         if method == "click":
-            return self._interactor.click(**params)
+            return call_with_params(self._interactor.click, params)
         if method == "type_text":
-            return self._interactor.type_text(**params)
+            return call_with_params(self._interactor.type_text, params)
         if method == "key_press":
-            return self._interactor.key_press(**params)
+            return call_with_params(self._interactor.key_press, params)
         if method == "set_property":
-            return self._interactor.set_property(**params)
+            return call_with_params(self._interactor.set_property, params)
         if method == "invoke_slot":
-            return self._interactor.invoke_slot(**params)
+            return call_with_params(self._interactor.invoke_slot, params)
         if method == "wait_for":
-            return self._interactor.wait_for(**params)
+            return call_with_params(self._interactor.wait_for, params)
         if method == "get_text":
-            return self._interactor.get_text(**params)
+            return call_with_params(self._interactor.get_text, params)
         if method == "trigger_action":
-            return self._interactor.trigger_action(**params)
+            return call_with_params(self._interactor.trigger_action, params)
         if method == "list_windows":
-            return self._introspector.list_windows(**params)
+            return call_with_params(self._introspector.list_windows, params)
         if method == "object_tree":
-            return self._introspector.object_tree(**params)
+            return call_with_params(self._introspector.object_tree, params)
         if method == "active_popup":
             return self._introspector.active_popup()
         if method == "menu_items":
-            return self._introspector.menu_items(**params)
+            return call_with_params(self._introspector.menu_items, params)
         if method == "scene_snapshot":
-            return self._scene_inspector.scene_snapshot(**params)
+            return call_with_params(self._scene_inspector.scene_snapshot, params)
         if method == "scene_item_details":
-            return self._scene_inspector.scene_item_details(**params)
+            return call_with_params(self._scene_inspector.scene_item_details, params)
         if method == "vtk_scene_info":
-            return self._vtk_inspector.vtk_scene_info(**params)
+            return call_with_params(self._vtk_inspector.vtk_scene_info, params)
         if method == "vtk_screenshot":
-            return self._vtk_inspector.vtk_screenshot(**params)
+            return call_with_params(self._vtk_inspector.vtk_screenshot, params)
         if method == "qt_messages":
-            return self._get_messages(**params)
+            return call_with_params(self._get_messages, params)
         if method == "thread_check":
             return self._thread_inspector.thread_check()
         if method == "signals":
-            return self._api_inspector.signals(**params)
+            return call_with_params(self._api_inspector.signals, params)
         if method == "layout_check":
             return self._layout_inspector.layout_check()
         if method == "find_widget":
-            return self._introspector.find_widget(**params)
+            return call_with_params(self._introspector.find_widget, params)
         if method == "find_semantic":
-            return self._finder.find(**params)
+            return call_with_params(self._finder.find, params)
         if method == "find_target":
-            return self._finder.find_target(**params)
+            return call_with_params(self._finder.find_target, params)
         if method == "record_start":
-            return self._recorder.record_start(**params)
+            return call_with_params(self._recorder.record_start, params)
         if method == "record_stop":
-            return self._recorder.record_stop(**params)
+            return call_with_params(self._recorder.record_stop, params)
         if method == "window_control":
-            return self._windows.window(**params)
+            return call_with_params(self._windows.window, params)
         if method == "resize_sweep":
-            return self._windows.resize_sweep(**params)
+            return call_with_params(self._windows.resize_sweep, params)
         if method == "find_min_size":
-            return self._windows.find_min_size(**params)
+            return call_with_params(self._windows.find_min_size, params)
         if method == "dock_control":
-            return self._windows.dock(**params)
+            return call_with_params(self._windows.dock, params)
         if method == "environment":
-            return self._environment.set_environment(**params)
+            return call_with_params(self._environment.set_environment, params)
         if method == "environment_state":
             return self._environment.state()
         if method == "batch":
-            return self._batch(**params)
+            return call_with_params(self._batch, params)
         if method == "find_relative":
-            return self._spatial.find_relative(**params)
+            return call_with_params(self._spatial.find_relative, params)
         if method == "neighbors":
-            return self._spatial.neighbors(**params)
+            return call_with_params(self._spatial.neighbors, params)
         if method == "describe_layout":
-            return self._spatial.describe_layout(**params)
+            return call_with_params(self._spatial.describe_layout, params)
         if method == "occlusion":
-            return self._spatial.occlusion(**params)
+            return call_with_params(self._spatial.occlusion, params)
         if method == "screenshot_annotated":
-            return self._spatial.screenshot_annotated(**params)
+            return call_with_params(self._spatial.screenshot_annotated, params)
         if method in self._input.methods:
             return self._input.methods[method](**params)
         if method == "set_value":
-            return self._widget_actions.set_value(**params)
+            return call_with_params(self._widget_actions.set_value, params)
         if method == "container":
-            return self._widget_actions.container(**params)
+            return call_with_params(self._widget_actions.container, params)
         if method == "menu_path":
-            return self._widget_actions.menu_path(**params)
+            return call_with_params(self._widget_actions.menu_path, params)
         if method == "read_hint":
-            return self._widget_actions.read_hint(**params)
+            return call_with_params(self._widget_actions.read_hint, params)
         if method == "item_view":
-            return self._item_views.item_view(**params)
+            return call_with_params(self._item_views.item_view, params)
         if method == "dialog":
-            return self._dialogs.dialog(**params)
+            return call_with_params(self._dialogs.dialog, params)
         if method == "graphics":
-            return self._graphics_qml.graphics(**params)
+            return call_with_params(self._graphics_qml.graphics, params)
         if method == "qml_items":
-            return self._graphics_qml.qml_items(**params)
+            return call_with_params(self._graphics_qml.qml_items, params)
         if method == "qml_property":
-            return self._graphics_qml.qml_property(**params)
+            return call_with_params(self._graphics_qml.qml_property, params)
         if method == "expect":
-            return self._expectations.expect(**params)
+            return call_with_params(self._expectations.expect, params)
         if method == "wait_until":
-            return self._waiter.wait_until(**params)
+            return call_with_params(self._waiter.wait_until, params)
         if method == "visual_diff":
-            return self._visual_regression.visual_diff(**params)
+            return call_with_params(self._visual_regression.visual_diff, params)
         if method == "trace_start":
-            return self._trace_recorder.trace_start(**params)
+            return call_with_params(self._trace_recorder.trace_start, params)
         if method == "trace_capture":
-            return self._trace_recorder.trace_capture(**params)
+            return call_with_params(self._trace_recorder.trace_capture, params)
         if method == "trace_stop":
-            return self._trace_recorder.trace_stop(**params)
+            return call_with_params(self._trace_recorder.trace_stop, params)
         if method == "highlight":
-            return self._highlighter.highlight(**params)
+            return call_with_params(self._highlighter.highlight, params)
         if method == "highlight_stop":
-            return self._highlighter.highlight_stop(**params)
+            return call_with_params(self._highlighter.highlight_stop, params)
         if method == "generate_locator":
-            return self._locators.generate_locator(**params)
+            return call_with_params(self._locators.generate_locator, params)
         if method == "resolve_locator":
-            return self._locators.resolve_locator(**params)
+            return call_with_params(self._locators.resolve_locator, params)
         if method == "accessibility_audit":
             return self._accessibility_auditor.audit()
         if method == "timing_event_loop_latency":
-            return self._timing_probe.event_loop_latency(**params)
+            return call_with_params(self._timing_probe.event_loop_latency, params)
         if method == "timing_paint_time":
-            return self._timing_probe.paint_time(**params)
+            return call_with_params(self._timing_probe.paint_time, params)
         if method == "eval":
-            return self._evaluator.run(**params)
-        if method in _APP_CONTROL_METHODS:
-            return getattr(self._app_control, method)(**params)
-        if method in _DCC_METHODS:
-            return getattr(dcc, _DCC_METHODS[method])(**params)
+            return call_with_params(self._evaluator.run, params)
+        if method in _APP_CONTROL_METHODS and hasattr(self._app_control, method):
+            return call_with_params(getattr(self._app_control, method), params)
+        if method in _DCC_METHODS and hasattr(dcc, _DCC_METHODS[method]):
+            return call_with_params(getattr(dcc, _DCC_METHODS[method]), params)
         raise ValueError(f"Unknown method: {method}")
 
-    def _dispatch_guarded(self, method: str, params: dict[str, Any]) -> object:
+    def _dispatch_guarded(self, method: str, params: JsonObject) -> object:
         """Entry point for the RPC server and ``batch()``: auto-wait, then dispatch.
 
         Keeps the auto-wait wiring (visible/enabled/stable before an input/action method)
@@ -375,15 +380,19 @@ class Probe(QObject):
         self._auto_waiter.ensure_ready(method, params)
         return self._dispatch(method, params)
 
-    def _batch(self, steps: list[Any]) -> dict[str, Any]:
+    def _batch(self, steps: JsonList) -> JsonObject:
         """Execute multiple RPC methods sequentially in one round trip."""
-        results = []
+        results: JsonList = []
         for i, step in enumerate(steps):
+            if not isinstance(step, Mapping):
+                results.append({"ok": False, "error": "Each batch step must be an object"})
+                return {"results": results, "completed": i, "failed_at": i}
             method = step.get("method")
-            params = step.get("params") or {}
+            raw_params = step.get("params") or {}
+            params = dict(raw_params) if isinstance(raw_params, Mapping) else {}
             wait_ms = step.get("wait_ms", 0)
 
-            if not method:
+            if not method or not isinstance(method, str):
                 results.append({"ok": False, "error": "Missing 'method' in step"})
                 return {"results": results, "completed": i, "failed_at": i}
 
@@ -393,16 +402,17 @@ class Probe(QObject):
 
             try:
                 if method == "wait":
-                    ms = int(params.get("ms", 0))
+                    ms = json_int(params.get("ms", 0))
                     _process_events_for(ms)
                     results.append({"ok": True, "result": {"waited_ms": ms}})
                 else:
-                    results.append({"ok": True, "result": self._dispatch_guarded(method, params)})
+                    outcome = self._dispatch_guarded(method, params)
+                    results.append({"ok": True, "result": as_json(outcome)})
             except Exception as exc:
                 results.append({"ok": False, "error": str(exc)})
                 return {"results": results, "completed": i, "failed_at": i}
 
-            if wait_ms > 0:
+            if isinstance(wait_ms, (int, float)) and wait_ms > 0:
                 _process_events_for(int(wait_ms))
 
         return {"results": results, "completed": len(steps), "failed_at": None}
@@ -451,8 +461,11 @@ def install(port: int | None = None, name: str | None = None) -> Probe | None:
         port = int(os.environ.get("QTPY_MCP_PORT", str(DEFAULT_PORT)))
 
     for child in app.children():
-        if isinstance(child, Probe) or child.objectName() == PROBE_OBJECT_NAME:
-            return cast("Probe", child)
+        if isinstance(child, Probe):
+            return child
+        if child.objectName() == PROBE_OBJECT_NAME:
+            # A probe whose wrapper was recreated by the binding is not an instance of ``Probe``.
+            return child  # type: ignore[return-value]
 
     probe = Probe(app, port, name)
     if not probe.start():
@@ -470,14 +483,14 @@ def _auto_hook() -> None:
         return
 
     hook_flag = "_qtpy_mcp_probe_hooked"
-    if getattr(QApplication, hook_flag, False):
+    if hasattr(QApplication, hook_flag) and getattr(QApplication, hook_flag):
         return
     setattr(QApplication, hook_flag, True)
 
     _original_init = QApplication.__init__
 
-    def _patched_init(self: Any, *args: Any, **kwargs: Any) -> None:
-        _original_init(self, *args, **kwargs)
+    def _patched_init(self: QApplication, *args: object, **kwargs: object) -> None:
+        _original_init(self, *args, **kwargs)  # type: ignore[call-overload]
         install()
 
     QApplication.__init__ = _patched_init  # type: ignore[method-assign]

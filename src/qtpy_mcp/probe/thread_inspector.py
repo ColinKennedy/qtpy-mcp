@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from dataclasses import dataclass
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
+from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, optional, running_app
 
 QObject = QtCore.QObject
 QThread = QtCore.QThread
@@ -12,10 +13,20 @@ QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
 
 
+@dataclass
+class _ThreadInfo:
+    """What the inspector learned about one thread."""
+
+    name: str
+    id: int
+    object_count: int = 0
+    widget_count: int = 0
+
+
 class ThreadInspector:
     """Walks the QObject tree and reports thread affinity information."""
 
-    def thread_check(self) -> dict[str, Any]:
+    def thread_check(self) -> JsonObject:
         app = running_app()
         if app is None:
             return {
@@ -35,14 +46,14 @@ class ThreadInspector:
             self._collect_objects(child, all_objects)
 
         # Group by thread (use Python id of QThread object as key)
-        thread_map: dict[int, dict[str, Any]] = {}
+        thread_map: dict[int, _ThreadInfo] = {}
         warnings: list[dict[str, str]] = []
-        qthreads: list[dict[str, Any]] = []
+        qthreads: list[JsonObject] = []
 
         for obj in all_objects:
             try:
                 # The stubs say thread() is never None; a thread-less QObject returns None.
-                obj_thread = cast("QThread | None", obj.thread())
+                obj_thread = optional(obj.thread())
                 if obj_thread is None:
                     continue
                 tid = id(obj_thread)
@@ -52,17 +63,11 @@ class ThreadInspector:
             if tid not in thread_map:
                 is_gui = obj_thread is gui_thread
                 thread_name = obj_thread.objectName() or ("main" if is_gui else f"thread-{tid}")
-                thread_map[tid] = {
-                    "name": thread_name,
-                    "id": tid,
-                    "object_count": 0,
-                    "widget_count": 0,
-                    "_thread": obj_thread,
-                }
+                thread_map[tid] = _ThreadInfo(name=thread_name, id=tid)
 
-            thread_map[tid]["object_count"] += 1
+            thread_map[tid].object_count += 1
             if isinstance(obj, QWidget):
-                thread_map[tid]["widget_count"] += 1
+                thread_map[tid].widget_count += 1
                 # Flag widgets on non-GUI threads
                 if obj_thread is not gui_thread:
                     try:
@@ -70,7 +75,7 @@ class ThreadInspector:
                             {
                                 "class": type(obj).__name__,
                                 "object_name": obj.objectName(),
-                                "thread_name": thread_map[tid]["name"],
+                                "thread_name": thread_map[tid].name,
                             }
                         )
                     except RuntimeError:
@@ -89,8 +94,15 @@ class ThreadInspector:
                 except RuntimeError:
                     continue
 
-        # Strip internal _thread refs before returning
-        threads_out = [{k: v for k, v in t.items() if k != "_thread"} for t in thread_map.values()]
+        threads_out: list[JsonObject] = [
+            {
+                "name": t.name,
+                "id": t.id,
+                "object_count": t.object_count,
+                "widget_count": t.widget_count,
+            }
+            for t in thread_map.values()
+        ]
 
         return {
             "gui_thread": gui_thread.objectName() or "main",

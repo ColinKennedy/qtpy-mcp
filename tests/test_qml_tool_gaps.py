@@ -7,12 +7,13 @@ check, key presses, signals) or rejects them with a message that names the right
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QT_BINDING
+from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.interactor import Interactor
@@ -34,7 +35,7 @@ pytestmark = [
 
 
 @pytest.fixture
-def view(qapp: Any) -> Iterator[Any]:
+def view(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     v = load_view()
     yield v
     v.close()
@@ -166,7 +167,7 @@ def test_invoke_slot_calls_a_qml_function(view: Any, registry: RefRegistry) -> N
 
 
 def test_trace_captures_a_quick_window(
-    view: Any, registry: RefRegistry, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    view: Any, registry: RefRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", str(tmp_path))
     shots = Screenshotter(registry)

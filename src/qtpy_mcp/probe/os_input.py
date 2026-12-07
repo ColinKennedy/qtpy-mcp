@@ -15,9 +15,9 @@ Keys use the same names as the Qt-synthesized path (``"return"``, ``"ctrl"``, ``
 
 from __future__ import annotations
 
+import ctypes
 import sys
 import time
-from typing import Any
 
 
 class OsInputError(RuntimeError):
@@ -91,9 +91,9 @@ class _WindowsBackend(OsBackend):
         import ctypes
 
         self._ct = ctypes
-        windll = getattr(ctypes, "windll", None)
-        if windll is None:
+        if not hasattr(ctypes, "windll"):
             raise OsInputError("ctypes.windll is unavailable")
+        windll = ctypes.windll
         self._user32 = windll.user32
         ulong_ptr = ctypes.c_size_t
 
@@ -307,7 +307,7 @@ class _MacBackend(OsBackend):
         self._pos = (0, 0)
         self._held: str | None = None
 
-    def _post(self, event: Any) -> None:
+    def _post(self, event: ctypes.c_void_p | None) -> None:
         if not event:
             raise OsInputError("CGEvent creation failed (grant Accessibility permission)")
         self._cg.CGEventPost(0, event)

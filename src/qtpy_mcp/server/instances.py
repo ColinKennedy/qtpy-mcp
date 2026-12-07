@@ -8,11 +8,11 @@ import os
 import subprocess
 import time
 from collections.abc import Callable
-from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import config
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 
@@ -256,11 +256,11 @@ class InstanceManager:
         for client in clients:
             await client.close()
 
-    async def describe_all(self) -> list[dict[str, Any]]:
+    async def describe_all(self) -> list[JsonObject]:
         """Registry data plus a live ``instance_info`` (window titles) from each probe."""
         live = await self.live()
 
-        async def one(info: registry.InstanceInfo) -> dict[str, Any]:
+        async def one(info: registry.InstanceInfo) -> JsonObject:
             data = info.public()
             try:
                 client = await self.client(info.id)

@@ -11,8 +11,8 @@ import base64
 import itertools
 import logging
 import time
-from typing import Any
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -30,7 +30,7 @@ MAX_FRAME_BYTES = 10 * 1024 * 1024  # stays well under the RPC line limit once b
 MAX_RECORDINGS = 8
 
 
-def grab_png(widget: Any, max_width: int | None = None) -> tuple[bytes, int, int]:
+def grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, int]:
     """Render a widget, QML item or window to PNG bytes, downscaled to ``max_width`` if wider."""
     pixmap = grab_target(widget)
     if pixmap.isNull() or pixmap.width() == 0 or pixmap.height() == 0:
@@ -48,7 +48,7 @@ def grab_png(widget: Any, max_width: int | None = None) -> tuple[bytes, int, int
 
 
 class _Recording:
-    def __init__(self, ref: str, widget: Any, fps: float, max_seconds: float, max_width: int):
+    def __init__(self, ref: str, widget: object, fps: float, max_seconds: float, max_width: int):
         self.ref = ref
         self.widget = widget
         self.fps = fps
@@ -60,7 +60,7 @@ class _Recording:
         self.error = ""
         self.truncated = False
         self.t0 = time.monotonic()
-        self.timer: Any = None
+        self.timer: QtCore.QTimer | None = None
 
     def capture(self) -> None:
         png, w, h = grab_png(self.widget, self.max_width)
@@ -101,7 +101,7 @@ class RecordingManager:
         self._recordings: dict[str, _Recording] = {}
         self._ids = itertools.count(1)
 
-    def _default_window(self) -> Any:
+    def _default_window(self) -> object:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
@@ -122,7 +122,7 @@ class RecordingManager:
         fps: float = 10.0,
         max_seconds: float = 10.0,
         max_width: int = 640,
-    ) -> dict[str, Any]:
+    ) -> JsonObject:
         if not 0 < fps <= MAX_FPS:
             raise ValueError(f"fps must be in (0, {MAX_FPS:g}]")
         if not 0 < max_seconds <= MAX_SECONDS:
@@ -148,7 +148,7 @@ class RecordingManager:
         self._recordings[rid] = rec
         return {"recording_id": rid, "ref": ref, "fps": fps, "max_seconds": max_seconds}
 
-    def record_stop(self, recording_id: str) -> dict[str, Any]:
+    def record_stop(self, recording_id: str) -> JsonObject:
         rec = self._recordings.pop(recording_id, None)
         if rec is None:
             raise ValueError(f"Unknown recording {recording_id!r} (already stopped?)")

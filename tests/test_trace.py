@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -19,7 +20,7 @@ def _recorder(registry: RefRegistry) -> TraceRecorder:
 
 
 def test_trace_start_creates_directory(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     recorder = _recorder(registry)
 
@@ -31,7 +32,7 @@ def test_trace_start_creates_directory(
 
 
 def test_trace_capture_writes_screenshot_and_tree(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     recorder = _recorder(registry)
     started = recorder.trace_start(name="capture-test")
@@ -48,7 +49,7 @@ def test_trace_capture_writes_screenshot_and_tree(
 
 
 def test_trace_capture_without_tree(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     recorder = _recorder(registry)
     started = recorder.trace_start()
@@ -60,7 +61,7 @@ def test_trace_capture_without_tree(
 
 
 def test_trace_capture_increments_sequence(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     recorder = _recorder(registry)
     started = recorder.trace_start()
@@ -74,7 +75,7 @@ def test_trace_capture_increments_sequence(
 
 
 def test_trace_capture_invalid_phase_raises(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     recorder = _recorder(registry)
     started = recorder.trace_start()
@@ -91,7 +92,7 @@ def test_trace_capture_unknown_trace_id_raises(registry: RefRegistry) -> None:
 
 
 def test_trace_stop_writes_manifest_and_returns_summary(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     recorder = _recorder(registry)
     started = recorder.trace_start(name="stop-test")
@@ -116,7 +117,7 @@ def test_trace_stop_unknown_trace_id_raises(registry: RefRegistry) -> None:
 
 
 def test_trace_stop_then_capture_fails(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
     recorder = _recorder(registry)
     started = recorder.trace_start()

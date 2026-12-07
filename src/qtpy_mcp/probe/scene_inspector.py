@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
-
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtWidgets, optional
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QGraphicsView = QtWidgets.QGraphicsView
@@ -17,7 +16,7 @@ class SceneInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def scene_snapshot(self, ref: str) -> dict[str, Any]:
+    def scene_snapshot(self, ref: str) -> JsonObject:
         """Get all items in a QGraphicsScene."""
         obj = self._registry.resolve_or_raise(ref)
         _quick.reject_quick(
@@ -27,13 +26,13 @@ class SceneInspector:
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 
         # The stubs say scene() is never None; a view without a scene returns None.
-        scene = cast("QtWidgets.QGraphicsScene | None", obj.scene())
+        scene = optional(obj.scene())
         if scene is None:
             return {"items": []}
 
         items = []
         for item in scene.items():
-            info: dict[str, Any] = {
+            info: JsonObject = {
                 "class": type(item).__name__,
                 "pos": [item.pos().x(), item.pos().y()],
                 "bounds": [item.boundingRect().width(), item.boundingRect().height()],
@@ -55,7 +54,7 @@ class SceneInspector:
 
         return {"items": items}
 
-    def scene_item_details(self, ref: str, item_index: int) -> dict[str, Any]:
+    def scene_item_details(self, ref: str, item_index: int) -> JsonObject:
         """Get details of a specific scene item by index."""
         obj = self._registry.resolve_or_raise(ref)
         if not isinstance(obj, QGraphicsView):
@@ -74,7 +73,7 @@ class SceneInspector:
         position = item.pos()
         scene_bounds = item.sceneBoundingRect()
 
-        result: dict[str, Any] = {
+        result: JsonObject = {
             "class": type(item).__name__,
             "pos": [position.x(), position.y()],
             "bounds": [bounds.width(), bounds.height()],

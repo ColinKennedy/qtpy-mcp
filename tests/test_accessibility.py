@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from qtpy_mcp.probe._qt import QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.accessibility import AccessibilityAuditor, contrast_ratio
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -43,7 +41,7 @@ def test_contrast_ratio_is_symmetric() -> None:
 # --- missing accessible name ---
 
 
-def test_audit_flags_unlabeled_button(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_flags_unlabeled_button(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     win = QWidget()
     win.setObjectName("UnlabeledWindow")
     layout = QVBoxLayout()
@@ -67,7 +65,9 @@ def test_audit_flags_unlabeled_button(qapp: Any, registry: RefRegistry) -> None:
         qapp.processEvents()
 
 
-def test_audit_does_not_flag_button_with_text(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_does_not_flag_button_with_text(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     win = QWidget()
     win.setObjectName("LabeledWindow")
     layout = QVBoxLayout()
@@ -86,7 +86,9 @@ def test_audit_does_not_flag_button_with_text(qapp: Any, registry: RefRegistry) 
         qapp.processEvents()
 
 
-def test_audit_does_not_flag_line_edit_with_buddy_label(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_does_not_flag_line_edit_with_buddy_label(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     win = QWidget()
     win.setObjectName("BuddyWindow")
     layout = QHBoxLayout()
@@ -108,7 +110,9 @@ def test_audit_does_not_flag_line_edit_with_buddy_label(qapp: Any, registry: Ref
         qapp.processEvents()
 
 
-def test_audit_flags_line_edit_without_buddy(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_flags_line_edit_without_buddy(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     win = QWidget()
     win.setObjectName("NoBuddyWindow")
     layout = QVBoxLayout()
@@ -131,7 +135,9 @@ def test_audit_flags_line_edit_without_buddy(qapp: Any, registry: RefRegistry) -
 # --- low contrast ---
 
 
-def test_audit_flags_low_contrast_label(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_flags_low_contrast_label(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     win = QWidget()
     win.setObjectName("LowContrastWindow")
     layout = QVBoxLayout()
@@ -157,7 +163,9 @@ def test_audit_flags_low_contrast_label(qapp: Any, registry: RefRegistry) -> Non
         qapp.processEvents()
 
 
-def test_audit_does_not_flag_high_contrast_label(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_does_not_flag_high_contrast_label(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     win = QWidget()
     win.setObjectName("HighContrastWindow")
     layout = QVBoxLayout()
@@ -184,7 +192,9 @@ def test_audit_does_not_flag_high_contrast_label(qapp: Any, registry: RefRegistr
 # --- tab order ---
 
 
-def test_audit_flags_reversed_tab_order(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_flags_reversed_tab_order(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     win = QWidget()
     win.setObjectName("BadTabOrderWindow")
     top = QLineEdit(win)
@@ -212,7 +222,9 @@ def test_audit_flags_reversed_tab_order(qapp: Any, registry: RefRegistry) -> Non
         qapp.processEvents()
 
 
-def test_audit_no_tab_order_issue_for_natural_order(qapp: Any, registry: RefRegistry) -> None:
+def test_audit_no_tab_order_issue_for_natural_order(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
     win = QWidget()
     win.setObjectName("GoodTabOrderWindow")
     layout = QVBoxLayout()
