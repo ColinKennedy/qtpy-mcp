@@ -20,6 +20,7 @@ from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import SpatialInspector, rect_fields
+from tests import flaky
 from tests.qml_core_support import has_quick, load_quick_widget, load_view, pump
 
 # CI sets QTPY_MCP_REQUIRE_QUICK=1 so a missing QtQuick fails instead of silently skipping.
@@ -254,6 +255,7 @@ def test_active_popup_reports_qml_popup(view: Any, registry: RefRegistry) -> Non
 
 
 # ------------------------------------------------------------------ spatial
+@flaky.QML_FIND_RACE
 def test_spatial_neighbors_relative_layout(view: Any, registry: RefRegistry) -> None:
     finder = SemanticFinder(registry)
     spatial = SpatialInspector(registry, finder)
@@ -272,6 +274,7 @@ def test_spatial_neighbors_relative_layout(view: Any, registry: RefRegistry) -> 
     assert any(r.startswith("q") for r in layout["tab_order"])
 
 
+@flaky.QML_FIND_RACE
 def test_spatial_occlusion_and_annotated_screenshot(view: Any, registry: RefRegistry) -> None:
     finder = SemanticFinder(registry)
     spatial = SpatialInspector(registry, finder)
@@ -301,6 +304,7 @@ def test_accessibility_audits_qml(view: Any, registry: RefRegistry) -> None:
     assert "saveButton" not in names  # has text
 
 
+@flaky.QML_FIND_RACE
 def test_accessibility_flags_unlabeled_control(view: Any, registry: RefRegistry) -> None:
     field = named(view, "nameField")
     field.setProperty("placeholderText", "")

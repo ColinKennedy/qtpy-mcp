@@ -27,10 +27,43 @@ from qtpy_mcp.client.launcher import terminate
 from qtpy_mcp.json_types import JSON, JsonObject, as_json, as_json_object, as_shape
 from qtpy_mcp.locator_types import LocatorResult
 from qtpy_mcp.reply_types import (
+    ActivePopupReply,
+    AnnotatedScreenshotReply,
+    BatchReply,
+    DescribeLayoutReply,
+    DockListing,
+    DockStateReply,
+    ExpectReply,
     FindRelativeReply,
     FindReply,
+    FindTargetReply,
+    GetTextReply,
     InputReply,
+    InvokeResult,
+    IssuesReply,
+    LegendEntry,
+    ListWindowsReply,
+    MenuItemsReply,
+    MessagesReply,
+    MinSizeReply,
+    NeighborsReply,
+    ObjectTreeReply,
+    OcclusionReply,
+    RecordStartReply,
     RecordStopReply,
+    SceneSnapshotReply,
+    ScreenshotReply,
+    SetValueReply,
+    SignalsReply,
+    SnapshotReply,
+    ThreadCheckReply,
+    TraceCaptureReply,
+    TraceStartReply,
+    TraceStopReply,
+    TriggerActionReply,
+    VtkScreenshotReply,
+    WaitUntilReply,
+    WidgetDetailsReply,
     WindowClosedReply,
     WindowInfo,
 )
@@ -201,10 +234,15 @@ _R = TypeVar("_R")
 
 
 async def _call_typed(
-    client: ProbeClient, shape: Callable[..., _R], method: str, params: JsonObject
+    client: ProbeClient,
+    shape: Callable[..., _R],
+    method: str,
+    params: JsonObject | None = None,
+    *,
+    timeout: float | None = None,
 ) -> _R:
     """Call a probe method and type the reply as the ``TypedDict`` ``shape`` (keys checked)."""
-    return as_shape(shape, await client.call(method, params), method)
+    return as_shape(shape, await client.call(method, params, timeout), method)
 
 
 def _format_widgets(result: FindReply, *, header: str = "") -> str:
@@ -235,7 +273,7 @@ def _format_widgets(result: FindReply, *, header: str = "") -> str:
     return "\n".join(lines)
 
 
-def _format_legend(legend: list[JsonObject]) -> str:
+def _format_legend(legend: list[LegendEntry]) -> str:
     lines = ["Numbered boxes:"]
     for e in legend:
         name = f' "{e["objectName"]}"' if e.get("objectName") else ""
@@ -499,7 +537,7 @@ async def qt_snapshot(
         params["root_ref"] = root_ref
     if skip_hidden:
         params["skip_hidden"] = skip_hidden
-    result = await client.call("snapshot", params)
+    result = await _call_typed(client, SnapshotReply, "snapshot", params)
     tree = result.get("tree", "")
     count = result.get("widget_count", 0)
     gen = result.get("generation", 0)
@@ -627,7 +665,9 @@ async def qt_screenshot(
         sel = _selector_params(
             describe, window_title, class_name, object_name, search_fields, min_score
         )
-        found = await client.call("find_target", {**sel, "expand": expand, "index": index})
+        found = await _call_typed(
+            client, FindTargetReply, "find_target", {**sel, "expand": expand, "index": index}
+        )
         ref = found["ref"]
         t = found["target"]
         label = t.get("objectName") or t.get("text") or ""
@@ -653,13 +693,21 @@ async def qt_screenshot(
         params["ref"] = ref
     if full_window:
         params["full_window"] = full_window
+    result: ScreenshotReply
     if annotate:
-        result = await client.call(
-            "screenshot_annotated", params, timeout=settings.screenshot_timeout
+        annotated = await _call_typed(
+            client,
+            AnnotatedScreenshotReply,
+            "screenshot_annotated",
+            params,
+            timeout=settings.screenshot_timeout,
         )
-        notes.append(_format_legend(result.get("legend", [])))
+        notes.append(_format_legend(annotated.get("legend", [])))
+        result = annotated
     else:
-        result = await client.call("screenshot", params, timeout=settings.screenshot_timeout)
+        result = await _call_typed(
+            client, ScreenshotReply, "screenshot", params, timeout=settings.screenshot_timeout
+        )
     fmt = result.get("format", "png")
     mime = "image/jpeg" if fmt == "jpeg" else "image/png"
     notes.insert(0, f"Size: {result['width']}x{result['height']}")
@@ -712,16 +760,20 @@ async def _start_recording(
     sel: JsonObject,
     expand: str,
     index: int,
-) -> tuple[str, ProbeClient, JsonObject, str]:
+) -> tuple[str, ProbeClient, RecordStartReply, str]:
     instance_id, client = await _target(instance)
     note = ""
     if not ref and (
         sel["describe"] or sel["window_title"] or sel["class_name"] or sel["object_name"]
     ):
-        found = await client.call("find_target", {**sel, "expand": expand, "index": index})
+        found = await _call_typed(
+            client, FindTargetReply, "find_target", {**sel, "expand": expand, "index": index}
+        )
         ref = found["ref"]
         note = found.get("note", "")
-    started = await client.call(
+    started = await _call_typed(
+        client,
+        RecordStartReply,
         "record_start",
         {"ref": ref, "fps": fps, "max_seconds": max_seconds, "max_width": max_width}
         if ref
@@ -880,7 +932,7 @@ async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
     Returns all Qt properties, geometry, parent chain, and more.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("widget_details", {"ref": ref})
+    result = await _call_typed(client, WidgetDetailsReply, "widget_details", {"ref": ref})
     lines = [f"Class: {result.get('class', '?')}"]
     if result.get("objectName"):
         lines.append(f"Name: {result['objectName']}")
@@ -1025,7 +1077,7 @@ async def qt_invoke_slot(
     params: JsonObject = {"ref": ref, "method_name": method_name}
     if args:
         params["args"] = args
-    result = await client.call("invoke_slot", params)
+    result = await _call_typed(client, InvokeResult, "invoke_slot", params)
     if not result.get("ok", False):
         return f"Invoked {method_name}: failed"
     if result.get("result_type", "void") == "void":
@@ -1099,7 +1151,7 @@ async def qt_get_text(ref: str, instance: str | int | None = None) -> str:
     and any widget with a text() or toPlainText() method.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("get_text", {"ref": ref})
+    result = await _call_typed(client, GetTextReply, "get_text", {"ref": ref})
     text = result["text"]
     length = result["length"]
     line_count = result.get("line_count", "?")
@@ -1143,7 +1195,7 @@ async def qt_trigger_action(
         params["action_text"] = action_text
     if action_index is not None:
         params["action_index"] = action_index
-    result = await client.call("trigger_action", params)
+    result = await _call_typed(client, TriggerActionReply, "trigger_action", params)
     return f"Triggered: {result.get('action_text', '?')}"
 
 
@@ -1213,7 +1265,7 @@ async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = 
             raise ToolError(f"step {i}: {refusal}")
     expanded = [_expand_step(as_json_object(step)) for step in steps]
     client = await _ensure_connected(instance)
-    result = await client.call("batch", {"steps": expanded})
+    result = await _call_typed(client, BatchReply, "batch", {"steps": expanded})
 
     results = result.get("results", [])
     completed = result.get("completed", 0)
@@ -1282,7 +1334,7 @@ async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None =
     params: JsonObject = {}
     if skip_hidden:
         params["skip_hidden"] = skip_hidden
-    result = await client.call("list_windows", params)
+    result = await _call_typed(client, ListWindowsReply, "list_windows", params)
     lines = []
     for w in result.get("windows", []):
         vis = "" if w.get("visible") else " [hidden]"
@@ -1308,7 +1360,7 @@ async def qt_object_tree(
     params: JsonObject = {"max_depth": max_depth}
     if root_ref:
         params["root_ref"] = root_ref
-    result = await client.call("object_tree", params)
+    result = await _call_typed(client, ObjectTreeReply, "object_tree", params)
     count = result.get("count", 0)
     tree = result.get("tree", "")
     return f"Objects: {count}\n\n{tree}"
@@ -1318,13 +1370,13 @@ async def qt_object_tree(
 async def qt_active_popup(instance: str | int | None = None) -> str:
     """Check for active popup or modal dialog widgets."""
     client = await _ensure_connected(instance)
-    result = await client.call("active_popup")
+    result = await _call_typed(client, ActivePopupReply, "active_popup")
     parts = []
-    if result.get("popup"):
-        p = result["popup"]
+    p = result.get("popup")
+    if p:
         parts.append(f'Popup: {p["class"]} "{p.get("objectName", "")}" {p["size"]}')
-    if result.get("modal"):
-        m = result["modal"]
+    m = result.get("modal")
+    if m:
         parts.append(f'Modal: {m["class"]} "{m.get("objectName", "")}" {m["size"]}')
     return "\n".join(parts) or "No active popup or modal."
 
@@ -1337,7 +1389,7 @@ async def qt_menu_items(ref: str, instance: str | int | None = None) -> str:
         ref: Ref to a QMenu widget.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("menu_items", {"ref": ref})
+    result = await _call_typed(client, MenuItemsReply, "menu_items", {"ref": ref})
     actions = result.get("actions", [])
     if not actions:
         return "(empty menu)"
@@ -1371,7 +1423,7 @@ async def qt_messages(
             of more severe levels. Defaults to "info".
     """
     client = await _ensure_connected(instance)
-    result = await client.call("qt_messages", {"level": level})
+    result = await _call_typed(client, MessagesReply, "qt_messages", {"level": level})
     messages = result.get("messages", [])
     if not messages:
         return "(no Qt messages captured)"
@@ -1389,7 +1441,7 @@ async def qt_thread_check(instance: str | int | None = None) -> str:
     threads (the #1 cause of GUI freezes), and lists QThread instances.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("thread_check", {})
+    result = await _call_typed(client, ThreadCheckReply, "thread_check", {})
     lines = [f"GUI thread: {result['gui_thread']}"]
     lines.append(f"\nThreads ({len(result['threads'])}):")
     for t in result["threads"]:
@@ -1423,13 +1475,14 @@ async def qt_signals(ref: str, instance: str | int | None = None) -> str:
         ref: Widget ref from qt_snapshot (e.g., 'w5').
     """
     client = await _ensure_connected(instance)
-    result = await client.call("signals", {"ref": ref})
+    result = await _call_typed(client, SignalsReply, "signals", {"ref": ref})
     signals = result.get("signals", [])
     if not signals:
         return f"No signals found on {result.get('class', '?')}"
     lines = [f"Signals on {result.get('class', '?')} ({len(signals)}):"]
     for s in signals:
-        connected = {True: "connected", False: "not connected"}.get(s["connected"], "unknown")
+        known = s["connected"]
+        connected = "unknown" if known is None else "connected" if known else "not connected"
         count = "?" if s["receiver_count"] is None else s["receiver_count"]
         lines.append(f"  - {s['signature']}: {connected} ({count} receivers)")
     return "\n".join(lines)
@@ -1447,7 +1500,7 @@ async def qt_layout_check(instance: str | int | None = None) -> str:
     - overlapping_siblings: Sibling widgets with intersecting geometries
     """
     client = await _ensure_connected(instance)
-    result = await client.call("layout_check", {})
+    result = await _call_typed(client, IssuesReply, "layout_check", {})
     issues = result.get("issues", [])
     scanned = result.get("scanned", 0)
     if not issues:
@@ -1473,7 +1526,7 @@ async def qt_scene_snapshot(ref: str, instance: str | int | None = None) -> str:
         ref: Ref to a QGraphicsView widget.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("scene_snapshot", {"ref": ref})
+    result = await _call_typed(client, SceneSnapshotReply, "scene_snapshot", {"ref": ref})
     items = result.get("items", [])
     if not items:
         return "(empty scene)"
@@ -1532,7 +1585,7 @@ async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> Cont
         ref: Ref to a widget containing a VTK render window.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("vtk_screenshot", {"ref": ref})
+    result = await _call_typed(client, VtkScreenshotReply, "vtk_screenshot", {"ref": ref})
     return [
         ImageContent(type="image", data=result["image"], mime_type="image/png"),
         TextContent(type="text", text=f"Size: {result['width']}x{result['height']}"),
@@ -1552,11 +1605,18 @@ async def qt_neighbors(
     other plain containers are skipped unless include_containers=True.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("neighbors", {"ref": ref, "include_containers": include_containers})
+    result = await _call_typed(
+        client, NeighborsReply, "neighbors", {"ref": ref, "include_containers": include_containers}
+    )
     ref_w = result["reference"]
     lines = [f"Neighbors of {ref_w['class']} [ref={ref_w['ref']}]:"]
-    for direction in ("above", "below", "left_of", "right_of"):
-        w = result.get(direction)
+    sides = {
+        "above": result["above"],
+        "below": result["below"],
+        "left_of": result["left_of"],
+        "right_of": result["right_of"],
+    }
+    for direction, w in sides.items():
         if w is None:
             lines.append(f"  {direction}: none")
             continue
@@ -1583,7 +1643,7 @@ async def qt_describe_layout(
     params: JsonObject = {"window_title": window_title}
     if ref:
         params["ref"] = ref
-    result = await client.call("describe_layout", params)
+    result = await _call_typed(client, DescribeLayoutReply, "describe_layout", params)
     return str(result["text"])
 
 
@@ -1595,7 +1655,7 @@ async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
     the widgets on top of it (z_index is the sibling stacking position; higher is on top).
     """
     client = await _ensure_connected(instance)
-    r = await client.call("occlusion", {"ref": ref})
+    r = await _call_typed(client, OcclusionReply, "occlusion", {"ref": ref})
     if not r.get("visible"):
         why = r.get("reason", "fully covered or clipped")
         return f"{r['class']} [ref={ref}] is NOT visible: {why}."
@@ -1834,7 +1894,7 @@ async def qt_drop(
         mime=mime,
         modifiers=modifiers,
     )
-    result = await client.call("drop", params)
+    result = await _call_typed(client, InputReply, "drop", params)
     verdict = "accepted" if result.get("accepted") else "not accepted"
     note = f" ({result['note']})" if result.get("note") else ""
     return f"drop {verdict} by {result['target'].get('class', '?')}{note}: " + _json_text(result)
@@ -1896,7 +1956,9 @@ async def qt_focus(
         steps: How many Tab presses for next/prev.
     """
     client = await _ensure_connected(instance)
-    result = await client.call("focus", _optional({"action": action, "steps": steps}, ref=ref))
+    result = await _call_typed(
+        client, InputReply, "focus", _optional({"action": action, "steps": steps}, ref=ref)
+    )
     focus = result.get("focus")
     lines = [
         f"Focus: {focus['class']} name={focus['object_name']!r} ref={focus['ref']}"
@@ -1989,7 +2051,7 @@ async def qt_find_min_size(
         params["start_width"] = start_width
     if start_height is not None:
         params["start_height"] = start_height
-    result = await client.call("find_min_size", params)
+    result = await _call_typed(client, MinSizeReply, "find_min_size", params)
     note = (
         "" if result["verified"] else " (could not be verified; the window may enforce a minimum)"
     )
@@ -2027,14 +2089,16 @@ async def qt_dock(
     }
     params: JsonObject = {"action": action, "ref": ref, "name": name}
     params.update({k: v for k, v in given.items() if v is not None})
-    result = await client.call("dock_control", params)
-    if "state" in result:
-        return f'Saved layout "{result["name"]}" ({result["bytes"]} bytes). state={result["state"]}'
-    items = result.get("items", [result])
+    raw = as_json_object(await client.call("dock_control", params))
+    if "state" in raw:
+        saved = as_shape(DockStateReply, raw, "dock_control")
+        return f'Saved layout "{saved["name"]}" ({saved["bytes"]} bytes). state={saved["state"]}'
+    items = as_shape(DockListing, raw, "dock_control")["items"]
     lines = []
     for item in items:
         flags = "floating" if item["floating"] else item["area"]
-        tabs = f", tabbed with {item['tabbed_with']}" if item.get("tabbed_with") else ""
+        tabbed = item.get("tabbed_with")  # only docks have it
+        tabs = f", tabbed with {tabbed}" if isinstance(tabbed, list) and tabbed else ""
         lines.append(
             f'{item["kind"]} "{item["title"] or item["object_name"]}" '
             f"[ref={item['ref']}]: {flags}{tabs}"
@@ -2116,7 +2180,7 @@ async def qt_set_value(
         params["value"] = value
     if step is not None:
         params["step"] = step
-    r = await client.call("set_value", params)
+    r = await _call_typed(client, SetValueReply, "set_value", params)
     if "class" not in r:  # a Quick control reports its own fields (ok, value/current/checked)
         return _json_text(r)
     return f"{r['class']}: {r['old']!r} -> {r['new']!r}"
@@ -2415,7 +2479,7 @@ async def qt_expect(
         params["property_name"] = property_name
     if row is not None:
         params["row"] = row
-    result = await client.call("expect", params)
+    result = await _call_typed(client, ExpectReply, "expect", params)
     return f"OK: {kind} on {ref} matches (actual={result.get('actual')!r})"
 
 
@@ -2455,7 +2519,7 @@ async def qt_wait_until(
         params["ref"] = ref
     if signal_name is not None:
         params["signal_name"] = signal_name
-    result = await client.call("wait_until", params)
+    result = await _call_typed(client, WaitUntilReply, "wait_until", params)
     return json.dumps(result, indent=2, default=str)
 
 
@@ -2513,7 +2577,9 @@ async def qt_trace(
     """Start, capture, or stop an on-disk visual evidence trace."""
     if action == "start":
         instance_id, client = await _target(instance)
-        result = await client.call("trace_start", {"name": name} if name else {})
+        result = await _call_typed(
+            client, TraceStartReply, "trace_start", {"name": name} if name else {}
+        )
         return (
             f"trace_id={instance_id}:{result['trace_id']}\n"
             f"dir={config.current().display_path(result['dir'])}"
@@ -2527,9 +2593,11 @@ async def qt_trace(
         raise ToolError("trace_id must be returned by qt_trace(action='start')")
     client = await _ensure_connected(instance_id)
     if action == "stop":
-        result = await client.call("trace_stop", {"trace_id": probe_trace_id})
-        shown = config.current().display_path(result["dir"])
-        return f"Trace saved: {result['entries']} entrie(s) in {shown}"
+        stopped = await _call_typed(
+            client, TraceStopReply, "trace_stop", {"trace_id": probe_trace_id}
+        )
+        shown = config.current().display_path(stopped["dir"])
+        return f"Trace saved: {stopped['entries']} entrie(s) in {shown}"
     if not label:
         raise ToolError("label is required for action='capture'")
     params: JsonObject = {
@@ -2541,9 +2609,9 @@ async def qt_trace(
     }
     if ref:
         params["ref"] = ref
-    result = await client.call("trace_capture", params)
-    image = config.current().display_path(result["image"])
-    return f"[{result['seq']:03d}] {result['label']} ({result['phase']}) -> {image}"
+    captured = await _call_typed(client, TraceCaptureReply, "trace_capture", params)
+    image = config.current().display_path(captured["image"])
+    return f"[{captured['seq']:03d}] {captured['label']} ({captured['phase']}) -> {image}"
 
 
 @qt_tool(group="evidence")

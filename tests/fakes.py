@@ -159,7 +159,12 @@ class FakeProbe:
         if method == "screenshot":
             return {"image": png_b64((10, 20, 30)), "width": 48, "height": 32, "format": "png"}
         if method == "record_start":
-            return {"recording_id": f"r{len(self.requests)}", "ref": params.get("ref", "w1")}
+            return {
+                "recording_id": f"r{len(self.requests)}",
+                "ref": params.get("ref", "w1"),
+                "fps": 10.0,
+                "max_seconds": 5.0,
+            }
         if method == "record_stop":
             colors = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
             return {

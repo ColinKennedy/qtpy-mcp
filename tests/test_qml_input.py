@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
+from tests import flaky
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -119,6 +120,7 @@ def test_double_click_and_hover(scene: Scene) -> None:
     assert scene.prop("hovered") == "out"
 
 
+@flaky.QML_FIND_RACE
 def test_covered_item_is_not_actionable(scene: Scene) -> None:
     ref = scene.ref("covered")
     with pytest.raises(ValueError, match="covered by"):
@@ -225,6 +227,7 @@ def test_scroll_flickable(scene: Scene) -> None:
     assert row["after"]["y"] > 0
 
 
+@flaky.QML_FIND_RACE
 def test_drag_slider_handle_and_delta(scene: Scene) -> None:
     slider_item = scene.window.findChild(QtQuick.QQuickItem, "slider")
     handle = QtQml.QQmlExpression(

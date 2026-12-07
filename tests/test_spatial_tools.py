@@ -43,9 +43,16 @@ class StubClient:
                 "right_of": None,
             }
         if method == "describe_layout":
-            return {"text": "Window QWidget ...\nRows (1)"}
+            return {
+                "text": "Window QWidget ...\nRows (1)",
+                "widgets": [],
+                "rows": [],
+                "buddies": [],
+                "tab_order": [],
+            }
         if method == "occlusion":
             return {
+                "ref": "w1",
                 "class": "QPushButton",
                 "visible": True,
                 "fully_visible": False,
