@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-07
+
 ### Fixed
 
 - `qt_keys` with `input_mode="os"` now activates the target window and checks that it is the foreground window before sending keys. It refuses with a clear error instead of reporting success while the keys land in another window.

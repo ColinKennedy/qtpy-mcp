@@ -21,7 +21,7 @@ def test_close_window_skips_a_widget_that_is_already_deleted(
 ) -> None:
     menu = QtWidgets.QMenu()
     menu.deleteLater()
-    qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete.value)
+    qapp.sendPostedEvents(None, int(QtCore.QEvent.Type.DeferredDelete))
     with caplog.at_level(logging.DEBUG, logger="qtpy_mcp.probe.app_control"):
         _close_window(menu)
     assert any("already deleted" in rec.getMessage() for rec in caplog.records)

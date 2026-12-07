@@ -62,6 +62,30 @@ sys.path.insert(0, sys.argv[2])
 for binding in sys.argv[3].split(","):
     if binding:
         sys.modules[binding + ".QtCore"] = ModuleType(binding + ".QtCore")
+
+
+# Last-resort finder so the chosen binding imports even where it is not installed.
+class _StubFinder:
+
+    ROOTS = {"PySide2", "PySide6", "PyQt5", "PyQt6"}
+
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] not in self.ROOTS:
+            return None
+        import importlib.machinery
+        return importlib.machinery.ModuleSpec(name, self, is_package="." not in name)
+
+    def create_module(self, spec):
+        module = ModuleType(spec.name)
+        if "." not in spec.name:
+            module.__path__ = []
+        return module
+
+    def exec_module(self, module):
+        pass
+
+
+sys.meta_path.append(_StubFinder())
 from qtpy_mcp.probe._qt import QT_BINDING
 print(QT_BINDING)
 """

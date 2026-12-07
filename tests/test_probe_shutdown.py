@@ -16,6 +16,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -90,21 +91,35 @@ def rpc_server(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, li
 # (1) idempotent shutdown, registry, sockets ---------------------------------------------------
 
 
+# PyQt cannot instantiate QMessageLogContext; the handler only forwards it to the previous one.
+_NO_CONTEXT: Any = None
+
+
+def _is_down(probe: Probe) -> bool:
+    """Read ``_down`` through a call so mypy does not narrow it across ``shutdown()``."""
+    return bool(probe._down)
+
+
+def _is_running(recording: Any) -> bool:
+    """Same for a recording's ``running`` flag, which ``stop_all`` flips."""
+    return bool(recording.running)
+
+
 @pytest.mark.requires_socket
 def test_shutdown_is_idempotent_and_leaves_registry(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
     assert probe.instance_id in _registered_ids()
-    assert not probe._down
+    assert not _is_down(probe)
 
     probe.shutdown()
-    assert probe._down
+    assert _is_down(probe)
     assert probe.instance_id not in _registered_ids()
     assert not probe._rpc._server.isListening()
     assert probe._rpc._closed
 
     probe.shutdown()  # a second call changes nothing and raises nothing
-    assert probe._down
+    assert _is_down(probe)
     assert probe.instance_id not in _registered_ids()
 
 
@@ -143,10 +158,10 @@ def test_shutdown_disconnects_clients_and_refuses_new_connections(
 
 
 def test_message_handler_ignores_messages_after_shutdown(probe: Probe) -> None:
-    probe._message_handler(QtCore.QtMsgType.QtWarningMsg, QtCore.QMessageLogContext(), "up")
+    probe._message_handler(QtCore.QtMsgType.QtWarningMsg, _NO_CONTEXT, "up")
     assert [m["message"] for m in probe._messages] == ["up"]
     probe.shutdown()
-    probe._message_handler(QtCore.QtMsgType.QtWarningMsg, QtCore.QMessageLogContext(), "down")
+    probe._message_handler(QtCore.QtMsgType.QtWarningMsg, _NO_CONTEXT, "down")
     assert [m["message"] for m in probe._messages] == ["up"]
 
 
@@ -272,9 +287,9 @@ def test_probe_rpc_does_not_dispatch_after_shutdown(
 
 
 def test_about_to_quit_shuts_probe_down(qapp: QtWidgets.QApplication, probe: Probe) -> None:
-    assert not probe._down
+    assert not _is_down(probe)
     qapp.aboutToQuit.emit()
-    assert probe._down
+    assert _is_down(probe)
     assert probe.instance_id not in _registered_ids()
     assert not probe._rpc._server.isListening()
 
@@ -311,9 +326,9 @@ def test_atexit_backstop_registered_once_and_safe_after_shutdown(
 
 
 def test_atexit_backstop_performs_shutdown_when_quit_never_fired(probe: Probe) -> None:
-    assert not probe._down
+    assert not _is_down(probe)
     probe._shutdown_at_exit()
-    assert probe._down
+    assert _is_down(probe)
     assert probe.instance_id not in _registered_ids()
 
 
@@ -332,14 +347,14 @@ def _start_recording(
 
 def _assert_stopped(qapp: QtWidgets.QApplication, manager: RecordingManager, rid: str) -> None:
     rec = manager._recordings[rid]
-    assert rec.running  # control: capturing before stop_all
+    assert _is_running(rec)  # control: capturing before stop_all
     _pump(qapp, 0.15)
     frames_before = len(rec.frames)
     assert frames_before >= 2  # the timer really fires
 
     manager.stop_all()
 
-    assert not rec.running
+    assert not _is_running(rec)
     assert rec.timer is not None and not rec.timer.isActive()
     assert manager._recordings == {}
     _pump(qapp, 0.2)
@@ -401,9 +416,9 @@ def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Pr
         ref = probe._registry.register(label, "w")
         reply = probe._recorder.record_start(ref=ref, fps=30.0, max_seconds=30.0)
         rec = probe._recorder._recordings[reply["recording_id"]]
-        assert rec.running
+        assert _is_running(rec)
         probe.shutdown()
-        assert not rec.running
+        assert not _is_running(rec)
         assert probe._recorder._recordings == {}
     finally:
         label.close()
@@ -441,7 +456,9 @@ def test_shutdown_under_qguiapplication(tmp_path: Path) -> None:
     assert out["messages_after"] == out["messages_at_shutdown"]
 
 
-def test_install_after_shutdown_returns_a_fresh_listening_probe(qapp, tmp_path, monkeypatch):
+def test_install_after_shutdown_returns_a_fresh_listening_probe(
+    qapp: QtWidgets.QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """``install`` must not hand back a probe that was shut down (its server is closed).
 
     A leftover down probe made every later ``install()`` return a corpse listening on port 0.

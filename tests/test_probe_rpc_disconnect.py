@@ -38,7 +38,7 @@ def test_reply_to_a_client_that_disconnected_mid_handler_is_dropped(
         holder["conn"].close()  # the client goes away while the click is still running
         loop = QtCore.QEventLoop()
         QtCore.QTimer.singleShot(200, loop.quit)
-        loop.exec()
+        loop.exec() if hasattr(loop, "exec") else loop.exec_()
         ran.append(method)
         return "done"
 

@@ -45,9 +45,13 @@ _PYSIDE2_QML_MODULES = {
     "test_qml_core.py",
     "test_qml_coverage.py",
     "test_qml_current_behaviour.py",
+    "test_capture_qml_fallback.py",
     "test_qml_focus_host.py",
     "test_qml_input.py",
+    "test_qml_os_foreground.py",
     "test_qml_parity.py",
+    "test_qml_typed_call.py",
+    "test_qgui_application.py",
 }
 
 

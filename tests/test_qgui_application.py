@@ -88,7 +88,7 @@ def test_list_windows_and_snapshot_find_named_controls(host: dict[str, dict[str,
 def test_find_widget_returns_quick_items(host: dict[str, dict[str, object]]) -> None:
     entry = _result(host, "find_entry")["widgets"]
     assert isinstance(entry, list)
-    assert entry[0]["class"] == "QQuickTextInput"
+    assert entry[0]["class"] in {"QQuickTextInput", "QQuickPre64TextInput"}  # Qt >= 6.12 renames it
 
 
 def test_type_then_click_change_native_text(host: dict[str, dict[str, object]]) -> None:

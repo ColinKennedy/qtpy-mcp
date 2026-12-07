@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TypeAlias
+from typing import Any, TypeAlias
 
 import pytest
 
@@ -295,7 +295,11 @@ def quick_widget(
 
 
 def _item_centre(item: QtCore.QObject) -> QtCore.QPointF:
-    return item.mapToScene(QtCore.QPointF(item.width() / 2, item.height() / 2))
+    quick_item: Any = item  # a QQuickItem; QtQuick is imported lazily, so it has no static type
+    centre: QtCore.QPointF = quick_item.mapToScene(
+        QtCore.QPointF(quick_item.width() / 2, quick_item.height() / 2)
+    )
+    return centre
 
 
 @qml_only
