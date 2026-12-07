@@ -20,9 +20,9 @@ import base64
 import io
 import itertools
 
-from PIL import Image, ImageDraw
-
+from qtpy_mcp.probe import _qt_image
 from qtpy_mcp.probe._capture import global_rect, supported_target
+from qtpy_mcp.probe._pillow import pillow_available
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -91,6 +91,31 @@ class _Overlay(QWidget):
         painter.end()
 
 
+def _annotate_pillow(
+    b64_png: str, rgb: tuple[int, int, int], line_width: int
+) -> tuple[str, int, int]:
+    """The screenshot with a border drawn on it (Pillow), as a base64 PNG with its size."""
+    from PIL import Image, ImageDraw
+
+    image = Image.open(io.BytesIO(base64.b64decode(b64_png))).convert("RGB")
+    draw = ImageDraw.Draw(image)
+    inset = max(0, line_width // 2)
+    draw.rectangle(
+        [inset, inset, image.width - 1 - inset, image.height - 1 - inset],
+        outline=rgb,
+        width=line_width,
+    )
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii"), image.width, image.height
+
+
+def _annotate_qt(b64_png: str, rgb: tuple[int, int, int], line_width: int) -> tuple[str, int, int]:
+    """:func:`_annotate_pillow` with Qt only, for applications that ship no Pillow (Nuke)."""
+    image = _qt_image.draw_border(_qt_image.decode_png(b64_png), rgb, line_width)
+    return _qt_image.encode_png(image), image.width(), image.height()
+
+
 class Highlighter:
     """Draws a box around a widget: a real on-screen overlay plus an annotated screenshot."""
 
@@ -134,19 +159,10 @@ class Highlighter:
 
         if capture:
             shot = self._screenshotter.screenshot(ref=ref, format="png")
-            image = Image.open(io.BytesIO(base64.b64decode(shot["image"]))).convert("RGB")
-            draw = ImageDraw.Draw(image)
-            inset = max(0, line_width // 2)
-            draw.rectangle(
-                [inset, inset, image.width - 1 - inset, image.height - 1 - inset],
-                outline=rgb,
-                width=line_width,
+            annotate = _annotate_pillow if pillow_available() else _annotate_qt
+            result["image"], result["width"], result["height"] = annotate(
+                shot["image"], rgb, line_width
             )
-            buf = io.BytesIO()
-            image.save(buf, format="PNG")
-            result["image"] = base64.b64encode(buf.getvalue()).decode("ascii")
-            result["width"] = image.width
-            result["height"] = image.height
 
         return result
 

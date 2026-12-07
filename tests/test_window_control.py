@@ -321,3 +321,16 @@ def test_constrained_window_reports_layout_minimum(
     point = result["points"][0]
     assert point["constrained"]
     assert point["actual"][0] > 10
+
+
+def test_environment_refreshes_item_views(qapp: Any) -> None:
+    """Item views (and their headers) overload ``update``; the refresh must not trip on them."""
+    table = QtWidgets.QTableWidget(2, 2)
+    table.show()
+    env = EnvironmentSimulator()
+
+    try:
+        assert env.set_environment(font_size=13.0)["font_point_size"] == 13.0
+    finally:
+        env.set_environment(reset=True)
+        table.close()

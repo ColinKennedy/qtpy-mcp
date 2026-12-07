@@ -129,6 +129,8 @@ known-first-party = ["qtpy_mcp"]
 python_version = "3.10"
 strict = true
 files = ["src", "tests"]
+# Scripts that run inside Nuke (variables set by the test, Nuke-only modules): not test code.
+exclude = ["^tests/fixtures/nuke/scripts/"]
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
@@ -180,13 +182,14 @@ minversion = "8.0"
 timeout = 120
 timeout_method = "thread"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -m 'not real and not houdini'"
+addopts = "-ra --strict-markers -m 'not real and not houdini and not nuke'"
 markers = [
     "requires_socket: requires socket creation support",
     "requires_frida: attaches to a real local Python process using Frida",
     "qt: needs a working Qt binding",
     "real: end-to-end against a real separate Qt process; skipped unless run with -m real",
     "houdini: drives a real Houdini Apprentice (opt-in: QTPY_MCP_HOUDINI=<install dir> and -m houdini)",
+    "nuke: drives a real Nuke (opt-in: QTPY_MCP_NUKE=<install dir> and -m nuke)",
     "realapps: real FOSS QML apps fetched over the network (opt-in: QTPY_MCP_REALAPPS=1 or -m realapps)",
 ]
 

@@ -30,7 +30,7 @@ def slider_refs(panel: QmlPanel) -> list[str]:
 
 
 def test_visible_panel_paints_and_drives_houdini(panel: QmlPanel) -> None:
-    from tests.houdini.winshot import capture_window
+    from tests.winshot import capture_window
 
     before = slider_refs(panel)
     panel.app.run_script(FIXTURES / "scripts" / "float_view_panel.py")

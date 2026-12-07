@@ -264,6 +264,15 @@ def _windows() -> list[QuickWindowLike]:
     return [*_quick.quick_windows(), *(w.quickWindow() for w in _quick.quick_widgets())]
 
 
+def _shown(window: QuickWindowLike) -> bool:
+    """Whether the user can see ``window``: a QQuickWidget's own window never reports visible,
+    its widget does."""
+    if window.isVisible():
+        return True
+    host = _quick.quick_widget_for(window)
+    return host is not None and host.isVisible()
+
+
 def overlay_items(window: QuickWindowLike) -> list[QuickItemLike]:
     """Popup items currently shown in ``window``'s overlay (topmost last)."""
     return [
@@ -598,8 +607,33 @@ def _set_slider(
         delta = QtCore.QPointF(0, pad + (1 - frac) * span - handle.y())
     source: JsonObject = {"ref": registry_ref(quick_input, handle)}
     quick_input.drag(source, None, [round(delta.x()), round(delta.y())], "left", None, 6, 0)
+    _settle_on_step(quick_input, slider, goal, horizontal)
     return {"ok": abs(to_float(slider.property("value")) - goal) < 1e-6 + (hi - lo) * 0.02,
             "value": _quick.plain(slider.property("value")), "qml": True}  # fmt: skip
+
+
+MAX_SETTLE_STEPS = 5
+
+
+def _settle_on_step(
+    quick_input: qi.QuickInput, slider: QuickItemLike, goal: float, horizontal: bool
+) -> None:
+    """Finish a handle drag exactly on ``goal`` with arrow keys.
+
+    A drag moves by whole pixels, so on a slider with a ``stepSize`` it can end one or two steps
+    away from the value asked for. The arrow keys move one step at a time.
+    """
+    step = as_float(slider.property("stepSize"))
+    if step <= 0:
+        return
+    missing = round((goal - to_float(slider.property("value"))) / step)
+    if missing == 0 or abs(missing) > MAX_SETTLE_STEPS:
+        return
+    forward, backward = ("Right", "Left") if horizontal else ("Up", "Down")
+    key = forward if missing > 0 else backward
+    ref = registry_ref(quick_input, slider)
+    for _ in range(abs(missing)):
+        quick_input.keys(ref, key, "press", None, "keys", False, 0)
 
 
 # ----------------------------------------------------------- containers (tabs)
@@ -759,7 +793,7 @@ def find_item(object_name: str) -> QuickItemLike | None:
     if _quick.quick_module() is None:
         return None
     for window in _windows():
-        if not window.isVisible():
+        if not _shown(window):
             continue
         item = find_in_tree(window.contentItem(), object_name)
         if item is not None and item.isVisible():
@@ -768,14 +802,14 @@ def find_item(object_name: str) -> QuickItemLike | None:
 
 
 def window_count() -> int:
-    return len([w for w in _windows() if w.isVisible()]) if _quick.quick_module() is not None else 0
+    return len([w for w in _windows() if _shown(w)]) if _quick.quick_module() is not None else 0
 
 
 def windows_matching(window_title: str, class_name: str, popups: bool) -> list[QtObjectLike]:
     """Visible Qt Quick windows (``popups=False``) or open QML popups/dialogs (``True``)."""
     if _quick.quick_module() is None:
         return []
-    out: list[QtObjectLike] = open_popups() if popups else [w for w in _windows() if w.isVisible()]
+    out: list[QtObjectLike] = open_popups() if popups else [w for w in _windows() if _shown(w)]
     result: list[QtObjectLike] = []
     for w in out:
         title = str(w.property("title") or "")

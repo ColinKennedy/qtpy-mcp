@@ -156,3 +156,35 @@ def test_attach_blender_when_configured(monkeypatch: pytest.MonkeyPatch) -> None
             except subprocess.TimeoutExpired:
                 target.kill()
                 target.wait(timeout=10)
+
+
+def test_stage_qt_py_copies_only_qt_py(tmp_path: Path) -> None:
+    from qtpy_mcp.attach import _find_qt_py_file, stage_qt_py
+
+    if _find_qt_py_file() is None:
+        pytest.skip("Qt.py is not installed in the server's environment")
+
+    staged = stage_qt_py(tmp_path / "qt_py")
+
+    assert staged == tmp_path / "qt_py"
+    assert [p.name for p in staged.iterdir()] == ["Qt.py"]
+
+
+def test_stage_qt_py_without_qt_py_returns_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qtpy_mcp import attach as attach_module
+
+    monkeypatch.setattr(attach_module, "_find_qt_py_file", lambda: None)
+
+    assert attach_module.stage_qt_py(tmp_path / "qt_py") is None
+    assert not (tmp_path / "qt_py").exists()
+
+
+def test_bootstrap_offers_qt_py_only_when_the_host_has_none(tmp_path: Path) -> None:
+    offered = bootstrap_source(Path("C:/work/src"), "app", None, tmp_path)
+    plain = bootstrap_source(Path("C:/work/src"), "app")
+
+    assert tmp_path.resolve().as_posix() in offered.replace("\\\\", "/")
+    assert "hutil.Qt" in offered  # a host's own Qt.py (Houdini's) is checked first
+    assert "_qtpy_mcp_qt_py = None" in plain

@@ -1149,6 +1149,7 @@ _InputOptional = TypedDict(
         "accepted": bool,
         "mime_formats": list[str],
         "removed_source_rows": int,
+        "source_deleted": bool,
     },
     total=False,
 )

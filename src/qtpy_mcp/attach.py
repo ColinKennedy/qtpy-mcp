@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import logging
 import queue
 import shutil
 import tempfile
@@ -12,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from qtpy_mcp import audit
+
+logger = logging.getLogger(__name__)
 
 
 class AttachError(RuntimeError):
@@ -31,21 +35,74 @@ def default_package_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _find_qt_py_file() -> Path | None:
+    """The ``Qt.py`` file this server's environment has, or ``None`` (extra not installed)."""
+    try:
+        spec = importlib.util.find_spec("Qt")
+    except (ImportError, ValueError) as exc:
+        logger.debug("could not look for a Qt.py to offer the target: %s", exc)
+        return None
+    origin = getattr(spec, "origin", None)
+    if origin is None or Path(origin).name != "Qt.py":
+        logger.debug("no Qt.py to offer the target (found %r)", origin)
+        return None
+    return Path(origin)
+
+
+def stage_qt_py(directory: Path) -> Path | None:
+    """Copy the server's ``Qt.py`` alone into ``directory``; ``None`` when there is none.
+
+    A host without Qt.py (Nuke ships none) can then import it from a folder that holds nothing
+    else, so no other package of the server's environment becomes importable in the target.
+    """
+    source = _find_qt_py_file()
+    if source is None:
+        return None
+    directory.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, directory / "Qt.py")
+    return directory
+
+
 def bootstrap_source(
-    package_root: Path, name: str | None = None, error_path: Path | None = None
+    package_root: Path,
+    name: str | None = None,
+    error_path: Path | None = None,
+    qt_py_dir: Path | None = None,
 ) -> str:
     """Build the Python source run inside the target interpreter.
 
     The target usually has no console, so with ``error_path`` any exception raised by the
     bootstrap, or later by the queued probe installation, is written there as a traceback.
+
+    ``qt_py_dir`` holds a ``Qt.py`` to use when the target has no working one of its own: it is
+    added to the end of ``sys.path`` (in memory only) after a check that ``import Qt`` and
+    Houdini's ``hutil.Qt`` both fail to give a real Qt.py. A host's own Qt.py always wins.
     """
     root = str(package_root.resolve())
+    qt_py = str(qt_py_dir.resolve()) if qt_py_dir is not None else None
     body = textwrap.dedent(
         f"""
         import sys
         _qtpy_mcp_root = {root!r}
         if _qtpy_mcp_root not in sys.path:
             sys.path.insert(0, _qtpy_mcp_root)
+        _qtpy_mcp_qt_py = {qt_py!r}
+        if _qtpy_mcp_qt_py is not None:
+            import importlib as _qtpy_mcp_importlib
+            _qtpy_mcp_have_qt_py = False
+            for _qtpy_mcp_name in ("Qt", "hutil.Qt"):
+                try:
+                    _qtpy_mcp_mod = _qtpy_mcp_importlib.import_module(_qtpy_mcp_name)
+                except ImportError:
+                    continue
+                if hasattr(_qtpy_mcp_mod, "__binding__") and hasattr(_qtpy_mcp_mod, "QtCore"):
+                    _qtpy_mcp_have_qt_py = True
+                    break
+            if not _qtpy_mcp_have_qt_py:
+                sys.modules.pop("Qt", None)  # drop a namespace package that shadows Qt.py
+                if _qtpy_mcp_qt_py not in sys.path:
+                    sys.path.append(_qtpy_mcp_qt_py)
+                _qtpy_mcp_importlib.invalidate_caches()
         from qtpy_mcp.probe import install as _qtpy_mcp_install
         from qtpy_mcp.probe._qt import QtCore as _qtpy_mcp_core, QtWidgets as _qtpy_mcp_widgets
         from qtpy_mcp.probe._qt import scoped as _qtpy_mcp_scoped
@@ -201,7 +258,10 @@ def attach(
     report_dir = Path(tempfile.mkdtemp(prefix="qtpy-mcp-attach-"))
     error_path = report_dir / "error.txt"
     try:
-        bootstrap = bootstrap_source(package_root or default_package_root(), name, error_path)
+        qt_py_dir = stage_qt_py(report_dir / "qt_py")
+        bootstrap = bootstrap_source(
+            package_root or default_package_root(), name, error_path, qt_py_dir
+        )
         script = session.create_script(_agent_source(bootstrap))
         script.on("message", on_message)
         script.load()

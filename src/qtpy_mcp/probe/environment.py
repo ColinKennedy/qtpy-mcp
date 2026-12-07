@@ -172,7 +172,7 @@ class EnvironmentSimulator:
 
         for w in app.allWidgets():
             w.updateGeometry()
-            w.update()
+            QWidget.update(w)  # not w.update(): item views overload update(QModelIndex)
         for _ in range(3):
             app.processEvents()
         _notify_quick_windows(app)
