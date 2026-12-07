@@ -29,6 +29,7 @@ from PIL import Image
 from qtpy_mcp import registry
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
+from tests import flaky
 from tests.gif_util import read_gif
 
 # Starting three apps on a loaded Windows runner can take over a minute: more than the default.
@@ -238,6 +239,7 @@ def test_find_anywhere_names_the_owning_process_for_every_hit(fleet: list[App]) 
         assert f"{app.name}-{app.pid}" in text
 
 
+@flaky.SLOW_APP_REGISTRATION
 def test_ambiguous_name_is_an_error_that_lists_candidates(fleet: list[App]) -> None:
     result = _drive("qt_screenshot", {"instance": "houdini", "describe": "Foo bar"})
     assert result.is_error

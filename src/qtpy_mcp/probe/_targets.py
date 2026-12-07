@@ -10,6 +10,9 @@ from qtpy_mcp.json_types import JsonObject, json_int, opt_int, opt_int_list, opt
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    TargetInfo,
+)
 
 Qt = scoped(QtCore.Qt)
 QApplication = QtWidgets.QApplication
@@ -181,9 +184,9 @@ def resolve_spec(registry: RefRegistry, spec: JsonObject, edge: str = "on") -> T
     )
 
 
-def describe(registry: RefRegistry, widget: QtCore.QObject) -> JsonObject:
+def describe(registry: RefRegistry, widget: QtCore.QObject) -> TargetInfo:
     """Small JSON description of a widget (also registers a ref for it)."""
-    info: JsonObject = {
+    info: TargetInfo = {
         "ref": registry.register(widget),
         "class": type(widget).__name__,
         "object_name": widget.objectName(),

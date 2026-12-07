@@ -40,6 +40,11 @@ from qtpy_mcp.probe._quick_protocols import (
 )
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    Geometry,
+    MethodInfo,
+    PropertyInfo,
+)
 
 if TYPE_CHECKING:
     from typing_extensions import TypeIs
@@ -387,7 +392,7 @@ def window_screen_rect(window: WindowLike) -> Rect:
     return (geo.x(), geo.y(), geo.width(), geo.height())
 
 
-def item_geometry(item: QuickItemLike) -> dict[str, int]:
+def item_geometry(item: QuickItemLike) -> Geometry:
     """Parent-relative geometry as ``{"x", "y", "width", "height"}``."""
     return {
         "x": _round(item.x()),
@@ -777,13 +782,13 @@ def _meta_properties(obj: QtObjectLike) -> list[str]:
     return [str(meta.property(i).name()) for i in range(meta.propertyCount())]
 
 
-def list_properties(obj: QtObjectLike, *, values: bool = True) -> list[JsonObject]:
+def list_properties(obj: QtObjectLike, *, values: bool = True) -> list[PropertyInfo]:
     """Declared properties (C++ and QML ``property`` declarations) with values."""
     meta = meta_object(obj)
-    out: list[JsonObject] = []
+    out: list[PropertyInfo] = []
     for i in range(meta.propertyCount()):
         prop = meta.property(i)
-        entry: JsonObject = {
+        entry: PropertyInfo = {
             "name": str(prop.name()),
             "type": str(prop.typeName()),
             "writable": bool(prop.isWritable()),
@@ -794,7 +799,7 @@ def list_properties(obj: QtObjectLike, *, values: bool = True) -> list[JsonObjec
     return out
 
 
-def _method_info(meta: QtCore.QMetaObject, index: int) -> JsonObject:
+def _method_info(meta: QtCore.QMetaObject, index: int) -> MethodInfo:
     method = meta.method(index)
     return {
         "name": bytes(method.name()).decode("utf-8", "replace"),
@@ -804,7 +809,7 @@ def _method_info(meta: QtCore.QMetaObject, index: int) -> JsonObject:
     }
 
 
-def list_signals(obj: QtObjectLike, *, include_base: bool = False) -> list[JsonObject]:
+def list_signals(obj: QtObjectLike, *, include_base: bool = False) -> list[MethodInfo]:
     """Signals; those inherited from ``QQuickItem``/``QObject`` only with ``include_base``."""
     meta = meta_object(obj)
     start = 0 if include_base else _base_method_count(obj)
@@ -829,7 +834,7 @@ def _base_method_count(obj: QtObjectLike) -> int:
     return int(meta.methodCount()) if meta is not None else 0
 
 
-def list_methods(obj: QtObjectLike, *, include_base: bool = False) -> list[JsonObject]:
+def list_methods(obj: QtObjectLike, *, include_base: bool = False) -> list[MethodInfo]:
     """Invokable methods: QML functions, ``Q_INVOKABLE`` methods and slots.
 
     Methods inherited from ``QQuickItem``/``QObject`` are left out unless ``include_base``.

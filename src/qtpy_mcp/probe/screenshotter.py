@@ -5,10 +5,10 @@ from __future__ import annotations
 import base64
 import os
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import ScreenshotReply
 
 QBuffer = QtCore.QBuffer
 QIODevice = scoped(QtCore.QIODevice)
@@ -40,7 +40,7 @@ class Screenshotter:
         max_height: int = DEFAULT_SCREENSHOT_MAX_HEIGHT,
         format: str = "png",
         quality: int = DEFAULT_JPEG_QUALITY,
-    ) -> JsonObject:
+    ) -> ScreenshotReply:
         """Grab a widget (or full window) as a base64 image."""
         widget: object
         if ref:

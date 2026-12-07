@@ -25,7 +25,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from qtpy_mcp.json_types import JSON, JsonObject, opt_int, to_int
 from qtpy_mcp.probe import _quick, _quick_widgets
@@ -34,6 +34,10 @@ from qtpy_mcp.probe._quick_protocols import SceneObject
 from qtpy_mcp.probe.redaction import REDACTED, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.reply_types import (
+    ExpectReply,
+    WaitUntilReply,
+)
 
 
 def window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
@@ -418,7 +422,7 @@ class Expectations:
         tolerance: int = 0,
         timeout_ms: int = 0,
         negate: bool = False,
-    ) -> JsonObject:
+    ) -> ExpectReply:
         """Check ``kind`` on ``ref`` against ``expected``; retry until ``timeout_ms`` elapses."""
         if kind not in EXPECT_KINDS:
             raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
@@ -528,7 +532,7 @@ class Waiter:
         ref: str | None = None,
         signal_name: str | None = None,
         idle_ms: int = 100,
-    ) -> JsonObject:
+    ) -> WaitUntilReply:
         if condition not in WAIT_CONDITIONS:
             raise ValueError(f"condition must be one of {WAIT_CONDITIONS}, got {condition!r}")
         app = running_app()
@@ -663,6 +667,13 @@ class Waiter:
         raise WaitTimeout(f"Timed out after {timeout_ms}ms waiting for condition={condition!r}")
 
     @staticmethod
-    def _ok(start: float, **extra: JSON) -> JsonObject:
+    def _ok(
+        start: float, *, ref: str | None = None, args: Sequence[JSON] | None = None
+    ) -> WaitUntilReply:
         elapsed = int((time.monotonic() - start) * 1000)
-        return {"ok": True, "elapsed_ms": elapsed, **extra}
+        reply: WaitUntilReply = {"ok": True, "elapsed_ms": elapsed}
+        if ref is not None:
+            reply["ref"] = ref
+        if args is not None:
+            reply["args"] = args
+        return reply

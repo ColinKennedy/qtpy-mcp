@@ -10,13 +10,13 @@ from __future__ import annotations
 import itertools
 import logging
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, running_app, scoped
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import SpatialInspector, _item_is_internal, window_rect
+from qtpy_mcp.reply_types import Issue, IssuesReply
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ class AccessibilityAuditor:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def audit(self) -> JsonObject:
+    def audit(self) -> IssuesReply:
         app = running_app()
         if app is None:
             return {"issues": [], "scanned": 0}
@@ -93,7 +93,7 @@ class AccessibilityAuditor:
         for window in windows:
             self._collect_buddies(window, buddies)
 
-        issues: list[JsonObject] = []
+        issues: list[Issue] = []
         scanned = 0
         for window in windows:
             scanned += self._check_widget(window, issues, buddies)
@@ -143,7 +143,7 @@ class AccessibilityAuditor:
             item.property("placeholderText") if _quick.has_property(item, "placeholderText") else ""
         )
 
-    def _check_item(self, root: QuickItemLike, top: QuickItemLike, issues: list[JsonObject]) -> int:
+    def _check_item(self, root: QuickItemLike, top: QuickItemLike, issues: list[Issue]) -> int:
         scanned = 0
         for item in _quick.iter_items(root):
             if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
@@ -202,9 +202,9 @@ class AccessibilityAuditor:
             parent = parent.parentItem()
         return None
 
-    def _check_item_tab_order(self, root: QuickItemLike) -> list[JsonObject]:
+    def _check_item_tab_order(self, root: QuickItemLike) -> list[Issue]:
         chain = SpatialInspector._item_tab_order(root)
-        issues: list[JsonObject] = []
+        issues: list[Issue] = []
         for a, b in itertools.pairwise(chain):
             ay, by = window_rect(a)[1], window_rect(b)[1]
             if by < ay - max(a.height(), b.height()):
@@ -236,7 +236,7 @@ class AccessibilityAuditor:
             if isinstance(child, QWidget):
                 self._collect_buddies(child, buddies)
 
-    def _check_widget(self, widget: QWidget, issues: list[JsonObject], buddies: set[int]) -> int:
+    def _check_widget(self, widget: QWidget, issues: list[Issue], buddies: set[int]) -> int:
         try:
             if not widget.isVisible():
                 return 0
@@ -318,7 +318,7 @@ class AccessibilityAuditor:
             return None
         return contrast_ratio(foreground, background)
 
-    def _check_tab_order(self, window: QWidget) -> list[JsonObject]:
+    def _check_tab_order(self, window: QWidget) -> list[Issue]:
         focusable = self._focusable_descendants(window)
         if len(focusable) < 2:
             return []
@@ -338,7 +338,7 @@ class AccessibilityAuditor:
             seen.add(id(nxt))
             current = nxt
 
-        issues: list[JsonObject] = []
+        issues: list[Issue] = []
         for a, b in itertools.pairwise(chain):
             try:
                 a_top = a.mapTo(window, a.rect().topLeft())

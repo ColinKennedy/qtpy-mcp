@@ -31,6 +31,11 @@ from qtpy_mcp.probe._quick_protocols import (
 )
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    ActionabilityReport,
+    InputReply,
+    TargetInfo,
+)
 
 log = logging.getLogger(__name__)
 
@@ -130,8 +135,8 @@ def _overlay_blocks(overlay: QuickItemLike) -> bool:
     return False
 
 
-def describe_item(registry: RefRegistry | None, item: QuickItemLike) -> JsonObject:
-    info: JsonObject = {
+def describe_item(registry: RefRegistry | None, item: QuickItemLike) -> TargetInfo:
+    info: TargetInfo = {
         "class": _quick.qml_type(item),
         "object_name": item.objectName(),
     }
@@ -143,17 +148,14 @@ def describe_item(registry: RefRegistry | None, item: QuickItemLike) -> JsonObje
     return info
 
 
-def _problems(report: JsonObject) -> list[str]:
-    """The ``problems`` of an ``actionability`` report as strings."""
-    problems = report["problems"]
-    if isinstance(problems, str) or not isinstance(problems, Sequence):
-        return []
-    return [str(problem) for problem in problems]
+def _problems(report: ActionabilityReport) -> list[str]:
+    """The ``problems`` of an ``actionability`` report."""
+    return report["problems"]
 
 
 def actionability(
     registry: RefRegistry | None, item: QuickItemLike, scene_pt: QtCore.QPointF
-) -> JsonObject:
+) -> ActionabilityReport:
     """Why a click on ``item`` at ``scene_pt`` would (not) reach it."""
     problems: list[str] = []
     window = item.window()
@@ -178,7 +180,7 @@ def actionability(
             problems.append(f"clipped by {_quick.qml_type(current)} {current.objectName()!r}")
             break
         current = _quick.parent_item(current)
-    result: JsonObject = {}
+    covered_by: TargetInfo | None = None
     if not problems:
         hits: list[QuickItemLike] = []
         touched.append(hits)
@@ -186,11 +188,12 @@ def actionability(
         top = hits[0] if hits else None
         if top is not None and not (_is_ancestor(top, item) or _is_ancestor(item, top)):
             problems.append(f"covered by {_quick.qml_type(top)} {top.objectName()!r}")
-            result["covered_by"] = describe_item(registry, top)
+            covered_by = describe_item(registry, top)
     if registry is not None:
         registry.hold(*touched)
-    result["actionable"] = not problems
-    result["problems"] = problems
+    result: ActionabilityReport = {"actionable": not problems, "problems": problems}
+    if covered_by is not None:
+        result["covered_by"] = covered_by
     return result
 
 
@@ -269,7 +272,7 @@ class QuickInput:
         )
         return QuickTarget(obj, item, window, host, point, centered)
 
-    def check(self, target: QuickTarget, force: bool) -> JsonObject | None:
+    def check(self, target: QuickTarget, force: bool) -> ActionabilityReport | None:
         if target.item is None:
             return None
         report = actionability(self._registry, target.item, target.point)
@@ -370,7 +373,7 @@ class QuickInput:
         choose: str | None = None,
         timeout_ms: int = 3000,
         input_mode: str = "qt",
-    ) -> JsonObject:
+    ) -> InputReply:
         obj = self.resolve(ref)
         target = self.target(obj, position, row, text, tab)
         report = self.check(target, force) if action != "move" else None
@@ -381,7 +384,7 @@ class QuickInput:
         if test is None:
             raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
         self._activate(target)
-        result: JsonObject = {"ok": True, "action": action, "input_mode": "qt", "qml": True}
+        result: InputReply = {"ok": True, "action": action, "input_mode": "qt", "qml": True}
         recv = target.receiver
         if action == "click":
             self._mouse_call("mouseClick", target, button, mods)
@@ -407,7 +410,7 @@ class QuickInput:
         else:
             raise ValueError(f"Unknown mouse action {action!r}")
         pump(0)
-        described: JsonObject = (
+        described: TargetInfo = (
             describe_item(self._registry, target.item)
             if target.item is not None
             else {"ref": ref, "class": "QQuickWindow"}
@@ -428,8 +431,8 @@ class QuickInput:
         action: str,
         button: str,
         modifiers: list[str] | None,
-        report: JsonObject | None,
-    ) -> JsonObject:
+        report: ActionabilityReport | None,
+    ) -> InputReply:
         """Real cursor and buttons (needs a visible, non-offscreen window)."""
         from qtpy_mcp.probe import os_input
         from qtpy_mcp.probe.mouse import OsPointer, modifier_names
@@ -454,7 +457,7 @@ class QuickInput:
         finally:
             pointer.modifiers_up(mods)
         pump(0)
-        result: JsonObject = {"ok": True, "action": action, "input_mode": "os", "qml": True}
+        result: InputReply = {"ok": True, "action": action, "input_mode": "os", "qml": True}
         if target.item is not None:
             result["target"] = describe_item(self._registry, target.item)
         if report is not None and report["problems"]:
@@ -495,7 +498,7 @@ class QuickInput:
         text: str | None = None,
         modifiers: list[str] | None = None,
         input_mode: str = "qt",
-    ) -> JsonObject:
+    ) -> InputReply:
         from qtpy_mcp.probe import _quick_widgets as qw
 
         obj = self.resolve(ref)
@@ -623,7 +626,7 @@ class QuickInput:
         method: str,
         clear_first: bool,
         delay_ms: int,
-    ) -> JsonObject:
+    ) -> InputReply:
         obj = self.resolve(ref) if ref else None
         key_window = self.key_window(obj)
         window: QuickWindowLike | QuickItemLike = key_window
@@ -635,7 +638,7 @@ class QuickInput:
                 # the window would do for its active-focus item.
                 log.debug("no active-focus item in %r; sending keys to %r", window, obj)
                 window = obj
-        result: JsonObject = {"ok": True, "input_mode": "qt", "qml": True}
+        result: InputReply = {"ok": True, "input_mode": "qt", "qml": True}
         if clear_first:
             self._chord(window, "Ctrl+A", "press")
             self._chord(window, "Delete", "press")
@@ -713,7 +716,7 @@ class QuickInput:
                 self._send_key(window, QEvent.Type.KeyRelease, code, no_mod, key_text)
         pump(0)
 
-    def focus(self, action: str, ref: str | None, steps: int) -> JsonObject:
+    def focus(self, action: str, ref: str | None, steps: int) -> InputReply:
         obj = self.resolve(ref) if ref else None
         window = self.key_window(obj)
         if action == "set":
@@ -744,7 +747,7 @@ class QuickInput:
         steps: int,
         hold_ms: int,
         force: bool = False,
-    ) -> JsonObject:
+    ) -> InputReply:
         src_obj = self.resolve(str(source["ref"]))
         src = self.target(
             src_obj,
@@ -803,7 +806,7 @@ class QuickInput:
             )
             self._mouse_call("mouseRelease", release, button, mods)
         pump(0)
-        result: JsonObject = {
+        result: InputReply = {
             "ok": True,
             "qml": True,
             "kind": "drag",

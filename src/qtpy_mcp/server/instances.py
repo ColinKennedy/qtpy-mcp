@@ -12,7 +12,10 @@ from collections.abc import Callable
 from mcp.server.mcpserver.exceptions import ToolError
 
 from qtpy_mcp import registry
-from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.json_types import as_json_object
+from qtpy_mcp.reply_types import (
+    InstanceDescription,
+)
 from qtpy_mcp.server import config
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 
@@ -256,15 +259,22 @@ class InstanceManager:
         for client in clients:
             await client.close()
 
-    async def describe_all(self) -> list[JsonObject]:
+    async def describe_all(self) -> list[InstanceDescription]:
         """Registry data plus a live ``instance_info`` (window titles) from each probe."""
         live = await self.live()
 
-        async def one(info: registry.InstanceInfo) -> JsonObject:
+        async def one(info: registry.InstanceInfo) -> InstanceDescription:
             data = info.public()
             try:
                 client = await self.client(info.id)
-                data.update(await asyncio.wait_for(client.call("instance_info"), timeout=3))
+                live_info = as_json_object(
+                    await asyncio.wait_for(client.call("instance_info"), timeout=3)
+                )
+                windows = live_info.get("windows")
+                if isinstance(windows, list):
+                    data["windows"] = [str(w) for w in windows]
+                active = live_info.get("active_window")
+                data["active_window"] = active if isinstance(active, str) else None
             except (InstanceError, ProbeConnectionError, TimeoutError, ValueError) as exc:
                 data["error"] = str(exc)
             data["selected"] = info.id == self._selected

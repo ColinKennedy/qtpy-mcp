@@ -22,11 +22,11 @@ import itertools
 
 from PIL import Image, ImageDraw
 
-from qtpy_mcp.json_types import JsonObject, req_str
 from qtpy_mcp.probe._capture import global_rect, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.reply_types import HighlightReply, HighlightStopReply
 
 Qt = scoped(QtCore.Qt)
 QRect = QtCore.QRect
@@ -107,7 +107,7 @@ class Highlighter:
         line_width: int = DEFAULT_LINE_WIDTH_PX,
         duration_ms: int = DEFAULT_DURATION_MS,
         capture: bool = True,
-    ) -> JsonObject:
+    ) -> HighlightReply:
         """Show an on-screen box around ``ref`` and (optionally) return an annotated image."""
         widget = self._registry.resolve_or_raise(ref)
         if not supported_target(widget):
@@ -130,11 +130,11 @@ class Highlighter:
         if duration_ms > 0:
             QTimer.singleShot(duration_ms, lambda: self.highlight_stop(highlight_id))
 
-        result: JsonObject = {"highlight_id": highlight_id, "ref": ref}
+        result: HighlightReply = {"highlight_id": highlight_id, "ref": ref}
 
         if capture:
             shot = self._screenshotter.screenshot(ref=ref, format="png")
-            image = Image.open(io.BytesIO(base64.b64decode(req_str(shot, "image")))).convert("RGB")
+            image = Image.open(io.BytesIO(base64.b64decode(shot["image"]))).convert("RGB")
             draw = ImageDraw.Draw(image)
             inset = max(0, line_width // 2)
             draw.rectangle(
@@ -150,7 +150,7 @@ class Highlighter:
 
         return result
 
-    def highlight_stop(self, highlight_id: str) -> JsonObject:
+    def highlight_stop(self, highlight_id: str) -> HighlightStopReply:
         """Close an overlay early (it would otherwise auto-close after ``duration_ms``)."""
         overlay = self._overlays.pop(highlight_id, None)
         if overlay is None:

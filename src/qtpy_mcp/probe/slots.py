@@ -15,20 +15,11 @@ from typing import TypedDict
 
 from qtpy_mcp.probe._json import ArgumentError, JsonValue, coerce_arg, to_json
 from qtpy_mcp.probe._qt import Q_ARG, QtCore, scoped
+from qtpy_mcp.reply_types import InvokeResult
 
 QMetaMethod = QtCore.QMetaMethod
 QMetaObject = QtCore.QMetaObject
 QObject = QtCore.QObject
-
-
-class InvokeResult(TypedDict):
-    ok: bool
-    #: What the method returned, converted to JSON (``None`` for void methods).
-    result: JsonValue
-    #: Qt's declared return type (``"void"``, ``"int"``, ``"QString"`` ...).
-    result_type: str
-    #: True when ``result`` is the ``repr`` of something JSON cannot express.
-    lossy: bool
 
 
 class _Candidate(TypedDict):

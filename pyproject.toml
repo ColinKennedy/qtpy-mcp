@@ -203,4 +203,4 @@ exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "\\.\\.\\."]
 # are JSON, so every step would need an isinstance() narrowing that only adds noise to an
 # assertion. The shape itself is what the test asserts, so a wrong shape fails the test anyway.
 module = ["tests.*"]
-disable_error_code = ["index", "union-attr", "operator", "call-overload", "arg-type", "misc", "str-unpack"]
+disable_error_code = ["index", "union-attr", "operator", "call-overload", "arg-type", "misc", "str-unpack", "typeddict-item"]

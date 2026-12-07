@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import JSON, JsonObject, to_float, to_int
+from qtpy_mcp.json_types import JSON, to_float, to_int
 from qtpy_mcp.probe import _quick, _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import (
+    ContainerReply,
+    MenuAction,
+    MenuPathReply,
+    SetValueExtra,
+    SetValueReply,
+    StatusReply,
+    TooltipReply,
+)
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -67,7 +76,7 @@ class WidgetActions:
 
     # --------------------------------------------------------------- set_value
 
-    def set_value(self, ref: str, value: object = None, step: int | None = None) -> JsonObject:
+    def set_value(self, ref: str, value: object = None, step: int | None = None) -> SetValueReply:
         """Set (or step) the value of a combo box, spin box, slider, dial, date/time edit.
 
         ``value`` meaning depends on the widget: combo box takes item text (str) or index
@@ -84,7 +93,7 @@ class WidgetActions:
         widget = self._widget(ref)
         cls = type(widget).__name__
         old: JSON
-        extra: JsonObject
+        extra: SetValueExtra
 
         if isinstance(widget, QComboBox):
             old = widget.currentText()
@@ -133,7 +142,14 @@ class WidgetActions:
             raise ValueError(f"qt_set_value does not support {cls}")
 
         QApplication.processEvents()
-        return {"ok": True, "class": cls, "old": _plain(old), "new": _plain(new), **extra}
+        reply: SetValueReply = {"ok": True, "class": cls, "old": _plain(old), "new": _plain(new)}
+        if "index" in extra:
+            reply["index"] = extra["index"]
+        if "min" in extra:
+            reply["min"] = extra["min"]
+        if "max" in extra:
+            reply["max"] = extra["max"]
+        return reply
 
     @staticmethod
     def _combo_index(combo: QComboBox, value: object) -> int:
@@ -184,7 +200,7 @@ class WidgetActions:
         x: int | None = None,
         y: int | None = None,
         child_ref: str | None = None,
-    ) -> JsonObject:
+    ) -> ContainerReply | SetValueReply:
         """Tabs, stacked pages, tool boxes, group boxes and scroll areas.
 
         ``action``: ``info`` (state), ``select`` (page ``target`` by text/index/objectName),
@@ -218,7 +234,7 @@ class WidgetActions:
         x: int | None,
         y: int | None,
         child_ref: str | None,
-    ) -> JsonObject:
+    ) -> ContainerReply | SetValueReply:
         obj = self._quick.resolve(ref)
         if action == "scroll":
             flick = _quick_widgets.flickable_of(obj)
@@ -234,7 +250,14 @@ class WidgetActions:
             if y is not None:
                 flick.setProperty("contentY", float(y))
             _quick_input.pump(30)
-            return {"ok": True, "qml": True, **(_quick_widgets.flick_values(flick) or {})}
+            reply: ContainerReply = {"ok": True, "qml": True}
+            values = _quick_widgets.flick_values(flick)
+            if values is not None:
+                reply["x"] = values["x"]
+                reply["y"] = values["y"]
+                reply["max_x"] = values["max_x"]
+                reply["max_y"] = values["max_y"]
+            return reply
         if action == "toggle":
             if not _quick.is_item(obj) or not obj.property("checkable"):
                 raise ValueError("toggle needs a checkable QML control")
@@ -242,7 +265,7 @@ class WidgetActions:
             return _quick_widgets.set_value(self._quick, self._registry, obj, want, None)
         return _quick_widgets.container(self._quick, obj, action, target)
 
-    def _container_info(self, widget: QWidget) -> JsonObject:
+    def _container_info(self, widget: QWidget) -> ContainerReply:
         cls = type(widget).__name__
         if isinstance(widget, QTabWidget):
             tabs = [widget.tabText(i) for i in range(widget.count())]
@@ -272,7 +295,7 @@ class WidgetActions:
             }
         raise ValueError(f"{cls} is not a tab/stack/toolbox/group box/scroll area")
 
-    def _container_select(self, widget: QWidget, target: int | str | None) -> JsonObject:
+    def _container_select(self, widget: QWidget, target: int | str | None) -> ContainerReply:
         if target is None:
             raise ValueError("select needs target (text, index or objectName)")
         if isinstance(widget, (QTabWidget, QTabBar)):
@@ -297,7 +320,7 @@ class WidgetActions:
 
     def _container_scroll(
         self, widget: QWidget, x: int | None, y: int | None, child_ref: str | None
-    ) -> JsonObject:
+    ) -> ContainerReply:
         if not isinstance(widget, QAbstractScrollArea):
             raise ValueError(f"scroll needs a scroll area, got {type(widget).__name__}")
         if child_ref is not None:
@@ -321,7 +344,7 @@ class WidgetActions:
 
     def menu_path(
         self, path: str = "", ref: str | None = None, action: str = "trigger"
-    ) -> JsonObject:
+    ) -> MenuPathReply:
         """Walk ``File > Export > PNG`` from a menu bar, menu or tool button.
 
         ``ref`` may be a QMainWindow, QMenuBar, QMenu or QToolButton with a menu; default
@@ -351,14 +374,27 @@ class WidgetActions:
             menu = current
             return {"ok": True, "path": walked, "items": self._describe_actions(menu)}
         if action == "check":
-            return {"ok": True, "path": walked, **self._describe_action(found)}
+            return self._action_reply(walked, found)
         if action != "trigger":
             raise ValueError(f"Unknown action {action!r} (trigger, list, check)")
         if not found.isEnabled():
             raise ValueError(f"Menu item {' > '.join(walked)!r} is disabled")
         found.trigger()
         QApplication.processEvents()
-        return {"ok": True, "path": walked, **self._describe_action(found)}
+        return self._action_reply(walked, found)
+
+    def _action_reply(self, walked: list[str], act: QtGui.QAction) -> MenuPathReply:
+        info = self._describe_action(act)
+        return {
+            "ok": True,
+            "path": walked,
+            "text": info["text"],
+            "enabled": info["enabled"],
+            "checkable": info["checkable"],
+            "checked": info["checked"],
+            "submenu": info["submenu"],
+            "shortcut": info["shortcut"],
+        }
 
     def _quick_menu_wanted(self, ref: str | None) -> bool:
         """Whether ``qt_menu`` should walk QML menus: a Quick ref, or no ref and no widget menu."""
@@ -422,7 +458,7 @@ class WidgetActions:
         return [_clean(a.text()) for a in container.actions() if not a.isSeparator()]
 
     @staticmethod
-    def _describe_action(act: QtGui.QAction) -> JsonObject:
+    def _describe_action(act: QtGui.QAction) -> MenuAction:
         return {
             "text": _clean(act.text()),
             "enabled": act.isEnabled(),
@@ -432,12 +468,12 @@ class WidgetActions:
             "shortcut": act.shortcut().toString(),
         }
 
-    def _describe_actions(self, container: QMenu | QMenuBar) -> list[JsonObject]:
+    def _describe_actions(self, container: QMenu | QMenuBar) -> list[MenuAction]:
         return [self._describe_action(a) for a in container.actions() if not a.isSeparator()]
 
     # -------------------------------------------------------------------- hints
 
-    def read_hint(self, kind: str = "status", ref: str | None = None) -> JsonObject:
+    def read_hint(self, kind: str = "status", ref: str | None = None) -> StatusReply | TooltipReply:
         """Read the status bar (``kind=status``) or a widget's tooltip (``kind=tooltip``).
 
         Tooltip reading sends a real tooltip event to the widget first, so dynamic
@@ -465,7 +501,7 @@ class WidgetActions:
             return {"text": shown or text, "tooltip": text, "status_tip": widget.statusTip()}
         raise ValueError(f"Unknown kind {kind!r} (status, tooltip)")
 
-    def _status(self, ref: str | None) -> JsonObject:
+    def _status(self, ref: str | None) -> StatusReply:
         window = self._widget(ref).window() if ref is not None else self._menu_window()
         bar = window.statusBar() if isinstance(window, QMainWindow) else None
         if bar is None:

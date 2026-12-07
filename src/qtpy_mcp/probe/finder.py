@@ -14,14 +14,14 @@ import fnmatch
 import html
 import re
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, SceneObject
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.spatial import _item_is_internal, rect_fields
+from qtpy_mcp.probe.spatial import _item_is_internal, add_rect_fields
+from qtpy_mcp.reply_types import FindReply, FindTargetReply, ScoredWidget
 
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -171,9 +171,9 @@ def _class_matches(widget: SceneObject, wanted: str) -> bool:
     return any(c.__name__.casefold() == name for c in type(widget).__mro__)
 
 
-def _item_summary(ref: str, item: QuickItemLike) -> JsonObject:
+def _item_summary(ref: str, item: QuickItemLike) -> ScoredWidget:
     window = item.window()
-    return {
+    summary: ScoredWidget = {
         "ref": ref,
         "kind": "item",
         "class": _quick.item_class_name(item),
@@ -184,15 +184,16 @@ def _item_summary(ref: str, item: QuickItemLike) -> JsonObject:
         "visible": _quick.effective_visible(item),
         "enabled": item.isEnabled(),
         "window": window.title() if window is not None else "",
-        **rect_fields(item),
     }
+    add_rect_fields(item, summary)
+    return summary
 
 
-def _summary(ref: str, widget: SceneObject) -> JsonObject:
+def _summary(ref: str, widget: SceneObject) -> ScoredWidget:
     if not isinstance(widget, QtWidgets.QWidget):
         return _item_summary(ref, widget)
     g = widget.geometry()
-    return {
+    summary: ScoredWidget = {
         "ref": ref,
         "class": type(widget).__name__,
         "objectName": widget.objectName(),
@@ -202,8 +203,14 @@ def _summary(ref: str, widget: SceneObject) -> JsonObject:
         "geometry": {"x": g.x(), "y": g.y(), "width": g.width(), "height": g.height()},
         "visible": widget.isVisible(),
         "enabled": widget.isEnabled(),
-        **rect_fields(widget),
     }
+    add_rect_fields(widget, summary)
+    return summary
+
+
+def _scored(summary: ScoredWidget, score: float) -> ScoredWidget:
+    summary["score"] = round(score, 3)
+    return summary
 
 
 class SemanticFinder:
@@ -333,7 +340,7 @@ class SemanticFinder:
         visible_only: bool = True,
         max_results: int = 20,
         root_ref: str | None = None,
-    ) -> JsonObject:
+    ) -> FindReply:
         """Ranked matches (best first), each with a ref and why it matched."""
         hits = self._search(
             describe=describe,
@@ -345,10 +352,10 @@ class SemanticFinder:
             visible_only=visible_only,
             root_ref=root_ref,
         )[:max_results]
-        out: list[JsonObject] = []
+        out: list[ScoredWidget] = []
         for widget, sc, field, value in hits:
             ref = self._registry.register(widget, prefix=_quick.ref_prefix(widget))
-            item = _summary(ref, widget)
+            item: ScoredWidget = _summary(ref, widget)
             item["score"] = round(sc, 3)
             if field:
                 item["matched_field"] = field
@@ -410,7 +417,7 @@ class SemanticFinder:
         expand: str = "auto",
         index: int = 0,
         root_ref: str | None = None,
-    ) -> JsonObject:
+    ) -> FindTargetReply:
         """Resolve a description to the one widget to capture (plus alternatives)."""
         hits = self._search(
             describe=describe,
@@ -438,14 +445,16 @@ class SemanticFinder:
             )
         reg = self._registry
         matched = _summary(reg.register(widget, prefix=_quick.ref_prefix(widget)), widget)
-        matched.update(score=round(sc, 3), matched_field=field, matched_value=value[:120])
+        matched["score"] = round(sc, 3)
+        matched["matched_field"] = field
+        matched["matched_value"] = value[:120]
         return {
             "ref": reg.register(target, prefix=_quick.ref_prefix(target)),
             "target": _summary(reg.register(target, prefix=_quick.ref_prefix(target)), target),
             "matched": matched,
             "note": note.strip(),
             "alternatives": [
-                {**_summary(reg.register(w, prefix=_quick.ref_prefix(w)), w), "score": round(s, 3)}
+                _scored(_summary(reg.register(w, prefix=_quick.ref_prefix(w)), w), s)
                 for w, s, _f, _v in others[:4]
             ],
         }

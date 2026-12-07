@@ -14,7 +14,27 @@ from types import TracebackType
 from typing import TypeVar
 
 from qtpy_mcp.client._async import AsyncQtClient
-from qtpy_mcp.json_types import JSON, JsonList, JsonObject
+from qtpy_mcp.json_types import JSON, JsonList
+from qtpy_mcp.reply_types import (
+    ActivePopupReply,
+    FindWidgetReply,
+    GetTextReply,
+    InstanceInfoReply,
+    InvokeResult,
+    IssuesReply,
+    ListWindowsReply,
+    MenuItemsReply,
+    MessagesReply,
+    ObjectTreeReply,
+    SceneSnapshotReply,
+    SetPropertyReply,
+    SignalsReply,
+    SnapshotReply,
+    ThreadCheckReply,
+    TriggerActionReply,
+    WaitReply,
+    WidgetDetailsReply,
+)
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.untyped import ProbeResult
 
@@ -97,7 +117,7 @@ class QtClient:
 
     def snapshot(
         self, max_depth: int = 10, root_ref: str | None = None, skip_hidden: bool = False
-    ) -> JsonObject:
+    ) -> SnapshotReply:
         return self._loop_thread.run(self._async.snapshot(max_depth, root_ref, skip_hidden))
 
     def find_widget(
@@ -109,14 +129,14 @@ class QtClient:
         root_ref: str | None = None,
         visible_only: bool = True,
         max_results: int = 20,
-    ) -> JsonObject:
+    ) -> FindWidgetReply:
         return self._loop_thread.run(
             self._async.find_widget(
                 pattern, class_name, object_name, text, root_ref, visible_only, max_results
             )
         )
 
-    def widget_details(self, ref: str) -> JsonObject:
+    def widget_details(self, ref: str) -> WidgetDetailsReply:
         return self._loop_thread.run(self._async.widget_details(ref))
 
     def click(
@@ -136,18 +156,18 @@ class QtClient:
     def key_press(self, key: str, ref: str | None = None) -> None:
         self._loop_thread.run(self._async.key_press(key, ref))
 
-    def get_text(self, ref: str) -> JsonObject:
+    def get_text(self, ref: str) -> GetTextReply:
         return self._loop_thread.run(self._async.get_text(ref))
 
-    def set_property(self, ref: str, property_name: str, value: object) -> JsonObject:
+    def set_property(self, ref: str, property_name: str, value: object) -> SetPropertyReply:
         return self._loop_thread.run(self._async.set_property(ref, property_name, value))
 
-    def invoke_slot(self, ref: str, method_name: str, args: JsonList | None = None) -> JsonObject:
+    def invoke_slot(self, ref: str, method_name: str, args: JsonList | None = None) -> InvokeResult:
         return self._loop_thread.run(self._async.invoke_slot(ref, method_name, args))
 
     def trigger_action(
         self, ref: str, action_text: str | None = None, action_index: int | None = None
-    ) -> JsonObject:
+    ) -> TriggerActionReply:
         return self._loop_thread.run(self._async.trigger_action(ref, action_text, action_index))
 
     def wait_for(
@@ -158,7 +178,7 @@ class QtClient:
         ref: str | None = None,
         property_name: str | None = None,
         value: object = None,
-    ) -> JsonObject:
+    ) -> WaitReply:
         return self._loop_thread.run(
             self._async.wait_for(condition, timeout_ms, object_name, ref, property_name, value)
         )
@@ -176,32 +196,32 @@ class QtClient:
             self._async.screenshot(ref, full_window, max_width, max_height, format, quality)
         )
 
-    def list_windows(self, skip_hidden: bool = True) -> JsonObject:
+    def list_windows(self, skip_hidden: bool = True) -> ListWindowsReply:
         return self._loop_thread.run(self._async.list_windows(skip_hidden))
 
-    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> JsonObject:
+    def object_tree(self, root_ref: str | None = None, max_depth: int = 10) -> ObjectTreeReply:
         return self._loop_thread.run(self._async.object_tree(root_ref, max_depth))
 
-    def active_popup(self) -> JsonObject:
+    def active_popup(self) -> ActivePopupReply:
         return self._loop_thread.run(self._async.active_popup())
 
-    def menu_items(self, ref: str) -> JsonObject:
+    def menu_items(self, ref: str) -> MenuItemsReply:
         return self._loop_thread.run(self._async.menu_items(ref))
 
-    def qt_messages(self, level: str = "info") -> JsonObject:
+    def qt_messages(self, level: str = "info") -> MessagesReply:
         return self._loop_thread.run(self._async.qt_messages(level))
 
-    def thread_check(self) -> JsonObject:
+    def thread_check(self) -> ThreadCheckReply:
         return self._loop_thread.run(self._async.thread_check())
 
-    def signals(self, ref: str) -> JsonObject:
+    def signals(self, ref: str) -> SignalsReply:
         return self._loop_thread.run(self._async.signals(ref))
 
-    def layout_check(self) -> JsonObject:
+    def layout_check(self) -> IssuesReply:
         return self._loop_thread.run(self._async.layout_check())
 
-    def scene_snapshot(self, ref: str) -> JsonObject:
+    def scene_snapshot(self, ref: str) -> SceneSnapshotReply:
         return self._loop_thread.run(self._async.scene_snapshot(ref))
 
-    def instance_info(self) -> JsonObject:
+    def instance_info(self) -> InstanceInfoReply:
         return self._loop_thread.run(self._async.instance_info())

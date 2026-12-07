@@ -50,6 +50,13 @@ from qtpy_mcp.probe.trace import TraceRecorder
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
 from qtpy_mcp.probe.widget_actions import WidgetActions
 from qtpy_mcp.probe.window_control import WindowControl
+from qtpy_mcp.reply_types import (
+    BatchReply,
+    BatchResult,
+    InstanceInfoReply,
+    MessagesReply,
+    QtMessage,
+)
 
 QObject = QtCore.QObject
 QThread = QtCore.QThread
@@ -143,9 +150,7 @@ class Probe(QObject):
         self._evaluator = Evaluator(self._registry)
 
         # Qt message capture ring buffer
-        self._messages: collections.deque[dict[str, str | float]] = collections.deque(
-            maxlen=MESSAGE_BUFFER_MAX
-        )
+        self._messages: collections.deque[QtMessage] = collections.deque(maxlen=MESSAGE_BUFFER_MAX)
         self._previous_handler = QtCore.qInstallMessageHandler(self._message_handler)
 
         self._rpc = JsonRpcServer(self._dispatch_guarded, parent=self, token=self._token)
@@ -167,7 +172,7 @@ class Probe(QObject):
         if self._previous_handler is not None:
             self._previous_handler(msg_type, context, message)
 
-    def _get_messages(self, level: str = "info") -> JsonObject:
+    def _get_messages(self, level: str = "info") -> MessagesReply:
         """Return captured Qt messages at or above the given severity level, then clear."""
         min_severity = _LEVEL_SEVERITY.get(level, 1)
         filtered = [
@@ -219,7 +224,7 @@ class Probe(QObject):
         if self._info is not None:
             registry.unregister(self._info.id)
 
-    def _instance_info(self) -> JsonObject:
+    def _instance_info(self) -> InstanceInfoReply:
         app = running_app()
         active = app.activeWindow() if app is not None else None
         windows = [
@@ -227,7 +232,7 @@ class Probe(QObject):
             for w in (app.topLevelWidgets() if app is not None else [])
             if w.isVisible()
         ]
-        info = self._info.public() if self._info else {}
+        info: InstanceInfoReply = self._info.public() if self._info else {}
         info["windows"] = [t for t in windows if t]
         info["active_window"] = active.windowTitle() if active is not None else None
         return info
@@ -380,9 +385,9 @@ class Probe(QObject):
         self._auto_waiter.ensure_ready(method, params)
         return self._dispatch(method, params)
 
-    def _batch(self, steps: JsonList) -> JsonObject:
+    def _batch(self, steps: JsonList) -> BatchReply:
         """Execute multiple RPC methods sequentially in one round trip."""
-        results: JsonList = []
+        results: list[BatchResult] = []
         for i, step in enumerate(steps):
             if not isinstance(step, Mapping):
                 results.append({"ok": False, "error": "Each batch step must be an object"})

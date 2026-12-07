@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets, optional
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import SceneItemDetails, SceneItemSummary, SceneSnapshotReply
 
 QGraphicsView = QtWidgets.QGraphicsView
 
@@ -16,7 +16,7 @@ class SceneInspector:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def scene_snapshot(self, ref: str) -> JsonObject:
+    def scene_snapshot(self, ref: str) -> SceneSnapshotReply:
         """Get all items in a QGraphicsScene."""
         obj = self._registry.resolve_or_raise(ref)
         _quick.reject_quick(
@@ -30,9 +30,9 @@ class SceneInspector:
         if scene is None:
             return {"items": []}
 
-        items = []
+        items: list[SceneItemSummary] = []
         for item in scene.items():
-            info: JsonObject = {
+            info: SceneItemSummary = {
                 "class": type(item).__name__,
                 "pos": [item.pos().x(), item.pos().y()],
                 "bounds": [item.boundingRect().width(), item.boundingRect().height()],
@@ -54,7 +54,7 @@ class SceneInspector:
 
         return {"items": items}
 
-    def scene_item_details(self, ref: str, item_index: int) -> JsonObject:
+    def scene_item_details(self, ref: str, item_index: int) -> SceneItemDetails:
         """Get details of a specific scene item by index."""
         obj = self._registry.resolve_or_raise(ref)
         if not isinstance(obj, QGraphicsView):
@@ -73,7 +73,7 @@ class SceneInspector:
         position = item.pos()
         scene_bounds = item.sceneBoundingRect()
 
-        result: JsonObject = {
+        result: SceneItemDetails = {
             "class": type(item).__name__,
             "pos": [position.x(), position.y()],
             "bounds": [bounds.width(), bounds.height()],
