@@ -17,7 +17,16 @@ import re
 from typing import TYPE_CHECKING
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, scoped
+from qtpy_mcp.probe._qt import (
+    QtCore,
+    QtGui,
+    QtWidgets,
+    active_window,
+    optional,
+    running_app,
+    scoped,
+    top_level_widgets,
+)
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, Scene, SceneObject
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -746,7 +755,7 @@ class SpatialInspector:
             return found
         app = running_app()
         windows: list[SceneObject] = [
-            w for w in (app.topLevelWidgets() if app else []) if w.isVisible()
+            w for w in (top_level_widgets(app) if app else []) if w.isVisible()
         ]
         windows += _quick.quick_roots(visible_only=True)
         if window_title:
@@ -756,7 +765,7 @@ class SpatialInspector:
                 if needle in title.casefold():
                     return w
             raise ValueError(f"No visible window with title containing {window_title!r}")
-        active = app.activeWindow() if app else None
+        active = active_window(app) if app else None
         if active is not None:
             return active
         if not windows:
@@ -966,9 +975,9 @@ class SpatialInspector:
             app = running_app()
             if app is None:
                 raise ValueError("No QApplication running")
-            root = app.activeWindow() if not full_window else None
+            root = active_window(app) if not full_window else None
             if root is None:
-                windows: list[SceneObject] = [w for w in app.topLevelWidgets() if w.isVisible()]
+                windows: list[SceneObject] = [w for w in top_level_widgets(app) if w.isVisible()]
                 windows += _quick.quick_roots(visible_only=True)
                 if not windows:
                     raise ValueError("No visible window")

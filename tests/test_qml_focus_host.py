@@ -1,0 +1,62 @@
+"""QML focus reports the visible host window, not the QQuickWidget's internal surface."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
+from qtpy_mcp.probe._quick import quick_module
+from qtpy_mcp.probe._quick_input import QuickInput
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+FIXTURES = Path(__file__).parent / "fixtures" / "qml"
+
+pytestmark = [
+    pytest.mark.skipif(quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"),
+    pytest.mark.skipif(QT_BINDING == "PySide2", reason="PySide2 offscreen Quick aborts"),
+]
+
+
+def _pump(qapp: QtWidgets.QApplication, ms: int = 50) -> None:
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(ms, loop.quit)
+    loop.exec() if hasattr(loop, "exec") else loop.exec_()
+    qapp.processEvents()
+
+
+@pytest.fixture
+def host(qapp: QtWidgets.QApplication) -> Any:
+    window = QtWidgets.QWidget()
+    window.setWindowTitle("Host Panel Title")
+    layout = QtWidgets.QVBoxLayout(window)
+    qw = native("QtQuickWidgets").QQuickWidget()
+    qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "focus_host.qml")))
+    layout.addWidget(qw)
+    window.show()
+    _pump(qapp, 150)
+    assert qw.rootObject() is not None, "focus_host.qml failed to load"
+    yield window, qw
+    window.close()
+    window.deleteLater()
+    _pump(qapp)
+
+
+def test_focus_reports_host_window_not_offscreen(host: Any) -> None:
+    window, qw = host
+    registry = RefRegistry()
+    edit = qw.rootObject().findChild(QtCore.QObject, "focusEdit")
+    assert edit is not None
+    ref = registry.register(edit, "q")
+    reply = QuickInput(registry).focus("set", ref, 1)
+    assert reply["active_window"] == "Host Panel Title"
+    assert reply["render_surface"] == "Offscreen"
+    assert reply["host_window"] == {"title": "Host Panel Title", "handle": int(window.winId())}
+    focus = reply["focus"]
+    assert focus is not None and focus["object_name"] == "focusEdit"
+    assert reply["focus_confirmed"] is True

@@ -13,8 +13,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from qtpy_mcp.probe import os_input
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe import _os_pointer_guard, os_input
+from qtpy_mcp.probe._qt import (
+    QtCore,
+    QtGui,
+    QtWidgets,
+    active_popup_widget,
+    running_app,
+    scoped,
+)
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import (
     Target,
@@ -263,6 +270,9 @@ class MouseInput:
         widget = resolve_widget(self._registry, ref)
         target = resolve_target(widget, position=position, row=row, text=text, tab=tab)
         gpt = target.global_point
+        if input_mode == "os" and action != "release":
+            # Real clicks land on whatever is on top at the screen point: check it is the target.
+            _os_pointer_guard.require_pointer_target(_os_pointer_guard.owner_of(widget), gpt, ref)
 
         held = self._pointer
         if action in ("release", "move") and held is not None and input_mode == "qt":
@@ -396,7 +406,7 @@ class MouseInput:
         poll = _MenuState()
 
         def popup() -> QtWidgets.QMenu | None:
-            widget = QApplication.activePopupWidget()
+            widget = active_popup_widget(running_app())
             return widget if isinstance(widget, QMenu) else None
 
         def key(menu: QtWidgets.QMenu, key_code: QtCore.Qt.Key) -> None:
@@ -497,7 +507,7 @@ class MouseInput:
             self._scroll_into_view(widget, row, text)
         else:
             target = resolve_target(widget, position=position, row=row, text=text)
-            self._wheel(target, dx, dy, modifiers, input_mode)
+            self._wheel(target, dx, dy, modifiers, input_mode, ref)
 
         after = self._scroll_values(area)
         return {
@@ -536,11 +546,21 @@ class MouseInput:
         raise ValueError("Widget is not inside a QScrollArea (pass row= or text= for item views)")
 
     def _wheel(
-        self, target: Target, dx: int, dy: int, modifiers: list[str] | None, input_mode: str
+        self,
+        target: Target,
+        dx: int,
+        dy: int,
+        modifiers: list[str] | None,
+        input_mode: str,
+        ref: str,
     ) -> None:
         if not dx and not dy:
             raise ValueError("Give dx/dy (notches), to=, or into_view=true")
         if input_mode == "os":
+            gpt = target.global_point
+            _os_pointer_guard.require_pointer_target(
+                _os_pointer_guard.owner_of(target.widget), gpt, ref
+            )
             backend = os_input.get_backend()
             backend.move(target.global_point.x(), target.global_point.y())
             os_input.pause(OS_STEP_DELAY_S)

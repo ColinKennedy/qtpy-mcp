@@ -7,7 +7,15 @@ from collections import deque
 
 from qtpy_mcp.json_types import JsonObject, to_int
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, running_app
+from qtpy_mcp.probe._qt import (
+    QT_BINDING,
+    QtCore,
+    QtWidgets,
+    active_modal_widget,
+    active_popup_widget,
+    running_app,
+    top_level_widgets,
+)
 from qtpy_mcp.probe._quick_protocols import QtObjectLike, QuickItemLike, SceneObject
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -150,7 +158,7 @@ def _read_tree_widget_items(
 
 
 def _visible_top_level_widgets(app: QApplication) -> list[QWidget]:
-    return [w for w in app.topLevelWidgets() if w.isVisible()]
+    return [w for w in top_level_widgets(app) if w.isVisible()]
 
 
 class Introspector:
@@ -208,8 +216,8 @@ class Introspector:
                 count += self._walk_quick_root(qwin, 0, max_depth, lines, skip_hidden)
 
         # Issue #8: include active popup if not already in top-level widgets
-        popup = app.activePopupWidget()
-        if popup and popup.isVisible() and popup not in list(app.topLevelWidgets()):
+        popup = active_popup_widget(app)
+        if popup and popup.isVisible() and popup not in list(top_level_widgets(app)):
             count += self._walk_widget(popup, 0, max_depth, lines, skip_hidden)
 
         return {
@@ -399,7 +407,7 @@ class Introspector:
             ]
         else:
             search_roots = [
-                *app.topLevelWidgets(),
+                *top_level_widgets(app),
                 *_quick.content_roots(),
                 *_quick.popup_items(visible_only=False),
             ]
@@ -532,7 +540,7 @@ class Introspector:
         if app is None:
             return {"windows": []}
 
-        widgets = app.topLevelWidgets()
+        widgets = top_level_widgets(app)
         if skip_hidden:
             widgets = [w for w in widgets if w.isVisible()]
 
@@ -585,7 +593,7 @@ class Introspector:
         lines.append(f"- QApplication [ref={ref}]")
         count = 1
 
-        for widget in app.topLevelWidgets():
+        for widget in top_level_widgets(app):
             try:
                 if isinstance(widget, QWidget):
                     count += self._walk_object(widget, 1, max_depth, lines)
@@ -603,7 +611,7 @@ class Introspector:
 
         result: ActivePopupReply = {"popup": None, "modal": None}
 
-        popup = app.activePopupWidget()
+        popup = active_popup_widget(app)
         if popup and popup.isVisible():
             result["popup"] = {
                 "class": type(popup).__name__,
@@ -611,7 +619,7 @@ class Introspector:
                 "size": f"{popup.width()}x{popup.height()}",
             }
 
-        modal = app.activeModalWidget()
+        modal = active_modal_widget(app)
         if modal and modal.isVisible():
             result["modal"] = {
                 "class": type(modal).__name__,

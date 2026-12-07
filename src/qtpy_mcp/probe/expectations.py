@@ -29,7 +29,14 @@ from collections.abc import Callable, Sequence
 
 from qtpy_mcp.json_types import JSON, JsonObject, opt_int, to_int
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._qt import (
+    QtCore,
+    QtWidgets,
+    focus_widget,
+    running_app,
+    scoped,
+    top_level_widgets,
+)
 from qtpy_mcp.probe._quick_protocols import SceneObject
 from qtpy_mcp.probe.redaction import REDACTED, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -320,7 +327,7 @@ def _check_kind(
         return bool_actual, bool_actual == want_bool
     if kind == "focused":
         app = running_app()
-        bool_actual = app is not None and app.focusWidget() is obj
+        bool_actual = app is not None and focus_widget(app) is obj
         return bool_actual, bool_actual == want_bool
     if kind == "count":
         if expected is None:
@@ -527,7 +534,7 @@ class Waiter:
         if app is None:
             return []
         out: list[object] = []
-        for widget in app.topLevelWidgets():
+        for widget in top_level_widgets(app):
             if not widget.isWindow() or not widget.isVisible():
                 continue
             if dialogs_only and not isinstance(widget, QDialog):

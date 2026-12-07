@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from qtpy_mcp.json_types import JsonList
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import Q_ARG, QT_BINDING, QtCore, QtGui, QtWidgets, native, scoped
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.slots import invoke
 from qtpy_mcp.reply_types import (
     GraphicsReply,
     QmlItem,
@@ -260,18 +261,7 @@ class GraphicsQmlActions:
         known = {m["name"] for m in _quick.list_methods(obj, include_base=True)}
         if name not in known:
             raise ValueError(f"{type(obj).__name__} has no invokable method {name!r}")
-        if Q_ARG is None:
-            # PySide2 ships no Q_ARG/Q_RETURN_ARG; its meta-object methods (a QML
-            # ``function`` shows up as a ``Method``/``Slot``) are still callable directly.
-            attribute = getattr(obj, name) if hasattr(obj, name) else None
-            if not callable(attribute):
-                raise ValueError(f"{type(obj).__name__} has no invokable method {name!r}")
-            return attribute(*args)
-        meta_object = QtCore.QMetaObject
-        direct = Qt.ConnectionType.DirectConnection
-        core = native("QtCore")
-        ret = core.Q_RETURN_ARG("QVariant") if hasattr(core, "Q_RETURN_ARG") else None
-        call_args = [Q_ARG("QVariant", a) for a in args]
-        if ret is not None:
-            return meta_object.invokeMethod(obj, name, direct, ret, *call_args)  # type: ignore[call-overload]
-        return meta_object.invokeMethod(obj, name, direct, *call_args)  # type: ignore[call-overload]
+        # Shared with qt_invoke_slot: resolves the overload from the declared meta-object
+        # signature, converts the JSON arguments to the declared types (QString, int, QVariant
+        # for untyped QML functions ...) and calls the method with its declared return type.
+        return invoke(obj, name, args)["result"]

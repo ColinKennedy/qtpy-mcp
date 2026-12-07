@@ -24,7 +24,7 @@ from typing import TypeVar
 
 from qtpy_mcp.json_types import JsonObject, opt_float_list, opt_int, opt_str
 from qtpy_mcp.probe import _quick, os_input
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._quick_protocols import QtObjectLike
 from qtpy_mcp.probe._targets import (
@@ -548,6 +548,8 @@ class DragDrop:
         if delta is None:
             raise ValueError("Give a target (ref/row/tab/position) or delta=[dx, dy]")
         end = start + QPoint(int(delta[0]), int(delta[1]))
+        if not isinstance(running_app(), QApplication):
+            raise ValueError("delta drag needs a QApplication; pass a target in a Qt Quick host")
         widget = QApplication.widgetAt(end)
         if widget is None:
             return None

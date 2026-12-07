@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from qtpy_mcp.json_types import JsonObject
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, optional, running_app
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, optional, running_app, top_level_widgets
 from qtpy_mcp.reply_types import ThreadCheckReply, ThreadInfo, ThreadWarning
 
 QObject = QtCore.QObject
@@ -41,7 +41,7 @@ class ThreadInspector:
 
         # Collect all QObjects by walking top-level widgets + app children
         all_objects: list[QObject] = []
-        for widget in app.topLevelWidgets():
+        for widget in top_level_widgets(app):
             self._collect_objects(widget, all_objects)
         for child in app.children():
             self._collect_objects(child, all_objects)

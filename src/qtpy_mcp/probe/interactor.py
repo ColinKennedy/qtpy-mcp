@@ -6,7 +6,16 @@ import time
 
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._json import JsonValue
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, scoped
+from qtpy_mcp.probe._qt import (
+    QtCore,
+    QtGui,
+    QtWidgets,
+    focus_widget,
+    optional,
+    running_app,
+    scoped,
+    top_level_widgets,
+)
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._targets import default_point
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
@@ -138,7 +147,7 @@ def _find_widget_by_name(name: str) -> QWidget | None:
     app = running_app()
     if app is None:
         return None
-    for tlw in app.topLevelWidgets():
+    for tlw in top_level_widgets(app):
         if tlw.objectName() == name and tlw.isVisible():
             return tlw
         # The stubs say findChild() never returns None; it does when nothing matches.
@@ -256,7 +265,7 @@ class Interactor:
         if ref:
             widget = self._resolve_widget(ref)
         else:
-            focused = QApplication.focusWidget()
+            focused = focus_widget(running_app())
             if focused is None:
                 if _quick.quick_module() is not None:
                     return self._quick.keys(None, key, "press", None, "keys", False, 0)
@@ -330,10 +339,10 @@ class Interactor:
                 app.processEvents()
 
         elif condition == "window_count_changed":
-            initial = len(app.topLevelWidgets()) + _quick_widgets.window_count()
+            initial = len(top_level_widgets(app)) + _quick_widgets.window_count()
             while time.monotonic() < deadline:
                 app.processEvents()
-                if len(app.topLevelWidgets()) + _quick_widgets.window_count() != initial:
+                if len(top_level_widgets(app)) + _quick_widgets.window_count() != initial:
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
                 QThread.msleep(WAIT_POLL_INTERVAL_MS)

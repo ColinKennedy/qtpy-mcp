@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, all_widgets, scoped, top_level_widgets
 from qtpy_mcp.reply_types import EnvironmentState
 
 QApplication = QtWidgets.QApplication
@@ -106,7 +106,7 @@ class EnvironmentSimulator:
             "window_text_lightness": app.palette().color(ColorRole.WindowText).lightness(),
             "window_lightness": app.palette().color(ColorRole.Window).lightness(),
             "device_pixel_ratio": max(
-                (float(w.devicePixelRatioF()) for w in app.topLevelWidgets()), default=1.0
+                (float(w.devicePixelRatioF()) for w in top_level_widgets(app)), default=1.0
             ),
             "modified": self._original is not None,
         }
@@ -167,10 +167,10 @@ class EnvironmentSimulator:
                 if loc.name() == "C" and locale not in ("C", "c"):
                     raise ValueError(f"Unknown locale {locale!r} (try e.g. de_DE, ar_SA, ja_JP)")
                 QLocale.setDefault(loc)
-                for w in app.allWidgets():
+                for w in all_widgets(app):
                     app.sendEvent(w, QtCore.QEvent(QtCore.QEvent.Type.LocaleChange))
 
-        for w in app.allWidgets():
+        for w in all_widgets(app):
             w.updateGeometry()
             QWidget.update(w)  # not w.update(): item views overload update(QModelIndex)
         for _ in range(3):

@@ -716,6 +716,11 @@ async def qt_screenshot(
     fmt = result.get("format", "png")
     mime = "image/jpeg" if fmt == "jpeg" else "image/png"
     notes.insert(0, f"Size: {result['width']}x{result['height']}")
+    if result.get("capture_method") == "screen":
+        notes.append(
+            "Capture: screen pixels (the Qt render was entirely black); overlapping windows "
+            "may appear."
+        )
     saved = _save_output(
         "screenshot", base64.b64decode(result["image"]), "jpg" if fmt == "jpeg" else "png"
     )
@@ -1974,6 +1979,17 @@ async def qt_focus(
         lines.append(f"  -> {hop['class']} name={hop['object_name']!r} ref={hop['ref']}")
     if result.get("active_window"):
         lines.append(f"Active window: {result['active_window']}")
+    host_window = result.get("host_window")
+    if host_window:
+        lines.append(f"Host window: {host_window['title']!r} handle={host_window['handle']}")
+    if result.get("render_surface"):
+        lines.append(f"Render surface: {result['render_surface']}")
+    requested = result.get("requested")
+    if requested and not focus:
+        lines.append(
+            f"Requested focus on {requested['class']} ref={requested['ref']}, but the host "
+            "window is not active so Qt Quick has not confirmed it."
+        )
     return "\n".join(lines)
 
 

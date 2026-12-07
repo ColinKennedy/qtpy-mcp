@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from qtpy_mcp.json_types import JSON, to_float, to_int
 from qtpy_mcp.probe import _quick, _quick_input, _quick_widgets
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._qt import (
+    QtCore,
+    QtGui,
+    QtWidgets,
+    active_window,
+    running_app,
+    scoped,
+    top_level_widgets,
+)
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
     ContainerReply,
@@ -436,10 +444,10 @@ class WidgetActions:
                 return obj
             raise ValueError(f"{type(obj).__name__} is not a window, menu bar, menu or tool button")
         app = running_app()
-        active = app.activeWindow() if app is not None else None
+        active = active_window(app) if app is not None else None
         windows = [active] if isinstance(active, QMainWindow) else []
         if app is not None:
-            windows += [w for w in app.topLevelWidgets() if isinstance(w, QMainWindow)]
+            windows += [w for w in top_level_widgets(app) if isinstance(w, QMainWindow)]
         for window in windows:
             if window.isVisible() and window.menuBar() is not None:
                 return window.menuBar()
@@ -511,10 +519,10 @@ class WidgetActions:
 
     def _menu_window(self) -> QMainWindow:
         app = running_app()
-        active = app.activeWindow() if app is not None else None
+        active = active_window(app) if app is not None else None
         if isinstance(active, QMainWindow):
             return active
-        for w in app.topLevelWidgets() if app is not None else []:
+        for w in top_level_widgets(app) if app is not None else []:
             if isinstance(w, QMainWindow) and w.isVisible():
                 return w
         raise ValueError("No visible main window; pass ref")

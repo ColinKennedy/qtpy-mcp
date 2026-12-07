@@ -15,7 +15,7 @@ import logging
 
 from qtpy_mcp.json_types import to_int
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, QuickWindowLike, WindowLike
 
 __all__ = [
@@ -23,11 +23,14 @@ __all__ = [
     "default_quick_window",
     "global_rect",
     "grab_target",
+    "grab_target_with_method",
     "is_window_target",
     "supported_target",
 ]
 
 log = logging.getLogger(__name__)
+
+_RGB32 = scoped(QtGui.QImage).Format.Format_RGB32
 
 
 def is_window_target(obj: object) -> bool:
@@ -61,13 +64,90 @@ def _window_pixmap(window: WindowLike) -> QtGui.QPixmap:
     return screen.grabWindow(window.winId())
 
 
+def _is_uniform(image: QtGui.QImage) -> bool:
+    """True when every pixel of ``image`` equals the first one (e.g. an all-black grab)."""
+    if image.isNull():
+        return False
+    rgb = image.convertToFormat(_RGB32)
+    first = rgb.pixel(0, 0)
+    step_x = max(1, rgb.width() // 64)
+    step_y = max(1, rgb.height() // 64)
+    for y in range(0, rgb.height(), step_y):
+        for x in range(0, rgb.width(), step_x):
+            if rgb.pixel(x, y) != first:
+                return False
+    return True
+
+
+def _screen_pixmap(widget: QtWidgets.QWidget) -> QtGui.QPixmap:
+    """The on-screen pixels of a visible top-level ``widget`` (it owns a native window)."""
+    return widget.windowHandle().screen().grabWindow(widget.winId())
+
+
+def _screen_fallback(widget: QtWidgets.QWidget, rendered: QtGui.QPixmap) -> QtGui.QPixmap | None:
+    """A screen capture to use instead of an all-black ``rendered`` grab, else ``None``.
+
+    Some hosts (Houdini's native ``RE_Window``) paint through OpenGL, so ``QWidget.grab()``
+    returns a valid but entirely black image. Only a visible, non-minimized top-level
+    window whose Qt render is uniformly black qualifies; a legitimately black widget gives
+    a uniformly black screen capture too, so the fallback is then discarded.
+    """
+    if not widget.isWindow() or not widget.isVisible() or widget.isMinimized():
+        return None
+    if not _is_uniform(rendered.toImage()):
+        return None
+    screen_pixmap = _screen_pixmap(widget)
+    if screen_pixmap.isNull() or _is_uniform(screen_pixmap.toImage()):
+        return None
+    log.debug("%s rendered a uniform image; using the screen capture", type(widget).__name__)
+    return screen_pixmap
+
+
 def grab_target(obj: object) -> QtGui.QPixmap:
     """Render any supported target to a ``QPixmap`` (raises ``ValueError`` if impossible)."""
+    return grab_target_with_method(obj)[0]
+
+
+def grab_target_with_method(obj: object) -> tuple[QtGui.QPixmap, str]:
+    """Like :func:`grab_target`, also naming how it was captured (``render`` or ``screen``)."""
     if isinstance(obj, QtWidgets.QWidget):  # includes QQuickWidget
         layout = obj.layout()
         if layout is not None:
             layout.activate()
-        return obj.grab()
+        rendered = obj.grab()
+        fallback = _screen_fallback(obj, rendered)
+        if fallback is not None:
+            return fallback, "screen"
+        return rendered, "render"
+    return _grab_non_widget(obj)
+
+
+def _screen_grab(
+    window: WindowLike, screen: QtGui.QScreen, crop: tuple[int, int, int, int] | None
+) -> QtGui.QPixmap:
+    """On-screen pixels of ``window`` (all of it, or the window-local ``crop`` rect)."""
+    x, y, w, h = crop if crop is not None else (0, 0, -1, -1)
+    return screen.grabWindow(window.winId(), x, y, w, h)
+
+
+def _window_screen_fallback(
+    window: WindowLike, rendered: QtGui.QPixmap, crop: tuple[int, int, int, int] | None = None
+) -> QtGui.QPixmap | None:
+    """Screen capture of a visible ``QWindow`` (optionally cropped to window-local ``crop``)
+    to use when its ``rendered`` grab is uniform, else ``None``. Same rules as widgets."""
+    if not window.isVisible() or window.windowState() == QtCore.Qt.WindowState.WindowMinimized:
+        return None
+    if not _is_uniform(rendered.toImage()):
+        return None
+    screen = window.screen()
+    captured = _screen_grab(window, screen, crop)
+    if captured.isNull() or _is_uniform(captured.toImage()):
+        return None
+    log.debug("%s rendered a uniform image; using the screen capture", type(window).__name__)
+    return captured
+
+
+def _grab_non_widget(obj: object) -> tuple[QtGui.QPixmap, str]:
     if _quick.is_item(obj):
         window = obj.window()
         if window is None:
@@ -77,11 +157,19 @@ def grab_target(obj: object) -> QtGui.QPixmap:
         pixmap = _quick.grab_item(obj)
         if pixmap.isNull():
             raise ValueError("The QML item has no visible area (zero size or off-window).")
-        return pixmap
+        if _quick.quick_widget_for(window) is None:
+            fallback = _window_screen_fallback(window, pixmap, _quick.item_window_rect(obj))
+            if fallback is not None:
+                return fallback, "screen"
+        return pixmap, "render"
     if _quick.is_window(obj):
         if not obj.isVisible():
             raise ValueError("The window is not visible, so it cannot be grabbed.")
-        return _window_pixmap(obj)
+        pixmap = _window_pixmap(obj)
+        fallback = _window_screen_fallback(obj, pixmap)
+        if fallback is not None:
+            return fallback, "screen"
+        return pixmap, "render"
     raise ValueError(f"{type(obj).__name__} is not a widget, QML item or window")
 
 

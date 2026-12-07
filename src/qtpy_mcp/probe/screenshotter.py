@@ -5,8 +5,15 @@ from __future__ import annotations
 import base64
 import os
 
-from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._capture import default_quick_window, grab_target_with_method, supported_target
+from qtpy_mcp.probe._qt import (
+    QtCore,
+    QtWidgets,
+    active_window,
+    running_app,
+    scoped,
+    top_level_widgets,
+)
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import ScreenshotReply
 
@@ -55,7 +62,7 @@ class Screenshotter:
             if app is None:
                 raise ValueError("No QApplication running")
             # Hosts keep zero-sized helper windows around; the real window is the biggest.
-            windows = [w for w in app.topLevelWidgets() if w.isVisible() and w.width() > 0]
+            windows = [w for w in top_level_widgets(app) if w.isVisible() and w.width() > 0]
             if windows:
                 widget = max(windows, key=lambda w: w.width() * w.height())
             else:
@@ -66,11 +73,11 @@ class Screenshotter:
             app = running_app()
             if app is None:
                 raise ValueError("No QApplication running")
-            active = app.activeWindow()
+            active = active_window(app)
             if active is not None:
                 widget = active
             else:
-                windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+                windows = [w for w in top_level_widgets(app) if w.isVisible()]
                 if windows:
                     widget = windows[0]
                 else:
@@ -78,7 +85,7 @@ class Screenshotter:
                     if widget is None:
                         raise ValueError("No visible window")
 
-        pixmap = grab_target(widget)
+        pixmap, method = grab_target_with_method(widget)
         if pixmap.isNull():
             raise ValueError("grab() returned null pixmap")
 
@@ -110,4 +117,5 @@ class Screenshotter:
             "width": pixmap.width(),
             "height": pixmap.height(),
             "format": fmt.lower(),
+            "capture_method": method,
         }

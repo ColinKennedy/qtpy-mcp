@@ -816,6 +816,55 @@ def test_os_scroll_keys_and_text(
     lw.close()
 
 
+def _two_windows(qapp: QtWidgets.QApplication, target: Any) -> tuple[Any, Any]:
+    """Show ``target`` (with a line edit) and a separate sink window that holds the foreground."""
+    edit = QLineEdit(target)
+    _show(qapp, target)
+    sink = QWidget()
+    _show(qapp, sink)
+    sink.activateWindow()
+    for _ in range(10):
+        qapp.processEvents()
+    assert sink.isActiveWindow()
+    assert not target.isActiveWindow()
+    return edit, sink
+
+
+def test_os_keys_activate_target_window_before_injecting(
+    qapp: QtWidgets.QApplication,
+    registry: RefRegistry,
+    inputs: InputController,
+    fake_os: FakeBackend,
+) -> None:
+    target = QWidget()
+    edit, sink = _two_windows(qapp, target)
+    result = inputs.keyboard.keys(ref=_ref(registry, edit), text="abc", input_mode="os")
+    assert result["ok"] is True
+    assert target.isActiveWindow()
+    assert fake_os.calls == [("text", "abc")]
+    target.close()
+    sink.close()
+
+
+def test_os_keys_refuse_when_target_cannot_become_foreground(
+    qapp: QtWidgets.QApplication,
+    registry: RefRegistry,
+    inputs: InputController,
+    fake_os: FakeBackend,
+) -> None:
+    class Stubborn(QWidget):
+        def activateWindow(self) -> None:  # the OS denied the focus change
+            return
+
+    target = Stubborn()
+    edit, sink = _two_windows(qapp, target)
+    with pytest.raises(ValueError, match="not the OS foreground"):
+        inputs.keyboard.keys(ref=_ref(registry, edit), text="abc", input_mode="os")
+    assert fake_os.calls == []  # nothing leaked into the window that does hold the foreground
+    target.close()
+    sink.close()
+
+
 def test_os_mode_unavailable_offscreen(
     qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
 ) -> None:

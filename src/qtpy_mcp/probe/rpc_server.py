@@ -59,6 +59,7 @@ class JsonRpcServer(QObject):
         self._server = QTcpServer(self)
         self._server.newConnection.connect(self._on_connection)
         self._buffers: dict[QtNetwork.QTcpSocket, bytes] = {}
+        self._closed = False
         self._localhost = scoped(QHostAddress).SpecialAddress.LocalHost
 
     def start(self, port: int) -> bool:
@@ -67,8 +68,30 @@ class JsonRpcServer(QObject):
     def port(self) -> int:
         return int(self._server.serverPort())
 
+    def close(self) -> None:
+        """Stop serving: no Python callback of this server runs after this returns.
+
+        Called when the host is about to exit. A host such as Nuke finalises Python right after
+        ``aboutToQuit``; a socket or timer callback that Qt delivers after that calls into Python
+        without a thread state and crashes the host.
+        """
+        self._closed = True
+        self._server.close()
+        _disconnect(self._server.newConnection.disconnect, "server newConnection")
+        for sock in list(self._buffers):
+            self._drop_socket(sock)
+        self._buffers.clear()
+
+    def _drop_socket(self, sock: QtNetwork.QTcpSocket) -> None:
+        _disconnect(sock.readyRead.disconnect, "client readyRead")
+        _disconnect(sock.disconnected.disconnect, "client disconnected")
+        _abort(sock)
+        _delete_later(sock)
+
     @Slot()
     def _on_connection(self) -> None:
+        if self._closed:
+            return
         # The stubs declare a non-optional socket, but Qt returns None when none is pending.
         sock = optional(self._server.nextPendingConnection())
         if sock is None:
@@ -78,6 +101,8 @@ class JsonRpcServer(QObject):
         sock.disconnected.connect(lambda s=sock: self._cleanup(s))
 
     def _on_data(self, sock: QtNetwork.QTcpSocket) -> None:
+        if self._closed:
+            return
         raw = bytes(sock.readAll())
         self._buffers[sock] = self._buffers.get(sock, b"") + raw
         while True:
@@ -104,6 +129,8 @@ class JsonRpcServer(QObject):
             QTimer.singleShot(0, lambda s=sock, r=req: self._dispatch_later(s, r))
 
     def _dispatch_later(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
+        if self._closed:
+            return
         if sock in self._buffers:  # not disconnected in the meantime
             self._dispatch(sock, req)
 
@@ -124,6 +151,12 @@ class JsonRpcServer(QObject):
         sock.disconnectFromHost()
 
     def _write_response(self, sock: QtNetwork.QTcpSocket, resp: Mapping[str, object]) -> None:
+        # A handler may run a nested event loop (a modal dialog), during which the client can
+        # disconnect; _cleanup then forgets the socket and schedules its deletion, so writing
+        # to it would raise "already deleted". The caller is gone: log and drop the reply.
+        if sock not in self._buffers:
+            logger.debug("dropped a reply for id %r: client disconnected", resp.get("id"))
+            return
         sock.write(json.dumps(resp).encode("utf-8") + b"\n")
         sock.flush()
 
@@ -200,8 +233,29 @@ class JsonRpcServer(QObject):
         self._write_response(sock, resp)
 
     def _cleanup(self, sock: QtNetwork.QTcpSocket) -> None:
-        self._buffers.pop(sock, None)
-        try:
-            sock.deleteLater()
-        except RuntimeError:
+        if self._closed:
             return
+        self._buffers.pop(sock, None)
+        _delete_later(sock)
+
+
+def _disconnect(disconnect: Callable[[], object], what: str) -> None:
+    """Drop every Python slot connected to a signal (pass its bound ``disconnect``)."""
+    try:
+        disconnect()
+    except (RuntimeError, TypeError) as exc:
+        logger.debug("nothing to disconnect on %s: %s", what, exc)
+
+
+def _abort(sock: QtNetwork.QTcpSocket) -> None:
+    try:
+        sock.abort()
+    except RuntimeError as exc:
+        logger.debug("client socket already deleted, not aborted: %s", exc)
+
+
+def _delete_later(sock: QtNetwork.QTcpSocket) -> None:
+    try:
+        sock.deleteLater()
+    except RuntimeError as exc:
+        logger.debug("client socket already deleted: %s", exc)
