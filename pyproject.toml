@@ -90,7 +90,7 @@ target-version = "py310"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "C4", "SIM", "RUF", "PT", "A", "T20", "PERF", "RET"]
+select = ["E", "W", "F", "I", "B", "UP", "C4", "SIM", "RUF", "PT", "A", "T20", "PERF", "RET", "ANN401", "TID251"]
 ignore = [
     "B008",    # FastMCP-style defaults
     "SIM105",  # explicit try/except/pass is clearer in Qt teardown code
@@ -108,6 +108,68 @@ ignore = [
 "src/qtpy_mcp/probe/spatial.py" = ["A002"]
 "src/qtpy_mcp/client/_async.py" = ["A002"]  # `format` mirrors the probe's screenshot param
 "src/qtpy_mcp/client/_sync.py" = ["A002"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+# Legacy allowlist: files that still use Any/cast. Remove an entry when its file is converted;
+# the follow-up PR empties this list.
+"src/qtpy_mcp/untyped.py" = ["TID251", "ANN401"]  # the one place Any is allowed
+"src/qtpy_mcp/attach.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/client/_async.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/client/_sync.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/__init__.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/_capture.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/_qt.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/_quick.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/_quick_input.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/_quick_locators.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/_quick_widgets.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/_targets.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/accessibility.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/api_inspector.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/app_control.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/dcc.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/dialogs.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/dragdrop.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/environment.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/evidence.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/expectations.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/finder.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/graphics_qml.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/highlight.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/inputs.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/interactor.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/introspector.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/itemviews.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/keyboard.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/layout_inspector.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/mouse.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/os_input.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/recording.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/redaction.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/ref_registry.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/rpc_server.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/scene_inspector.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/screenshotter.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/spatial.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/thread_inspector.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/timing.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/trace.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/vtk_inspector.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/widget_actions.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/probe/window_control.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/registry.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/server/capabilities.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/server/codegen_session.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/server/instances.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/server/mcp_server.py" = ["TID251", "ANN401"]
+"src/qtpy_mcp/server/probe_client.py" = ["TID251", "ANN401"]
+"tests/**" = ["TID251", "ANN401"]
+"examples/**" = ["TID251", "ANN401"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.Any".msg = "Do not use typing.Any: use object, a Protocol, a TypedDict. Untyped third-party objects go in qtpy_mcp.untyped."
+"typing_extensions.Any".msg = "Do not use Any: see qtpy_mcp.untyped for untyped third-party objects."
+"typing.cast".msg = "Do not use cast(): narrow with isinstance, or use a `# type: ignore[code]` with the specific error code."
 
 [tool.ruff.lint.isort]
 known-first-party = ["qtpy_mcp"]
