@@ -200,6 +200,14 @@ def test_graphics_and_vtk_tools_refuse_widgets_that_are_not_theirs(nuke: NukeApp
     assert nuke.call("qt_graphics", ref=bar, action="click", item=0).is_error
 
 
+def test_vtk_screenshot_grabs_any_widget_without_vtk(nuke: NukeApp) -> None:
+    """``qt_vtk_screenshot`` tries ``QWidget.grab()`` first, so it works in Nuke (no pyvista)."""
+    result = nuke.call("qt_vtk_screenshot", ref=nuke.ref(class_name="QMenuBar"))
+
+    assert not result.is_error, text_of(result)
+    assert re.search(r"Size: \d+x\d+", text_of(result)), text_of(result)
+
+
 def test_stub_file_dialogs_and_network(nuke: NukeApp) -> None:
     files = nuke.call("qt_stub", action="file_dialogs", open_files=["C:/does/not/exist.nk"])
     network = nuke.call(

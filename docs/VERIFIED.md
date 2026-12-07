@@ -117,7 +117,8 @@ macOS CGEvent input: **UNVERIFIED**.
 | Image diff and highlight in a host without Pillow (Nuke) | Nuke 17.1v3 | 2026-12-06 | PASS: Qt's `QImage` is used when Pillow is missing |
 | Nuke 15 / PySide2 | Nuke 15 | - | **UNVERIFIED**: not run; nothing in the code is tied to PySide6 or Nuke 17 |
 | `qt_scene_snapshot`, `qt_graphics` on a `QGraphicsView` built inside Nuke; `qt_close` on an attached Nuke (script cleared first) | Nuke 17.1v3 | 2026-12-06 | PASS, same suite (`test_inventory_graphics.py`, `test_zz_close.py`) |
-| `qt_launch`, VTK tools | Nuke 17.1v3 | 2026-12-06 | NOT APPLICABLE: Nuke is attached, not launched with the probe; no pyvista in Nuke. The VTK tools refuse a non-VTK widget with a clear error (tested) |
+| `qt_launch`, `qt_vtk_scene_info` | Nuke 17.1v3 | 2026-12-07 | `qt_launch`: NOT APPLICABLE (Nuke is attached, not launched with the probe; same as Houdini). `qt_vtk_scene_info` refuses a non-VTK widget with a clear error (no pyvista in Nuke), tested |
+| `qt_vtk_screenshot` | Nuke 17.1v3 | 2026-12-07 | PASS: grabs any widget with `QWidget.grab()` first, so it works without VTK (`test_vtk_screenshot_grabs_any_widget_without_vtk`) |
 
 To verify a licensed host, run the checklist inside it and paste the row it prints (only if
 every step passed) into the table above, with the host version:
