@@ -31,6 +31,7 @@ class StubClient:
             return {
                 "widgets": [{**WIDGET, "gap": 6, "aligned": False}],
                 "count": 1,
+                "relation": "below",
                 "reference": {**WIDGET, "ref": "w1", "class": "QLabel"},
             }
         if method == "neighbors":
