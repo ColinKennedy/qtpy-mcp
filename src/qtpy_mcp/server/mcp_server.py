@@ -8,8 +8,10 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
@@ -22,8 +24,16 @@ from qtpy_mcp.attach import AttachError, attach
 from qtpy_mcp.client.codegen import emit_pytest_source
 from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import terminate
-from qtpy_mcp.json_types import JSON, JsonObject, as_json, as_json_object
+from qtpy_mcp.json_types import JSON, JsonObject, as_json, as_json_object, as_shape
 from qtpy_mcp.locator_types import LocatorResult
+from qtpy_mcp.reply_types import (
+    FindRelativeReply,
+    FindReply,
+    InputReply,
+    RecordStopReply,
+    WindowClosedReply,
+    WindowInfo,
+)
 from qtpy_mcp.server import capabilities, config, lifecycle
 from qtpy_mcp.server.capabilities import qt_tool
 from qtpy_mcp.server.codegen_session import CodegenSession
@@ -31,7 +41,6 @@ from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
-from qtpy_mcp.untyped import ProbeResult
 
 _log = logging.getLogger(__name__)
 
@@ -188,7 +197,17 @@ def _selector_params(
     return params
 
 
-def _format_widgets(result: ProbeResult, *, header: str = "") -> str:
+_R = TypeVar("_R")
+
+
+async def _call_typed(
+    client: ProbeClient, shape: Callable[..., _R], method: str, params: JsonObject
+) -> _R:
+    """Call a probe method and type the reply as the ``TypedDict`` ``shape`` (keys checked)."""
+    return as_shape(shape, await client.call(method, params), method)
+
+
+def _format_widgets(result: FindReply, *, header: str = "") -> str:
     widgets = result.get("widgets", [])
     if not widgets:
         return "No widgets found matching criteria."
@@ -535,7 +554,7 @@ async def qt_find_widget(
         spatial.update(relation=relation, to=to, max_results=max_results)
         if root_ref:
             spatial["root_ref"] = root_ref
-        found = await client.call("find_relative", spatial)
+        found = await _call_typed(client, FindRelativeReply, "find_relative", spatial)
         ref_w = found["reference"]
         return _format_widgets(
             found,
@@ -548,7 +567,7 @@ async def qt_find_widget(
         sem["max_results"] = max_results
         if root_ref:
             sem["root_ref"] = root_ref
-        return _format_widgets(await client.call("find_semantic", sem))
+        return _format_widgets(await _call_typed(client, FindReply, "find_semantic", sem))
     params: JsonObject = {
         "pattern": pattern,
         "class_name": class_name,
@@ -559,7 +578,7 @@ async def qt_find_widget(
     }
     if root_ref:
         params["root_ref"] = root_ref
-    return _format_widgets(await client.call("find_widget", params))
+    return _format_widgets(await _call_typed(client, FindReply, "find_widget", params))
 
 
 @qt_tool(group="core", read_only=True)
@@ -658,7 +677,7 @@ async def qt_screenshot(
 # --- GIF recording ---
 
 
-def _gif_result(rec: ProbeResult, note: str = "") -> ContentBlocks:
+def _gif_result(rec: RecordStopReply, note: str = "") -> ContentBlocks:
     frames = [(base64.b64decode(f["png"]), float(f["t"])) for f in rec["frames"]]
     if not frames:
         raise ToolError("The recording captured no frames.")
@@ -745,7 +764,9 @@ async def qt_record_gif(
         await asyncio.sleep(duration)
     finally:
         # Always stop the probe-side timer, even if this call was cancelled.
-        rec = await asyncio.shield(client.call("record_stop", {"recording_id": rid}))
+        rec = await asyncio.shield(
+            _call_typed(client, RecordStopReply, "record_stop", {"recording_id": rid})
+        )
     return _gif_result(rec, note)
 
 
@@ -793,7 +814,9 @@ async def qt_record_stop(recording_id: str) -> ContentBlocks:
             "recording_id must look like '<instance>:<id>' as returned by qt_record_start"
         )
     client = await _ensure_connected(instance_id)
-    return _gif_result(await client.call("record_stop", {"recording_id": probe_rid}))
+    return _gif_result(
+        await _call_typed(client, RecordStopReply, "record_stop", {"recording_id": probe_rid})
+    )
 
 
 # --- Search across every running app ---
@@ -823,10 +846,12 @@ async def qt_find_anywhere(
     )
     sel["max_results"] = max_results
 
-    async def one(info_id: str) -> tuple[str, ProbeResult | str]:
+    async def one(info_id: str) -> tuple[str, FindReply | str]:
         try:
             client = await _instances.client(info_id)
-            return info_id, await asyncio.wait_for(client.call("find_semantic", sel), timeout=15)
+            return info_id, await asyncio.wait_for(
+                _call_typed(client, FindReply, "find_semantic", sel), timeout=15
+            )
         except (ToolError, TimeoutError) as exc:
             return info_id, str(exc)
 
@@ -1586,7 +1611,7 @@ async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
 
 
 # ------------------------------------------------------------------ input (mouse, drag, keys)
-def _input_summary(label: str, result: ProbeResult) -> str:
+def _input_summary(label: str, result: InputReply) -> str:
     """One readable line for an input tool result (details the agent may need, no noise)."""
     parts = [label]
     target = result.get("target")
@@ -1661,7 +1686,7 @@ async def qt_mouse(
         choose=choose,
         input_mode=None if input_mode == "qt" else input_mode,
     )
-    return _input_summary(action, await client.call("mouse", params))
+    return _input_summary(action, await _call_typed(client, InputReply, "mouse", params))
 
 
 @qt_tool(group="input")
@@ -1701,7 +1726,7 @@ async def qt_scroll(
         modifiers=modifiers,
         input_mode=None if input_mode == "qt" else input_mode,
     )
-    return _input_summary("scrolled", await client.call("scroll", params))
+    return _input_summary("scrolled", await _call_typed(client, InputReply, "scroll", params))
 
 
 @qt_tool(group="input")
@@ -1764,7 +1789,9 @@ async def qt_drag(
         input_mode=None if input_mode == "qt" else input_mode,
         force=True if force else None,
     )
-    return _input_summary(f"dragged ({kind})", await client.call("drag", params))
+    return _input_summary(
+        f"dragged ({kind})", await _call_typed(client, InputReply, "drag", params)
+    )
 
 
 @qt_tool(group="input")
@@ -1847,7 +1874,7 @@ async def qt_keys(
         text=text,
         input_mode=None if input_mode == "qt" else input_mode,
     )
-    result = await client.call("keys", params)
+    result = await _call_typed(client, InputReply, "keys", params)
     focus = result.get("focus")
     suffix = f" focus={focus.get('class')}:{focus.get('object_name')}" if focus else ""
     return _input_summary("keys", result) + suffix
@@ -1886,7 +1913,7 @@ async def qt_focus(
 # --- Windows and responsive layout ---
 
 
-def _format_window(info: ProbeResult) -> str:
+def _format_window(info: WindowInfo) -> str:
     return (
         f'Window "{info["title"]}" [ref={info["ref"]}] {info["width"]}x{info["height"]} '
         f"at ({info['x']}, {info['y']}), state: {', '.join(info['state'])}"
@@ -1908,11 +1935,11 @@ async def qt_window(
     given = {"width": width, "height": height, "x": x, "y": y}
     params: JsonObject = {"action": action, "ref": ref}
     params.update({k: v for k, v in given.items() if v is not None})
-    result = await client.call("window_control", params)
     if action == "close":
-        outcome = "closed" if result["closed"] else "did not close (close was refused)"
-        return f'Window "{result["title"]}" {outcome}.'
-    return _format_window(result)
+        closed = await _call_typed(client, WindowClosedReply, "window_control", params)
+        outcome = "closed" if closed["closed"] else "did not close (close was refused)"
+        return f'Window "{closed["title"]}" {outcome}.'
+    return _format_window(await _call_typed(client, WindowInfo, "window_control", params))
 
 
 @qt_tool(group="window")
