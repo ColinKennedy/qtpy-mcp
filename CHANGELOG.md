@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-07
+
+### Fixed
+
+- `qt_keys` with `input_mode="os"` now activates the target window and checks that it is the foreground window before sending keys. It refuses with a clear error instead of reporting success while the keys land in another window.
+- `qt_mouse` / `qt_scroll` with `input_mode="os"` hit-test the screen point before injecting: if another window covers the target it is raised first, and if it still is not the topmost window at that point the call refuses with a clear error instead of reporting `ok` after the click landed on the covering window. Covers widgets, `QQuickWindow` items and `QQuickWidget` hosts (QTMCP-001, mouse path).
+- The probe shuts down cleanly when the host exits (`aboutToQuit` and an `atexit` backstop): it stops its server, sockets and recording timers, restores Qt's message handler and leaves the registry. A Qt callback that ran into Python after the host had begun finalising crashed Nuke 17.1 with an access violation in `python311.dll`. `install()` now returns a fresh probe, not a shut-down one.
+- The probe prefers a Qt binding the host has already loaded (unless `QT_PREFERRED_BINDING` is set); a user-site PySide6 could be loaded into a Qt 5 host such as Houdini 20.5 and crash it.
+- `qt_screenshot` of a native top-level window whose render is uniformly one colour (Houdini's main window grabbed as all black) falls back to a screen capture; the reply carries `capture_method` (`render` or `screen`).
+- `qt_focus` on a QML item reports the host window, the render surface and whether focus was confirmed, instead of the internal `Offscreen` surface.
+- The probe works in applications that use `QGuiApplication` (pure QML apps) instead of assuming `QApplication`.
+- Typed QML function calls (`function echo(value: string): string`) no longer fail with `QMetaMethod invocation failed`; arguments and results go through the typed meta-method.
+- A reply to a client that disconnected while its request ran no longer raises on a deleted socket; it is dropped and logged at debug level.
+- `qt_close` skips top-level widgets the host already deleted (Nuke's menus) instead of raising during shutdown.
+
 ## [0.19.2] - 2026-12-07
 
 ### Fixed

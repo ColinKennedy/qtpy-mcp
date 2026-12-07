@@ -393,9 +393,9 @@ def set_backend(backend: OsBackend | None) -> None:
 
 def pause(seconds: float) -> None:
     """Let real input reach the application (Qt must keep running its event loop)."""
-    from qtpy_mcp.probe._qt import QtWidgets
+    from qtpy_mcp.probe._qt import running_app
 
-    app = QtWidgets.QApplication.instance()
+    app = running_app()
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         if app is not None:

@@ -160,13 +160,22 @@ __all__ = [
 ]
 
 
-class ScreenshotReply(TypedDict):
-    """``screenshot``: a base64 image of a widget, item or window."""
-
+class _ScreenshotReplyRequired(TypedDict):
     image: str
     width: int
     height: int
     format: str
+
+
+class ScreenshotReply(_ScreenshotReplyRequired, total=False):
+    """``screenshot``: a base64 image of a widget, item or window.
+
+    ``capture_method`` is ``"render"`` (Qt painted the widget) or ``"screen"`` (the Qt
+    render was entirely black for a visible top-level window, so the on-screen pixels
+    were captured instead; they include anything overlapping that window).
+    """
+
+    capture_method: str
 
 
 class _HighlightReplyRequired(TypedDict):
@@ -1112,6 +1121,13 @@ class FlickValues(TypedDict):
 
 
 # ----------------------------------------------------------------- input events
+class HostWindowInfo(TypedDict):
+    """The visible top-level window hosting a ``QQuickWidget``: its title and native handle."""
+
+    title: str
+    handle: int
+
+
 class _InputRequired(TypedDict):
     ok: bool
 
@@ -1129,6 +1145,10 @@ _InputOptional = TypedDict(
         "received_by": TargetInfo,
         "focus": TargetInfo | None,
         "active_window": str | None,
+        "focus_confirmed": bool,
+        "render_surface": str,
+        "host_window": HostWindowInfo,
+        "requested": TargetInfo,
         "path": list[TargetInfo],
         "forced_despite": list[str],
         "chose": list[str],

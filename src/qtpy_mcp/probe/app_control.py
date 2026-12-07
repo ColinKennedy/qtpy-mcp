@@ -13,7 +13,7 @@ import time
 
 from qtpy_mcp.json_types import JSON, JsonList, JsonObject, opt_int
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._qt import QtCore, QtNetwork, QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtNetwork, QtWidgets, top_level_widgets
 from qtpy_mcp.probe._quick_protocols import SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
@@ -71,6 +71,14 @@ def _signal_of(obj: object, name: str) -> SignalLike | None:
         return None
     signal = getattr(obj, name)
     return signal if isinstance(signal, SignalLike) else None
+
+
+def _close_window(window: QtWidgets.QWidget) -> None:
+    """Close one top-level widget; a widget a host already deleted (Nuke's menus) is skipped."""
+    try:
+        window.close()
+    except RuntimeError as exc:
+        logger.debug("app_quit: top-level widget already deleted, skipped: %s", exc)
 
 
 class _Spy:
@@ -196,12 +204,14 @@ class AppControl:
             raise ValueError("No QApplication is running")
 
         def shut_down() -> None:
-            for window in QtWidgets.QApplication.topLevelWidgets():
-                window.close()
+            for window in top_level_widgets(app):
+                _close_window(window)
+            for qwindow in QtGui.QGuiApplication.topLevelWindows():
+                qwindow.close()
             QtWidgets.QApplication.quit()
 
         QtCore.QTimer.singleShot(0, shut_down)
-        return {"quitting": True, "windows": len(QtWidgets.QApplication.topLevelWidgets())}
+        return {"quitting": True, "windows": len(top_level_widgets(app))}
 
     # -- signals --------------------------------------------------------------------
 
@@ -323,7 +333,7 @@ class AppControl:
         app = QtWidgets.QApplication.instance()
         found: list[QtCore.QAbstractAnimation] = []
         if app is not None:
-            roots: list[QtCore.QObject] = [app, *app.topLevelWidgets()]
+            roots: list[QtCore.QObject] = [app, *top_level_widgets(app)]
             for root in roots:
                 for anim in root.findChildren(QtCore.QAbstractAnimation):
                     if not any(anim is seen for seen in found):

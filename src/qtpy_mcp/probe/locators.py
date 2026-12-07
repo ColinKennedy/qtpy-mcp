@@ -34,7 +34,7 @@ from qtpy_mcp.locator_types import (
     Strategy,
 )
 from qtpy_mcp.probe import _quick, _quick_locators
-from qtpy_mcp.probe._qt import QtWidgets, running_app
+from qtpy_mcp.probe._qt import QtWidgets, running_app, top_level_widgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QWidget = QtWidgets.QWidget
@@ -81,7 +81,7 @@ def _top_levels() -> list[QWidget]:
     app = running_app()
     if app is None:
         return []
-    return [w for w in app.topLevelWidgets() if w.parent() is None]
+    return [w for w in top_level_widgets(app) if w.parent() is None]
 
 
 def _child_widgets(widget: QWidget) -> list[QWidget]:

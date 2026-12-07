@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from qtpy_mcp.json_types import to_float, to_int
 from qtpy_mcp.probe import _quick_input, _quick_widgets
-from qtpy_mcp.probe._qt import QtGui, QtWidgets, optional
+from qtpy_mcp.probe._qt import QtGui, QtWidgets, active_modal_widget, optional, top_level_widgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
     DialogInfo,
@@ -92,8 +92,8 @@ class DialogActions:
         if ref is not None:
             return _quick_widgets.is_popup(self._registry.resolve(ref))
         app = QApplication.instance()
-        widget_dialog = isinstance(app.activeModalWidget(), QDialog) or any(
-            isinstance(w, QDialog) and w.isVisible() for w in app.topLevelWidgets()
+        widget_dialog = isinstance(active_modal_widget(app), QDialog) or any(
+            isinstance(w, QDialog) and w.isVisible() for w in top_level_widgets(app)
         )
         return not widget_dialog and _quick_widgets.has_open_popup()
 
@@ -106,10 +106,10 @@ class DialogActions:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
-        modal = app.activeModalWidget()
+        modal = active_modal_widget(app)
         if isinstance(modal, QDialog):
             return modal
-        visible = [w for w in app.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible()]
+        visible = [w for w in top_level_widgets(app) if isinstance(w, QDialog) and w.isVisible()]
         if not visible:
             raise ValueError("No dialog is open")
         return visible[-1]

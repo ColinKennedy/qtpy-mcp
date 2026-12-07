@@ -15,7 +15,7 @@ import html
 import re
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, top_level_widgets
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, SceneObject
 from qtpy_mcp.probe.fuzzy import FIELD_WEIGHTS, best_match, score
 from qtpy_mcp.probe.redaction import redact_text
@@ -225,7 +225,9 @@ class SemanticFinder:
         if app is None:
             return []
         wins: list[SceneObject] = [
-            w for w in app.topLevelWidgets() if w.isWindow() and (w.isVisible() or not visible_only)
+            w
+            for w in top_level_widgets(app)
+            if w.isWindow() and (w.isVisible() or not visible_only)
         ]
         wins.extend(
             r

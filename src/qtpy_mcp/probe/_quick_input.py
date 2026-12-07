@@ -434,12 +434,16 @@ class QuickInput:
         report: ActionabilityReport | None,
     ) -> InputReply:
         """Real cursor and buttons (needs a visible, non-offscreen window)."""
-        from qtpy_mcp.probe import os_input
+        from qtpy_mcp.probe import _os_pointer_guard, os_input
         from qtpy_mcp.probe.mouse import OsPointer, modifier_names
 
         mods = modifier_names(modifiers)
-        pointer = OsPointer(os_input.get_backend())
         gpt = self._global(target)
+        if action != "release":
+            _os_pointer_guard.require_pointer_target(
+                _os_pointer_guard.owner_of(target.receiver), gpt, ref
+            )
+        pointer = OsPointer(os_input.get_backend())
         pointer.modifiers_down(mods)
         try:
             pointer.move(gpt)
@@ -517,10 +521,13 @@ class QuickInput:
                 raise ValueError("Give dx/dy (notches), to=, or into_view=true")
             target = self.target(obj, position, row, text)
             if input_mode == "os":
-                from qtpy_mcp.probe import os_input
+                from qtpy_mcp.probe import _os_pointer_guard, os_input
 
-                backend = os_input.get_backend()
                 gpt = self._global(target)
+                _os_pointer_guard.require_pointer_target(
+                    _os_pointer_guard.owner_of(target.receiver), gpt, ref
+                )
+                backend = os_input.get_backend()
                 backend.move(gpt.x(), gpt.y())
                 os_input.pause(0.015)
                 backend.wheel(int(dx), int(dy))
@@ -729,12 +736,24 @@ class QuickInput:
             for _ in range(max(1, int(steps))):
                 self._chord(window, "Tab" if action == "next" else "Shift+Tab", "press")
         current = window.activeFocusItem()
-        return {
+        reply: InputReply = {
             "ok": True,
             "qml": True,
             "focus": describe_item(self._registry, current) if current is not None else None,
             "active_window": window.title(),
+            "focus_confirmed": current is not None,
         }
+        host = _quick.quick_widget_for(window)
+        if host is not None:
+            # The Quick window of a QQuickWidget is an internal render surface titled
+            # "Offscreen"; name the visible top-level window the user sees instead.
+            top = host.window()
+            reply["render_surface"] = window.title()
+            reply["active_window"] = top.windowTitle()
+            reply["host_window"] = {"title": top.windowTitle(), "handle": int(top.winId())}
+        if current is None and action == "set" and _quick.is_item(obj):
+            reply["requested"] = describe_item(self._registry, obj)
+        return reply
 
     # ----------------------------------------------------------------- drag
     def drag(

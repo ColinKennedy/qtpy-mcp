@@ -11,7 +11,15 @@ import itertools
 import logging
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, running_app, scoped
+from qtpy_mcp.probe._qt import (
+    QtCore,
+    QtGui,
+    QtWidgets,
+    native,
+    running_app,
+    scoped,
+    top_level_widgets,
+)
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -84,7 +92,7 @@ class AccessibilityAuditor:
         if app is None:
             return {"issues": [], "scanned": 0}
 
-        windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+        windows = [w for w in top_level_widgets(app) if w.isVisible()]
         quick_roots = [
             r for r in _quick.content_roots(visible_only=True) if _quick.quick_widget_for(r) is None
         ]

@@ -6,7 +6,7 @@ import base64
 from typing import Protocol
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, active_window, scoped, top_level_widgets
 from qtpy_mcp.probe.layout_inspector import CLIPPING_TYPES, LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -196,10 +196,10 @@ class WindowControl:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
-        active = app.activeWindow()
+        active = active_window(app)
         if active is not None:
             return active
-        for w in app.topLevelWidgets():
+        for w in top_level_widgets(app):
             if w.isVisible():
                 return w
         for quick_window in _quick.quick_windows():

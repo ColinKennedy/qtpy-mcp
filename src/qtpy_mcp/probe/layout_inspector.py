@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped, top_level_widgets
 from qtpy_mcp.probe._quick_protocols import WindowLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import Issue, IssuesReply
@@ -61,7 +61,7 @@ class LayoutInspector:
         issues: list[Issue] = []
         scanned = 0
 
-        for window in app.topLevelWidgets():
+        for window in top_level_widgets(app):
             if not window.isVisible():
                 continue
             scanned += self._check_widget(window, issues)

@@ -82,3 +82,39 @@ def test_message_via_dispatch(qapp, probe):
 
     result = probe._dispatch("qt_messages", {"level": "warning"})
     assert result["count"] >= 1
+
+
+def test_shutdown_restores_previous_message_handler(qapp):
+    """After shutdown Qt must call the earlier handler only, never the probe's Python one.
+
+    A Python handler left installed while a host (Nuke) finalises Python crashes the host on exit.
+    """
+    from qtpy_mcp.probe._qt import QtCore as _QtCore
+
+    seen: list[str] = []
+
+    def earlier(_msg_type, _context, message):
+        seen.append(message)
+
+    _QtCore.qInstallMessageHandler(earlier)
+    p = Probe(qapp, port=0)
+    try:
+        _QtCore.qWarning("while installed")
+        assert "while installed" in [m["message"] for m in p._messages]
+
+        p.shutdown()
+        p._messages.clear()
+        seen.clear()
+        _QtCore.qWarning("after shutdown")
+
+        assert "after shutdown" in seen
+        assert not [m for m in p._messages if m["message"] == "after shutdown"]
+
+        assert not p._rpc._server.isListening()  # no socket callback can run after shutdown
+        p.shutdown()  # a second call must be harmless
+    finally:
+        _QtCore.qInstallMessageHandler(None)
+        p._rpc._server.close()
+        p.setParent(None)
+        p.deleteLater()
+        qapp.processEvents()

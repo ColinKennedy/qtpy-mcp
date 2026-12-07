@@ -24,6 +24,7 @@ from qtpy_mcp.probe._qt import (
     QtCore,
     QtGui,
     QtWidgets,
+    all_widgets,
     invalidate_wrapper,
     is_valid_wrapper,
     owned_by_python,
@@ -199,7 +200,7 @@ def quick_widget_for(obj: object) -> QuickWidgetLike | None:
     if window is None:
         return None
     app = QtWidgets.QApplication.instance()
-    for widget in app.allWidgets():
+    for widget in all_widgets(app):
         if is_quick_widget(widget) and widget.quickWindow() is window:
             return widget
     return None

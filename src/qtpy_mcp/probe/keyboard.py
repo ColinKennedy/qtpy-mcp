@@ -7,11 +7,22 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from qtpy_mcp.probe import _quick, os_input
-from qtpy_mcp.probe._qt import QT_MODULE, QtCore, QtGui, QtWidgets, optional, scoped
+from qtpy_mcp.probe._qt import (
+    QT_MODULE,
+    QtCore,
+    QtGui,
+    QtWidgets,
+    active_window,
+    focus_widget,
+    optional,
+    running_app,
+    scoped,
+)
 from qtpy_mcp.probe._quick_input import QuickInput, describe_item
-from qtpy_mcp.probe._quick_protocols import QuickItemLike
+from qtpy_mcp.probe._quick_protocols import QuickItemLike, WindowLike
 from qtpy_mcp.probe._targets import check_mode, describe, pump, resolve_widget
 from qtpy_mcp.probe.interactor import _KEY_MAP, _MODIFIER_MAP
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -21,6 +32,9 @@ from qtpy_mcp.reply_types import (
 )
 
 logger = logging.getLogger(__name__)
+
+QuickOwner = QtWidgets.QWidget | WindowLike
+_FOREGROUND_WAIT_S = 1.0
 
 QEvent = scoped(QtCore.QEvent)
 Qt = scoped(QtCore.Qt)
@@ -121,7 +135,7 @@ class KeyboardInput:
         window is a Qt Quick window and no widget has focus."""
         if ref:
             return self._quick.wants(ref)
-        return QApplication.focusWidget() is None and _quick.is_quick_window(
+        return focus_widget(running_app()) is None and _quick.is_quick_window(
             QtGui.QGuiApplication.focusWindow()
         )
 
@@ -157,7 +171,9 @@ class KeyboardInput:
             if input_mode == "qt":
                 return self._quick.keys(ref, keys, action, text, method, clear_first, delay_ms)
             if ref:  # real keys still need the item focused first
-                self._quick.focus_item(self._quick.resolve(ref))
+                item = self._quick.resolve(ref)
+                self._quick.focus_item(item)
+                self._require_os_foreground(self._quick_owner(item), ref)
         else:
             widget = self._target(ref)
             if widget is None:
@@ -165,6 +181,8 @@ class KeyboardInput:
             if ref:
                 widget.setFocus()
                 pump(0)
+            if input_mode == "os":
+                self._require_os_foreground(optional(widget.window()), ref)
         result: InputReply = {"ok": True, "input_mode": input_mode}
         sent: list[str] = []
 
@@ -183,14 +201,54 @@ class KeyboardInput:
                     pump(delay_ms)
             result["keys"] = sent
         pump(0)
-        focus = QApplication.focusWidget()
+        focus = focus_widget(running_app())
         result["focus"] = describe(self._registry, focus) if focus is not None else None
         return result
+
+    @staticmethod
+    def _quick_owner(obj: object) -> QuickOwner | None:
+        """The native window that shows a Qt Quick object: its host widget's top level, else the
+        ``QQuickWindow`` itself."""
+        host = _quick.host_widget(obj)
+        if isinstance(host, QtWidgets.QWidget):
+            return optional(host.window())
+        return _quick.quick_window_of(obj)
+
+    @staticmethod
+    def _is_foreground(owner: QuickOwner) -> bool:
+        if isinstance(owner, QtWidgets.QWidget):
+            return owner.isActiveWindow()
+        return owner.isActive()
+
+    def _require_os_foreground(self, owner: QuickOwner | None, ref: str | None) -> None:
+        """Real OS keys go to whatever window the OS has focused, not to ``ref``.
+
+        Activate the target's window and confirm it took the foreground; refuse otherwise,
+        before any key is injected (the keys would land in another window).
+        """
+        if owner is None or self._is_foreground(owner):
+            return
+        if isinstance(owner, QtWidgets.QWidget):
+            owner.raise_()
+            owner.activateWindow()
+        else:
+            owner.requestActivate()
+        deadline = time.monotonic() + _FOREGROUND_WAIT_S
+        while time.monotonic() < deadline:
+            pump(10)
+            if self._is_foreground(owner):
+                return
+        title = owner.windowTitle() if isinstance(owner, QtWidgets.QWidget) else owner.title()
+        raise ValueError(
+            f"Target window {title!r} (ref={ref}) is not the OS foreground window and could not "
+            "be activated (the OS may deny focus changes); real OS keys would go to another "
+            "window, so nothing was sent. Bring the window to the front, or use input_mode='qt'."
+        )
 
     def _target(self, ref: str | None) -> QtWidgets.QWidget | None:
         if ref:
             return resolve_widget(self._registry, ref)
-        return QApplication.focusWidget()
+        return focus_widget(running_app())
 
     def _chord(
         self, widget: QtWidgets.QWidget | None, chord: str, action: str, input_mode: str
@@ -301,16 +359,16 @@ class KeyboardInput:
             pump(0)
         elif action in ("next", "prev"):
             for _ in range(max(1, int(steps))):
-                current = QApplication.focusWidget()
+                current = focus_widget(running_app())
                 if current is None:
                     start = (
-                        resolve_widget(self._registry, ref) if ref else QApplication.activeWindow()
+                        resolve_widget(self._registry, ref) if ref else active_window(running_app())
                     )
                     if start is None:
                         raise ValueError("No focus and no active window; pass ref or activate one")
                     start.setFocus()
                     pump(0)
-                    current = QApplication.focusWidget()
+                    current = focus_widget(running_app())
                     if current is None:
                         raise ValueError("Could not give focus to the starting widget")
                     path.append(describe(self._registry, current))
@@ -320,11 +378,11 @@ class KeyboardInput:
                 else:
                     self._focus_step(current, action == "next")
                 pump(0)
-                after = QApplication.focusWidget()
+                after = focus_widget(running_app())
                 if after is not None:
                     path.append(describe(self._registry, after))
-        current = QApplication.focusWidget()
-        active = QApplication.activeWindow()
+        current = focus_widget(running_app())
+        active = active_window(running_app())
         inside = self._quick_focus_inside(current)
         focus: TargetInfo | None = None
         if inside is not None:

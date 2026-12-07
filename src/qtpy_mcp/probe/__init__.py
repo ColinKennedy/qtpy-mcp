@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import collections
+import logging
 import os
 import re
 import sys
@@ -19,8 +20,16 @@ from pathlib import Path
 
 from qtpy_mcp import registry
 from qtpy_mcp.json_types import JsonList, JsonObject, as_json, call_with_params, json_int
-from qtpy_mcp.probe import dcc
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, running_app, scoped
+from qtpy_mcp.probe import _quick, dcc
+from qtpy_mcp.probe._qt import (
+    QT_BINDING,
+    QtCore,
+    QtWidgets,
+    active_window,
+    running_app,
+    scoped,
+    top_level_widgets,
+)
 from qtpy_mcp.probe.accessibility import AccessibilityAuditor
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.app_control import AppControl
@@ -61,6 +70,8 @@ from qtpy_mcp.reply_types import (
 QObject = QtCore.QObject
 QThread = QtCore.QThread
 QApplication = QtWidgets.QApplication
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_PORT = 0  # 0 = pick a free port; instances are found through the registry
 PROBE_OBJECT_NAME = "qtpy_mcp_probe"
@@ -152,6 +163,8 @@ class Probe(QObject):
         # Qt message capture ring buffer
         self._messages: collections.deque[QtMessage] = collections.deque(maxlen=MESSAGE_BUFFER_MAX)
         self._previous_handler = QtCore.qInstallMessageHandler(self._message_handler)
+        self._handler_installed = True
+        self._down = False  # set by shutdown(); every Qt-delivered callback checks it first
 
         self._rpc = JsonRpcServer(self._dispatch_guarded, parent=self, token=self._token)
         self._port = port
@@ -160,6 +173,8 @@ class Probe(QObject):
         self, msg_type: QtCore.QtMsgType, context: QtCore.QMessageLogContext, message: str
     ) -> None:
         """Callback for qInstallMessageHandler — captures Qt internal warnings."""
+        if self._down:
+            return
         level = _MSG_TYPE_MAP.get(msg_type, "warning")
         self._messages.append(
             {
@@ -211,27 +226,64 @@ class Probe(QObject):
             python=sys.version.split()[0],
             exe=sys.executable,
         )
+        # Hook the application's exit first: a host such as Nuke tears Python down right after
+        # ``aboutToQuit`` (or without emitting it), so ``atexit`` is the backstop.
+        if app is not None:
+            app.aboutToQuit.connect(self.shutdown)
+        atexit.register(self._shutdown_at_exit)
         try:
             registry.register(self._info)
         except OSError:
+            logger.debug("could not register probe %s; use its port", self._info.id)
             return  # the probe still works when addressed by port
         atexit.register(registry.unregister, self._info.id)
-        if app is not None:
-            app.aboutToQuit.connect(self.shutdown)
+
+    def _shutdown_at_exit(self) -> None:
+        if self._down:
+            return
+        try:
+            self.shutdown()
+        except RuntimeError as exc:  # Qt already deleted the probe's C++ objects
+            logger.debug("probe %s shutdown at exit: %s", self.instance_id, exc)
+
+    @property
+    def is_down(self) -> bool:
+        """True once :meth:`shutdown` has run; a down probe never serves again."""
+        return self._down
 
     def shutdown(self) -> None:
-        """Remove this instance from the registry (the socket closes with the app)."""
+        """Leave the host cleanly before it exits; safe to call more than once.
+
+        Qt keeps delivering events (socket data, single-shot timers, log messages, even from
+        other threads) while the host tears down, and a Python callback that runs after the
+        interpreter has begun to finalise dereferences a missing thread state and crashes the
+        host (seen in Nuke 17.1, ``python311.dll`` null read). So: raise the ``_down`` flag that
+        every callback checks first, stop the RPC server and its sockets, stop recording timers,
+        give Qt its previous message handler back and leave the registry.
+        """
+        if self._down:
+            return
+        self._down = True
+        self._rpc.close()
+        self._recorder.stop_all()
+        self._restore_message_handler()
         if self._info is not None:
             registry.unregister(self._info.id)
 
+    def _restore_message_handler(self) -> None:
+        if self._handler_installed:
+            self._handler_installed = False
+            QtCore.qInstallMessageHandler(self._previous_handler)
+
     def _instance_info(self) -> InstanceInfoReply:
         app = running_app()
-        active = app.activeWindow() if app is not None else None
+        active = active_window(app) if app is not None else None
         windows = [
             w.windowTitle()
-            for w in (app.topLevelWidgets() if app is not None else [])
+            for w in (top_level_widgets(app) if app is not None else [])
             if w.isVisible()
         ]
+        windows += [w.title() for w in _quick.quick_windows() if w.isVisible()]
         info: InstanceInfoReply = self._info.public() if self._info else {}
         info["windows"] = [t for t in windows if t]
         info["active_window"] = active.windowTitle() if active is not None else None
@@ -467,7 +519,13 @@ def install(port: int | None = None, name: str | None = None) -> Probe | None:
 
     for child in app.children():
         if isinstance(child, Probe):
-            return child
+            if not child.is_down:
+                return child
+            # A probe that was shut down (host exit, tests) is dead: its server is closed, so
+            # hand back a fresh one instead of the corpse.
+            child.setParent(None)
+            child.deleteLater()
+            continue
         if child.objectName() == PROBE_OBJECT_NAME:
             # A probe whose wrapper was recreated by the binding is not an instance of ``Probe``.
             return child  # type: ignore[return-value]

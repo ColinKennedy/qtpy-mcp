@@ -13,7 +13,7 @@ import logging
 import time
 
 from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, active_window, scoped, top_level_widgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
     RecordStartReply,
@@ -108,10 +108,10 @@ class RecordingManager:
         app = QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
-        active = app.activeWindow()
+        active = active_window(app)
         if active is not None:
             return active
-        windows = [w for w in app.topLevelWidgets() if w.isVisible() and w.isWindow()]
+        windows = [w for w in top_level_widgets(app) if w.isVisible() and w.isWindow()]
         if not windows:
             quick = default_quick_window()
             if quick is None:
@@ -150,6 +150,12 @@ class RecordingManager:
         rid = f"r{next(self._ids)}"
         self._recordings[rid] = rec
         return {"recording_id": rid, "ref": ref, "fps": fps, "max_seconds": max_seconds}
+
+    def stop_all(self) -> None:
+        """Stop every capture timer without collecting frames (the host is exiting)."""
+        for rec in self._recordings.values():
+            rec.halt()
+        self._recordings.clear()
 
     def record_stop(self, recording_id: str) -> RecordStopReply:
         rec = self._recordings.pop(recording_id, None)

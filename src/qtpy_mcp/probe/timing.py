@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Iterator
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
 from qtpy_mcp.probe._quick_protocols import QtObjectLike, SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
@@ -85,7 +85,7 @@ class TimingProbe:
         self, iterations: int = DEFAULT_ITERATIONS, timeout_ms: int = DEFAULT_TIMEOUT_MS
     ) -> StatsReply:
         """Time how long a zero-delay ``QTimer`` takes to fire — a proxy for event-loop lag."""
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             raise ValueError("No QApplication running")
         if iterations < 1:
@@ -121,7 +121,7 @@ class TimingProbe:
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
     ) -> PaintTimeReply:
         """Best-effort time from requesting a repaint to the widget's ``QEvent.Paint``."""
-        app = QApplication.instance()
+        app = running_app()
         if app is None:
             raise ValueError("No QApplication running")
         widget = self._registry.resolve_or_raise(ref)
@@ -163,7 +163,9 @@ class TimingProbe:
         self, ref: str, target: QtObjectLike, repaints: int, timeout_ms: int
     ) -> PaintTimeReply:
         """Time from ``update()`` to the next ``frameSwapped`` of the target's window."""
-        app = QApplication.instance()
+        app = running_app()
+        if app is None:
+            raise ValueError("No QApplication running")
         window = _quick.owning_window(target)
         # A QQuickWidget draws its QQuickWindow into a texture: that window is never "visible"
         # and never swaps; the widget showing it is what the user sees, and the window's

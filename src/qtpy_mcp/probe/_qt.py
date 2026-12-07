@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
+import sys
 from collections.abc import Callable
 from types import ModuleType
 from typing import TYPE_CHECKING, TypeVar
@@ -47,12 +49,32 @@ def _is_qt_py(module: ModuleType) -> bool:
     return hasattr(module, "__binding__") and hasattr(module, "QtCore")
 
 
+_BINDINGS = ("PySide2", "PySide6", "PyQt5", "PyQt6")
+
+
+def _prefer_host_binding() -> None:
+    """Point Qt.py at the binding the host already loaded.
+
+    Loading a second Qt major version into a running host aborts the process (a Houdini
+    20.5 session crashed in ``Qt6Core.dll`` when a user-site PySide6 was picked over the
+    host's PySide2). An explicit ``QT_PREFERRED_BINDING`` is left alone.
+    """
+    if "QT_PREFERRED_BINDING" in os.environ:
+        return
+    for binding in _BINDINGS:
+        if f"{binding}.QtCore" in sys.modules:
+            logger.debug("Host already loaded %s; asking Qt.py to use it", binding)
+            os.environ["QT_PREFERRED_BINDING"] = binding
+            return
+
+
 def resolve_qt_py() -> ModuleType:
     """The Qt.py module to use, wherever the host keeps it.
 
     Raises:
         ImportError: No usable Qt.py exists; the message names the fix.
     """
+    _prefer_host_binding()
     for name in _QT_PY_CANDIDATES:
         module = _import_candidate(name)
         if module is None:
@@ -136,11 +158,17 @@ __all__ = [
     "QtGui",
     "QtNetwork",
     "QtWidgets",
+    "active_modal_widget",
+    "active_popup_widget",
+    "active_window",
+    "all_widgets",
+    "focus_widget",
     "native",
     "optional",
     "resolve_qt_py",
     "running_app",
     "scoped",
+    "top_level_widgets",
 ]
 
 QT_BINDING: str = str(Qt.__binding__)
@@ -173,6 +201,48 @@ def running_app() -> QtWidgets.QApplication | None:
     if app is None:
         return None  # type: ignore[unreachable]
     return app
+
+
+def top_level_widgets(app: QtCore.QCoreApplication | None) -> list[QtWidgets.QWidget]:
+    """Top-level widgets, or ``[]`` when ``app`` is a ``QGuiApplication`` (pure Qt Quick host)."""
+    if isinstance(app, QtWidgets.QApplication):
+        return list(app.topLevelWidgets())
+    return []
+
+
+def all_widgets(app: QtCore.QCoreApplication | None) -> list[QtWidgets.QWidget]:
+    """Every widget, or ``[]`` when ``app`` is a ``QGuiApplication`` (pure Qt Quick host)."""
+    if isinstance(app, QtWidgets.QApplication):
+        return list(app.allWidgets())
+    return []
+
+
+def active_window(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | None:
+    """The active widget window, or ``None`` when ``app`` is a ``QGuiApplication``."""
+    if isinstance(app, QtWidgets.QApplication):
+        return app.activeWindow()
+    return None
+
+
+def active_popup_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | None:
+    """The active popup widget, or ``None`` when ``app`` is a ``QGuiApplication``."""
+    if isinstance(app, QtWidgets.QApplication):
+        return app.activePopupWidget()
+    return None
+
+
+def active_modal_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | None:
+    """The active modal widget, or ``None`` when ``app`` is a ``QGuiApplication``."""
+    if isinstance(app, QtWidgets.QApplication):
+        return app.activeModalWidget()
+    return None
+
+
+def focus_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | None:
+    """The focused widget, or ``None`` when ``app`` is a ``QGuiApplication``."""
+    if isinstance(app, QtWidgets.QApplication):
+        return app.focusWidget()
+    return None
 
 
 # PySide2 does not provide Q_ARG; callers fall back to calling the method directly.
