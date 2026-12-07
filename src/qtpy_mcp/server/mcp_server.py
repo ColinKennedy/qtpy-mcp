@@ -39,6 +39,7 @@ from qtpy_mcp.reply_types import (
     FindReply,
     FindTargetReply,
     GetTextReply,
+    GraphicsReply,
     InputReply,
     InvokeResult,
     IssuesReply,
@@ -50,6 +51,8 @@ from qtpy_mcp.reply_types import (
     NeighborsReply,
     ObjectTreeReply,
     OcclusionReply,
+    QmlItemsReply,
+    QmlPropertyReply,
     RecordStartReply,
     RecordStopReply,
     SceneSnapshotReply,
@@ -2386,7 +2389,7 @@ async def qt_graphics(
     client = await _ensure_connected(instance)
     params: JsonObject = {"ref": ref, "action": action, "button": button, "double": double}
     params.update(_present((("item", item), ("text", text), ("to", to), ("to_item", to_item))))
-    return _json_text(await client.call("graphics", params))
+    return _json_text(await _call_typed(client, GraphicsReply, "graphics", params))
 
 
 @qt_tool(group="widgets", read_only=True)
@@ -2405,7 +2408,7 @@ async def qt_qml(
     params: JsonObject = {"max_depth": max_depth}
     if ref:
         params["ref"] = ref
-    return _json_text(await client.call("qml_items", params))
+    return _json_text(await _call_typed(client, QmlItemsReply, "qml_items", params))
 
 
 @qt_tool(group="widgets")
@@ -2432,7 +2435,7 @@ async def qt_qml_property(
         params["value"] = as_json(value)
     if args:
         params["args"] = as_json(args)
-    return _json_text(await client.call("qml_property", params))
+    return _json_text(await _call_typed(client, QmlPropertyReply, "qml_property", params))
 
 
 # --- Reliability and assertions ---
