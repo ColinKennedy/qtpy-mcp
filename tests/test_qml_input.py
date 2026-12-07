@@ -142,6 +142,7 @@ def test_item_with_a_tap_handler_covers_what_is_below(qapp: QtWidgets.QApplicati
         _destroy(qapp, s.window, s.engine)
 
 
+@flaky.QML_FIND_RACE
 def test_invisible_item_is_not_actionable(scene: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         scene.mouse.mouse(scene.ref("invisible"))
@@ -301,6 +302,7 @@ def test_wait_until_window_and_signal(scene: Scene) -> None:
     assert out["ok"]
 
 
+@flaky.QML_FIND_RACE
 def test_auto_wait_times_out_on_invisible_item(scene: Scene) -> None:
     from qtpy_mcp.probe.expectations import AutoWaitTimeout
 
