@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-07
+
+### Fixed
+- CI: skip two flaky QML tests (`test_invisible_item_is_not_actionable`,
+  `test_auto_wait_times_out_on_invisible_item`) whose first `findChild` intermittently returns
+  nothing; documented in `tests/flaky.py`.
+
+
 ## [0.19.0] - 2026-12-07
 
 ### Added

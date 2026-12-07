@@ -18,6 +18,11 @@ passed unchanged when re-run, and PRs #48 and #49 (no related changes) were gree
 * Run 47739003639: ``Qt . pyside6 . py3.12 . ubuntu`` failed ``test_accessibility_audits_qml``
   with ``'QMetaObject' object has no attribute 'isVisible'`` (a stale PySide wrapper).
 
+* Run 47869685001 (release 0.19.0, commit 4acfc04): ``Qt . pyside6 . py3.10 . ubuntu`` failed
+  ``test_qml_input.py::test_invisible_item_is_not_actionable`` in ``Scene.ref`` (``findChild``
+  returned ``None`` for ``invisible``, an item that is in the fixture); the same commit passed on
+  other runs and on re-run. ``test_auto_wait_times_out_on_invisible_item`` does the same lookup.
+
 The QML failures are all a first ``find`` that returns no widgets right after the window shows;
 the cause is not understood yet. Remove the markers once it is fixed.
 """
