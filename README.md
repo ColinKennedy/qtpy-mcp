@@ -198,9 +198,9 @@ survive `--read-only`.
 
 | Option | Effect |
 |---|---|
-| (default) | every group except `eval` (code evaluation, off unless asked for) |
+| (default) | `core`, `input`, `widgets`, `assert`, `lifecycle` and `attach`: find, read, drive and assert on an app, and start or attach to one. `window`, `evidence`, `app` and `vtk` are opt-in; `eval` is off unless asked for |
 | `--capabilities core,input` or `QTPY_MCP_CAPABILITIES=core,input` | exactly these groups (`core` is always on); `all` = every group |
-| `--capabilities=-input,-app` or `QTPY_MCP_CAPABILITIES=-input,-app` | the default set minus (`-`) or plus (`+`) groups; do not mix with plain names |
+| `--capabilities=+window,+evidence,+app,+vtk` or `QTPY_MCP_CAPABILITIES=+window,+evidence,+app,+vtk` | the default set plus (`+`) or minus (`-`) groups, here the old default of everything but `eval`; do not mix with plain names |
 | `--read-only` or `QTPY_MCP_READ_ONLY=1` | only the `*` tools, combined with `--capabilities` |
 
 A disabled tool is missing from the tool list and a call to it fails with "Unknown tool".

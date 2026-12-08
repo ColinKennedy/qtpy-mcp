@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-07
+
+### Changed
+
+- The default capability groups are `core`, `input`, `widgets`, `assert`, `lifecycle` and `attach`: find, read, drive and assert on an app, and start or attach to one. That is 48 tools and about 69 k characters of tool list, down from 69 tools and 103 k. **Behaviour change:** `window`, `evidence`, `app` and `vtk` are now opt-in. To get the previous default, start the server with `--capabilities=+window,+evidence,+app,+vtk` (or `QTPY_MCP_CAPABILITIES=+window,+evidence,+app,+vtk`). `eval` is still off unless asked for.
+- `qt_batch` steps that are not in its method table are refused unless every group but `eval` is on, so a default server no longer runs `host_run` and the other methods of groups that are off.
+
 ## [0.21.0] - 2026-12-07
 
 ### Removed

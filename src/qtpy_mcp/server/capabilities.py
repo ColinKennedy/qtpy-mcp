@@ -9,7 +9,8 @@ Configuration (CLI flag beats environment variable):
 
 * ``--capabilities`` / ``QTPY_MCP_CAPABILITIES``: comma-separated group names. Plain names
   replace the default set (``core`` is always on). Names starting with ``+`` or ``-``
-  change the default set instead, e.g. ``-input,-app`` or ``+eval``. ``all`` means every group.
+  change the default set instead, e.g. ``+window,+evidence`` or ``-input``. ``all`` means every
+  group, ``eval`` included.
 * ``--read-only`` / ``QTPY_MCP_READ_ONLY=1``: keep only tools tagged ``read_only``.
 
 Adding a tool from another module::
@@ -47,8 +48,15 @@ GROUPS: Mapping[str, str] = {
     "vtk": "VTK scene inspection.",
 }
 
-#: Groups that are on unless configured otherwise.
-DEFAULT_GROUPS: frozenset[str] = frozenset(GROUPS) - {"eval"}
+#: Groups that are on unless configured otherwise: find, read, drive and assert on an app, and
+#: start or attach to one. The rest (window geometry, evidence, app control, VTK) is opt-in
+#: with ``--capabilities +window,+evidence,+app,+vtk``, so a client does not pay for about 20
+#: tools it may never call.
+DEFAULT_GROUPS: frozenset[str] = frozenset(
+    {"core", "input", "widgets", "assert", "lifecycle", "attach"}
+)
+#: Every group except ``eval``: what the default was before the set was reduced.
+ALL_BUT_EVAL: frozenset[str] = frozenset(GROUPS) - {"eval"}
 #: Groups that cannot be switched off.
 ALWAYS_ON: frozenset[str] = frozenset({"core"})
 
@@ -78,19 +86,22 @@ class CapabilitiesConfig:
 
     @property
     def unrestricted(self) -> bool:
-        """True for the default configuration (every group but ``eval``, writes allowed)."""
-        return self.groups == DEFAULT_GROUPS and not self.read_only
+        """True when every group but ``eval`` is on and writes are allowed."""
+        return self.groups == ALL_BUT_EVAL and not self.read_only
 
 
-def parse_capabilities(value: str | None) -> frozenset[str]:
-    """Turn a ``--capabilities`` string into a set of group names (see the module docstring)."""
+def parse_capabilities(value: str | None, base: frozenset[str] = DEFAULT_GROUPS) -> frozenset[str]:
+    """Turn a ``--capabilities`` string into a set of group names (see the module docstring).
+
+    ``base`` is the set that ``+name`` / ``-name`` change and that an empty value means.
+    """
     if value is None or not value.strip():
-        return DEFAULT_GROUPS
+        return base
     tokens = [t.strip() for t in value.split(",") if t.strip()]
     relative = all(t[0] in "+-" for t in tokens)
     if not relative and any(t[0] in "+-" for t in tokens):
         raise CapabilitiesError("cannot mix plain group names with +name / -name in one list")
-    groups = set(DEFAULT_GROUPS) if relative else set(ALWAYS_ON)
+    groups = set(base) if relative else set(ALWAYS_ON)
     for token in tokens:
         sign = token[0] if token[0] in "+-" else "+"
         name = token.lstrip("+-").lower()
