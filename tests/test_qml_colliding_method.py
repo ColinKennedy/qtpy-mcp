@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
-from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
+from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from tests.qml_core_support import has_quick, load_view, pump
 
@@ -30,8 +30,7 @@ def call(qapp: QtWidgets.QApplication) -> Iterator[Any]:
         views.append(view)
         root = view.rootObject()
         registry = RefRegistry()
-        actions = GraphicsQmlActions(registry)
-        reply = actions.qml_property(registry.register(root, "q"), "call", "scale", args=args)
+        reply = Interactor(registry).invoke_slot(registry.register(root, "q"), "scale", args)
         return reply["result"], root
 
     yield _call

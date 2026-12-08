@@ -103,4 +103,4 @@ def test_reply_to_a_socket_deleted_without_a_disconnect_signal_is_dropped(
 
     assert deleted
     assert not errors, errors
-    assert any("deleted" in rec.getMessage() for rec in caplog.records)
+    assert any("dropped a reply" in rec.getMessage() for rec in caplog.records)

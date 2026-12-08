@@ -36,8 +36,9 @@ class _Window(QtGui.QWindow):
     def event(self, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.Close:
             self.close_events += 1
-            event.setAccepted(self.accept_close)
-            return True
+            if not self.accept_close:
+                event.ignore()
+                return True
         return super().event(event)
 
 

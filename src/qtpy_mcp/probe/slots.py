@@ -126,11 +126,22 @@ def _call(
     }
 
 
+def _static_method_count(obj: QObject) -> int:
+    """Method count of the first compiled class above an object's dynamic (QML) meta-objects.
+
+    Walks the live meta-object chain; ``type(obj).staticMetaObject`` can be a deleted wrapper.
+    """
+    meta = obj.metaObject()
+    while "_QML" in meta.className():
+        meta = meta.superClass()
+    return int(meta.methodCount())
+
+
 def _shadows_python_member(obj: QObject, method_name: str, candidate: _Candidate) -> bool:
     """True for a PySide6 dynamic (QML) method named like a callable Python class member."""
     if QT_BINDING != "PySide6" or candidate["is_signal"]:
         return False
-    static_count = type(obj).staticMetaObject.methodCount()
+    static_count = _static_method_count(obj)
     if candidate["method"].methodIndex() < static_count:
         return False
     return callable(getattr(type(obj), method_name, None))
