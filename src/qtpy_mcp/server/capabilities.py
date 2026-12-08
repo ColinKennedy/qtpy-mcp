@@ -206,9 +206,7 @@ def tool_annotations(
     )
 
 
-HEADLESS_WINDOW_NOTE = (
-    "Headless: needs a shown window (the offscreen Qt platform is fine, no desktop needed)."
-)
+HEADLESS_WINDOW_NOTE = "Needs a shown window (offscreen is fine; no desktop or focus needed)."
 
 
 def qt_tool(
@@ -263,8 +261,13 @@ def _annotate_headless(fn: Callable[..., object], needs_window: bool) -> None:
     The ``input_mode="os"`` warning is *not* repeated per tool: it lives once in the server
     ``instructions`` (``mcp_server.py``), which an agent receives when it connects.
     """
-    if needs_window:
-        fn.__doc__ = f"{(fn.__doc__ or '').rstrip()}\n\n    {HEADLESS_WINDOW_NOTE}\n"
+    if not needs_window:
+        return
+    # In the summary paragraph, not at the end: the end is usually inside ``Args:``, where a
+    # "Word: text" line reads as a parameter.
+    doc = fn.__doc__ or ""
+    summary, separator, rest = doc.partition("\n\n")
+    fn.__doc__ = f"{summary.rstrip()} {HEADLESS_WINDOW_NOTE}{separator}{rest}"
 
 
 def unregister(name: str) -> None:

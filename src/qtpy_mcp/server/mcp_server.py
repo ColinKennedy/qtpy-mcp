@@ -290,8 +290,8 @@ mcp = _CompactServer(
         "user asked for it or a qt-mode call demonstrably cannot do the job (a native QDrag, an "
         "OS-wide shortcut): it drives the user's REAL cursor and keyboard, can bring the window to "
         "the front and steals focus, so it disrupts whatever they are doing, and it fails on "
-        'offscreen/headless apps. Tools marked "Headless: needs a shown window" need the window '
-        "shown, not focused; offscreen is fine.\n"
+        'offscreen/headless apps. A tool whose description says "Needs a shown window" needs the '
+        "window shown, not focused; offscreen is fine.\n"
         "- qt_type with use_clipboard=True for multi-line text (prevents newlines from submitting "
         "each line as a command in console widgets).\n"
         "- Several Qt apps (Houdini, Blender, Maya, ...) can run at once. qt_list_instances shows "
