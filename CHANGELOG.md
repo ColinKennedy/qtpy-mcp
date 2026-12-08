@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A QML function named like an inherited `QQuickItem` accessor (for example `scale`) now runs the QML function instead of the Python accessor. It is dispatched by name and declared Qt types, for PySide6 only; colliding calls with more than three arguments are refused (QTMCP-009).
-- `qt_close` stops at the first window that vetoes the close instead of closing again through the QWindow loop and `QApplication.quit()`, which showed repeated save prompts (QTMCP-011). Verified on stock Qt only.
+- A QML function named like an inherited `QQuickItem` accessor (for example `scale`) now runs the QML function instead of the Python accessor. It is dispatched by name and declared Qt types (PySide6, PyQt5, PyQt6). PySide2 has no `Q_ARG`, so a typed call is impossible there and the inherited accessor is still called. On PySide6 colliding calls with more than three arguments are refused (QTMCP-009).
+- `qt_close` stops at the first window that vetoes the close, and skips windows already closed with their widget, instead of closing again through the QWindow loop and `QApplication.quit()`, which showed repeated save prompts (QTMCP-011). Verified on stock Qt only.
 - A reply to a client socket that was deleted without a `disconnected` signal is dropped with a debug log instead of raising (QTMCP-005 hardening; the Houdini read timeouts are not explained by this).
 - The OS mouse move reads the cursor position back and retries once if it did not land; Qt Quick traversal checks an item is alive before enumerating its children (QTMCP-001 and QTMCP-010 hardening; neither reproduced).
 

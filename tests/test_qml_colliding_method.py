@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
+from qtpy_mcp.probe._qt import Q_ARG, QtWidgets
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from tests.qml_core_support import has_quick, load_view, pump
@@ -18,7 +18,9 @@ from tests.qml_core_support import has_quick, load_view, pump
 pytestmark = [
     pytest.mark.qt,
     pytest.mark.skipif(
-        QT_BINDING != "PySide6", reason="the dispatch fix is scoped to PySide6 (QTMCP-009)"
+        Q_ARG is None,
+        reason="PySide2 has no Q_ARG/Q_RETURN_ARG, so a typed meta-object call is impossible "
+        "(QTMCP-009 stays unfixed there; the inherited accessor is called)",
     ),
     pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick/QtQml/QtQuickWidgets"),
 ]

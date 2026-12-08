@@ -214,6 +214,9 @@ class AppControl:
                     logger.debug("app_quit: %s vetoed the close; shutdown stopped", window)
                     return
             for qwindow in QtGui.QGuiApplication.topLevelWindows():
+                if not qwindow.isVisible():
+                    # Already closed with its widget; Qt 5 would deliver a second close event.
+                    continue
                 if not _close_window(qwindow):
                     logger.debug("app_quit: %s vetoed the close; shutdown stopped", qwindow)
                     return

@@ -139,7 +139,7 @@ def _static_method_count(obj: QObject) -> int:
 
 def _shadows_python_member(obj: QObject, method_name: str, candidate: _Candidate) -> bool:
     """True for a PySide6 dynamic (QML) method named like a callable Python class member."""
-    if QT_BINDING != "PySide6" or candidate["is_signal"]:
+    if Q_ARG is None or candidate["is_signal"]:
         return False
     static_count = _static_method_count(obj)
     if candidate["method"].methodIndex() < static_count:
@@ -152,9 +152,9 @@ def _call_meta_method(obj: QObject, converted: list[object], candidate: _Candida
     method = candidate["method"]
     name = bytes(method.name()).decode()
     signature = bytes(method.methodSignature()).decode()
-    # PySide6's value-returning holder overloads accept at most three arguments. Refuse longer
-    # collisions rather than calling the unrelated inherited member.
-    if len(converted) > 3:
+    # PySide6's value-returning holder overloads accept at most three arguments (PyQt takes
+    # ten). Refuse longer collisions rather than calling the unrelated inherited member.
+    if QT_BINDING == "PySide6" and len(converted) > 3:
         raise ValueError(
             f"PySide6 meta-object value dispatch supports at most 3 arguments: {signature}"
         )
