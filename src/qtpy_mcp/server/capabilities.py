@@ -27,6 +27,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
+from mcp.types import ToolAnnotations
+
 ENV_CAPABILITIES = "QTPY_MCP_CAPABILITIES"
 ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
 
@@ -63,6 +65,7 @@ class ToolSpec:
     group: str
     read_only: bool
     fn: Callable[..., object]
+    annotations: ToolAnnotations
 
 
 @dataclass(frozen=True)
@@ -128,7 +131,13 @@ def config_from_args(
 
 
 class _ToolServer(Protocol):
-    def add_tool(self, fn: Callable[..., object], name: str | None = None) -> None: ...
+    def add_tool(
+        self,
+        fn: Callable[..., object],
+        name: str | None = None,
+        *,
+        annotations: ToolAnnotations | None = None,
+    ) -> None: ...
     def remove_tool(self, name: str) -> None: ...
 
 
@@ -157,25 +166,60 @@ def _sync_one(spec: ToolSpec) -> None:
         return
     wanted = _config.allows(spec.group, read_only=spec.read_only)
     if wanted and spec.name not in _exposed:
-        _server.add_tool(spec.fn, name=spec.name)
+        _server.add_tool(spec.fn, name=spec.name, annotations=spec.annotations)
         _exposed.add(spec.name)
     elif not wanted and spec.name in _exposed:
         _server.remove_tool(spec.name)
         _exposed.discard(spec.name)
 
 
-def qt_tool(*, group: str, read_only: bool = False) -> Callable[[_F], _F]:
+def tool_annotations(
+    *, read_only: bool, destructive: bool = False, idempotent: bool = False
+) -> ToolAnnotations:
+    """The MCP behaviour hints for a tool, so a client can tell what a call may do.
+
+    ``open_world`` is always false: every tool acts on a local Qt app the user started.
+    The destructive and idempotent hints only mean something for tools that change state,
+    so they are left out of read-only tools.
+    """
+    if read_only:
+        return ToolAnnotations(read_only_hint=True, open_world_hint=False)
+    return ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=destructive,
+        idempotent_hint=idempotent,
+        open_world_hint=False,
+    )
+
+
+def qt_tool(
+    *,
+    group: str,
+    read_only: bool = False,
+    mutates: bool = False,
+    destructive: bool = False,
+    idempotent: bool = False,
+) -> Callable[[_F], _F]:
     """Register a tool under a capability group.
 
     ``read_only=True`` means the tool never changes the app (so ``--read-only`` keeps it).
     When unsure, leave it ``False``. The function is returned unchanged, so tests can
     still call it directly.
+
+    ``mutates=True`` is for a tool that ``--read-only`` keeps but that can still change the
+    app when the server is not read-only (``qt_batch`` checks every step itself). Its
+    ``readOnlyHint`` is then false. ``destructive`` marks a call that can lose state (closing
+    the app, running code); ``idempotent`` one that is safe to repeat with the same result.
+    These three only shape the annotations sent to clients.
     """
     if group not in GROUPS:
         raise CapabilitiesError(f"unknown group {group!r}; choose from: {', '.join(GROUPS)}")
 
     def decorator(fn: _F) -> _F:
-        spec = ToolSpec(fn.__name__, group, read_only, fn)
+        hints = tool_annotations(
+            read_only=read_only and not mutates, destructive=destructive, idempotent=idempotent
+        )
+        spec = ToolSpec(fn.__name__, group, read_only, fn, hints)
         if spec.name in _SPECS:
             raise CapabilitiesError(f"tool {spec.name!r} registered twice")
         _SPECS[spec.name] = spec
