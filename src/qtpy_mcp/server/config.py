@@ -9,6 +9,7 @@ Config file (``qtpy-mcp.toml``, chosen with ``--config`` / ``QTPY_MCP_CONFIG``):
 
     capabilities = ["core", "input"]  # same syntax as --capabilities (string or list)
     read_only = false
+    os_input = "on"                 # "on", "off" or "minimal": real OS mouse/keyboard input
     instance = "houdini"            # default target when several apps run
     output_dir = "out"              # relative paths are relative to this file
     file_paths = "relative"         # or "absolute"
@@ -44,6 +45,7 @@ from pathlib import Path
 from typing import Literal, TypeVar
 
 from qtpy_mcp.server import capabilities
+from qtpy_mcp.server import os_input as os_policy
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -94,6 +96,13 @@ OPTIONS: tuple[Option, ...] = (
         "capabilities", "QTPY_MCP_CAPABILITIES", ("capabilities",), "capability groups (see below)"
     ),
     Option("read_only", "QTPY_MCP_READ_ONLY", ("read_only",), "expose only tools that never write"),
+    Option(
+        "os_input",
+        "QTPY_MCP_OS_INPUT",
+        ("os_input",),
+        "real OS mouse/keyboard input: 'on' (default), 'off' (hidden from the model) or "
+        "'minimal' (only qt_drag and qt_keys)",
+    ),
     Option(
         "instance",
         "QTPY_MCP_INSTANCE",
@@ -195,6 +204,7 @@ class Settings:
     capabilities: capabilities.CapabilitiesConfig = field(
         default_factory=capabilities.CapabilitiesConfig
     )
+    os_input: os_policy.OsInput = os_policy.DEFAULT_OS_INPUT
     instance: str | None = None
     action_timeout: float = DEFAULT_ACTION_TIMEOUT_S
     wait_timeout: float = DEFAULT_WAIT_TIMEOUT_S
@@ -315,6 +325,12 @@ def _as_choice(raw: object, choices: Sequence[str]) -> str:
     if value not in choices:
         raise ConfigError(f"must be one of {', '.join(choices)}; got {raw!r}")
     return value
+
+
+def _os_input_value(choice: str) -> os_policy.OsInput:
+    if choice == "off":
+        return "off"
+    return "minimal" if choice == "minimal" else "on"
 
 
 def _as_patterns(raw: object) -> tuple[re.Pattern[str], ...]:
@@ -451,6 +467,11 @@ def resolve(
 
     groups = pick("capabilities", parse_capabilities_option, capabilities.CapabilitiesConfig())
     read_only = pick("read_only", _as_bool, default=False)
+    os_input_choice = pick(
+        "os_input",
+        lambda r: _os_input_value(_as_choice(r, os_policy.OS_INPUT_CHOICES)),
+        os_policy.DEFAULT_OS_INPUT,
+    )
     port_set = any(values.get("port") is not None for _, values in layers)
     transport = pick("transport", lambda r: _as_choice(r, ("stdio", "http")), "")
     if not transport:
@@ -462,6 +483,7 @@ def resolve(
     output_dir = pick("output_dir", lambda r: Path(_as_str(r)).expanduser().resolve(), None)
     return Settings(
         capabilities=replace(groups, read_only=read_only),
+        os_input=os_input_choice,
         instance=pick("instance", _as_str, None),
         action_timeout=pick("action_timeout", _as_float, DEFAULT_ACTION_TIMEOUT_S),
         wait_timeout=pick("wait_timeout", _as_float, DEFAULT_WAIT_TIMEOUT_S),
@@ -498,6 +520,7 @@ def apply(settings: Settings) -> None:
     global _current
     _current = settings
     capabilities.apply(settings.capabilities)
+    os_policy.set_policy(settings.os_input)
     if settings.output_dir is not None:
         os.environ["QTPY_MCP_EVIDENCE_DIR"] = str(settings.output_dir)
 

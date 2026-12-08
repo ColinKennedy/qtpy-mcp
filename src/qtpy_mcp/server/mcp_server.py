@@ -72,7 +72,7 @@ from qtpy_mcp.reply_types import (
     WindowClosedReply,
     WindowInfo,
 )
-from qtpy_mcp.server import capabilities, config, lifecycle
+from qtpy_mcp.server import capabilities, config, lifecycle, os_input
 from qtpy_mcp.server.capabilities import qt_tool
 from qtpy_mcp.server.codegen_session import CodegenSession
 from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
@@ -257,13 +257,20 @@ class _CompactServer(MCPServer):
             raise ToolError(settings.scrub(str(exc))) from exc
         return _scrub_result(result) if isinstance(result, CallToolResult) else result
 
+    def set_instructions(self, text: str) -> None:
+        """Replace the instructions sent to clients that connect from now on."""
+        self._lowlevel_server.instructions = text
+
     async def list_tools(self) -> list[MCPTool]:
         tools = await super().list_tools()
         compact: list[MCPTool] = []
         for tool in tools:
             schema = _strip_titles(tool.input_schema)
             assert isinstance(schema, dict)
-            description, documented = split_args(tool.description or "")
+            os_input.hide_parameter(tool.name, schema)
+            description, documented = split_args(
+                os_input.render_for_tool(tool.name, tool.description or "")
+            )
             _describe_properties(schema, {**SHARED_PARAM_DOCS, **documented})
             compact.append(
                 tool.model_copy(update={"input_schema": schema, "description": description})
@@ -271,37 +278,49 @@ class _CompactServer(MCPServer):
         return compact
 
 
+_INSTRUCTIONS = (
+    "Qt (PySide2/6, PyQt5/6 via Qt.py) desktop application inspection and interaction.\n"
+    "- qt_find_widget: search for widgets by class/name/text — prefer this over qt_snapshot "
+    "when you know what you're looking for. Returns refs immediately usable with other tools.\n"
+    "- qt_snapshot: full widget tree when you need to understand overall structure or discover "
+    "unknown widget hierarchies.\n"
+    "- qt_batch: chain multiple operations (click, type, key_press, wait, snapshot, "
+    "find_widget...) in a single round trip — use this instead of separate tool calls.\n"
+    "- qt_screenshot: ONLY for visual content verification (rendered plots, images, custom "
+    "drawing). Never use it to check widget state — qt_snapshot and qt_get_text are faster "
+    "and cheaper for that.\n"
+    '- INPUT: input tools send synthetic Qt events<os> (input_mode="qt", the default)</os>. '
+    "These work on background and offscreen windows and never move the user's mouse, "
+    'press their keys or take their window focus.<os> Do NOT pass input_mode="os" unless '
+    "the user asked for it or a qt-mode call demonstrably cannot do the job (a native QDrag, "
+    "an OS-wide shortcut): it drives the user's REAL cursor and keyboard, can bring the "
+    "window to the front and steals focus, so it disrupts whatever they are doing, and it "
+    "fails on offscreen/headless apps.</os> "
+    'A tool whose description says "Needs a shown window" needs the '
+    "window shown, not focused; offscreen is fine.\n"
+    "- qt_type with use_clipboard=True for multi-line text (prevents newlines from submitting "
+    "each line as a command in console widgets).\n"
+    "- Several Qt apps (Houdini, Blender, Maya, ...) can run at once. qt_list_instances shows "
+    "them. Address any of them in the SAME conversation by passing `instance` to a tool: a pid "
+    '(1252151), an id (houdini-1252151), or words from a window title ("PIPE-1234"). '
+    "Switch between apps freely call to call. With exactly one app running no choice is "
+    "needed; with several, an ambiguous reference is an error that lists the candidates. "
+    "Refs (w1, w2 ...) belong to the instance that issued them."
+)
+
+
 mcp = _CompactServer(
     "qtpy-mcp",
-    instructions=(
-        "Qt (PySide2/6, PyQt5/6 via Qt.py) desktop application inspection and interaction.\n"
-        "- qt_find_widget: search for widgets by class/name/text — prefer this over qt_snapshot "
-        "when you know what you're looking for. Returns refs immediately usable with other tools.\n"
-        "- qt_snapshot: full widget tree when you need to understand overall structure or discover "
-        "unknown widget hierarchies.\n"
-        "- qt_batch: chain multiple operations (click, type, key_press, wait, snapshot, "
-        "find_widget...) in a single round trip — use this instead of separate tool calls.\n"
-        "- qt_screenshot: ONLY for visual content verification (rendered plots, images, custom "
-        "drawing). Never use it to check widget state — qt_snapshot and qt_get_text are faster "
-        "and cheaper for that.\n"
-        '- INPUT MODES: every input tool defaults to input_mode="qt", which sends synthetic Qt '
-        "events. These work on background and offscreen windows and never move the user's mouse, "
-        'press their keys or take their window focus. Do NOT pass input_mode="os" unless the '
-        "user asked for it or a qt-mode call demonstrably cannot do the job (a native QDrag, an "
-        "OS-wide shortcut): it drives the user's REAL cursor and keyboard, can bring the window to "
-        "the front and steals focus, so it disrupts whatever they are doing, and it fails on "
-        'offscreen/headless apps. A tool whose description says "Needs a shown window" needs the '
-        "window shown, not focused; offscreen is fine.\n"
-        "- qt_type with use_clipboard=True for multi-line text (prevents newlines from submitting "
-        "each line as a command in console widgets).\n"
-        "- Several Qt apps (Houdini, Blender, Maya, ...) can run at once. qt_list_instances shows "
-        "them. Address any of them in the SAME conversation by passing `instance` to a tool: a pid "
-        '(1252151), an id (houdini-1252151), or words from a window title ("PIPE-1234"). '
-        "Switch between apps freely call to call. With exactly one app running no choice is "
-        "needed; with several, an ambiguous reference is an error that lists the candidates. "
-        "Refs (w1, w2 ...) belong to the instance that issued them."
-    ),
+    instructions=os_input.render_global(_INSTRUCTIONS),
 )
+
+
+def _refresh_instructions() -> None:
+    """Re-render the ``<os>...</os>`` spans of the instructions for the active policy."""
+    mcp.set_instructions(os_input.render_global(_INSTRUCTIONS))
+
+
+os_input.on_change(_refresh_instructions)
 
 _instances = InstanceManager()
 capabilities.bind(
@@ -521,7 +540,7 @@ async def qt_launch(
         startup_timeout: Seconds to wait for the probe to register.
         binding: PySide2, PySide6, PyQt5 or PyQt6 (sets QT_PREFERRED_BINDING).
         offscreen: Run headless: set QT_QPA_PLATFORM=offscreen (no visible windows, no desktop
-            focus or real input; input_mode='os' is unavailable). The env var
+            focus or real input<os>; input_mode='os' is unavailable</os>). The env var
             QTPY_MCP_HEADLESS=1 makes this the default.
         keep_alive: Leave the app running when this server exits.
     """
@@ -1187,8 +1206,8 @@ async def qt_click(
     """Click a widget or Qt Quick item once with a synthesized Qt mouse press and release.
 
     This is the plain form of qt_mouse; use qt_mouse for anything more: double or triple clicks,
-    hover, press and release in separate calls, context menus, item-view rows, tabs, or real OS
-    input (input_mode='os'). The call first waits (up to the server's wait timeout) until the
+    hover, press and release in separate calls, context menus, item-view rows, tabs<os>, or real OS
+    input (input_mode='os')</os>. The call first waits (up to the server's wait timeout) until the
     target is visible, enabled and still, and a timeout error includes a screenshot. Fails when
     the ref is unknown or not clickable. Returns "Clicked." once the events were delivered, not
     whether the app reacted: check with qt_expect or qt_get_text.
@@ -1491,6 +1510,11 @@ async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = 
         refusal = capabilities.batch_step_error(str(step.get("method", "")))
         if refusal:
             raise ToolError(f"step {i}: {refusal}")
+        params = step.get("params")
+        if isinstance(params, dict):
+            os_refusal = os_input.check_batch_step(str(step.get("method", "")), params)
+            if os_refusal:
+                raise os_input.OsInputDisabledError(f"step {i}: {os_refusal}")
     expanded = [_expand_step(as_json_object(step)) for step in steps]
     client = await _ensure_connected(instance)
     result = await _call_typed(client, BatchReply, "batch", {"steps": expanded})
@@ -2034,7 +2058,7 @@ async def qt_mouse(
         text=text,
         tab=tab,
         choose=choose,
-        input_mode=None if input_mode == "qt" else input_mode,
+        input_mode=os_input.resolve("qt_mouse", input_mode),
     )
     return _input_summary(action, await _call_typed(client, InputReply, "mouse", params))
 
@@ -2077,7 +2101,7 @@ async def qt_scroll(
         text=text,
         position=position,
         modifiers=modifiers,
-        input_mode=None if input_mode == "qt" else input_mode,
+        input_mode=os_input.resolve("qt_scroll", input_mode),
     )
     return _input_summary("scrolled", await _call_typed(client, InputReply, "scroll", params))
 
@@ -2145,7 +2169,7 @@ async def qt_drag(
         handle=handle,
         mime=mime,
         modifiers=modifiers,
-        input_mode=None if input_mode == "qt" else input_mode,
+        input_mode=os_input.resolve("qt_drag", input_mode),
         force=True if force else None,
     )
     return _input_summary(
@@ -2215,8 +2239,8 @@ async def qt_keys(
 
     The general keyboard tool. A single key press is keys="Return"; typing is text="..."
     (qt_type is the simple form). Shortcuts and mnemonics fire for chords like "Ctrl+Shift+P".
-    input_mode='os' sends real OS key events to the focused window, which needs a real desktop
-    and activates the target window first. The call waits (up to the server's wait timeout) for
+    <os>input_mode='os' sends real OS key events to the focused window, which needs a real desktop
+    and activates the target window first.</os> The call waits (up to the server's wait timeout) for
     the target to be visible and enabled. Returns a summary including the widget that has focus
     afterwards.
 
@@ -2238,7 +2262,7 @@ async def qt_keys(
         keys=keys,
         ref=ref,
         text=text,
-        input_mode=None if input_mode == "qt" else input_mode,
+        input_mode=os_input.resolve("qt_keys", input_mode),
     )
     result = await _call_typed(client, InputReply, "keys", params)
     focus = result.get("focus")
