@@ -33,8 +33,9 @@ def _parser() -> argparse.ArgumentParser:
             "> default.\n\n"
             "capability groups:\n"
             f"{groups}\n\n"
-            "Default: every group except eval. Plain names replace the default set (core is\n"
-            "always on); +name / -name change it, e.g. --capabilities=-input,-app."
+            "Default: core, input, widgets, assert, lifecycle, attach. Plain names replace the\n"
+            "default set (core is always on); +name / -name change it, e.g.\n"
+            "--capabilities=+window,+evidence,+app. 'all' is every group, eval included."
         ),
     )
     parser.add_argument("--version", action="store_true", help="print the version and exit")

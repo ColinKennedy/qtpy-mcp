@@ -33,6 +33,14 @@ def _socket_supported() -> bool:
 SOCKET_SUPPORTED = _socket_supported()
 
 
+@pytest.fixture(autouse=True)
+def _every_tool_but_eval() -> None:
+    """Tests call tools from every group; ``tests/test_capabilities.py`` covers the real default."""
+    from qtpy_mcp.server import capabilities
+
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
+
+
 def pytest_configure(config) -> None:
     config.addinivalue_line("markers", "requires_socket: requires socket creation support")
 
