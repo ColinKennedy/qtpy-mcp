@@ -40,6 +40,8 @@ from qtpy_mcp.reply_types import (
     MenuOutcome,
 )
 
+logger = logging.getLogger(__name__)
+
 QEvent = scoped(QtCore.QEvent)
 Qt = scoped(QtCore.Qt)
 QPoint = QtCore.QPoint
