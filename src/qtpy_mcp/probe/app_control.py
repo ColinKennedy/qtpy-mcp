@@ -35,6 +35,7 @@ from qtpy_mcp.reply_types import (
 
 logger = logging.getLogger(__name__)
 
+
 QObject = QtCore.QObject
 QSettings = QtCore.QSettings
 
@@ -73,12 +74,16 @@ def _signal_of(obj: object, name: str) -> SignalLike | None:
     return signal if isinstance(signal, SignalLike) else None
 
 
-def _close_window(window: QtWidgets.QWidget) -> None:
-    """Close one top-level widget; a widget a host already deleted (Nuke's menus) is skipped."""
+def _close_window(window: QtWidgets.QWidget | QtGui.QWindow) -> bool:
+    """Close one top-level widget or window; ``False`` when it vetoed the close.
+
+    A wrapper a host already deleted (Nuke's menus) is skipped and counts as closed.
+    """
     try:
-        window.close()
+        return bool(window.close())
     except RuntimeError as exc:
-        logger.debug("app_quit: top-level widget already deleted, skipped: %s", exc)
+        logger.debug("app_quit: top-level window already deleted, skipped: %s", exc)
+        return True
 
 
 class _Spy:
@@ -205,9 +210,13 @@ class AppControl:
 
         def shut_down() -> None:
             for window in top_level_widgets(app):
-                _close_window(window)
+                if not _close_window(window):
+                    logger.debug("app_quit: %s vetoed the close; shutdown stopped", window)
+                    return
             for qwindow in QtGui.QGuiApplication.topLevelWindows():
-                qwindow.close()
+                if not _close_window(qwindow):
+                    logger.debug("app_quit: %s vetoed the close; shutdown stopped", qwindow)
+                    return
             QtWidgets.QApplication.quit()
 
         QtCore.QTimer.singleShot(0, shut_down)
