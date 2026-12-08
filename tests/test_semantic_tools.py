@@ -177,8 +177,14 @@ def test_record_gif_produces_a_real_animated_gif_from_the_right_app() -> None:
     async def main() -> tuple[Any, list[FakeProbe]]:
         async with probes(*APPS) as running, Client(mcp_server.mcp) as client:
             result = await client.call_tool(
-                "qt_record_gif",
-                {"duration": 0.1, "fps": 10, "describe": "Foo bar", "instance": "DEV-1515"},
+                "qt_record",
+                {
+                    "action": "gif",
+                    "duration": 0.1,
+                    "fps": 10,
+                    "describe": "Foo bar",
+                    "instance": "DEV-1515",
+                },
             )
             return result, running
 
@@ -203,11 +209,14 @@ def test_record_start_and_stop_route_by_the_recording_id_alone() -> None:
     async def main() -> tuple[str, Any, list[FakeProbe]]:
         async with probes(*APPS) as running:
             started, _ = await call(
-                "qt_record_start", {"describe": "Foo bar", "instance": "PIPE-1234"}
+                "qt_record",
+                {"action": "start", "describe": "Foo bar", "instance": "PIPE-1234"},
             )
             rid = started.split("recording_id=")[1].splitlines()[0]
             async with Client(mcp_server.mcp) as client:
-                stopped = await client.call_tool("qt_record_stop", {"recording_id": rid})
+                stopped = await client.call_tool(
+                    "qt_record", {"action": "stop", "recording_id": rid}
+                )
             return rid, stopped, running
 
     rid, stopped, running = run(main)
@@ -221,17 +230,29 @@ def test_record_start_and_stop_route_by_the_recording_id_alone() -> None:
 def test_record_stop_rejects_a_malformed_id() -> None:
     async def main() -> tuple[str, bool]:
         async with probes(*APPS):
-            return await call("qt_record_stop", {"recording_id": "nonsense"})
+            return await call("qt_record", {"action": "stop", "recording_id": "nonsense"})
 
     text, is_error = run(main)
     assert is_error
     assert "<instance>:<id>" in text
 
 
+def test_record_stop_needs_a_recording_id() -> None:
+    async def main() -> tuple[str, bool]:
+        async with probes(*APPS):
+            return await call("qt_record", {"action": "stop"})
+
+    text, is_error = run(main)
+    assert is_error
+    assert "recording_id" in text
+
+
 def test_record_gif_rejects_absurd_durations() -> None:
     async def main() -> tuple[str, bool]:
         async with probes(*APPS):
-            return await call("qt_record_gif", {"duration": 500, "instance": "blender"})
+            return await call(
+                "qt_record", {"action": "gif", "duration": 500, "instance": "blender"}
+            )
 
     text, is_error = run(main)
     assert is_error
@@ -242,7 +263,7 @@ def test_gif_json_meta_and_size_are_sane() -> None:
     async def main() -> Any:
         async with probes(*APPS), Client(mcp_server.mcp) as client:
             return await client.call_tool(
-                "qt_record_gif", {"duration": 0.05, "instance": "blender"}
+                "qt_record", {"action": "gif", "duration": 0.05, "instance": "blender"}
             )
 
     result = run(main)

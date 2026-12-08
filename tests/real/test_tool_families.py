@@ -90,7 +90,9 @@ def test_widget_screenshot_with_annotations(real_app: RealApp) -> None:
 
 
 def test_gif_recording_captures_changing_frames(real_app: RealApp) -> None:
-    result = real_app.call("qt_record_gif", ref=real_app.ref("tickLabel"), duration=1.0, fps=8)
+    result = real_app.call(
+        "qt_record", action="gif", ref=real_app.ref("tickLabel"), duration=1.0, fps=8
+    )
     assert not result.is_error
     frames = re.search(r"(\d+) frame", text_of(result))
     assert frames and int(frames.group(1)) >= 3, text_of(result)
@@ -98,10 +100,10 @@ def test_gif_recording_captures_changing_frames(real_app: RealApp) -> None:
 
 
 def test_background_recording_start_stop(real_app: RealApp) -> None:
-    started = real_app.text("qt_record_start", ref=real_app.ref("tickLabel"), fps=8)
+    started = real_app.text("qt_record", action="start", ref=real_app.ref("tickLabel"), fps=8)
     match = re.search(r"recording_id=(\S+)", started)
     assert match, started
-    stopped = real_app.call("qt_record_stop", recording_id=match.group(1))
+    stopped = real_app.call("qt_record", action="stop", recording_id=match.group(1))
     assert not stopped.is_error
 
 
@@ -115,7 +117,7 @@ def test_click_type_key_and_get_text(real_app: RealApp) -> None:
     edit = real_app.ref("nameEdit")
     real_app.text("qt_type", ref=edit, text="widget", clear_first=True)
     assert label(real_app, "nameEdit") == "widget"
-    real_app.text("qt_key_press", ref=real_app.ref("nameEdit"), key="a")
+    real_app.text("qt_keys", ref=real_app.ref("nameEdit"), keys="a")
     real_app.text("qt_keys", ref=real_app.ref("nameEdit"), keys="ctrl+a")
     real_app.text("qt_keys", ref=real_app.ref("nameEdit"), text="héllo 日本語", clear_first=True)
     assert label(real_app, "nameEdit") == "héllo 日本語"

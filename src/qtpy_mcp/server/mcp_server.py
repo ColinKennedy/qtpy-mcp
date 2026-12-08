@@ -116,6 +116,7 @@ DropPosition = Literal["on", "before", "after"]
 KeyAction = Literal["press", "down", "up"]
 TextMethod = Literal["keys", "paste", "ime"]
 FocusAction = Literal["get", "set", "next", "prev"]
+RecordAction = Literal["gif", "start", "stop"]
 WindowAction = Literal[
     "get", "resize", "move", "maximize", "minimize", "restore", "fullscreen", "close"
 ]
@@ -916,8 +917,7 @@ async def _start_recording(
     return instance_id, client, started, note
 
 
-@qt_tool(group="evidence", read_only=True)
-async def qt_record_gif(
+async def _record_gif(
     duration: float = 3.0,
     fps: float = 10.0,
     ref: str | None = None,
@@ -932,28 +932,9 @@ async def qt_record_gif(
     max_width: int = GIF_MAX_WIDTH,
     instance: str | int | None = None,
 ) -> ContentBlocks:
-    """Record an animated GIF of a window or widget for `duration` seconds (max 30).
-
-    Choose the target like qt_screenshot. The app keeps running; interact with it
-    meanwhile. For longer or interleaved recordings use qt_record_start / qt_record_stop.
-
-    Args:
-        duration: Seconds to record (at most 30).
-        fps: Frames per second.
-        ref: Widget ref to capture.
-        describe: Pick the target by description, as in qt_find_widget.
-        window_title: Fuzzy match on the top-level window title.
-        class_name: Qt class of the target; subclasses match.
-        object_name: objectName of the target; * and ? wildcards.
-        search_fields: Limit `describe` to these fields (as in qt_find_widget).
-        expand: auto captures the field a matched label belongs to; the others pick the widget
-            itself, its parent, its buddy or its window.
-        index: Which ranked match to use (0 = best).
-        min_score: Minimum fuzzy score 0-1.
-        max_width: Downscale frames wider than this.
-    """
+    """Record for `duration` seconds and return the GIF (see qt_record)."""
     if not 0 < duration <= 30:
-        raise ToolError("duration must be between 0 and 30 seconds (use qt_record_start for more)")
+        raise ToolError("duration must be between 0 and 30 seconds (use action='start' for more)")
     sel = _selector_params(
         describe, window_title, class_name, object_name, search_fields, min_score
     )
@@ -971,8 +952,7 @@ async def qt_record_gif(
     return _gif_result(rec, note)
 
 
-@qt_tool(group="evidence", read_only=True)
-async def qt_record_start(
+async def _record_start(
     fps: float = 10.0,
     max_seconds: float = 30.0,
     ref: str | None = None,
@@ -987,14 +967,66 @@ async def qt_record_start(
     max_width: int = GIF_MAX_WIDTH,
     instance: str | int | None = None,
 ) -> str:
-    """Start a background GIF recording; stop it later with qt_record_stop.
+    """Start a background recording and return its id (see qt_record)."""
+    sel = _selector_params(
+        describe, window_title, class_name, object_name, search_fields, min_score
+    )
+    instance_id, _, started, note = await _start_recording(
+        instance, ref, fps, max_seconds, max_width, sel, expand, index
+    )
+    rid = f"{instance_id}:{started['recording_id']}"
+    return f"recording_id={rid}" + (f"\n{note}" if note else "")
 
-    Returns a recording id that already names the app, so qt_record_stop needs no
-    `instance`. Recording stops by itself after `max_seconds`.
+
+async def _record_stop(recording_id: str) -> ContentBlocks:
+    """Stop a recording by id and return the GIF (see qt_record)."""
+    instance_id, sep, probe_rid = recording_id.rpartition(":")
+    if not sep or not instance_id or not probe_rid:
+        raise ToolError(
+            "recording_id must look like '<instance>:<id>' as returned by qt_record(action='start')"
+        )
+    client = await _ensure_connected(instance_id)
+    return _gif_result(
+        await _call_typed(client, RecordStopReply, "record_stop", {"recording_id": probe_rid})
+    )
+
+
+@qt_tool(group="evidence", read_only=True)
+async def qt_record(
+    action: RecordAction = "gif",
+    duration: float = 3.0,
+    fps: float = 10.0,
+    max_seconds: float = 30.0,
+    recording_id: str | None = None,
+    ref: str | None = None,
+    describe: str = "",
+    window_title: str = "",
+    class_name: str = "",
+    object_name: str = "",
+    search_fields: list[str] | None = None,
+    expand: ExpandMode = "auto",
+    index: int = 0,
+    min_score: float = 0.5,
+    max_width: int = GIF_MAX_WIDTH,
+    instance: str | int | None = None,
+) -> ContentBlocks:
+    """Record an animated GIF of a window or widget while you drive the app.
+
+    gif records for `duration` seconds (at most 30) and returns the GIF; the app keeps
+    running, so interact with it from a parallel call or use start/stop for that. start
+    begins a background recording and returns a recording_id, which names the app; stop takes
+    that id and returns the GIF. A started recording stops by itself after `max_seconds`.
+    Pick the target like qt_screenshot: by ref, by description, or leave it out for the
+    active window. Use qt_screenshot for a single frame, qt_trace to save stills on disk.
 
     Args:
-        fps: Frames per second.
-        max_seconds: Recording stops by itself after this many seconds.
+        action: gif (record for `duration`, then return), start (record in the background) or
+            stop (end a recording and return it).
+        duration: Seconds to record (action=gif; at most 30).
+        fps: Frames per second (gif, start).
+        max_seconds: A started recording stops by itself after this many seconds (start).
+        recording_id: Id returned by start (stop). It includes the app, so `instance` is not
+            needed.
         ref: Widget ref to capture.
         describe: Pick the target by description, as in qt_find_widget.
         window_title: Fuzzy match on the top-level window title.
@@ -1007,32 +1039,20 @@ async def qt_record_start(
         min_score: Minimum fuzzy score 0-1.
         max_width: Downscale frames wider than this.
     """
-    sel = _selector_params(
-        describe, window_title, class_name, object_name, search_fields, min_score
-    )
-    instance_id, _, started, note = await _start_recording(
-        instance, ref, fps, max_seconds, max_width, sel, expand, index
-    )
-    rid = f"{instance_id}:{started['recording_id']}"
-    return f"recording_id={rid}" + (f"\n{note}" if note else "")
-
-
-@qt_tool(group="evidence", read_only=True)
-async def qt_record_stop(recording_id: str) -> ContentBlocks:
-    """Stop a recording started with qt_record_start and return the GIF.
-
-    Args:
-        recording_id: The id returned by qt_record_start (includes the app it belongs to).
-    """
-    instance_id, sep, probe_rid = recording_id.rpartition(":")
-    if not sep or not instance_id or not probe_rid:
-        raise ToolError(
-            "recording_id must look like '<instance>:<id>' as returned by qt_record_start"
-        )
-    client = await _ensure_connected(instance_id)
-    return _gif_result(
-        await _call_typed(client, RecordStopReply, "record_stop", {"recording_id": probe_rid})
-    )
+    if action == "stop":
+        if not recording_id:
+            raise ToolError("recording_id is required for action='stop'")
+        return await _record_stop(recording_id)
+    if action == "start":
+        text = await _record_start(
+            fps, max_seconds, ref, describe, window_title, class_name, object_name,
+            search_fields, expand, index, min_score, max_width, instance,
+        )  # fmt: skip
+        return [TextContent(type="text", text=text)]
+    return await _record_gif(
+        duration, fps, ref, describe, window_title, class_name, object_name,
+        search_fields, expand, index, min_score, max_width, instance,
+    )  # fmt: skip
 
 
 # --- Search across every running app ---
@@ -1049,10 +1069,13 @@ async def qt_find_anywhere(
     visible_only: bool = True,
     max_results: int = 10,
 ) -> str:
-    """Semantic widget search across ALL running Qt apps at once.
+    """Find a widget by description across every running Qt app at once.
 
-    Use when you do not know which app has the widget. Each hit names its instance; pass
-    that id as `instance` to qt_screenshot, qt_click, ... together with the ref.
+    Use it when you do not know which app has the widget. Each hit names its instance; pass that
+    as `instance`, with the ref, to qt_screenshot, qt_mouse and the other tools. It searches
+    like qt_find_widget (fuzzy `describe` and `window_title`, or class and object name) but
+    takes no `instance` because it covers all apps. Use qt_find_widget when the app is known: it
+    also supports spatial relations (`relation`, `to`).
 
     Args:
         describe: Pick the target by description, as in qt_find_widget.
@@ -1151,7 +1174,14 @@ async def qt_click(
     position: list[int] | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Click a widget.
+    """Click a widget or Qt Quick item once with a synthesized Qt mouse press and release.
+
+    This is the plain form of qt_mouse; use qt_mouse for anything more: double or triple clicks,
+    hover, press and release in separate calls, context menus, item-view rows, tabs, or real OS
+    input (input_mode='os'). The call first waits (up to the server's wait timeout) until the
+    target is visible, enabled and still, and a timeout error includes a screenshot. Fails when
+    the ref is unknown or not clickable. Returns "Clicked." once the events were delivered, not
+    whether the app reacted: check with qt_expect or qt_get_text.
 
     Args:
         ref: Widget ref from qt_snapshot.
@@ -1177,12 +1207,19 @@ async def qt_type(
     use_clipboard: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Type text into a widget.
+    """Type text into a widget, key by key or by pasting.
+
+    The simple text entry: use qt_keys for chords, key sequences, holding keys, Unicode through
+    the input method or real OS key events. ${secret:NAME} in `text` is replaced from the
+    server's --secrets file and never shown in results. The call waits (up to the server's wait
+    timeout) for the target to be visible and enabled. Typing sends key events, so shortcuts and
+    input filters fire; multi-line text into consoles should use use_clipboard. Returns "Typed."
+    without checking the result: read it back with qt_get_text.
 
     Args:
         ref: Widget ref.
-        text: Text to type. ${secret:NAME} is replaced by a secret from the server's
-            --secrets file; the value is never shown in results.
+        text: Text to type. ${secret:NAME} is replaced by a secret from the server's --secrets
+            file; the value is never shown in results.
         clear_first: Select all and delete first.
         use_clipboard: Paste with Ctrl+V instead of key events. Use for multi-line text in
             consoles, where a typed newline would submit the line.
@@ -1194,22 +1231,6 @@ async def qt_type(
         {"ref": ref, "text": typed, "clear_first": clear_first, "use_clipboard": use_clipboard},
     )
     return "Typed."
-
-
-@qt_tool(group="input")
-async def qt_key_press(key: str, ref: str | None = None, instance: str | int | None = None) -> str:
-    """Send a key event to a widget or the focused widget.
-
-    Args:
-        key: Key name (e.g., 'Return', 'Escape', 'Ctrl+S', 'a').
-        ref: Widget ref. If omitted, sends to the currently focused widget.
-    """
-    client = await _ensure_connected(instance)
-    params: JsonObject = {"key": key}
-    if ref:
-        params["ref"] = ref
-    await client.call("key_press", params)
-    return "Key pressed."
 
 
 @qt_tool(group="input", idempotent=True)
@@ -1363,7 +1384,14 @@ async def qt_trigger_action(
     action_index: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Trigger a menu or toolbar action by text or index (exactly one). See qt_menu_items.
+    """Trigger one action of a QMenu, QMenuBar, QToolBar or any widget that has actions, by its
+    text or its index.
+
+    Give exactly one of action_text and action_index; the index counts in the order
+    qt_menu_items shows. This runs the action's handler directly, without mouse events, and can
+    open dialogs or change state (see qt_active_popup, qt_dialog). For a menu path such as 'File
+    > Export > PNG' use qt_menu, which walks the menu bar; for a context menu use
+    qt_mouse(action='context_menu', choose=...). Returns the text of the action it triggered.
 
     Args:
         ref: A QMenu, QMenuBar, QToolBar or any widget with actions.
@@ -1593,7 +1621,12 @@ async def qt_active_popup(instance: str | int | None = None) -> str:
 
 @qt_tool(group="core", read_only=True)
 async def qt_menu_items(ref: str, instance: str | int | None = None) -> str:
-    """Get actions from a QMenu widget.
+    """List the actions of a QMenu you hold a ref for: text, separators, and whether each is
+    disabled or checked.
+
+    Use it to get the indexes and texts that qt_trigger_action takes. For a menu bar path such
+    as 'File > Export' use qt_menu (list or trigger) instead, which needs no menu ref. Returns
+    "(empty menu)" when there are no actions. Nothing is triggered or opened.
 
     Args:
         ref: Ref to a QMenu widget.
@@ -1771,7 +1804,13 @@ async def qt_scene_snapshot(ref: str, instance: str | int | None = None) -> str:
 
 @qt_tool(group="vtk", read_only=True)
 async def qt_vtk_scene_info(ref: str, instance: str | int | None = None) -> str:
-    """Get VTK scene state from a PyVista/VTK widget.
+    """Describe the scene in a PyVista or VTK render widget: camera position, focal point and
+    view-up, background, window size, and each actor with its visibility, bounds, point and cell
+    counts.
+
+    Use it to check what is rendered without comparing pixels; use qt_vtk_screenshot to see it.
+    Needs the optional `qtpy-mcp[vtk]` support; the ref must be a widget that wraps a VTK render
+    window, and Qt Quick items are rejected. Experimental.
 
     Args:
         ref: Ref to a widget containing a VTK render window.
@@ -1802,7 +1841,12 @@ async def qt_vtk_scene_info(ref: str, instance: str | int | None = None) -> str:
 
 @qt_tool(group="vtk", read_only=True)
 async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> ContentBlocks:
-    """Capture a VTK render window to an image.
+    """Capture a PyVista or VTK render window to a PNG.
+
+    Grabs the widget and, when that gives nothing, renders the VTK window itself, which is why
+    it is more reliable than qt_screenshot for OpenGL render widgets; use qt_screenshot for
+    ordinary widgets and Qt Quick items. The ref must be a widget that wraps a VTK render
+    window. Returns the image and its size. Experimental.
 
     Args:
         ref: Ref to a widget containing a VTK render window.
@@ -2157,7 +2201,14 @@ async def qt_keys(
     input_mode: InputMode = "qt",
     instance: str | int | None = None,
 ) -> str:
-    """Keyboard input: chords, sequences, key down/up, Unicode text, clipboard paste.
+    """Keyboard input: chords, key sequences, key down and up, Unicode text, clipboard paste.
+
+    The general keyboard tool. A single key press is keys="Return"; typing is text="..."
+    (qt_type is the simple form). Shortcuts and mnemonics fire for chords like "Ctrl+Shift+P".
+    input_mode='os' sends real OS key events to the focused window, which needs a real desktop
+    and activates the target window first. The call waits (up to the server's wait timeout) for
+    the target to be visible and enabled. Returns a summary including the widget that has focus
+    afterwards.
 
     Args:
         keys: One chord ("Ctrl+Shift+P", "Alt+F", "Return", "a") or a list sent in order (a key

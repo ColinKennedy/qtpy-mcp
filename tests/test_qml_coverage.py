@@ -54,7 +54,6 @@ DECLARATIONS: dict[str, Declaration] = {
     "qt_select_instance": Declaration(N, "picks an app"),
     "qt_launch": Declaration(N, "starts an app; qml is a file path, not a UI reference"),
     "qt_close": Declaration(N, "closes an app by instance id"),
-    "qt_record_stop": Declaration(N, "takes a recording id"),
     "qt_codegen": Declaration(N, "records agent tool calls as ref-free locators, never refs"),
     "qt_messages": Declaration(N, "Qt log messages"),
     "qt_thread_check": Declaration(N, "thread diagnostics"),
@@ -128,15 +127,10 @@ DECLARATIONS: dict[str, Declaration] = {
     "qt_visual_diff": Declaration(
         H, "baselines a Quick item", "test_capture_qml.py::test_visual_diff_quick_item"
     ),
-    "qt_record_gif": Declaration(
+    "qt_record": Declaration(
         H,
-        "frames from a Quick item",
+        "frames from a Quick item; the default target is the Quick window",
         "test_capture_qml.py::test_gif_frames_from_quick_item_show_animation",
-    ),
-    "qt_record_start": Declaration(
-        H,
-        "default target is the Quick window",
-        "test_capture_qml.py::test_record_default_target_uses_quick_window",
     ),
     "qt_trace": Declaration(
         H,
@@ -159,11 +153,6 @@ DECLARATIONS: dict[str, Declaration] = {
     ),
     "qt_type": Declaration(
         H, "types into a focused Quick item", "test_qml_input.py::test_type_text_and_clear"
-    ),
-    "qt_key_press": Declaration(
-        H,
-        "key goes to the active-focus item",
-        "test_qml_tool_gaps.py::test_key_press_goes_to_the_focused_quick_item",
     ),
     "qt_keys": Declaration(H, "chords and focus", "test_qml_input.py::test_keys_chord_and_focus"),
     "qt_mouse": Declaration(

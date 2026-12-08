@@ -206,9 +206,8 @@ def test_every_tool_accepts_an_instance_argument() -> None:
                     "qt_launch",
                     "qt_list_instances",
                     "qt_find_anywhere",
-                    "qt_record_stop",
-                    # trace_id/trace already names the owning instance, same as
-                    # recording_id above.
+                    # trace_id/trace already names the owning instance, as recording_id
+                    # does for qt_record(action="stop").
                     "qt_trace_capture",
                     "qt_trace_stop",
                 )

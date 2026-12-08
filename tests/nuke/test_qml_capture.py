@@ -40,7 +40,7 @@ def test_screenshot_of_the_whole_qml_window(demo: QmlDemo) -> None:
 
 
 def test_recording_a_qml_item(demo: QmlDemo) -> None:
-    result = demo.call("qt_record_gif", ref=demo.ref("demoRoot"), duration=1.0, fps=4.0)
+    result = demo.call("qt_record", action="gif", ref=demo.ref("demoRoot"), duration=1.0, fps=4.0)
 
     assert not result.is_error, text_of(result)
     assert "GIF:" in text_of(result)
