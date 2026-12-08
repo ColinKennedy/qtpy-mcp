@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-07
+
 ### Changed
 
 - Every tool parameter now has a description in the tool list's input schema (`tools/list`). Descriptions are written once, in each tool's `Args:` docstring block, and moved into the schema; the block is no longer repeated in the tool description. A shared description covers `instance`. `tests/test_tool_schema.py` fails when a parameter has none.
@@ -389,7 +391,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `qtpy_mcp.client`: the probe's JSON-RPC methods as plain Python functions, synchronous
-  (`QtClient`) or `async` (`AsyncQtClient`) â€” connects straight to the probe's TCP socket,
+  (`QtClient`) or `async` (`AsyncQtClient`) — connects straight to the probe's TCP socket,
   no MCP server or agent needed (PR8).
 - A `pytest` plugin (registered via a `pytest11` entry point): `qtpy_mcp_launch` starts a
   command with the probe enabled, waits for it to register, and tears it down
