@@ -7,6 +7,7 @@ MCP annotations. These tests keep both complete as tools are added.
 from __future__ import annotations
 
 import inspect
+import re
 from collections.abc import Iterator
 
 import pytest
@@ -50,6 +51,24 @@ def test_every_parameter_has_a_description() -> None:
 def test_args_blocks_are_not_repeated_in_the_tool_description() -> None:
     repeated = [name for name, tool in _tools().items() if "Args:" in (tool.description or "")]
     assert not repeated
+
+
+def test_descriptions_only_name_tools_that_exist() -> None:
+    tools = _tools()
+    stale = {
+        f"{tool.name}: {mentioned}"
+        for tool in tools.values()
+        for text in (
+            tool.description or "",
+            *(
+                p.get("description", "")
+                for p in (tool.input_schema.get("properties") or {}).values()
+            ),
+        )
+        for mentioned in re.findall(r"qt_[a-z][a-z_]*", text)
+        if mentioned not in tools
+    }
+    assert not stale, f"point these at a tool that exists: {sorted(stale)}"
 
 
 def test_documented_parameters_exist() -> None:
