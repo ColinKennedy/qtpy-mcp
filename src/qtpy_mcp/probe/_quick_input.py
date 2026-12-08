@@ -22,6 +22,7 @@ from types import ModuleType
 
 from qtpy_mcp.json_types import JsonObject, json_int, opt_float_list, opt_int, opt_str, opt_tab
 from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._activation import activate_quick_window
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, scoped
 from qtpy_mcp.probe._quick_protocols import (
     QtObjectLike,
@@ -315,8 +316,7 @@ class QuickInput:
     def _activate(self, target: QuickTarget) -> None:
         window = target.window
         if target.host is None and not window.isActive():
-            window.requestActivate()
-            pump(0)
+            activate_quick_window(window)
 
     def _move_pointer(
         self,
@@ -603,8 +603,7 @@ class QuickInput:
         if isinstance(host, QtWidgets.QWidget):
             self._focus_host(host)
         elif not window.isActive():
-            window.requestActivate()
-            pump(0)
+            activate_quick_window(window)
         if _quick.is_item(obj):
             obj.forceActiveFocus()
         pump(0)

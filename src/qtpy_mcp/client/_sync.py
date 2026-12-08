@@ -91,7 +91,7 @@ class QtClient:
     def instance_id(self) -> str:
         return self._async.instance_id
 
-    def call(self, method: str, **params: JSON) -> ProbeResult:
+    def call(self, method: str, /, **params: JSON) -> ProbeResult:
         """Call any probe RPC method by name, e.g. ``client.call("ping")``."""
         return self._loop_thread.run(self._async.call(method, **params))
 

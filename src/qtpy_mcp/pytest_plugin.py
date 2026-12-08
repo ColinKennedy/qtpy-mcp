@@ -11,6 +11,8 @@ Fixtures:
 - ``qtpy_mcp_settings_env``: environment variables that point a launched app's QSettings
   (and similar user-config lookups) at a fresh per-test directory instead of real user
   config. See the docstring on that fixture for exactly what it isolates.
+- ``qtpy_mcp_inprocess``: a ``qtpy_mcp.client.inprocess.InProcessQtClient`` for widgets and QML
+  the test builds itself: no subprocess, no socket, headless (offscreen) by default.
 - ``qtpy_mcp_launch``: a callable that starts a command, waits for its probe to register,
   and returns a connected ``QtClient``. Every app it starts is terminated and every client
   closed automatically at the end of the test.
@@ -32,9 +34,10 @@ from pathlib import Path
 import pytest
 
 from qtpy_mcp.client import QtClient
-from qtpy_mcp.client.launcher import launch_and_wait, terminate
+from qtpy_mcp.client.inprocess import InProcessQtClient
+from qtpy_mcp.client.launcher import headless_default, headless_env, launch_and_wait, terminate
 
-__all__ = ["qtpy_mcp_launch", "qtpy_mcp_settings_env"]
+__all__ = ["qtpy_mcp_inprocess", "qtpy_mcp_launch", "qtpy_mcp_settings_env"]
 
 ARTIFACTS_DIR_ENV = "QTPY_MCP_ARTIFACTS_DIR"
 DEFAULT_ARTIFACTS_DIR = "test-artifacts"
@@ -82,7 +85,13 @@ def qtpy_mcp_launch(
 ) -> Iterator[Callable[..., QtClient]]:
     """A callable that launches an app, waits for its probe, and returns a ``QtClient``.
 
-    ``launch(command, name=None, cwd=None, env=None, timeout=30.0, shell=False) -> QtClient``
+    ``launch(command, name=None, cwd=None, env=None, timeout=30.0, shell=False, headless=None)
+    -> QtClient``
+
+    Apps start **headless** by default (``QT_QPA_PLATFORM=offscreen``: no window on the
+    desktop, no focus stolen, no real input), like a headless browser. Pass ``headless=False``
+    for one launch, or set ``QTPY_MCP_HEADLESS=0``, to get real windows (needed only for
+    ``input_mode="os"`` and native-window features). An explicit ``QT_QPA_PLATFORM`` always wins.
 
     Every app started this way is terminated, and every client closed, when the test ends
     — in reverse start order — whether the test passed or failed. ``qtpy_mcp_settings_env``
@@ -100,10 +109,14 @@ def qtpy_mcp_launch(
         env: dict[str, str] | None = None,
         timeout: float = 30.0,
         shell: bool = False,
+        headless: bool | None = None,
     ) -> QtClient:
         merged_env = dict(qtpy_mcp_settings_env)
         if env:
             merged_env.update(env)
+        merged_env = headless_env(
+            headless_default(True) if headless is None else headless, merged_env
+        )
         result = launch_and_wait(
             command, name=name, cwd=cwd, env=merged_env, timeout=timeout, shell=shell
         )
@@ -121,6 +134,27 @@ def qtpy_mcp_launch(
             with contextlib.suppress(Exception):
                 terminate(process)
         _live_clients.pop(request.node.nodeid, None)
+
+
+@pytest.fixture
+def qtpy_mcp_inprocess() -> Iterator[InProcessQtClient]:
+    """Drive widgets/QML created inside the test process, without a subprocess or a desktop.
+
+    Creates the ``QApplication`` on the offscreen platform if the test has not (headless
+    unless ``QTPY_MCP_HEADLESS=0``), attaches a server-less probe and shuts it down after
+    the test. Build and ``show()`` your widgets, then use the client like any other::
+
+        def test_counter(qtpy_mcp_inprocess):
+            window = make_window(); window.show()
+            qt = qtpy_mcp_inprocess
+            button = qt.find_widget(object_name="IncrementButton")["widgets"][0]["ref"]
+            qt.click(button)
+    """
+    client = InProcessQtClient.create()
+    try:
+        yield client
+    finally:
+        client.close()
 
 
 def _artifacts_dir(config: pytest.Config) -> Path:

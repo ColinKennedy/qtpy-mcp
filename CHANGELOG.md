@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-07
+
+### Added
+
+- `InProcessQtClient` and the `qtpy_mcp_inprocess` pytest fixture drive widgets and QML built in the test process: no subprocess, socket or desktop, `offscreen` by default.
+- `qtpy_mcp_launch` starts apps headless (`QT_QPA_PLATFORM=offscreen`) by default; `headless=False` or `QTPY_MCP_HEADLESS=0` opts out, and `QTPY_MCP_HEADLESS=1` makes `qt_launch` headless by default.
+- Tools that need a shown window are marked (`needs_window`) and say so in their description; the MCP server `instructions` tell agents to avoid `input_mode="os"` (it takes over the user's real cursor and keyboard and steals focus). New `docs/HEADLESS.md`. Background-window matrices (widgets, QML, VTK) verify every such tool works without taking the foreground.
+
+### Fixed
+
+- Synthetic input (`input_mode="qt"`) no longer asks the OS for the foreground: `qt_keys`, `qt_focus` and the Qt Quick key paths used `activateWindow()` / `requestActivate()`, which stole focus from the person using the machine. The target window is made active inside Qt only, and the previous active window is restored.
+- `QtClient.call("keys", method="paste")` raised a duplicate-argument error; the method name is now positional-only.
+
 ## [0.22.0] - 2026-12-07
 
 ### Changed

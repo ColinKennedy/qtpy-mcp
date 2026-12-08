@@ -284,6 +284,14 @@ mcp = _CompactServer(
         "- qt_screenshot: ONLY for visual content verification (rendered plots, images, custom "
         "drawing). Never use it to check widget state — qt_snapshot and qt_get_text are faster "
         "and cheaper for that.\n"
+        '- INPUT MODES: every input tool defaults to input_mode="qt", which sends synthetic Qt '
+        "events. These work on background and offscreen windows and never move the user's mouse, "
+        'press their keys or take their window focus. Do NOT pass input_mode="os" unless the '
+        "user asked for it or a qt-mode call demonstrably cannot do the job (a native QDrag, an "
+        "OS-wide shortcut): it drives the user's REAL cursor and keyboard, can bring the window to "
+        "the front and steals focus, so it disrupts whatever they are doing, and it fails on "
+        'offscreen/headless apps. Tools marked "Headless: needs a shown window" need the window '
+        "shown, not focused; offscreen is fine.\n"
         "- qt_type with use_clipboard=True for multi-line text (prevents newlines from submitting "
         "each line as a command in console widgets).\n"
         "- Several Qt apps (Houdini, Blender, Maya, ...) can run at once. qt_list_instances shows "
@@ -512,7 +520,9 @@ async def qt_launch(
         env: Extra environment variables.
         startup_timeout: Seconds to wait for the probe to register.
         binding: PySide2, PySide6, PyQt5 or PyQt6 (sets QT_PREFERRED_BINDING).
-        offscreen: Set QT_QPA_PLATFORM=offscreen (no visible windows).
+        offscreen: Run headless: set QT_QPA_PLATFORM=offscreen (no visible windows, no desktop
+            focus or real input; input_mode='os' is unavailable). The env var
+            QTPY_MCP_HEADLESS=1 makes this the default.
         keep_alive: Leave the app running when this server exits.
     """
     if (command is None) == (qml is None):
@@ -749,7 +759,7 @@ async def qt_find_widget(
     return _format_widgets(await _call_typed(client, FindReply, "find_widget", params))
 
 
-@qt_tool(group="core", read_only=True)
+@qt_tool(group="core", read_only=True, needs_window=True)
 async def qt_screenshot(
     ref: str | None = None,
     full_window: bool = False,
@@ -991,7 +1001,7 @@ async def _record_stop(recording_id: str) -> ContentBlocks:
     )
 
 
-@qt_tool(group="evidence", read_only=True)
+@qt_tool(group="evidence", read_only=True, needs_window=True)
 async def qt_record(
     action: RecordAction = "gif",
     duration: float = 3.0,
@@ -1166,7 +1176,7 @@ async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
 # --- Interaction ---
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_click(
     ref: str,
     button: MouseButton = "left",
@@ -1199,7 +1209,7 @@ async def qt_click(
     return "Clicked."
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_type(
     ref: str,
     text: str,
@@ -1377,7 +1387,7 @@ async def qt_get_text(ref: str, instance: str | int | None = None) -> str:
     return f"{header}\n\n{display_text}"
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_trigger_action(
     ref: str,
     action_text: str | None = None,
@@ -1839,7 +1849,7 @@ async def qt_vtk_scene_info(ref: str, instance: str | int | None = None) -> str:
     return "\n".join(lines)
 
 
-@qt_tool(group="vtk", read_only=True)
+@qt_tool(group="vtk", read_only=True, needs_window=True)
 async def qt_vtk_screenshot(ref: str, instance: str | int | None = None) -> ContentBlocks:
     """Capture a PyVista or VTK render window to a PNG.
 
@@ -1976,7 +1986,7 @@ def _optional(params: JsonObject, **values: JSON) -> JsonObject:
     return params
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_mouse(
     ref: str,
     action: MouseAction = "click",
@@ -2029,7 +2039,7 @@ async def qt_mouse(
     return _input_summary(action, await _call_typed(client, InputReply, "mouse", params))
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_scroll(
     ref: str,
     dy: int = 0,
@@ -2072,7 +2082,7 @@ async def qt_scroll(
     return _input_summary("scrolled", await _call_typed(client, InputReply, "scroll", params))
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_drag(
     source: str | dict[str, object],
     target: str | dict[str, object] | None = None,
@@ -2143,7 +2153,7 @@ async def qt_drag(
     )
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_drop(
     target: str | dict[str, object],
     files: list[str] | None = None,
@@ -2189,7 +2199,7 @@ async def qt_drop(
     return f"drop {verdict} by {result['target'].get('class', '?')}{note}: " + _json_text(result)
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_keys(
     keys: str | list[str] | None = None,
     ref: str | None = None,
@@ -2236,7 +2246,7 @@ async def qt_keys(
     return _input_summary("keys", result) + suffix
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", needs_window=True)
 async def qt_focus(
     action: FocusAction = "get",
     ref: str | None = None,
@@ -2330,7 +2340,7 @@ async def qt_window(
     return _format_window(await _call_typed(client, WindowInfo, "window_control", params))
 
 
-@qt_tool(group="window")
+@qt_tool(group="window", needs_window=True)
 async def qt_resize_sweep(
     sizes: list[list[int]],
     ref: str | None = None,
@@ -2375,7 +2385,7 @@ async def qt_resize_sweep(
     return content
 
 
-@qt_tool(group="window")
+@qt_tool(group="window", needs_window=True)
 async def qt_find_min_size(
     ref: str | None = None,
     start_width: int | None = None,
@@ -2549,7 +2559,7 @@ def _json_text(data: object) -> str:
     return json.dumps(data, indent=2, default=str)
 
 
-@qt_tool(group="widgets")
+@qt_tool(group="widgets", needs_window=True)
 async def qt_set_value(
     ref: str,
     value: str | int | float | bool | None = None,
@@ -2579,7 +2589,7 @@ async def qt_set_value(
     return f"{r['class']}: {r['old']!r} -> {r['new']!r}"
 
 
-@qt_tool(group="widgets")
+@qt_tool(group="widgets", needs_window=True)
 async def qt_item_view(
     ref: str,
     action: ItemViewAction = "read",
@@ -2631,7 +2641,7 @@ async def qt_item_view(
     return _json_text(await client.call("item_view", params))
 
 
-@qt_tool(group="widgets")
+@qt_tool(group="widgets", needs_window=True)
 async def qt_menu(
     path: str = "",
     ref: str | None = None,
@@ -2684,7 +2694,7 @@ async def qt_read_hint(
     return _json_text(await client.call("read_hint", params))
 
 
-@qt_tool(group="widgets")
+@qt_tool(group="widgets", needs_window=True)
 async def qt_container(
     ref: str,
     action: ContainerAction = "info",
@@ -2728,7 +2738,7 @@ async def qt_container(
     return _json_text(await client.call("container", params))
 
 
-@qt_tool(group="widgets")
+@qt_tool(group="widgets", needs_window=True)
 async def qt_dialog(
     action: DialogAction = "detect",
     ref: str | None = None,
@@ -2770,7 +2780,7 @@ async def qt_dialog(
     return _json_text(await client.call("dialog", params))
 
 
-@qt_tool(group="widgets")
+@qt_tool(group="widgets", needs_window=True)
 async def qt_graphics(
     ref: str,
     action: GraphicsAction = "click",
@@ -2950,7 +2960,7 @@ async def qt_wait_until(
     return json.dumps(result, indent=2, default=str)
 
 
-@qt_tool(group="evidence")
+@qt_tool(group="evidence", needs_window=True)
 async def qt_visual_diff(
     name: str,
     ref: str | None = None,
@@ -3079,7 +3089,7 @@ async def qt_trace(
     return f"[{captured['seq']:03d}] {captured['label']} ({captured['phase']}) -> {image}"
 
 
-@qt_tool(group="evidence")
+@qt_tool(group="evidence", needs_window=True)
 async def qt_highlight(
     ref: str,
     color: str = "#ff3b30",
@@ -3136,7 +3146,7 @@ async def qt_accessibility_audit(instance: str | int | None = None) -> str:
     return json.dumps(result, indent=2)
 
 
-@qt_tool(group="evidence")
+@qt_tool(group="evidence", needs_window=True)
 async def qt_timing(
     kind: TimingKind,
     ref: str | None = None,

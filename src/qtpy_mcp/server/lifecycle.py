@@ -13,6 +13,7 @@ from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.client.launcher import (
     CapturedOutput,
     LaunchResult,
+    headless_default,
     launch_and_wait,
     launch_qml_and_wait,
     terminate,
@@ -80,7 +81,7 @@ def build_env(env: dict[str, str] | None, binding: str | None, offscreen: bool) 
                 f"binding must be one of {sorted(BINDINGS.values())}, got {binding!r}"
             )
         merged["QT_PREFERRED_BINDING"] = canonical
-    if offscreen:
+    if offscreen or headless_default(False):
         merged["QT_QPA_PLATFORM"] = "offscreen"
     merged.update(env or {})
     return merged

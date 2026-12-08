@@ -10,6 +10,7 @@ import logging
 import time
 
 from qtpy_mcp.probe import _quick, os_input
+from qtpy_mcp.probe._activation import qt_active_window
 from qtpy_mcp.probe._qt import (
     QT_MODULE,
     QtCore,
@@ -261,12 +262,21 @@ class KeyboardInput:
         if widget is None:
             raise ValueError("No focused widget to send keys to")
         flags = _flags(mods)
+        with qt_active_window(optional(widget.window())):
+            self._deliver_chord(widget, mods, key, code, text, flags, action)
+
+    @staticmethod
+    def _deliver_chord(
+        widget: QtWidgets.QWidget,
+        mods: list[str],
+        key: str,
+        code: int,
+        text: str,
+        flags: QtCore.Qt.KeyboardModifier,
+        action: str,
+    ) -> None:
         press, release = QEvent.Type.KeyPress, QEvent.Type.KeyRelease
-        window = optional(widget.window())
-        if window is not None and not window.isActiveWindow():
-            window.activateWindow()
-            pump(0)
-        if action == "press" and self._qtest_click(widget, key, code, flags):
+        if action == "press" and KeyboardInput._qtest_click(widget, key, code, flags):
             return
         held = Qt.KeyboardModifier.NoModifier
         if action in ("press", "down"):
@@ -352,11 +362,12 @@ class KeyboardInput:
             if not ref:
                 raise ValueError("action='set' needs ref")
             widget = resolve_widget(self._registry, ref)
-            window = optional(widget.window())
-            if window is not None:
-                window.activateWindow()
-            widget.setFocus()
-            pump(0)
+            # Active only while we look: the reply names the focus the user would see, then the
+            # previously active window is restored (the OS foreground is never touched).
+            with qt_active_window(optional(widget.window())):
+                widget.setFocus()
+                pump(0)
+                return self._focus_reply(path)
         elif action in ("next", "prev"):
             for _ in range(max(1, int(steps))):
                 current = focus_widget(running_app())
@@ -381,6 +392,9 @@ class KeyboardInput:
                 after = focus_widget(running_app())
                 if after is not None:
                     path.append(describe(self._registry, after))
+        return self._focus_reply(path)
+
+    def _focus_reply(self, path: list[TargetInfo]) -> InputReply:
         current = focus_widget(running_app())
         active = active_window(running_app())
         inside = self._quick_focus_inside(current)

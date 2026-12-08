@@ -341,6 +341,12 @@ def test_recorded(qtpy_mcp_launch: Callable[..., QtClient]) -> None:
 raises `LocatorError` otherwise. From Python, `Recorder` and `emit_pytest_file` do the same
 without an agent.
 
+Headless by default: the `qtpy_mcp_launch` fixture starts apps on the `offscreen` Qt platform (no window, no focus
+stolen, no real input; `headless=False` or `QTPY_MCP_HEADLESS=0` opts out), and the `qtpy_mcp_inprocess` fixture
+drives widgets and QML built inside the test itself with no subprocess or socket. Default `input_mode="qt"` never
+takes the OS foreground. Which tools need a shown window or a real desktop is in
+[docs/HEADLESS.md](https://github.com/ColinKennedy/qtpy-mcp/blob/main/docs/HEADLESS.md).
+
 CI recipe: headless Linux needs `QT_QPA_PLATFORM=offscreen` (or a real X server via `xvfb-run`
 if a test needs actual rendering); Windows and macOS runners need nothing special. See
 [tests/test_client.py](https://github.com/ColinKennedy/qtpy-mcp/blob/main/tests/test_client.py) and
