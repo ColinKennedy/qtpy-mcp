@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import faulthandler
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -53,6 +54,11 @@ def main(iterations: int) -> None:
     view.destroy()
     del view, inspector, actor
     app.processEvents()
+    # Interpreter teardown with live QML wrappers segfaults on PySide2 (a shutdown fault, not a
+    # traversal one); the traversal result is already printed, so skip finalisation.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":

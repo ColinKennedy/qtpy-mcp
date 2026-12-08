@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
 
 pytestmark = pytest.mark.qt
@@ -72,6 +72,7 @@ def _delete_now(sock: object) -> None:
     shiboken.delete(sock)
 
 
+@pytest.mark.skipif(QT_BINDING != "PySide6", reason="deletes the socket with shiboken6")
 @pytest.mark.requires_socket
 def test_reply_to_a_socket_deleted_without_a_disconnect_signal_is_dropped(
     qapp: QtWidgets.QApplication, caplog: pytest.LogCaptureFixture

@@ -10,13 +10,16 @@ from typing import Any
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from tests.qml_core_support import has_quick, load_view, pump
 
 pytestmark = [
     pytest.mark.qt,
+    pytest.mark.skipif(
+        QT_BINDING != "PySide6", reason="the dispatch fix is scoped to PySide6 (QTMCP-009)"
+    ),
     pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick/QtQml/QtQuickWidgets"),
 ]
 
