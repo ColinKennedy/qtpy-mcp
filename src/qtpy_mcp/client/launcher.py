@@ -80,6 +80,35 @@ class LaunchResult:
     """Captured stdout and stderr of the process."""
 
 
+HEADLESS_ENV = "QTPY_MCP_HEADLESS"
+OFFSCREEN_PLATFORM = "offscreen"
+_FALSE = {"0", "false", "no", "off", ""}
+
+
+def headless_default(fallback: bool) -> bool:
+    """Whether to launch headless: ``QTPY_MCP_HEADLESS`` if set, else ``fallback``.
+
+    ``1/true/yes/on`` force headless, ``0/false/no/off`` force a real window.
+    """
+    raw = os.environ.get(HEADLESS_ENV)
+    if raw is None:
+        return fallback
+    return raw.strip().lower() not in _FALSE
+
+
+def headless_env(headless: bool, env: dict[str, str] | None = None) -> dict[str, str]:
+    """``env`` plus ``QT_QPA_PLATFORM=offscreen`` when headless and no platform is chosen yet.
+
+    The offscreen platform shows no window and never touches the desktop's focus or input
+    (the way a headless browser works); an explicit ``QT_QPA_PLATFORM`` in ``env`` or in this
+    process's environment is respected.
+    """
+    merged = dict(env or {})
+    if headless and "QT_QPA_PLATFORM" not in merged and "QT_QPA_PLATFORM" not in os.environ:
+        merged["QT_QPA_PLATFORM"] = OFFSCREEN_PLATFORM
+    return merged
+
+
 def launch_and_wait(
     command: list[str] | str,
     name: str | None = None,

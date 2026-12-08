@@ -25,8 +25,17 @@ from __future__ import annotations
 from qtpy_mcp.client._async import AsyncQtClient
 from qtpy_mcp.client._sync import QtClient
 from qtpy_mcp.client.errors import QtClientError
+from qtpy_mcp.client.inprocess import InProcessAsyncClient, InProcessQtClient
 
-__all__ = ["AsyncQtClient", "QtClient", "QtClientError", "connect", "connect_async"]
+__all__ = [
+    "AsyncQtClient",
+    "InProcessAsyncClient",
+    "InProcessQtClient",
+    "QtClient",
+    "QtClientError",
+    "connect",
+    "connect_async",
+]
 
 
 def connect(instance: str | int | None = None) -> QtClient:

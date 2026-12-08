@@ -23,6 +23,7 @@ Adding a tool from another module::
 
 from __future__ import annotations
 
+import inspect
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -74,6 +75,8 @@ class ToolSpec:
     read_only: bool
     fn: Callable[..., object]
     annotations: ToolAnnotations
+    needs_window: bool = False
+    needs_desktop_for_os_input: bool = False
 
 
 @dataclass(frozen=True)
@@ -203,6 +206,9 @@ def tool_annotations(
     )
 
 
+HEADLESS_WINDOW_NOTE = "Needs a shown window (offscreen is fine; no desktop or focus needed)."
+
+
 def qt_tool(
     *,
     group: str,
@@ -210,6 +216,7 @@ def qt_tool(
     mutates: bool = False,
     destructive: bool = False,
     idempotent: bool = False,
+    needs_window: bool = False,
 ) -> Callable[[_F], _F]:
     """Register a tool under a capability group.
 
@@ -222,6 +229,12 @@ def qt_tool(
     ``readOnlyHint`` is then false. ``destructive`` marks a call that can lose state (closing
     the app, running code); ``idempotent`` one that is safe to repeat with the same result.
     These three only shape the annotations sent to clients.
+
+    ``needs_window=True`` marks a tool that only works on something shown in a window
+    (rendering, hit-testing, input that waits for its target to be visible). Offscreen windows
+    count; nothing needs a desktop except ``input_mode="os"``, which is detected from the
+    function's signature. The window requirement is appended to the tool's description for
+    agents and both facts are listed in ``docs/HEADLESS.md``.
     """
     if group not in GROUPS:
         raise CapabilitiesError(f"unknown group {group!r}; choose from: {', '.join(GROUPS)}")
@@ -230,7 +243,9 @@ def qt_tool(
         hints = tool_annotations(
             read_only=read_only and not mutates, destructive=destructive, idempotent=idempotent
         )
-        spec = ToolSpec(fn.__name__, group, read_only, fn, hints)
+        os_input = "input_mode" in inspect.signature(fn).parameters
+        spec = ToolSpec(fn.__name__, group, read_only, fn, hints, needs_window, os_input)
+        _annotate_headless(fn, needs_window)
         if spec.name in _SPECS:
             raise CapabilitiesError(f"tool {spec.name!r} registered twice")
         _SPECS[spec.name] = spec
@@ -238,6 +253,21 @@ def qt_tool(
         return fn
 
     return decorator
+
+
+def _annotate_headless(fn: Callable[..., object], needs_window: bool) -> None:
+    """Append the window requirement to ``fn``'s docstring (it becomes the tool description).
+
+    The ``input_mode="os"`` warning is *not* repeated per tool: it lives once in the server
+    ``instructions`` (``mcp_server.py``), which an agent receives when it connects.
+    """
+    if not needs_window:
+        return
+    # In the summary paragraph, not at the end: the end is usually inside ``Args:``, where a
+    # "Word: text" line reads as a parameter.
+    doc = fn.__doc__ or ""
+    summary, separator, rest = doc.partition("\n\n")
+    fn.__doc__ = f"{summary.rstrip()} {HEADLESS_WINDOW_NOTE}{separator}{rest}"
 
 
 def unregister(name: str) -> None:

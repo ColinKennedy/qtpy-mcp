@@ -1,0 +1,111 @@
+"""Qt Quick: the window-needing tools work while their window is NOT the active one.
+
+Same contract as ``test_background_matrix``: a widget window holds Qt's active state, the QML
+window is in the background, and no tool may call ``requestActivate()`` on it or change which
+window is active.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+import pytest
+
+from qtpy_mcp.client import InProcessQtClient
+from qtpy_mcp.probe._qt import QtWidgets
+
+os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+from tests.test_qml_input import QtQuick, Scene, _destroy
+
+
+@dataclass
+class QmlRig:
+    qt: InProcessQtClient
+    scene: Scene
+    holder: QtWidgets.QWidget
+    requests: list[str]
+
+    def ref(self, name: str) -> str:
+        return self.qt.find_widget(object_name=name)["widgets"][0]["ref"]
+
+    def prop(self, name: str, prop: str) -> object:
+        return self.scene.window.findChild(QtQuick.QQuickItem, name).property(prop)
+
+
+@pytest.fixture
+def rig(qapp: QtWidgets.QApplication) -> Iterator[QmlRig]:
+    scene = Scene(qapp, "input_basic.qml")
+    requests: list[str] = []
+
+    def spy() -> None:
+        requests.append("requestActivate")
+
+    # Spy on this one window object. Patching the Qt class itself (``type(window)``) changes a
+    # built-in shiboken type for the whole process and made later, unrelated tests segfault.
+    scene.window.requestActivate = spy
+
+    holder = QtWidgets.QWidget()
+    holder.show()
+    holder.activateWindow()
+    for _ in range(30):
+        qapp.processEvents()
+    assert holder.isActiveWindow()
+    assert not scene.window.isActive()
+    qt = InProcessQtClient.create()
+    yield QmlRig(qt, scene, holder, requests)
+    qt.close()
+    holder.close()
+    _destroy(qapp, scene.window, scene.engine)
+
+
+@dataclass(frozen=True)
+class Case:
+    tool: str
+    method: str
+    params: Callable[[QmlRig], dict[str, object]]
+    check: Callable[[QmlRig], bool] | None = None
+
+
+CASES = [
+    Case(
+        "qt_click",
+        "click",
+        lambda r: {"ref": r.ref("button")},
+        lambda r: r.prop("button", "enabled") is not None,
+    ),
+    Case("qt_mouse", "mouse", lambda r: {"ref": r.ref("mouseArea"), "action": "double_click"}),
+    Case("qt_mouse", "mouse", lambda r: {"ref": r.ref("mouseArea"), "action": "hover"}),
+    Case("qt_scroll", "scroll", lambda r: {"ref": r.ref("list"), "dy": 3}),
+    Case(
+        "qt_keys",
+        "keys",
+        lambda r: {"ref": r.ref("field"), "text": "abc", "method": "keys"},
+        lambda r: r.prop("field", "text") == "abc",
+    ),
+    Case("qt_keys", "keys", lambda r: {"ref": r.ref("field"), "keys": "Ctrl+A"}),
+    Case("qt_batch", "key_press", lambda r: {"ref": r.ref("field"), "key": "x"}),
+    Case("qt_type", "type_text", lambda r: {"ref": r.ref("field"), "text": "typed"}),
+    Case("qt_focus", "focus", lambda r: {"action": "set", "ref": r.ref("field")}),
+    Case(
+        "qt_drag",
+        "drag",
+        lambda r: {"source": {"ref": r.ref("button")}, "target": {"ref": r.ref("field")}},
+    ),
+    Case("qt_set_value", "set_value", lambda r: {"ref": r.ref("spin"), "value": 5}),
+    Case("qt_screenshot", "screenshot", lambda r: {"ref": r.ref("button")}),
+    Case("qt_highlight", "highlight", lambda r: {"ref": r.ref("button"), "capture": True}),
+    Case("qt_timing", "timing_paint_time", lambda r: {"ref": r.ref("button")}),
+]
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c.tool}:{c.method}")
+def test_qml_tool_works_with_its_window_in_the_background(rig: QmlRig, case: Case) -> None:
+    rig.qt.call(case.method, **case.params(rig))
+
+    assert rig.requests == [], f"{case.tool} called requestActivate()"
+    assert rig.holder.isActiveWindow(), f"{case.tool} changed the active window"
+    if case.check is not None:
+        assert case.check(rig)

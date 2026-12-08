@@ -78,7 +78,7 @@ class AsyncQtClient:
             raise QtClientError(str(exc)) from exc
         return cls(info.id, mgr)
 
-    async def call(self, method: str, **params: JSON) -> ProbeResult:
+    async def call(self, method: str, /, **params: JSON) -> ProbeResult:
         """Call any probe RPC method by name, e.g. ``await client.call("ping")``."""
         try:
             probe = await self._manager.client(self.instance_id)

@@ -21,6 +21,7 @@ import io
 import itertools
 
 from qtpy_mcp.probe import _qt_image
+from qtpy_mcp.probe._activation import keep_active_window
 from qtpy_mcp.probe._capture import global_rect, supported_target
 from qtpy_mcp.probe._pillow import pillow_available
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
@@ -73,6 +74,9 @@ class _Overlay(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
             | Qt.WindowType.WindowTransparentForInput
+            # WA_ShowWithoutActivating is only honoured at show time; Qt 5 still made the overlay
+            # the active window on the next event pass, taking activation from the app's window.
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
         super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -148,7 +152,8 @@ class Highlighter:
         gx, gy, gw, gh = global_rect(widget)
         x, y, w, h = box_rect(gx, gy, gw, gh)
         overlay = _Overlay(QRect(x, y, w, h), qcolor, line_width)
-        overlay.show()
+        with keep_active_window():
+            overlay.show()
 
         highlight_id = f"h{next(self._ids)}"
         self._overlays[highlight_id] = overlay

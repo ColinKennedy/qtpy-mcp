@@ -1,0 +1,67 @@
+"""Qt Quick: ``input_mode="qt"`` types into a window that is not the foreground window.
+
+Same contract as ``test_headless_focus``: another window holds the foreground and the QML
+window must receive keys without ``requestActivate()`` and without taking the foreground.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+
+import pytest
+
+from qtpy_mcp.probe._qt import QtWidgets
+
+os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+from tests.test_qml_input import QtQuick, Scene, _destroy
+
+
+@pytest.fixture
+def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    s = Scene(qapp, "os_foreground.qml")
+    yield s
+    _destroy(qapp, s.window, s.engine)
+
+
+@pytest.fixture
+def holder(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWidget]:
+    widget = QtWidgets.QWidget()
+    widget.show()
+    widget.activateWindow()
+    for _ in range(20):
+        qapp.processEvents()
+    assert widget.isActiveWindow()
+    assert not scene.window.isActive()
+    yield widget
+    widget.close()
+
+
+def test_qml_keys_type_into_a_background_window_without_foreground(
+    scene: Scene, holder: QtWidgets.QWidget, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[bool] = []
+    monkeypatch.setattr(type(scene.window), "requestActivate", lambda self: requests.append(True))
+
+    scene.keyboard.keys(ref=scene.ref("field"), text="abc", method="keys")
+
+    field = scene.window.findChild(QtQuick.QQuickItem, "field")
+    assert field.property("text") == "abc"
+    assert requests == []  # never asked the OS for the foreground
+    assert holder.isActiveWindow()
+    assert not scene.window.isActive()
+
+
+def test_qml_focus_set_does_not_take_the_foreground(
+    scene: Scene, holder: QtWidgets.QWidget
+) -> None:
+    reply = scene.keyboard.focus(action="set", ref=scene.ref("field"))
+
+    field = scene.window.findChild(QtQuick.QQuickItem, "field")
+    # Qt Quick only reports *active* focus in a window the OS activated; the item still holds
+    # the scene's logical focus and the reply says so instead of pretending.
+    assert field.hasFocus()
+    assert reply["focus_confirmed"] is False
+    assert reply["requested"]["object_name"] == "field"
+    assert holder.isActiveWindow()
