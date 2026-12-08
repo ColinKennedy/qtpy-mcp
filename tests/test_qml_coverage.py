@@ -26,7 +26,7 @@ from typing import NamedTuple
 import pytest
 from mcp import Client
 
-from qtpy_mcp.server import mcp_server
+from qtpy_mcp.server import capabilities, mcp_server
 from tests.fakes import run
 
 
@@ -285,14 +285,19 @@ _REF_LIKE = ("ref", "source", "target")
 
 
 def _registered_tools() -> dict[str, frozenset[str]]:
-    """Tool name -> parameter names, read from the live MCP server."""
+    """Tool name -> parameter names, read from the live MCP server with every group but eval on."""
+    before = capabilities.current_config()
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
 
     async def main() -> dict[str, frozenset[str]]:
         async with Client(mcp_server.mcp) as client:
             tools = (await client.list_tools()).tools
             return {t.name: frozenset(t.input_schema.get("properties") or {}) for t in tools}
 
-    return run(main)
+    try:
+        return run(main)
+    finally:
+        capabilities.apply(before)
 
 
 def _tests_in(path: Path) -> set[str]:

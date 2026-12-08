@@ -619,7 +619,9 @@ def test_http_client_lists_tools_and_calls_one() -> None:
         async with probes(("houdini", 111)), Client(url) as client:
             names = {t.name for t in (await client.list_tools()).tools}
             assert names == {
-                name for name, spec in capabilities.specs().items() if spec.group != "eval"
+                name
+                for name, spec in capabilities.specs().items()
+                if spec.group in capabilities.DEFAULT_GROUPS
             }
             result = await client.call_tool("qt_snapshot", {})
             assert "TREE-OF-houdini" in "".join(getattr(c, "text", "") for c in result.content)
