@@ -31,7 +31,7 @@ from mcp import Client
 from PIL import Image
 
 from qtpy_mcp import registry
-from qtpy_mcp.server import mcp_server
+from qtpy_mcp.server import mcp_server, os_input
 from qtpy_mcp.server.instances import InstanceManager
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -172,9 +172,12 @@ def _registry_env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 @pytest.fixture(scope="session")
 def harness(_registry_env: Path) -> Iterator[Harness]:
     mcp_server._instances = InstanceManager()
+    # These tests drive real OS input through every tool; the default hides it from most.
+    os_input.set_policy("on")
     h = Harness()
     yield h
     h.close()
+    os_input.set_policy(os_input.DEFAULT_OS_INPUT)
 
 
 @pytest.fixture(scope="session")

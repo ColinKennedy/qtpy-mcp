@@ -86,6 +86,9 @@ CASES: dict[str, Case] = {
     "read_only": Case(
         "read_only = true", "false", "true", lambda s: s.capabilities.read_only, True, False, True
     ),
+    "os_input": Case(
+        'os_input = "off"', "minimal", "on", lambda s: s.os_input, "off", "minimal", "on"
+    ),
     "instance": Case('instance = "a"', "b", "c", lambda s: s.instance, "a", "b", "c"),
     "action_timeout": Case(
         "[timeouts]\naction = 1", "2", "3", lambda s: s.action_timeout, 1.0, 2.0, 3.0

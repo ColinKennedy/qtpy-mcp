@@ -202,6 +202,7 @@ survive `--read-only`.
 | `--capabilities core,input` or `QTPY_MCP_CAPABILITIES=core,input` | exactly these groups (`core` is always on); `all` = every group |
 | `--capabilities=+window,+evidence,+app,+vtk` or `QTPY_MCP_CAPABILITIES=+window,+evidence,+app,+vtk` | the default set plus (`+`) or minus (`-`) groups, here the old default of everything but `eval`; do not mix with plain names |
 | `--read-only` or `QTPY_MCP_READ_ONLY=1` | only the `*` tools, combined with `--capabilities` |
+| `--os-input on\|off\|minimal` or `QTPY_MCP_OS_INPUT` (config file: `os_input`) | real OS mouse and keyboard input (`input_mode="os"`). `minimal` (default) offers it only on `qt_drag` (native `QDrag`) and `qt_keys` (OS-wide shortcuts). `on` offers it on every input tool. `off` hides it from the model completely: no `input_mode` parameter in any tool schema, nothing in descriptions or instructions. A call that passes `input_mode="os"` anyway, including in a `qt_batch` step, fails with an error that tells the model to use `input_mode="qt"` |
 
 A disabled tool is missing from the tool list and a call to it fails with "Unknown tool".
 `qt_batch` steps are checked against the same rules. `scripts/measure_tools.py` prints the
