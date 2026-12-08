@@ -602,7 +602,15 @@ def is_alive(obj: QtObjectLike) -> bool:
 
 
 def child_items_and_dead(item: QuickItemLike) -> tuple[list[QuickItemLike], int]:
-    """Visual children in stacking order, and how many were destroyed by QML mid-walk."""
+    """Visual children in stacking order, and how many were destroyed by QML mid-walk.
+
+    The parent is checked first: ``childItems()`` on a wrapper of a destroyed item is a native
+    access violation that no ``except`` can catch (QTMCP-010), so an unusable parent yields
+    no children instead of being enumerated.
+    """
+    if not is_alive(item):
+        log.debug("childItems(): skipping enumeration of a deleted %s", type(item).__name__)
+        return [], 0
     try:
         children = list(item.childItems())
     except RuntimeError:
