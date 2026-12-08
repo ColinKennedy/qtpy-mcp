@@ -63,6 +63,10 @@ class OsBackend:
     def button(self, button: str, down: bool) -> None:
         raise NotImplementedError
 
+    def cursor_pos(self) -> tuple[int, int] | None:
+        """The real cursor position, or ``None`` when this backend cannot read it back."""
+        return None
+
     def wheel(self, dx: int, dy: int) -> None:
         """Scroll by whole notches; positive ``dy`` scrolls down, positive ``dx`` right."""
         raise NotImplementedError
@@ -89,6 +93,7 @@ class _WindowsBackend(OsBackend):
 
     def __init__(self) -> None:
         import ctypes
+        import ctypes.wintypes
 
         self._ct = ctypes
         if not hasattr(ctypes, "windll"):
@@ -139,6 +144,12 @@ class _WindowsBackend(OsBackend):
     def move(self, x: int, y: int) -> None:
         if not self._user32.SetCursorPos(int(x), int(y)):
             raise OsInputError("SetCursorPos failed")
+
+    def cursor_pos(self) -> tuple[int, int] | None:
+        point = self._ct.wintypes.POINT()
+        if not self._user32.GetCursorPos(self._ct.byref(point)):
+            return None
+        return (int(point.x), int(point.y))
 
     def button(self, button: str, down: bool) -> None:
         flags = {"left": (0x2, 0x4), "right": (0x8, 0x10), "middle": (0x20, 0x40)}[button]

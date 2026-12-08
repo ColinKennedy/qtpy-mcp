@@ -1,0 +1,72 @@
+"""QML functions named like an inherited ``QQuickItem`` Python accessor (QTMCP-009).
+
+``function scale(...)`` on an ``Item`` must run the QML function, not ``QQuickItem.scale()``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from qtpy_mcp.probe._qt import Q_ARG, QtWidgets
+from qtpy_mcp.probe.interactor import Interactor
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from tests.qml_core_support import has_quick, load_view, pump
+
+pytestmark = [
+    pytest.mark.qt,
+    pytest.mark.skipif(
+        Q_ARG is None,
+        reason="PySide2 has no Q_ARG/Q_RETURN_ARG, so a typed meta-object call is impossible "
+        "(QTMCP-009 stays unfixed there; the inherited accessor is called)",
+    ),
+    pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick/QtQml/QtQuickWidgets"),
+]
+
+
+@pytest.fixture
+def call(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+    views: list[Any] = []
+
+    def _call(fixture: str, args: list[Any]) -> tuple[object, Any]:
+        view = load_view(fixture, show=False)
+        views.append(view)
+        root = view.rootObject()
+        registry = RefRegistry()
+        reply = Interactor(registry).invoke_slot(registry.register(root, "q"), "scale", args)
+        return reply["result"], root
+
+    yield _call
+    for view in views:
+        view.close()
+        view.deleteLater()
+    pump(20)
+
+
+def test_typed_real_argument_and_return(call: Any) -> None:
+    result, _ = call("scale_typed_double.qml", [2.5])
+    assert result == 3.75
+    assert isinstance(result, float)
+
+
+def test_untyped_argument_and_return(call: Any) -> None:
+    result, _ = call("scale_untyped.qml", ["untyped collision"])
+    assert result == "untyped collision"
+
+
+def test_no_arguments_typed_string_return(call: Any) -> None:
+    result, _ = call("scale_no_args.qml", [])
+    assert result == "colliding return"
+
+
+def test_typed_argument_without_return_has_side_effect(call: Any) -> None:
+    result, root = call("scale_no_return.qml", ["side effect"])
+    assert result is None
+    assert root.property("lastCall") == "side effect"
+
+
+def test_false_return_is_kept(call: Any) -> None:
+    result, _ = call("scale_bool.qml", [True])
+    assert result is False

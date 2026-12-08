@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import deque
 
@@ -35,6 +36,8 @@ from qtpy_mcp.reply_types import (
     TreeItemInfo,
     WidgetDetailsReply,
 )
+
+logger = logging.getLogger(__name__)
 
 QObject = QtCore.QObject
 QApplication = QtWidgets.QApplication
@@ -795,6 +798,9 @@ class Introspector:
         """Snapshot lines for a QML item and its visual children."""
         if depth > max_depth:
             return 0
+        if not _quick.is_alive(item):
+            logger.debug("snapshot skipped a %s deleted mid-walk", type(item).__name__)
+            return 0
         ref = self._registry.register(item, prefix="q")
         parts = [f"{'  ' * depth}- {_quick.item_class_name(item)}"]
         name = item.objectName()
@@ -819,8 +825,8 @@ class Introspector:
             parts.append("[checked]")
         lines.append(" ".join(parts))
         count = 1
-        if skip_hidden and hidden:
-            return count
+        if (skip_hidden and hidden) or depth >= max_depth:
+            return count  # children at depth > max_depth are never printed: do not enumerate them
         children, dead = _quick.child_items_and_dead(item)
         for child in children:
             if _item_is_internal(child, item) and not child.objectName():

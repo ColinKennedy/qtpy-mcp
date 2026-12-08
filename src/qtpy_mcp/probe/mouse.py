@@ -40,6 +40,8 @@ from qtpy_mcp.reply_types import (
     MenuOutcome,
 )
 
+logger = logging.getLogger(__name__)
+
 QEvent = scoped(QtCore.QEvent)
 Qt = scoped(QtCore.Qt)
 QPoint = QtCore.QPoint
@@ -164,6 +166,25 @@ class OsPointer:
     def move(self, global_pt: QtCore.QPoint) -> None:
         self.backend.move(global_pt.x(), global_pt.y())
         self._settle()
+        self._verify_cursor(global_pt)
+
+    def _verify_cursor(self, global_pt: QtCore.QPoint) -> None:
+        """Read the real cursor back; if the move did not take, retry once and log either way.
+
+        ``SetCursorPos`` can return success without the cursor landing (another process
+        repositioning it, DPI virtualisation). A press at the wrong point would otherwise
+        report success without applying the click (QTMCP-001).
+        """
+        want = (global_pt.x(), global_pt.y())
+        actual = self.backend.cursor_pos()
+        if actual is None or actual == want:
+            return
+        logger.warning("OS cursor at %s after move to %s; retrying once", actual, want)
+        self.backend.move(*want)
+        self._settle()
+        actual = self.backend.cursor_pos()
+        if actual != want:
+            logger.warning("OS cursor still at %s after retry (wanted %s)", actual, want)
 
     def hover(self, global_pt: QtCore.QPoint) -> None:
         self.move(global_pt)

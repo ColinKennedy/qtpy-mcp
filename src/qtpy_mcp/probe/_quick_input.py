@@ -100,6 +100,10 @@ def _sorted_children(item: QuickItemLike) -> list[QuickItemLike]:
 
 def _has_pointer_handler(item: QuickItemLike) -> bool:
     """True when an enabled ``TapHandler``/``PointerHandler`` is attached to ``item``."""
+    if not _quick.is_alive(item):
+        # children() on a destroyed item is a native access violation (QTMCP-010).
+        log.debug("pointer-handler scan skipped: %s was deleted", type(item).__name__)
+        return False
     for child in item.children():
         if not _quick.is_alive(child):
             continue  # a stale wrapper PySide handed back for a QObject child
@@ -115,6 +119,9 @@ def _takes_pointer_input(item: QuickItemLike) -> bool:
 
 def _receivers(item: QuickItemLike, scene_pt: QtCore.QPointF, out: list[QuickItemLike]) -> None:
     """Items under ``scene_pt`` that accept mouse buttons, topmost first."""
+    if not _quick.is_alive(item):
+        log.debug("hit scan skipped: a %s was deleted mid-walk", type(item).__name__)
+        return
     if not item.isVisible() or item.opacity() <= 0:
         return
     local = item.mapFromScene(scene_pt)
