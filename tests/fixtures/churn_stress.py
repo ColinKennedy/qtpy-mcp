@@ -45,7 +45,14 @@ def main(iterations: int) -> None:
                 clicks += 1
             except (ValueError, RuntimeError, TimeoutError):
                 refused += 1  # a churned-away or covered target is an honest refusal
-    print(json.dumps({"snapshots": snapshots, "clicks": clicks, "refused": refused}))
+    print(json.dumps({"snapshots": snapshots, "clicks": clicks, "refused": refused}), flush=True)
+    # Tear down in order: refs first, then the view, then the app (exiting with live wrappers
+    # of QML-owned items crashes in interpreter shutdown, which is not a probe fault).
+    registry.clear()
+    view.close()
+    view.destroy()
+    del view, inspector, actor
+    app.processEvents()
 
 
 if __name__ == "__main__":
