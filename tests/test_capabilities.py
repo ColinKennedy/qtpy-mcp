@@ -159,7 +159,7 @@ def test_read_only_combines_with_groups() -> None:
     )
     listed = names()
     assert listed <= tools_in("core", "evidence")
-    assert "qt_record_gif" in listed
+    assert "qt_record" in listed
     assert "qt_trace" not in listed  # evidence, but writes files
 
 

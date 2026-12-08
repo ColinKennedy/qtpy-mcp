@@ -141,7 +141,7 @@ def test_focus_get_set_and_walk(nuke: NukeApp, grade: str) -> None:  # noqa: F81
 def test_key_press_to_a_field(nuke: NukeApp, grade: str) -> None:  # noqa: F811
     field = nuke.ref(class_name="QLineEdit", text="native_grade")
 
-    result = nuke.call("qt_key_press", key="End", ref=field)
+    result = nuke.call("qt_keys", keys="End", ref=field)
 
     assert not result.is_error, text_of(result)
 
@@ -244,7 +244,7 @@ def test_batch_runs_steps_in_one_round_trip(nuke: NukeApp, grade: str) -> None: 
 
 def test_recording_started_and_stopped_with_an_interaction(nuke: NukeApp, grade: str) -> None:  # noqa: F811
     started = nuke.text(
-        "qt_record_start", fps=4.0, max_seconds=10.0, ref=nuke.ref(class_name="QMenuBar")
+        "qt_record", action="start", fps=4.0, max_seconds=10.0, ref=nuke.ref(class_name="QMenuBar")
     )
     found = re.search(r"recording_id=(\S+)", started)
     assert found, started
@@ -252,7 +252,7 @@ def test_recording_started_and_stopped_with_an_interaction(nuke: NukeApp, grade:
     nuke.text("qt_menu", path="Edit > Select All", action="trigger")
     time.sleep(1)
 
-    stopped = nuke.call("qt_record_stop", recording_id=recording)
+    stopped = nuke.call("qt_record", action="stop", recording_id=recording)
 
     assert not stopped.is_error, text_of(stopped)
     assert "GIF" in text_of(stopped)

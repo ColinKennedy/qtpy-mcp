@@ -71,7 +71,7 @@ def test_key_press_reaches_a_qml_field(demo: QmlDemo) -> None:
     field = demo.ref("nameField")
     demo.text("qt_click", ref=field)
 
-    demo.text("qt_key_press", key="a", ref=field)
+    demo.text("qt_keys", keys="a", ref=field)
 
     assert eventually(lambda: demo.label("nameField") == "a")
 

@@ -259,8 +259,14 @@ def test_unknown_instance_is_an_error(fleet: list[App]) -> None:
 def test_gif_recording_from_the_chosen_process(fleet: list[App]) -> None:
     target = fleet[1]
     result = _drive(
-        "qt_record_gif",
-        {"instance": target.pid, "describe": "Foo bar", "duration": 0.6, "fps": 10},
+        "qt_record",
+        {
+            "action": "gif",
+            "instance": target.pid,
+            "describe": "Foo bar",
+            "duration": 0.6,
+            "fps": 10,
+        },
     )
     assert not result.is_error, _text(result)
     block = next(c for c in result.content if c.type == "image")
@@ -279,13 +285,15 @@ def test_gif_recording_from_the_chosen_process(fleet: list[App]) -> None:
 
 
 def test_start_stop_recording_survives_other_apps_being_used(fleet: list[App]) -> None:
-    started = _text(_drive("qt_record_start", {"instance": "PIPE-1234", "describe": "Foo bar"}))
+    started = _text(
+        _drive("qt_record", {"action": "start", "instance": "PIPE-1234", "describe": "Foo bar"})
+    )
     rid = started.split("recording_id=")[1].split()[0].strip(",.;")
     # Meanwhile the agent works with a different app.
     other = _png_of(_drive("qt_screenshot", {"instance": "DEV-1515", "describe": "Foo bar"}))
     assert _is_app_colour(other, fleet[1])
     time.sleep(0.4)
-    stopped = _drive("qt_record_stop", {"recording_id": rid})
+    stopped = _drive("qt_record", {"action": "stop", "recording_id": rid})
     assert not stopped.is_error, _text(stopped)
     block = next(c for c in stopped.content if c.type == "image")
     gif = read_gif(base64.b64decode(block.data))

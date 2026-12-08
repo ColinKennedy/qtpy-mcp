@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-07
+
+### Removed
+
+- `qt_key_press`. Use `qt_keys(keys="Return", ref=...)`, which also takes chords, sequences and text. The `key_press` step of `qt_batch` is unchanged.
+
+### Changed
+
+- `qt_record_gif`, `qt_record_start` and `qt_record_stop` are one tool, `qt_record(action="gif" | "start" | "stop")`, with the same parameters and results. `stop` takes the `recording_id` that `start` returned.
+- The descriptions of `qt_click`, `qt_type`, `qt_keys`, `qt_menu_items`, `qt_trigger_action`, `qt_find_anywhere` and the VTK tools say which neighbouring tool to use for what they do not cover.
+- Across 0.20.0 to 0.21.0 the tool list goes from 72 to 69 tools and from about 68 k to 103 k characters (`scripts/measure_tools.py`), almost all of it the new parameter and tool descriptions. Use `--capabilities` to expose fewer tools.
+
 ## [0.20.1] - 2026-12-07
 
 ### Changed

@@ -131,7 +131,9 @@ class RecordingManager:
         if not 0 < max_seconds <= MAX_SECONDS:
             raise ValueError(f"max_seconds must be in (0, {MAX_SECONDS:g}]")
         if len(self._recordings) >= MAX_RECORDINGS:
-            raise ValueError("Too many recordings in progress; stop some with qt_record_stop.")
+            raise ValueError(
+                "Too many recordings in progress; stop some with qt_record(action='stop')."
+            )
         if ref:
             widget = self._registry.resolve_or_raise(ref)
             if not supported_target(widget):

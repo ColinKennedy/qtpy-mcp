@@ -46,7 +46,7 @@ def test_screenshot_of_a_houdini_qt_widget_window(panel: QmlPanel) -> None:
 def test_short_recording_of_the_panel(panel: QmlPanel) -> None:
     host = panel.app.ref(class_name="QQuickWidget", object_name="QT_Feel")
 
-    result = panel.call("qt_record_gif", ref=host, duration=1.0, fps=5.0)
+    result = panel.call("qt_record", action="gif", ref=host, duration=1.0, fps=5.0)
 
     assert not result.is_error
     assert "GIF:" in text_of(result)

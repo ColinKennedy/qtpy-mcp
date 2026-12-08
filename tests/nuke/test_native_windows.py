@@ -97,7 +97,9 @@ def test_screenshot_of_the_main_window_is_large(nuke: NukeApp) -> None:
 
 
 def test_short_recording_of_a_native_widget(nuke: NukeApp) -> None:
-    result = nuke.call("qt_record_gif", ref=nuke.ref(class_name="QMenuBar"), duration=1.0, fps=4.0)
+    result = nuke.call(
+        "qt_record", action="gif", ref=nuke.ref(class_name="QMenuBar"), duration=1.0, fps=4.0
+    )
 
     assert not result.is_error, text_of(result)
     assert "GIF:" in text_of(result)
