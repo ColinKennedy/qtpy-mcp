@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-07
+
+### Changed
+
+- Rewrote the descriptions of 32 tools whose Glama TDQS grade was C or D, or that overlapped a neighbour (`qt_window`, `qt_environment`, `qt_dock`, `qt_find_min_size`, `qt_resize_sweep`, `qt_host`, `qt_trace`, `qt_visual_diff`, `qt_snapshot`, `qt_object_tree`, `qt_qml`, ...). Each now says what it returns, what it changes (and what it restores), what it needs, and which tool to use instead for a neighbouring job. `tests/test_tool_schema.py` fails when a description names a tool that does not exist.
+- The tool list grows from about 91 k to 102 k characters with the longer descriptions.
+
 ## [0.20.0] - 2026-12-07
 
 ### Changed
@@ -14,7 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every tool parameter now has a description in the tool list's input schema (`tools/list`). Descriptions are written once, in each tool's `Args:` docstring block, and moved into the schema; the block is no longer repeated in the tool description. A shared description covers `instance`. `tests/test_tool_schema.py` fails when a parameter has none.
 - String parameters with a fixed set of values (`action`, `button`, `input_mode`, `kind`, `mode`, `condition`, `palette`, ...) are now enums in the schema, so a client sees the valid values before it calls. The values match what the probe accepts (`tests/test_tool_enums.py`). `qt_dialog` lists `open` (QML dialogs), which was accepted but undocumented.
 - Tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), derived from the existing `read_only` flag. `qt_batch` is hinted as not read-only because its steps can click and type, although `--read-only` still keeps it. `qt_close`, `qt_eval`, `qt_host`, `qt_window` and `qt_settings` are hinted destructive.
-- Rewrote the descriptions of 32 tools whose Glama TDQS grade was C or D, or that overlapped a neighbour (`qt_window`, `qt_environment`, `qt_dock`, `qt_find_min_size`, `qt_resize_sweep`, `qt_host`, `qt_trace`, `qt_visual_diff`, `qt_snapshot`, `qt_object_tree`, `qt_qml`, ...). Each now says what it returns, what it changes (and what it restores), what it needs, and which tool to use instead for a neighbouring job. `tests/test_tool_schema.py` fails when a description names a tool that does not exist.
 - The tool list is about a third larger because of the new parameter descriptions (about 68 k to 91 k characters; `scripts/measure_tools.py`).
 
 ## [0.19.3] - 2026-12-07
