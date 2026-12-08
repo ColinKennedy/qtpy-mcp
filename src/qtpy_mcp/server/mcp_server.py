@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
@@ -79,6 +79,7 @@ from qtpy_mcp.server.gif import DEFAULT_MAX_WIDTH as GIF_MAX_WIDTH
 from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
+from qtpy_mcp.server.schema_docs import SHARED_PARAM_DOCS, split_args
 
 _log = logging.getLogger(__name__)
 
@@ -92,6 +93,86 @@ DEFAULT_EVAL_OUTPUT_CHARS = 20_000
 #: One JSON argument for qt_invoke_slot: a scalar, or a list or map of scalars.
 SlotScalar = str | int | float | bool | None
 SlotArg = SlotScalar | list[SlotScalar] | dict[str, SlotScalar]
+
+#: Allowed values of the string parameters below. ``tests/test_tool_enums.py`` checks them
+#: against the probe so the two cannot drift apart.
+InputMode = Literal["qt", "os"]
+MouseButton = Literal["left", "right", "middle"]
+MouseAction = Literal[
+    "click",
+    "double_click",
+    "triple_click",
+    "press",
+    "release",
+    "move",
+    "hover",
+    "context_menu",
+]
+ScrollTarget = Literal["top", "bottom", "left", "right", "start", "end"]
+DragKind = Literal["drag", "rubber_band", "splitter"]
+DragMode = Literal["auto", "mouse", "mime"]
+DropAction = Literal["copy", "move", "link"]
+DropPosition = Literal["on", "before", "after"]
+KeyAction = Literal["press", "down", "up"]
+TextMethod = Literal["keys", "paste", "ime"]
+FocusAction = Literal["get", "set", "next", "prev"]
+WindowAction = Literal[
+    "get", "resize", "move", "maximize", "minimize", "restore", "fullscreen", "close"
+]
+DockAction = Literal[
+    "list", "float", "dock", "tab", "move", "resize", "save_state", "restore_state"
+]
+DockArea = Literal["left", "right", "top", "bottom"]
+PaletteName = Literal["light", "dark"]
+TextDirection = Literal["ltr", "rtl"]
+ExpandMode = Literal["auto", "self", "parent", "buddy", "window"]
+ConsoleLevel = Literal["debug", "info", "warning", "critical"]
+LaunchMode = Literal["engine", "view"]
+ItemViewAction = Literal[
+    "count", "read", "find", "select", "selected", "expand", "collapse", "edit", "sort"
+]
+SelectMode = Literal["replace", "add", "toggle"]
+SortOrder = Literal["asc", "desc"]
+MenuAction = Literal["trigger", "list", "check"]
+HintKind = Literal["status", "tooltip"]
+ContainerAction = Literal["info", "select", "toggle", "scroll"]
+DialogAction = Literal["detect", "fill", "accept", "reject", "open"]
+GraphicsAction = Literal["click", "drag"]
+GraphicsButton = Literal["left", "right"]
+QmlPropertyAction = Literal["get", "set", "list", "signals", "methods", "call"]
+ExpectKind = Literal[
+    "text",
+    "enabled",
+    "checked",
+    "visible",
+    "focused",
+    "count",
+    "geometry",
+    "property",
+    "model_data",
+    "actionable",
+]
+ExpectMode = Literal["equals", "contains"]
+WaitForCondition = Literal["widget_visible", "window_count_changed", "property_equals"]
+WaitUntilCondition = Literal[
+    "window_appears",
+    "window_closes",
+    "dialog_appears",
+    "dialog_closes",
+    "busy_cursor_ends",
+    "animation_finished",
+    "event_loop_idle",
+    "signal_emitted",
+]
+TraceAction = Literal["start", "capture", "stop"]
+TracePhase = Literal["before", "after", "manual"]
+TimingKind = Literal["event_loop", "paint"]
+SignalSpyAction = Literal["start", "read", "stop"]
+SettingsAction = Literal["read", "write", "isolate"]
+AnimationAction = Literal["list", "advance", "finish"]
+StubAction = Literal["file_dialogs", "network", "calls", "off"]
+HostAction = Literal["info", "run", "selection", "open_panel"]
+CodegenAction = Literal["start", "status", "stop"]
 
 # The tool return annotation also becomes the MCP output schema; ``list[object]`` keeps it a plain
 # array, as ``list[Any]`` did, instead of a schema of the content classes.
@@ -143,8 +224,21 @@ def _scrub_result(result: CallToolResult) -> CallToolResult:
     )
 
 
+def _describe_properties(schema: dict[str, object], described: dict[str, str]) -> None:
+    """Give each property of ``schema`` its description from ``described`` (in place)."""
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        return
+    for name, prop in properties.items():
+        if isinstance(prop, dict) and "description" not in prop and name in described:
+            prop["description"] = described[name]
+
+
 class _CompactServer(MCPServer):
     """MCPServer whose ``tools/list`` omits schema titles (about 15% of the tool list).
+
+    It moves each tool's ``Args:`` docstring block into the per-parameter schema
+    descriptions (see :mod:`qtpy_mcp.server.schema_docs`).
 
     It also scrubs configured secrets and redaction matches from every tool result and
     error message, so a value typed from ``${secret:NAME}`` is never echoed back.
@@ -168,7 +262,11 @@ class _CompactServer(MCPServer):
         for tool in tools:
             schema = _strip_titles(tool.input_schema)
             assert isinstance(schema, dict)
-            compact.append(tool.model_copy(update={"input_schema": schema}))
+            description, documented = split_args(tool.description or "")
+            _describe_properties(schema, {**SHARED_PARAM_DOCS, **documented})
+            compact.append(
+                tool.model_copy(update={"input_schema": schema, "description": description})
+            )
         return compact
 
 
@@ -318,7 +416,13 @@ def _save_output(kind: str, data: bytes, extension: str) -> str | None:
 
 @qt_tool(group="attach")
 async def qt_attach(pid: int, name: str = "", timeout: float = 10.0) -> str:
-    """Retroactively install the probe into a running local CPython/Qt process via Frida."""
+    """Retroactively install the probe into a running local CPython/Qt process via Frida.
+
+    Args:
+        pid: Process id of a running local CPython app that uses Qt.
+        name: Instance label (default: derived from the process).
+        timeout: Seconds to wait for the probe to register.
+    """
     try:
         result = await asyncio.to_thread(attach, pid, name=name or None, timeout=timeout)
     except AttachError as exc:
@@ -370,7 +474,7 @@ async def qt_launch(
     offscreen: bool = False,
     keep_alive: bool = False,
     qml: str | None = None,
-    mode: str = "engine",
+    mode: LaunchMode = "engine",
     initial: str | dict[str, object] | None = None,
     style: str | None = None,
     context: list[str] | None = None,
@@ -450,7 +554,7 @@ async def qt_launch(
     )
 
 
-@qt_tool(group="lifecycle")
+@qt_tool(group="lifecycle", destructive=True)
 async def qt_close(
     instance: str | int | None = None, force: bool = False, timeout: float = 5.0
 ) -> str:
@@ -459,6 +563,11 @@ async def qt_close(
     With force=True, an app that has not exited after `timeout` seconds is terminated (only
     for apps started by qt_launch). Without force a stuck app is left running and an error
     says so. Returns the app's last output lines when it was started by qt_launch.
+
+    Args:
+        force: Terminate an app that has not exited after `timeout` (only for apps started by
+            qt_launch).
+        timeout: Seconds to wait for the app to exit.
     """
     info = await _instances.resolve(instance)
     app = lifecycle.launched(info.id)
@@ -535,6 +644,11 @@ async def qt_snapshot(
     Returns a YAML-like text tree with widget types, object names, text content,
     geometry, visibility, enabled state, and interaction refs (w1, w2, ...).
     Use the refs to interact with specific widgets via other tools.
+
+    Args:
+        max_depth: How many levels of children to include.
+        root_ref: Start at this widget instead of every window.
+        skip_hidden: Leave out hidden widgets.
     """
     client = await _ensure_connected(instance)
     params: JsonObject = {"max_depth": max_depth}
@@ -584,10 +698,12 @@ async def qt_find_widget(
             whats_this, status_tip, accessible_name, accessible_description, object_name,
             window_title, tab_text, properties, class_name, style_sheet).
         min_score: Minimum fuzzy score 0-1.
-        relation: Spatial search: above, below, left_of, right_of, inside, contains,
-            overlaps or nearest; needs `to`. Nearest first, with pixel `gap`. The other
-            filters then narrow the candidates.
+        relation: Spatial search: above, below, left_of, right_of, inside, contains, overlaps or
+            nearest; needs `to`. Nearest first, with pixel `gap`. The other filters then narrow
+            the candidates.
         to: Reference for `relation`: a ref or a description.
+        visible_only: Only visible widgets.
+        max_results: Most hits to return.
     """
     client = await _ensure_connected(instance)
     if relation:
@@ -637,7 +753,7 @@ async def qt_screenshot(
     class_name: str = "",
     object_name: str = "",
     search_fields: list[str] | None = None,
-    expand: str = "auto",
+    expand: ExpandMode = "auto",
     index: int = 0,
     min_score: float = 0.5,
     instance: str | int | None = None,
@@ -654,13 +770,13 @@ async def qt_screenshot(
         full_window: Capture the first visible top-level window.
         max_width: Downscale above this width (never above the server's configured cap).
         max_height: Downscale above this height (never above the configured cap).
-        format: 'png' or 'jpeg'.
+        format: png or jpeg.
         quality: JPEG quality 1-100.
         describe, window_title, search_fields, min_score: as in qt_find_widget.
         class_name: Qt class; subclasses match.
         object_name: objectName; * and ? wildcards.
-        expand: 'auto' (a matched label captures its field), 'self', 'parent', 'buddy',
-            'window'.
+        expand: auto captures the field a matched label belongs to; the others pick the widget
+            itself, its parent, its buddy or its window.
         index: Which ranked match to use (0 = best).
         annotate: Draw a numbered box on every widget; the note maps number to ref.
     """
@@ -802,7 +918,7 @@ async def qt_record_gif(
     class_name: str = "",
     object_name: str = "",
     search_fields: list[str] | None = None,
-    expand: str = "auto",
+    expand: ExpandMode = "auto",
     index: int = 0,
     min_score: float = 0.5,
     max_width: int = GIF_MAX_WIDTH,
@@ -812,6 +928,21 @@ async def qt_record_gif(
 
     Choose the target like qt_screenshot. The app keeps running; interact with it
     meanwhile. For longer or interleaved recordings use qt_record_start / qt_record_stop.
+
+    Args:
+        duration: Seconds to record (at most 30).
+        fps: Frames per second.
+        ref: Widget ref to capture.
+        describe: Pick the target by description, as in qt_find_widget.
+        window_title: Fuzzy match on the top-level window title.
+        class_name: Qt class of the target; subclasses match.
+        object_name: objectName of the target; * and ? wildcards.
+        search_fields: Limit `describe` to these fields (as in qt_find_widget).
+        expand: auto captures the field a matched label belongs to; the others pick the widget
+            itself, its parent, its buddy or its window.
+        index: Which ranked match to use (0 = best).
+        min_score: Minimum fuzzy score 0-1.
+        max_width: Downscale frames wider than this.
     """
     if not 0 < duration <= 30:
         raise ToolError("duration must be between 0 and 30 seconds (use qt_record_start for more)")
@@ -842,7 +973,7 @@ async def qt_record_start(
     class_name: str = "",
     object_name: str = "",
     search_fields: list[str] | None = None,
-    expand: str = "auto",
+    expand: ExpandMode = "auto",
     index: int = 0,
     min_score: float = 0.5,
     max_width: int = GIF_MAX_WIDTH,
@@ -852,6 +983,21 @@ async def qt_record_start(
 
     Returns a recording id that already names the app, so qt_record_stop needs no
     `instance`. Recording stops by itself after `max_seconds`.
+
+    Args:
+        fps: Frames per second.
+        max_seconds: Recording stops by itself after this many seconds.
+        ref: Widget ref to capture.
+        describe: Pick the target by description, as in qt_find_widget.
+        window_title: Fuzzy match on the top-level window title.
+        class_name: Qt class of the target; subclasses match.
+        object_name: objectName of the target; * and ? wildcards.
+        search_fields: Limit `describe` to these fields (as in qt_find_widget).
+        expand: auto captures the field a matched label belongs to; the others pick the widget
+            itself, its parent, its buddy or its window.
+        index: Which ranked match to use (0 = best).
+        min_score: Minimum fuzzy score 0-1.
+        max_width: Downscale frames wider than this.
     """
     sel = _selector_params(
         describe, window_title, class_name, object_name, search_fields, min_score
@@ -899,6 +1045,16 @@ async def qt_find_anywhere(
 
     Use when you do not know which app has the widget. Each hit names its instance; pass
     that id as `instance` to qt_screenshot, qt_click, ... together with the ref.
+
+    Args:
+        describe: Pick the target by description, as in qt_find_widget.
+        window_title: Fuzzy match on the top-level window title.
+        class_name: Qt class of the target; subclasses match.
+        object_name: objectName of the target; * and ? wildcards.
+        search_fields: Limit `describe` to these fields (as in qt_find_widget).
+        min_score: Minimum fuzzy score 0-1.
+        visible_only: Only visible widgets.
+        max_results: Most hits to return across all apps.
     """
     live = await _instances.live()
     if not live:
@@ -982,7 +1138,7 @@ async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
 @qt_tool(group="input")
 async def qt_click(
     ref: str,
-    button: str = "left",
+    button: MouseButton = "left",
     modifiers: list[str] | None = None,
     position: list[int] | None = None,
     instance: str | int | None = None,
@@ -991,7 +1147,7 @@ async def qt_click(
 
     Args:
         ref: Widget ref from qt_snapshot.
-        button: Mouse button - 'left', 'right', or 'middle'.
+        button: Mouse button.
         modifiers: Keyboard modifiers - 'shift', 'ctrl', 'alt', 'meta'.
         position: [x, y] relative to widget top-left. Default: center.
     """
@@ -1048,7 +1204,7 @@ async def qt_key_press(key: str, ref: str | None = None, instance: str | int | N
     return "Key pressed."
 
 
-@qt_tool(group="input")
+@qt_tool(group="input", idempotent=True)
 async def qt_set_property(
     ref: str, property_name: str, value: str | int | float | bool, instance: str | int | None = None
 ) -> str:
@@ -1102,7 +1258,7 @@ async def qt_invoke_slot(
 # --- Code evaluation: equivalent to code execution. Group "eval", off by default. ---
 
 
-@qt_tool(group="eval")
+@qt_tool(group="eval", destructive=True)
 async def qt_eval(
     code: str,
     ref: str | None = None,
@@ -1211,7 +1367,7 @@ async def qt_trigger_action(
 
 @qt_tool(group="core", read_only=True)
 async def qt_wait_for(
-    condition: str,
+    condition: WaitForCondition,
     timeout_ms: int | None = None,
     object_name: str | None = None,
     ref: str | None = None,
@@ -1222,9 +1378,12 @@ async def qt_wait_for(
     """Wait for a UI state change.
 
     Args:
-        condition: 'widget_visible' (object_name), 'window_count_changed', or
-            'property_equals' (ref, property_name, value).
+        condition: widget_visible needs object_name; property_equals needs ref, property_name
+            and value; window_count_changed waits for a window to open or close.
         timeout_ms: Maximum wait (default: the server's configured wait timeout).
+        object_name: objectName to wait for (condition=widget_visible).
+        ref, property_name, value: Widget, property and expected value
+            (condition=property_equals).
     """
     settings = config.current()
     wait_ms = settings.wait_timeout_ms if timeout_ms is None else timeout_ms
@@ -1256,7 +1415,7 @@ def _expand_step(step: JsonObject) -> JsonObject:
     return {**step, "params": {**params, "text": _expand_secrets(text)}}
 
 
-@qt_tool(group="core", read_only=True)
+@qt_tool(group="core", read_only=True, mutates=True)
 async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = None) -> str:
     """Run several operations in one round trip. Stops at the first error.
 
@@ -1268,6 +1427,9 @@ async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = 
 
     Example: [{"method": "click", "params": {"ref": "w5"}},
               {"method": "get_text", "params": {"ref": "w12"}}]
+
+    Args:
+        steps: Operations to run in order, each {"method", "params", "wait_ms"}.
     """
     for i, step in enumerate(steps):
         refusal = capabilities.batch_step_error(str(step.get("method", "")))
@@ -1339,7 +1501,11 @@ async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = 
 
 @qt_tool(group="core", read_only=True)
 async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None = None) -> str:
-    """List all top-level windows and their types."""
+    """List all top-level windows and their types.
+
+    Args:
+        skip_hidden: Leave out hidden windows (default); false lists them too.
+    """
     client = await _ensure_connected(instance)
     params: JsonObject = {}
     if skip_hidden:
@@ -1423,7 +1589,7 @@ async def qt_menu_items(ref: str, instance: str | int | None = None) -> str:
 
 @qt_tool(group="core", read_only=True)
 async def qt_messages(
-    level: str = "info",
+    level: ConsoleLevel = "info",
     instance: str | int | None = None,
 ) -> str:
     """Returns all console messages
@@ -1613,6 +1779,10 @@ async def qt_neighbors(
 
     Prefers widgets that line up with `ref` (marked "(offset)" when they do not). Panels and
     other plain containers are skipped unless include_containers=True.
+
+    Args:
+        ref: Widget ref.
+        include_containers: Also report plain container panels as neighbours.
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(
@@ -1648,6 +1818,10 @@ async def qt_describe_layout(
     Read the UI structure without a screenshot. Coordinates are relative to the window.
     `ref` is any widget in the window; otherwise `window_title` (substring) or the active
     window is used.
+
+    Args:
+        ref: Any widget in the window to map.
+        window_title: Substring of the window title, used when no ref is given.
     """
     client = await _ensure_connected(instance)
     params: JsonObject = {"window_title": window_title}
@@ -1663,6 +1837,9 @@ async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
 
     Samples a grid of points and reports the visible, covered and clipped fractions plus
     the widgets on top of it (z_index is the sibling stacking position; higher is on top).
+
+    Args:
+        ref: Widget ref.
     """
     client = await _ensure_connected(instance)
     r = await _call_typed(client, OcclusionReply, "occlusion", {"ref": ref})
@@ -1711,15 +1888,15 @@ def _optional(params: JsonObject, **values: JSON) -> JsonObject:
 @qt_tool(group="input")
 async def qt_mouse(
     ref: str,
-    action: str = "click",
-    button: str = "left",
+    action: MouseAction = "click",
+    button: MouseButton = "left",
     modifiers: list[str] | None = None,
     position: list[int] | None = None,
     row: int | None = None,
     text: str | None = None,
     tab: int | str | None = None,
     choose: str | None = None,
-    input_mode: str = "qt",
+    input_mode: InputMode = "qt",
     force: bool = False,
     instance: str | int | None = None,
 ) -> str:
@@ -1732,17 +1909,19 @@ async def qt_mouse(
 
     Args:
         ref: Widget or item ref.
-        action: click, double_click, triple_click, press, release, move, hover, or
-            context_menu. press/release can be split across calls (hold, then release).
-        button: left, right or middle.
+        action: What to do. press and release can be split across calls (hold, then release).
+        button: Mouse button.
         modifiers: shift, ctrl, alt, meta held during the action.
         position: [x, y] inside the widget. Default: center.
-        row / text: target an item-view row (top level) or the first item containing text,
-            scrolled into view first. tab: tab index or title (QTabBar / QTabWidget).
-        choose: with action=context_menu, pick an entry by path, e.g. "Export > PNG".
-            Without it the menu is left open (see qt_active_popup).
-        input_mode: "qt" (default) sends synthesized Qt events; "os" moves the real cursor
-            and clicks with real OS input (needs a real desktop, not offscreen).
+        row: Item-view row (top level) to target, scrolled into view first.
+        text: Target the first item-view item containing this text, scrolled into view first.
+        tab: Tab index or title to target (QTabBar / QTabWidget).
+        choose: With action=context_menu, pick an entry by path, e.g. "Export > PNG". Without it
+            the menu is left open (see qt_active_popup).
+        input_mode: qt (default) sends synthesized Qt events; os moves the real cursor and
+            clicks with real OS input (needs a real desktop, not offscreen).
+        force: Skip the QML actionability check (visible, enabled, opaque, on screen,
+            uncovered).
     """
     client = await _ensure_connected(instance)
     params = _optional(
@@ -1764,13 +1943,13 @@ async def qt_scroll(
     ref: str,
     dy: int = 0,
     dx: int = 0,
-    to: str | None = None,
+    to: ScrollTarget | None = None,
     into_view: bool = False,
     row: int | None = None,
     text: str | None = None,
     position: list[int] | None = None,
     modifiers: list[str] | None = None,
-    input_mode: str = "qt",
+    input_mode: InputMode = "qt",
     instance: str | int | None = None,
 ) -> str:
     """Scroll with the mouse wheel, jump to an end, or scroll something into view.
@@ -1779,11 +1958,14 @@ async def qt_scroll(
         ref: A scrollable widget (list, tree, text, scroll area) or a widget inside one.
         dy: Wheel notches vertically; positive scrolls down, negative up.
         dx: Wheel notches horizontally; positive scrolls right.
-        to: Jump to "top", "bottom", "left" or "right" (no wheel events).
-        into_view: Scroll the ref widget (inside a QScrollArea), or the row/text item of an
-            item view, into the visible area.
+        to: Jump to an end instead of using the wheel.
+        into_view: Scroll the ref widget (inside a QScrollArea), or the row/text item of an item
+            view, into the visible area.
         row / text: Item-view row or text to scroll to or wheel over.
         input_mode: "qt" (default) or "os" (real wheel events).
+        position: [x, y] inside the widget where the wheel events go. Default: center.
+        modifiers: Keys held during the scroll: shift, ctrl, alt, meta.
+
     Returns the scroll position before and after, so you can tell whether it moved.
     """
     client = await _ensure_connected(instance)
@@ -1804,16 +1986,16 @@ async def qt_drag(
     source: str | dict[str, object],
     target: str | dict[str, object] | None = None,
     delta: list[int] | None = None,
-    kind: str = "drag",
+    kind: DragKind = "drag",
     handle: int | None = None,
     steps: int = 10,
-    mode: str = "auto",
+    mode: DragMode = "auto",
     mime: dict[str, str] | None = None,
-    drop_position: str = "on",
-    button: str = "left",
+    drop_position: DropPosition = "on",
+    button: MouseButton = "left",
     modifiers: list[str] | None = None,
     hold_ms: int = 0,
-    input_mode: str = "qt",
+    input_mode: InputMode = "qt",
     force: bool = False,
     instance: str | int | None = None,
 ) -> str:
@@ -1828,17 +2010,23 @@ async def qt_drag(
         target: Same form as source (where to release). Or give delta instead.
         delta: [dx, dy] pixels from the source point (drag a handle or dock separator: use a
             source point on the separator and a delta).
-        kind: "drag" (default; drop, reorder lists/trees/tabs), "rubber_band" (select by
-            dragging a box on a view), or "splitter" (source = the QSplitter, handle = which
-            handle, 1 = between the first two panes, delta = how far to pull it).
+        kind: drag drops or reorders lists, trees and tabs; rubber_band selects by dragging a
+            box on a view; splitter pulls a QSplitter handle (source = the splitter, `handle` =
+            which one, `delta` = how far).
         steps: Intermediate mouse moves, so drop targets highlight on the way.
-        mode: "auto" (mouse events; falls back to synthetic drag events with the source's
-            MIME data), "mouse" (no fallback) or "mime" (drop only; `mime` sets the payload).
-        drop_position: For row targets: "before" or "after" the row inserts between rows;
-            "on" drops onto it.
+        mode: auto uses mouse events and falls back to synthetic drag events carrying the
+            source's MIME data; mouse never falls back; mime only drops, using `mime` as
+            payload.
+        drop_position: For row targets: before or after inserts between rows; on drops onto the
+            row.
         hold_ms: Pause before releasing (to look at hover feedback).
-        input_mode: "qt" (default) or "os": the real cursor performs the drag, so native
-            QDrag works.
+        input_mode: "qt" (default) or "os": the real cursor performs the drag, so native QDrag
+            works.
+        handle: Which splitter handle to pull (kind=splitter); 1 is between the first two panes.
+        mime: Payload as {mime type: text} (mode=mime).
+        button: Mouse button held during the drag.
+        modifiers: Keys held during the drag: shift, ctrl, alt, meta.
+        force: Skip the QML actionability check.
     """
     client = await _ensure_connected(instance)
     params = _optional(
@@ -1871,8 +2059,8 @@ async def qt_drop(
     text: str | None = None,
     html: str | None = None,
     mime: dict[str, str] | None = None,
-    action: str = "copy",
-    drop_position: str = "on",
+    action: DropAction = "copy",
+    drop_position: DropPosition = "on",
     modifiers: list[str] | None = None,
     instance: str | int | None = None,
 ) -> str:
@@ -1890,9 +2078,9 @@ async def qt_drop(
         text: Plain text to drop.
         html: HTML to drop.
         mime: Extra payload as {mime type: text}, for example {"application/x-thing": "id=3"}.
-        action: "copy" (default), "move" or "link": the drop action offered to the app.
-        drop_position: For row targets: "before" or "after" inserts between rows; "on" drops
-            onto it.
+        action: Drop action offered to the app.
+        drop_position: For row targets: before or after inserts between rows; on drops onto the
+            row.
         modifiers: Keys held during the drop: "ctrl", "shift", "alt".
     """
     client = await _ensure_connected(instance)
@@ -1914,24 +2102,24 @@ async def qt_drop(
 async def qt_keys(
     keys: str | list[str] | None = None,
     ref: str | None = None,
-    action: str = "press",
+    action: KeyAction = "press",
     text: str | None = None,
-    method: str = "keys",
+    method: TextMethod = "keys",
     clear_first: bool = False,
     delay_ms: int = 0,
-    input_mode: str = "qt",
+    input_mode: InputMode = "qt",
     instance: str | int | None = None,
 ) -> str:
     """Keyboard input: chords, sequences, key down/up, Unicode text, clipboard paste.
 
     Args:
-        keys: One chord ("Ctrl+Shift+P", "Alt+F", "Return", "a") or a list sent in order
-            (a key sequence: ["Ctrl+K", "Ctrl+C"]). Shortcuts and mnemonics fire.
+        keys: One chord ("Ctrl+Shift+P", "Alt+F", "Return", "a") or a list sent in order (a key
+            sequence: ["Ctrl+K", "Ctrl+C"]). Shortcuts and mnemonics fire.
         ref: Widget to focus and send to. Default: the focused widget.
-        action: "press" (down then up), "down" (hold; modifiers stay held) or "up" (release).
+        action: press is down then up; down holds (modifiers stay held); up releases.
         text: Text to enter; any Unicode ("héllo 日本語"). Combine with clear_first.
-        method: "keys" (per-character events), "paste" (via clipboard, restored; best for
-            multi-line text) or "ime".
+        method: keys sends per-character events; paste goes through the clipboard (restored
+            afterwards; best for multi-line text); ime commits through the input method.
         clear_first: Select all and delete before typing.
         delay_ms: Pause between chords of a sequence.
         input_mode: "qt" (default) or "os" (real OS key events to the focused window).
@@ -1952,7 +2140,7 @@ async def qt_keys(
 
 @qt_tool(group="input")
 async def qt_focus(
-    action: str = "get",
+    action: FocusAction = "get",
     ref: str | None = None,
     steps: int = 1,
     instance: str | int | None = None,
@@ -1960,8 +2148,8 @@ async def qt_focus(
     """Read or move keyboard focus.
 
     Args:
-        action: "get" (which widget has focus), "set" (focus `ref`), "next" (Tab) or
-            "prev" (Shift+Tab); next/prev walk `steps` widgets and list each one.
+        action: get reports the focused widget; set focuses `ref`; next and prev press Tab or
+            Shift+Tab `steps` times and list each widget reached.
         ref: Widget for action=set (or the start for next/prev when nothing is focused).
         steps: How many Tab presses for next/prev.
     """
@@ -2003,9 +2191,9 @@ def _format_window(info: WindowInfo) -> str:
     )
 
 
-@qt_tool(group="window")
+@qt_tool(group="window", destructive=True)
 async def qt_window(
-    action: str,
+    action: WindowAction,
     ref: str | None = None,
     width: int | None = None,
     height: int | None = None,
@@ -2013,7 +2201,15 @@ async def qt_window(
     y: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Control a top-level window."""
+    """Control a top-level window.
+
+    Args:
+        action: get reads geometry and state; close asks the window to close and reports whether
+            it did.
+        ref: The window, or any widget in it (default: the active window).
+        width, height: New size in pixels (action=resize).
+        x, y: New top-left position on screen (action=move).
+    """
     client = await _ensure_connected(instance)
     given = {"width": width, "height": height, "x": x, "y": y}
     params: JsonObject = {"action": action, "ref": ref}
@@ -2032,7 +2228,13 @@ async def qt_resize_sweep(
     screenshots: bool = True,
     instance: str | int | None = None,
 ) -> ContentBlocks:
-    """Resize a window through sizes and report layout issues at each size."""
+    """Resize a window through sizes and report layout issues at each size.
+
+    Args:
+        sizes: [[width, height], ...] to try, at most 20.
+        ref: Any widget in the window (default: the active window).
+        screenshots: Attach a screenshot at each size.
+    """
     client = await _ensure_connected(instance)
     result = await client.call(
         "resize_sweep", {"sizes": sizes, "ref": ref, "screenshot": screenshots}
@@ -2065,7 +2267,13 @@ async def qt_find_min_size(
     start_height: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Find the smallest window size at which no new clipping appears."""
+    """Find the smallest window size at which no new clipping appears.
+
+    Args:
+        ref: Any widget in the window (default: the active window).
+        start_width, start_height: Size to start shrinking from (default: the current size, at
+            least 800x600).
+    """
     client = await _ensure_connected(instance)
     params: JsonObject = {"ref": ref}
     if start_width is not None:
@@ -2085,9 +2293,9 @@ async def qt_find_min_size(
 
 @qt_tool(group="window")
 async def qt_dock(
-    action: str,
+    action: DockAction,
     ref: str,
-    area: str | None = None,
+    area: DockArea | None = None,
     other_ref: str | None = None,
     x: int | None = None,
     y: int | None = None,
@@ -2097,7 +2305,20 @@ async def qt_dock(
     state: str | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Control dock widgets and toolbars of a QMainWindow."""
+    """Control dock widgets and toolbars of a QMainWindow.
+
+    Args:
+        action: list shows every dock and toolbar; tab stacks with `other_ref`; move needs a
+            floating dock; save_state and restore_state keep the main window's dock layout under
+            `name`.
+        ref: Ref of the QDockWidget or QToolBar to act on.
+        area: Dock area for action=dock, also for a toolbar.
+        other_ref: The dock to share tabs with (action=tab).
+        x, y: Screen position for action=move. The dock must be floating.
+        width, height: New size for action=resize; give one or both.
+        name: Name a layout is saved or restored under (save_state, restore_state).
+        state: Layout text returned by save_state, to restore it later (restore_state).
+    """
     client = await _ensure_connected(instance)
     given = {
         "area": area,
@@ -2135,14 +2356,28 @@ async def qt_dock(
 async def qt_environment(
     font_family: str | None = None,
     font_size: float | None = None,
-    palette: str | None = None,
-    direction: str | None = None,
+    palette: PaletteName | None = None,
+    direction: TextDirection | None = None,
     locale: str | None = None,
     scale: float | None = None,
     reset: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Simulate a different user environment for the whole application."""
+    """Simulate a different user environment for the whole application.
+
+    Changes stay until reset=True. Give any combination of the settings.
+
+    Args:
+        font_family: Font family for the whole application.
+        font_size: Font size in points.
+        palette: light or dark.
+        direction: ltr or rtl layout direction.
+        locale: Locale name, e.g. de_DE, ar_SA, ja_JP.
+        scale: Multiplies the font size (0.25 to 8). DPI is simulated this way because Qt reads
+            QT_SCALE_FACTOR only at startup.
+        reset: Restore the original font, palette, direction and locale; the other settings are
+            ignored.
+    """
     client = await _ensure_connected(instance)
     given = {
         "font_family": font_family,
@@ -2214,7 +2449,7 @@ async def qt_set_value(
 @qt_tool(group="widgets")
 async def qt_item_view(
     ref: str,
-    action: str = "read",
+    action: ItemViewAction = "read",
     text: str | None = None,
     texts: list[str] | None = None,
     row: int | None = None,
@@ -2222,8 +2457,8 @@ async def qt_item_view(
     column: int | None = None,
     exact: bool = False,
     value: str | int | float | bool | None = None,
-    mode: str = "replace",
-    order: str = "asc",
+    mode: SelectMode = "replace",
+    order: SortOrder = "asc",
     limit: int = 100,
     all: bool = False,
     instance: str | int | None = None,
@@ -2232,16 +2467,17 @@ async def qt_item_view(
 
     Args:
         ref: Ref to a QListView/QTableView/QTreeView (or the *Widget variants).
-        action: count | read | find | select | selected | expand | collapse | edit | sort.
-        text: Row text to find/select/expand (contains; exact=True for equals).
+        action: Operation to run on the view.
+        text: Row text to find, select or expand (contains; exact=True for equals).
         texts: Several row texts (select them all).
-        row: Top-level row number. path: row numbers from the root, e.g. [1, 0].
-            `find`/`read` return each row's path.
+        row: Top-level row number.
+        path: Row numbers from the root, e.g. [1, 0]. `find` and `read` return each row's path.
         column: Restrict text matching to a column; the cell for edit; the column for sort.
+        exact: Match `text` exactly instead of as a substring.
         value: New cell value for action=edit.
-        mode: replace | add | toggle (select).
-        order: asc | desc (sort).
-        limit: Max rows returned by read/find.
+        mode: How a selection combines with the current one (action=select).
+        order: asc | desc (action=sort).
+        limit: Most rows returned by read and find.
         all: expand/collapse every row.
     """
     client = await _ensure_connected(instance)
@@ -2266,16 +2502,17 @@ async def qt_item_view(
 async def qt_menu(
     path: str = "",
     ref: str | None = None,
-    action: str = "trigger",
+    action: MenuAction = "trigger",
     instance: str | int | None = None,
 ) -> str:
     """Trigger or list menu items by path, e.g. 'File > Export > PNG'.
 
     Args:
         path: Items separated by '>' (ampersands and case ignored). Empty lists the root.
-        ref: A QMainWindow, QMenuBar, QMenu or QToolButton with a menu. Default: the
-            active main window's menu bar.
-        action: trigger (default) | list (items at that path) | check (read action state).
+        ref: A QMainWindow, QMenuBar, QMenu or QToolButton with a menu. Default: the active main
+            window's menu bar.
+        action: trigger clicks the item; list shows the items at `path`; check reads an item's
+            checked state.
     """
     client = await _ensure_connected(instance)
     params: JsonObject = {"path": path, "action": action}
@@ -2286,7 +2523,7 @@ async def qt_menu(
 
 @qt_tool(group="widgets", read_only=True)
 async def qt_read_hint(
-    kind: str = "status",
+    kind: HintKind = "status",
     ref: str | None = None,
     instance: str | int | None = None,
 ) -> str:
@@ -2306,7 +2543,7 @@ async def qt_read_hint(
 @qt_tool(group="widgets")
 async def qt_container(
     ref: str,
-    action: str = "info",
+    action: ContainerAction = "info",
     target: str | int | None = None,
     checked: bool | None = None,
     x: int | None = None,
@@ -2318,7 +2555,8 @@ async def qt_container(
 
     Args:
         ref: Ref to a QTabWidget/QTabBar/QStackedWidget/QToolBox/QGroupBox/scroll area.
-        action: info | select | toggle | scroll.
+        action: info lists pages; select opens one (`target`); toggle flips a group box
+            (`checked`); scroll sets scroll bars (`x`, `y`) or reveals `child_ref`.
         target: Page to select: tab/page text, index, or (stacked) page objectName.
         checked: Group box state for toggle (omit to flip).
         x, y: Scroll bar positions (scroll).
@@ -2342,7 +2580,7 @@ async def qt_container(
 
 @qt_tool(group="widgets")
 async def qt_dialog(
-    action: str = "detect",
+    action: DialogAction = "detect",
     ref: str | None = None,
     button: str | None = None,
     path: str | list[str] | None = None,
@@ -2355,7 +2593,8 @@ async def qt_dialog(
     """Detect, fill, accept or reject standard dialogs (message, file, colour, font, input).
 
     Args:
-        action: detect | fill | accept | reject. accept also applies any fill fields.
+        action: detect describes the dialog; fill enters values; accept confirms (and applies
+            any fill fields); reject cancels; open shows a QML dialog.
         ref: Dialog ref (default: the active modal / top-most open dialog).
         button: Message box button text to click on accept ('Yes', 'Discard').
         path: File (or files) for a file dialog.
@@ -2384,12 +2623,12 @@ async def qt_dialog(
 @qt_tool(group="widgets")
 async def qt_graphics(
     ref: str,
-    action: str = "click",
+    action: GraphicsAction = "click",
     item: int | None = None,
     text: str | None = None,
     to: list[float] | None = None,
     to_item: int | None = None,
-    button: str = "left",
+    button: GraphicsButton = "left",
     double: bool = False,
     instance: str | int | None = None,
 ) -> str:
@@ -2398,9 +2637,12 @@ async def qt_graphics(
     Args:
         ref: Ref to the QGraphicsView.
         action: click | drag.
-        item: Item index from qt_scene_snapshot. text: alternatively, a text item's text.
-        to: Drag end point in scene coordinates [x, y]. to_item: or drag onto another item.
-        button: left | right. double: double-click.
+        item: Item index from qt_scene_snapshot.
+        text: Alternatively, the text of a text item.
+        to: Drag end point in scene coordinates [x, y].
+        to_item: Or drag onto another item (index).
+        button: left | right.
+        double: Double-click.
     """
     client = await _ensure_connected(instance)
     params: JsonObject = {"ref": ref, "action": action, "button": button, "double": double}
@@ -2430,7 +2672,7 @@ async def qt_qml(
 @qt_tool(group="widgets")
 async def qt_qml_property(
     ref: str,
-    action: str = "get",
+    action: QmlPropertyAction = "get",
     name: str = "",
     value: object = None,
     args: list[object] | None = None,
@@ -2440,7 +2682,8 @@ async def qt_qml_property(
 
     Args:
         ref: A QML item/window ref (q...) or any other ref (a Popup, a QQuickWidget's root).
-        action: get | set | list (all properties) | signals | methods | call.
+        action: get/set one property; list shows all properties; signals and methods list those
+            members; call runs a method.
         name: Property (get/set) or method (call) name.
         value: New value for ``set``.
         args: Arguments for ``call`` (QML functions take plain values).
@@ -2460,9 +2703,9 @@ async def qt_qml_property(
 @qt_tool(group="assert", read_only=True)
 async def qt_expect(
     ref: str,
-    kind: str,
+    kind: ExpectKind,
     expected: str | int | float | bool | dict[str, int] | None = None,
-    mode: str = "equals",
+    mode: ExpectMode = "equals",
     property_name: str | None = None,
     row: int | None = None,
     column: int = 0,
@@ -2477,8 +2720,8 @@ async def qt_expect(
 
     Args:
         ref: Widget ref from qt_snapshot/qt_find_widget.
-        kind: text | enabled | checked | visible | focused | count | geometry | property
-            | model_data | actionable (QML items: visible, enabled, opaque, on screen, uncovered).
+        kind: What to assert. actionable (QML items) means visible, enabled, opaque, on screen
+            and uncovered.
         expected: Value to compare. Booleans default to True; geometry takes {x,y,width,height}
             (any subset); count takes an int.
         mode: "equals" or "contains" (kind="text"/"model_data" only).
@@ -2510,7 +2753,7 @@ async def qt_expect(
 
 @qt_tool(group="assert", read_only=True)
 async def qt_wait_until(
-    condition: str,
+    condition: WaitUntilCondition,
     timeout_ms: int = 5000,
     window_title: str = "",
     class_name: str = "",
@@ -2524,15 +2767,13 @@ async def qt_wait_until(
     For widget visibility or property values, use qt_wait_for instead.
 
     Args:
-        condition: window_appears | window_closes | dialog_appears | dialog_closes |
-            busy_cursor_ends | animation_finished | event_loop_idle | signal_emitted.
+        condition: UI event to wait for.
         timeout_ms: Max time to wait in milliseconds.
-        window_title, class_name: Narrow which window/dialog to match
-            (window_appears/closes, dialog_appears/closes); substring/exact-class match.
+        window_title, class_name: Narrow which window/dialog to match (window_appears/closes,
+            dialog_appears/closes); substring/exact-class match.
         ref: Widget/animation/object ref (animation_finished, signal_emitted).
         signal_name: Signal to wait for, e.g. 'clicked' (signal_emitted).
-        idle_ms: How long nothing may happen before the loop counts as idle
-            (event_loop_idle).
+        idle_ms: How long nothing may happen before the loop counts as idle (event_loop_idle).
     """
     client = await _ensure_connected(instance)
     params: JsonObject = {"condition": condition, "timeout_ms": timeout_ms, "idle_ms": idle_ms}
@@ -2559,7 +2800,18 @@ async def qt_visual_diff(
     update_baseline: bool = False,
     instance: str | int | None = None,
 ) -> ContentBlocks:
-    """Compare the current screenshot with a named visual-regression baseline."""
+    """Compare the current screenshot with a named visual-regression baseline.
+
+    Args:
+        name: Baseline name. The first call under a name saves the baseline and reports a match.
+        ref: Widget to capture (default: the active window).
+        full_window: Capture the whole window.
+        tolerance: Largest fraction (0-1) of differing pixels that still counts as a match.
+        pixel_threshold: Summed red+green+blue difference (0-765) above which a pixel counts as
+            different.
+        ignore_regions: [[x, y, width, height], ...] left out of the comparison.
+        update_baseline: Replace the stored baseline with the current screenshot.
+    """
     params: JsonObject = {
         "name": name,
         "full_window": full_window,
@@ -2589,17 +2841,28 @@ async def qt_visual_diff(
 
 @qt_tool(group="evidence")
 async def qt_trace(
-    action: str,
+    action: TraceAction,
     trace_id: str | None = None,
     name: str | None = None,
     label: str | None = None,
-    phase: str = "manual",
+    phase: TracePhase = "manual",
     ref: str | None = None,
     full_window: bool = False,
     include_tree: bool = True,
     instance: str | int | None = None,
 ) -> str:
-    """Start, capture, or stop an on-disk visual evidence trace."""
+    """Start, capture, or stop an on-disk visual evidence trace.
+
+    Args:
+        action: start creates the trace folder; capture adds a screenshot; stop ends it.
+        trace_id: Id returned by start (capture and stop).
+        name: Trace folder name (start).
+        label: What this capture shows; becomes part of the file name (capture, required).
+        phase: Where the capture falls around an action.
+        ref: Widget to capture (default: the active window).
+        full_window: Capture the whole window.
+        include_tree: Also save the widget tree next to the image.
+    """
     if action == "start":
         instance_id, client = await _target(instance)
         result = await _call_typed(
@@ -2648,7 +2911,15 @@ async def qt_highlight(
     capture: bool = True,
     instance: str | int | None = None,
 ) -> ContentBlocks:
-    """Highlight a widget and optionally return an annotated screenshot."""
+    """Highlight a widget and optionally return an annotated screenshot.
+
+    Args:
+        ref: Widget or QML item ref.
+        color: Box color, e.g. '#ff3b30'.
+        line_width: Box line width in pixels (at least 1).
+        duration_ms: How long the on-screen box stays before it closes.
+        capture: Also return an annotated screenshot.
+    """
     result = await (await _ensure_connected(instance)).call(
         "highlight",
         {
@@ -2678,14 +2949,23 @@ async def qt_accessibility_audit(instance: str | int | None = None) -> str:
 
 @qt_tool(group="evidence")
 async def qt_timing(
-    kind: str,
+    kind: TimingKind,
     ref: str | None = None,
     iterations: int = 5,
     repaints: int = 3,
     timeout_ms: int = 1000,
     instance: str | int | None = None,
 ) -> str:
-    """Measure best-effort event-loop latency or repaint timing."""
+    """Measure best-effort event-loop latency or repaint timing.
+
+    Args:
+        kind: event_loop (how late the Qt event loop answers) or paint (how long a widget takes
+            to repaint).
+        ref: Widget to repaint (kind=paint, required).
+        iterations: Samples to average (kind=event_loop).
+        repaints: Repaints to average (kind=paint).
+        timeout_ms: Give up after this long.
+    """
     client = await _ensure_connected(instance)
     if kind == "event_loop":
         result = await client.call(
@@ -2715,7 +2995,13 @@ async def _call_json(method: str, params: JsonObject, instance: str | int | None
 async def qt_emit_signal(
     ref: str, signal: str, args: list[object] | None = None, instance: str | int | None = None
 ) -> str:
-    """Emit a signal on a QObject (e.g. signal='clicked', args=[true])."""
+    """Emit a signal on a QObject (e.g. signal='clicked', args=[true]).
+
+    Args:
+        ref: Ref of the QObject or QML item that owns the signal.
+        signal: Signal name, with or without parentheses, e.g. 'clicked'.
+        args: JSON values passed to the signal.
+    """
     return await _call_json(
         "emit_signal", {"ref": ref, "signal": signal, "args": as_json(args)}, instance
     )
@@ -2723,14 +3009,22 @@ async def qt_emit_signal(
 
 @qt_tool(group="app")
 async def qt_signal_spy(
-    action: str,
+    action: SignalSpyAction,
     ref: str | None = None,
     signal: str | None = None,
     spy_id: str | None = None,
     clear: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Record signal emissions. action: 'start' (ref+signal), 'read' (spy_id), 'stop' (spy_id)."""
+    """Record signal emissions: start a spy, do something, then read what was emitted.
+
+    Args:
+        action: start needs ref and signal and returns a spy id; read and stop need spy_id.
+        ref: QObject whose signal to watch (action=start).
+        signal: Signal name, e.g. 'clicked' (action=start).
+        spy_id: Id returned by start (read, stop).
+        clear: Forget the emissions already recorded after reading them.
+    """
     if action == "start":
         params: JsonObject = {"ref": ref, "signal": signal}
     elif action == "read":
@@ -2742,18 +3036,26 @@ async def qt_signal_spy(
     return await _call_json(f"spy_{action}", params, instance)
 
 
-@qt_tool(group="app")
+@qt_tool(group="app", destructive=True)
 async def qt_settings(
-    action: str,
+    action: SettingsAction,
     key: str | None = None,
     value: object = None,
     file: str | None = None,
     directory: str | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """QSettings. action: 'read' (key optional = all), 'write' (key, value), 'isolate'.
+    """QSettings: read or write a key, or redirect them into a scratch folder.
 
     'isolate' redirects QSettings objects created afterwards into a scratch directory.
+
+    Args:
+        action: read returns one key, or all keys without `key`; write sets `key` to `value`;
+            isolate redirects QSettings created afterwards to a scratch folder.
+        key: Settings key, e.g. 'window/geometry'.
+        value: Value to store (action=write).
+        file: INI file to use instead of the application's own settings.
+        directory: Scratch folder for action=isolate (default: a new temporary one).
     """
     if action == "read":
         return await _call_json("settings_read", {"key": key, "file": file}, instance)
@@ -2770,24 +3072,33 @@ async def qt_settings(
 
 @qt_tool(group="app")
 async def qt_clipboard(text: str | None = None, instance: str | int | None = None) -> str:
-    """Read the clipboard text, or set it when 'text' is given."""
+    """Read the clipboard text, or set it when 'text' is given.
+
+    Args:
+        text: Text to put on the clipboard. Omit to only read it.
+    """
     return await _call_json("clipboard", {"text": text}, instance)
 
 
 @qt_tool(group="app")
 async def qt_animations(
-    action: str = "list", ms: int = 0, instance: str | int | None = None
+    action: AnimationAction = "list", ms: int = 0, instance: str | int | None = None
 ) -> str:
     """Best-effort fake time: 'list', 'advance' (by ms) or 'finish' QAbstractAnimations.
 
     Not a global clock: QTimer and non-animation timing are unaffected.
+
+    Args:
+        action: list shows running animations; advance moves them forward by `ms`; finish jumps
+            them to their end.
+        ms: Milliseconds to advance by (action=advance).
     """
     return await _call_json("animations", {"action": action, "ms": ms}, instance)
 
 
 @qt_tool(group="app")
 async def qt_stub(
-    action: str,
+    action: StubAction,
     open_files: list[str] | None = None,
     save_file: str | None = None,
     directory: str | None = None,
@@ -2798,9 +3109,16 @@ async def qt_stub(
 ) -> str:
     """Stub QFileDialog statics and QNetworkAccessManager with canned results.
 
-    action: 'file_dialogs' (open_files, save_file, directory, cancel), 'network'
-    (network_rules: [{url_contains, status, body}]), 'calls' (what the app requested),
-    'off' (restore the real behaviour).
+    Args:
+        action: file_dialogs answers file dialogs; network answers requests with canned replies;
+            calls lists what the app asked for; off restores real behaviour.
+        open_files: Paths the open-file dialogs return (action=file_dialogs).
+        save_file: Path the save-file dialog returns (action=file_dialogs).
+        directory: Folder the directory dialog returns (action=file_dialogs).
+        cancel: Make the dialogs return as if the user cancelled (action=file_dialogs).
+        network_rules: [{url_contains, status, body}, ...]: first matching rule answers a
+            request (action=network).
+        clear: Forget the recorded calls after listing them (action=calls).
     """
     if action == "file_dialogs":
         params: JsonObject = {
@@ -2819,9 +3137,9 @@ async def qt_stub(
     raise ToolError("action must be file_dialogs, network, calls or off")
 
 
-@qt_tool(group="app")
+@qt_tool(group="app", destructive=True)
 async def qt_host(
-    action: str,
+    action: HostAction,
     command: str | None = None,
     name: str | None = None,
     host: str | None = None,
@@ -2830,8 +3148,14 @@ async def qt_host(
 ) -> str:
     """DCC helpers (Houdini, Blender, Maya, Nuke). Houdini, Maya, Nuke: see docs/VERIFIED.md.
 
-    action: 'info', 'run' (command; hscript/Tcl/MEL, or a bpy.ops name for Blender),
-    'selection', 'open_panel' (name).
+    Args:
+        action: info says which host; run executes `command`; selection reads the selection;
+            open_panel shows panel `name`.
+        command: For run: hscript, Tcl or MEL text, or a bpy.ops name such as
+            mesh.primitive_cube_add for Blender.
+        name: Panel to open (action=open_panel).
+        host: houdini, blender, maya or nuke. Default: the host the app runs in.
+        kwargs: Keyword arguments for a Blender operator (action=run).
     """
     if action == "info":
         return await _call_json("host_info", {}, instance)
@@ -2861,6 +3185,9 @@ async def qt_generate_locator(ref: str, instance: str | int | None = None) -> st
     (high, medium, low) and why it was chosen. The locator is JSON you can keep or put in a
     test; `qtpy_mcp.client.codegen.locate(qt, locator)` turns it back into a ref. QML items
     are not supported yet.
+
+    Args:
+        ref: Widget ref to build a locator for.
     """
     client = await _ensure_connected(instance)
     result: LocatorResult = await client.call("generate_locator", {"ref": ref})
@@ -2878,7 +3205,7 @@ _codegen: CodegenSession | None = None
 
 @qt_tool(group="evidence")
 async def qt_codegen(
-    action: str,
+    action: CodegenAction,
     path: str = "",
     app_command: list[str] | str | None = None,
     test_name: str = "test_recorded",
@@ -2888,10 +3215,13 @@ async def qt_codegen(
     """Record the actions you take (clicks, typing, key presses, set value, slot calls) and
     write them as a pytest script anyone can run, with no agent needed.
 
-    action: 'start', 'status' or 'stop'. 'stop' returns the script, and also saves it to
-    `path` if given. Pass `app_command`, e.g. ["python", "app.py"], so the script can launch
-    the app. Works across several apps: pass `app_commands`, e.g. {"app1": ["python",
-    "a.py"]}.
+    Args:
+        action: stop returns the script and saves it to `path` if given.
+        path: File to save the script to (action=stop).
+        app_command: Argv list or command string that launches the app, e.g. ["python",
+            "app.py"], so the script can start it.
+        test_name: Name of the generated test function.
+        app_commands: With several apps: {instance name: launch command}.
     """
     global _codegen
     if action == "start":

@@ -37,6 +37,21 @@ example `QApplication.instance()` is declared non-optional), use a `cast` or
 `qtpy_mcp.probe._qt.running_app()` instead of a blanket `# type: ignore`. VTK and PyVista
 have no type information and stay untyped (see `pyproject.toml`).
 
+## Adding or changing a tool
+
+Tools are the functions registered with `@qt_tool` in `src/qtpy_mcp/server/mcp_server.py`. What a client (and an
+automated grader such as Glama's TDQS) sees is the tool list, so write for that:
+
+- Start with one sentence saying what the tool does, then when to use it instead of a neighbouring tool.
+- Document **every** parameter in an `Args:` block. It becomes the parameter's schema description, and the block is
+  removed from the tool description. `instance` is covered for you.
+- Use a `Literal` type (see the aliases at the top of `mcp_server.py`) for a parameter with a fixed set of values,
+  and keep it in step with the probe (`tests/test_tool_enums.py`).
+- Pass `read_only=True` only for a tool that never changes the app. Add `destructive=True` for a call that can lose
+  state, `idempotent=True` for one that is safe to repeat, and `mutates=True` for a read-only-policy tool such as
+  `qt_batch` that can still change the app.
+- Run `python scripts/measure_tools.py` to see what the change costs in tool-list size.
+
 ## Pull requests
 
 - Keep PRs focused. Update `README.md` for user-facing changes and `CHANGELOG.md` for notable ones.
