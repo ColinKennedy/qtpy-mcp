@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable, Mapping
 
 from qtpy_mcp.json_types import JSON, JsonObject
-from qtpy_mcp.probe._qt import QtCore, QtNetwork, optional, scoped
+from qtpy_mcp.probe._qt import QtCore, QtNetwork, is_valid_wrapper, optional, scoped
 
 QObject = QtCore.QObject
 QTimer = QtCore.QTimer
@@ -131,8 +131,14 @@ class JsonRpcServer(QObject):
     def _dispatch_later(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
         if self._closed:
             return
-        if sock in self._buffers:  # not disconnected in the meantime
-            self._dispatch(sock, req)
+        if sock not in self._buffers:  # disconnected in the meantime
+            logger.debug("dropped a request: client disconnected before it ran")
+            return
+        if not is_valid_wrapper(sock):
+            logger.debug("dropped a request: client socket deleted before it ran")
+            self._buffers.pop(sock, None)
+            return
+        self._dispatch(sock, req)
 
     def _reject_oversized(self, sock: QtNetwork.QTcpSocket) -> None:
         """Answer an oversized request and drop the connection."""
@@ -157,8 +163,18 @@ class JsonRpcServer(QObject):
         if sock not in self._buffers:
             logger.debug("dropped a reply for id %r: client disconnected", resp.get("id"))
             return
-        sock.write(json.dumps(resp).encode("utf-8") + b"\n")
-        sock.flush()
+        # The socket can also be deleted while still registered (its ``disconnected`` signal
+        # never reached _cleanup, e.g. a host that deletes it with its parent). Forget it.
+        if not is_valid_wrapper(sock):
+            logger.debug("dropped a reply for id %r: client socket deleted", resp.get("id"))
+            self._buffers.pop(sock, None)
+            return
+        payload = json.dumps(resp).encode("utf-8") + b"\n"
+        if not _write_and_flush(sock, payload):
+            logger.debug(
+                "dropped a reply for id %r: client socket deleted mid-write", resp.get("id")
+            )
+            self._buffers.pop(sock, None)
 
     def _dispatch(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
         if not isinstance(req, dict):
@@ -252,6 +268,21 @@ def _abort(sock: QtNetwork.QTcpSocket) -> None:
         sock.abort()
     except RuntimeError as exc:
         logger.debug("client socket already deleted, not aborted: %s", exc)
+
+
+def _write_and_flush(sock: QtNetwork.QTcpSocket, payload: bytes) -> bool:
+    """Write one reply; ``False`` when the socket's C++ object is already deleted."""
+    try:
+        sock.write(payload)
+    except RuntimeError as exc:
+        logger.debug("client socket deleted before the reply was written: %s", exc)
+        return False
+    try:
+        sock.flush()
+    except RuntimeError as exc:
+        logger.debug("client socket deleted before the reply was flushed: %s", exc)
+        return False
+    return True
 
 
 def _delete_later(sock: QtNetwork.QTcpSocket) -> None:

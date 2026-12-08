@@ -92,7 +92,9 @@ def _call(
     # A dynamic QML method can shadow a Python member inherited from QQuickItem (for example
     # ``scale``). That member is unrelated to the overload selected from the meta-object.
     meta_dispatch = _shadows_python_member(obj, method_name, candidate)
-    attribute = getattr(obj, method_name) if hasattr(obj, method_name) and not meta_dispatch else None
+    attribute = (
+        getattr(obj, method_name) if hasattr(obj, method_name) and not meta_dispatch else None
+    )
     value: object = None
     if candidate["is_signal"]:
         if attribute is None or not hasattr(attribute, "emit"):
