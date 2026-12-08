@@ -193,13 +193,13 @@ def test_batch_refuses_an_os_step() -> None:
 # --------------------------------------------------------------------------- configuration
 
 
-def test_default_is_on() -> None:
-    assert config.resolve({}, {}).os_input == "on"
+def test_default_is_minimal() -> None:
+    assert config.resolve({}, {}).os_input == "minimal"
 
 
 def test_env_and_cli_choose_the_policy() -> None:
-    assert config.resolve({}, {"QTPY_MCP_OS_INPUT": "minimal"}).os_input == "minimal"
-    assert config.resolve({"os_input": "off"}, {"QTPY_MCP_OS_INPUT": "on"}).os_input == "off"
+    assert config.resolve({}, {"QTPY_MCP_OS_INPUT": "on"}).os_input == "on"
+    assert config.resolve({"os_input": "off"}, {"QTPY_MCP_OS_INPUT": "minimal"}).os_input == "off"
 
 
 def test_bad_value_is_a_config_error() -> None:

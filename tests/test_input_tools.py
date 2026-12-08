@@ -75,7 +75,7 @@ def test_mouse_tool_forwards_options_and_summarises() -> None:
 
 
 def test_os_mode_is_only_sent_when_requested() -> None:
-    _, params = _drive("qt_mouse", {"ref": "w3", "input_mode": "os"})
+    _, params = _drive("qt_keys", {"keys": "Return", "input_mode": "os"})
     assert params["input_mode"] == "os"
 
 

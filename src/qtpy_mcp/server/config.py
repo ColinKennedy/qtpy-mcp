@@ -9,7 +9,7 @@ Config file (``qtpy-mcp.toml``, chosen with ``--config`` / ``QTPY_MCP_CONFIG``):
 
     capabilities = ["core", "input"]  # same syntax as --capabilities (string or list)
     read_only = false
-    os_input = "on"                 # "on", "off" or "minimal": real OS mouse/keyboard input
+    os_input = "minimal"            # "minimal", "on" or "off": real OS mouse/keyboard input
     instance = "houdini"            # default target when several apps run
     output_dir = "out"              # relative paths are relative to this file
     file_paths = "relative"         # or "absolute"
@@ -100,8 +100,8 @@ OPTIONS: tuple[Option, ...] = (
         "os_input",
         "QTPY_MCP_OS_INPUT",
         ("os_input",),
-        "real OS mouse/keyboard input: 'on' (default), 'off' (hidden from the model) or "
-        "'minimal' (only qt_drag and qt_keys)",
+        "real OS mouse/keyboard input: 'minimal' (default: only qt_drag and qt_keys), "
+        "'on' (every input tool) or 'off' (hidden from the model)",
     ),
     Option(
         "instance",

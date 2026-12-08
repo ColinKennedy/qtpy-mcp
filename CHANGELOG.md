@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `os_input` setting (`--os-input`, `QTPY_MCP_OS_INPUT`): `on` (default), `off` or `minimal`. Where `input_mode="os"` is not offered the server removes it from the tool schema, tool descriptions and server instructions, and refuses a call that passes it (also inside `qt_batch`) with an error that points to `input_mode="qt"`. `minimal` keeps it only on `qt_drag` and `qt_keys`.
+- `os_input` setting (`--os-input`, `QTPY_MCP_OS_INPUT`): `minimal` (default), `on` or `off`. Where `input_mode="os"` is not offered the server removes it from the tool schema, tool descriptions and server instructions, and refuses a call that passes it (also inside `qt_batch`) with an error that points to `input_mode="qt"`. `minimal` keeps it only on `qt_drag` and `qt_keys`.
 
 ## [0.23.1] - 2026-12-07
 

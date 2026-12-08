@@ -4,9 +4,10 @@
 an agent that can see the option will sometimes pick it and steal the user's focus. The
 ``os_input`` setting (``--os-input`` / ``QTPY_MCP_OS_INPUT`` / ``os_input = ...``) controls it:
 
-* ``on`` (default): every input tool offers ``input_mode="os"``.
-* ``minimal``: only the tools that cannot do their job without it (:data:`OS_REQUIRED_TOOLS`:
-  a native ``QDrag``, OS-wide shortcuts) offer it. The others behave as in ``off``.
+* ``on``: every input tool offers ``input_mode="os"``.
+* ``minimal`` (default): only the tools that cannot do their job without it
+  (:data:`OS_REQUIRED_TOOLS`: a native ``QDrag``, OS-wide shortcuts) offer it. The others
+  behave as in ``off``.
 * ``off``: no tool offers it.
 
 Where a tool does not offer ``os``, the server hides it completely from the agent: the
@@ -26,7 +27,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 OsInput = Literal["on", "off", "minimal"]
 OS_INPUT_CHOICES: tuple[OsInput, ...] = ("on", "off", "minimal")
-DEFAULT_OS_INPUT: OsInput = "on"
+DEFAULT_OS_INPUT: OsInput = "minimal"
 
 #: The parameter that is hidden from the schema.
 PARAMETER = "input_mode"
