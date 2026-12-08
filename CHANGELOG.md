@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-07
+
+### Changed
+
+- Rewrote the descriptions of 32 tools whose Glama TDQS grade was C or D, or that overlapped a neighbour (`qt_window`, `qt_environment`, `qt_dock`, `qt_find_min_size`, `qt_resize_sweep`, `qt_host`, `qt_trace`, `qt_visual_diff`, `qt_snapshot`, `qt_object_tree`, `qt_qml`, ...). Each now says what it returns, what it changes (and what it restores), what it needs, and which tool to use instead for a neighbouring job. `tests/test_tool_schema.py` fails when a description names a tool that does not exist.
+- The tool list grows from about 91 k to 102 k characters with the longer descriptions.
+
 ## [0.20.0] - 2026-12-07
 
 ### Changed

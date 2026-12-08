@@ -416,7 +416,13 @@ def _save_output(kind: str, data: bytes, extension: str) -> str | None:
 
 @qt_tool(group="attach")
 async def qt_attach(pid: int, name: str = "", timeout: float = 10.0) -> str:
-    """Retroactively install the probe into a running local CPython/Qt process via Frida.
+    """Inject the probe into a Qt app that is already running (CPython only), so the other tools
+    can drive it.
+
+    Use it for an app that was not started with qt_launch and does not load the probe itself;
+    prefer qt_launch when you can start the app. Needs `qtpy-mcp[frida]` installed and
+    permission to attach to the process, and fails with the reason otherwise. Local processes
+    only. The probe registers within `timeout` seconds; confirm with qt_list_instances.
 
     Args:
         pid: Process id of a running local CPython app that uses Qt.
@@ -639,11 +645,13 @@ async def qt_snapshot(
     skip_hidden: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Capture the full Qt widget tree as a structured accessibility-like snapshot.
+    """Capture the widget tree as text: class, objectName, text, geometry, state and a ref (w1, w2,
+    ...) for each widget.
 
-    Returns a YAML-like text tree with widget types, object names, text content,
-    geometry, visibility, enabled state, and interaction refs (w1, w2, ...).
-    Use the refs to interact with specific widgets via other tools.
+    Start here to discover refs, or use qt_find_widget when you know what you are looking for.
+    Hidden widgets are included unless skip_hidden=true; big UIs give long output, so limit it
+    with max_depth or root_ref. Related: qt_object_tree (every QObject, not only widgets),
+    qt_qml (Qt Quick items), qt_describe_layout (a spatial map).
 
     Args:
         max_depth: How many levels of children to include.
@@ -1208,7 +1216,12 @@ async def qt_key_press(key: str, ref: str | None = None, instance: str | int | N
 async def qt_set_property(
     ref: str, property_name: str, value: str | int | float | bool, instance: str | int | None = None
 ) -> str:
-    """Set a Qt property on a widget.
+    """Set a Qt property (text, enabled, checked, value, ...) on a widget by name.
+
+    The property is changed directly, with no mouse or key events, so the app only reacts
+    through its property-change signals. The value type must match the property. To act like a
+    user use qt_mouse or qt_keys; for combo boxes, spin boxes and sliders, qt_set_value. List a
+    widget's properties with qt_widget_details.
 
     Args:
         ref: Widget ref from qt_snapshot.
@@ -1230,6 +1243,11 @@ async def qt_invoke_slot(
     instance: str | int | None = None,
 ) -> str:
     """Call a slot, signal or Q_INVOKABLE method on a QObject, optionally with arguments.
+
+    Use it for logic that has no UI control. It runs app code on the GUI thread and can change
+    state. Returns the method's return value as JSON when it has one. To set a property use
+    qt_set_property; to emit a signal for connected slots, qt_emit_signal; for QML members,
+    qt_qml_property.
 
     Args:
         ref: Object ref from qt_snapshot.
@@ -1501,7 +1519,11 @@ async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = 
 
 @qt_tool(group="core", read_only=True)
 async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None = None) -> str:
-    """List all top-level windows and their types.
+    """List the app's top-level windows with class, title, ref and size.
+
+    Hidden windows are left out unless skip_hidden=false, and then they are marked [hidden]. Use
+    it to find a window ref for qt_window, qt_screenshot or qt_describe_layout. To list the
+    running apps use qt_list_instances; for every widget, qt_snapshot.
 
     Args:
         skip_hidden: Leave out hidden windows (default); false lists them too.
@@ -1526,7 +1548,12 @@ async def qt_object_tree(
     max_depth: int = DEFAULT_SNAPSHOT_DEPTH,
     instance: str | int | None = None,
 ) -> str:
-    """Get the full QObject parent-child tree (not just visible widgets).
+    """Get the QObject parent/child tree, including objects that are not widgets (timers, models,
+    layouts, actions) which qt_snapshot leaves out.
+
+    Use it to debug ownership and lifetime, or to find a QObject by its place in the hierarchy.
+    For the visible widget tree with interaction refs use qt_snapshot; for Qt Quick items,
+    qt_qml.
 
     Args:
         root_ref: Starting ref. Defaults to QApplication root.
@@ -1544,7 +1571,14 @@ async def qt_object_tree(
 
 @qt_tool(group="core", read_only=True)
 async def qt_active_popup(instance: str | int | None = None) -> str:
-    """Check for active popup or modal dialog widgets."""
+    """Report whether a popup (an open menu, combo list) or a modal dialog is open, with its class,
+    name and size.
+
+    Check it after a click that may open a menu or dialog, or when input seems ignored because a
+    modal window holds focus. Returns "No active popup or modal." when there is none. To work
+    with a dialog use qt_dialog; with an open menu, qt_menu or qt_mouse(action='context_menu',
+    choose=...); to wait for one to appear, qt_wait_until.
+    """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, ActivePopupReply, "active_popup")
     parts = []
@@ -1592,11 +1626,17 @@ async def qt_messages(
     level: ConsoleLevel = "info",
     instance: str | int | None = None,
 ) -> str:
-    """Returns all console messages
+    """Return the Qt log messages (qDebug, warnings, critical errors, QML errors) the app has
+    printed recently, filtered by minimum level.
+
+    Use it after an action to see problems the UI does not show, such as failed connections or
+    QML binding errors. The probe keeps a bounded buffer, so old messages drop out.
+    level='debug' returns everything, 'info' (default) leaves out debug, 'warning' returns
+    warnings and critical, 'critical' only critical.
 
     Args:
-        level: Level of the console messages to return. Each level includes the messages
-            of more severe levels. Defaults to "info".
+        level: Level of the console messages to return. Each level includes the messages of more
+            severe levels. Defaults to "info".
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, MessagesReply, "qt_messages", {"level": level})
@@ -1666,14 +1706,16 @@ async def qt_signals(ref: str, instance: str | int | None = None) -> str:
 
 @qt_tool(group="core", read_only=True)
 async def qt_layout_check(instance: str | int | None = None) -> str:
-    """Detect layout issues in the visible widget tree.
+    """Detect layout problems in the visible widget tree at the window's current size.
 
-    Scans all visible widgets and reports problems like:
-    - zero_size: Visible widget with 0x0 geometry (collapsed)
-    - no_layout: Container with visible children but no layout manager
-    - smaller_than_hint: Widget smaller than its sizeHint (content likely clipped)
-    - text_truncated: Text content wider than widget width
-    - overlapping_siblings: Sibling widgets with intersecting geometries
+    Scans every visible widget and reports, with refs and severity:
+    - zero_size: visible widget with 0x0 geometry (collapsed)
+    - no_layout: container with visible children but no layout manager
+    - smaller_than_hint: widget smaller than its sizeHint (content likely clipped)
+    - text_truncated: text wider than the widget
+    - overlapping_siblings: sibling widgets with intersecting geometries
+
+    Nothing is resized: use qt_resize_sweep to check other window sizes.
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, IssuesReply, "layout_check", {})
@@ -1696,7 +1738,12 @@ async def qt_layout_check(instance: str | int | None = None) -> str:
 
 @qt_tool(group="core", read_only=True)
 async def qt_scene_snapshot(ref: str, instance: str | int | None = None) -> str:
-    """Get all items in a QGraphicsScene.
+    """List every item of a QGraphicsScene with its index, class, text, position, size, z value and
+    visibility.
+
+    Takes the ref of the QGraphicsView. Use the indexes with qt_graphics, which clicks or drags
+    scene items. Returns "(empty scene)" when there are none. For ordinary widgets use
+    qt_snapshot; for Qt Quick, qt_qml.
 
     Args:
         ref: Ref to a QGraphicsView widget.
@@ -2147,6 +2194,11 @@ async def qt_focus(
 ) -> str:
     """Read or move keyboard focus.
 
+    get reports the focused widget; set focuses `ref`; next and prev press Tab or Shift+Tab
+    `steps` times and list every widget reached, which shows the real tab order. Focus really
+    moves, so a later qt_keys without a ref goes to the new widget. For tab-order problems see
+    also qt_accessibility_audit.
+
     Args:
         action: get reports the focused widget; set focuses `ref`; next and prev press Tab or
             Shift+Tab `steps` times and list each widget reached.
@@ -2201,7 +2253,13 @@ async def qt_window(
     y: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Control a top-level window.
+    """Read or change a top-level window's size, position or state, or close it.
+
+    get reports title, ref, size, position and state. resize and move set them; maximize,
+    minimize, restore and fullscreen change the window state. close asks the window to close
+    like its close button and reports whether it did: a window can refuse (an unsaved-changes
+    prompt, see qt_dialog) and then stays open. Use qt_resize_sweep to try several sizes,
+    qt_dock for docks and toolbars, and qt_close to quit the whole app.
 
     Args:
         action: get reads geometry and state; close asks the window to close and reports whether
@@ -2228,7 +2286,13 @@ async def qt_resize_sweep(
     screenshots: bool = True,
     instance: str | int | None = None,
 ) -> ContentBlocks:
-    """Resize a window through sizes and report layout issues at each size.
+    """Resize a window through a list of sizes and report layout problems at each one.
+
+    Each size gets a line with its clipping issues (collapsed widgets, truncated text, widgets
+    smaller than their size hint) and, by default, a screenshot. A size below the window's
+    minimum is clamped and the report says so. The original size is restored afterwards when the
+    window was in the normal state. At most 20 sizes. Use qt_find_min_size to search for the
+    smallest clean size, and qt_layout_check to check the current size only.
 
     Args:
         sizes: [[width, height], ...] to try, at most 20.
@@ -2267,7 +2331,13 @@ async def qt_find_min_size(
     start_height: int | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Find the smallest window size at which no new clipping appears.
+    """Find the smallest window size at which the layout shows no new clipping, by shrinking from a
+    start size.
+
+    The window is resized while searching and put back afterwards (when it was in the normal
+    state). Problems already present at the start size are ignored. Returns the minimum width
+    and height, the start size and whether the result was verified; it cannot be when the window
+    enforces a minimum size. To see the problems at sizes you choose, use qt_resize_sweep.
 
     Args:
         ref: Any widget in the window (default: the active window).
@@ -2305,7 +2375,14 @@ async def qt_dock(
     state: str | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Control dock widgets and toolbars of a QMainWindow.
+    """List and rearrange the dock widgets and toolbars of a QMainWindow.
+
+    Start with action=list to get their refs. float, dock, tab, move and resize change the
+    layout like dragging would; save_state returns the whole dock layout as text and
+    restore_state brings it back later (pass that text as `state`, or reuse `name` within the
+    session). Returns the affected docks and toolbars with their area, floating state and tabbed
+    neighbours. Not for top-level windows (qt_window) or tab and stacked containers
+    (qt_container). Qt Quick has no QMainWindow docks, so QML refs are rejected.
 
     Args:
         action: list shows every dock and toolbar; tab stacks with `other_ref`; move needs a
@@ -2363,9 +2440,14 @@ async def qt_environment(
     reset: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Simulate a different user environment for the whole application.
+    """Simulate a different user environment for the whole application: font, palette, layout
+    direction, locale or a larger font.
 
-    Changes stay until reset=True. Give any combination of the settings.
+    Use it to see how the UI looks or lays out under a right-to-left language, another locale, a
+    dark palette or bigger text. The change applies to every widget at once and stays until
+    reset=True, which restores what the app had before the first change. Give any combination of
+    settings. Returns the environment now in effect. Not a real DPI change: Qt reads
+    QT_SCALE_FACTOR only at startup, so `scale` multiplies the font size.
 
     Args:
         font_family: Font family for the whole application.
@@ -2505,7 +2587,14 @@ async def qt_menu(
     action: MenuAction = "trigger",
     instance: str | int | None = None,
 ) -> str:
-    """Trigger or list menu items by path, e.g. 'File > Export > PNG'.
+    """Trigger or inspect menu items by path, e.g. 'File > Export > PNG'.
+
+    trigger finds the item by its path and activates it, which runs the app's handler and may
+    open a dialog (see qt_active_popup and qt_dialog). list shows the items at a path (an empty
+    path is the top level). check reads an item's state without activating it. Ampersands and
+    case are ignored. To list or trigger the actions of a QMenu or QToolBar you already have a
+    ref for, use qt_menu_items and qt_trigger_action; for context menus,
+    qt_mouse(action='context_menu', choose=...).
 
     Args:
         path: Items separated by '>' (ampersands and case ignored). Empty lists the root.
@@ -2527,7 +2616,11 @@ async def qt_read_hint(
     ref: str | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Read the status bar message (kind='status') or a widget's tooltip (kind='tooltip').
+    """Read the help text a user would see: the status bar message or a widget's tooltip.
+
+    kind=status needs any widget in the window (default: the active window); kind=tooltip needs
+    `ref`. The tooltip is read by sending the widget a tooltip event, so dynamic tooltips work
+    without hovering. Returns the text, or an empty one when there is none.
 
     Args:
         kind: status | tooltip.
@@ -2551,7 +2644,13 @@ async def qt_container(
     child_ref: str | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Tabs, stacked pages, tool boxes, group boxes and scroll areas.
+    """Work with tab widgets, stacked pages, tool boxes, group boxes and scroll areas: list pages,
+    switch page, toggle a group box, or scroll.
+
+    info lists the pages and the current one; select shows page `target`; toggle sets or flips a
+    group box's checkbox; scroll moves the scroll bars or brings `child_ref` into view. It sets
+    the state directly, without mouse events: to click a tab like a user, use qt_mouse(tab=...).
+    For list, table and tree views use qt_item_view; for windows, qt_window.
 
     Args:
         ref: Ref to a QTabWidget/QTabBar/QStackedWidget/QToolBox/QGroupBox/scroll area.
@@ -2656,7 +2755,12 @@ async def qt_qml(
     max_depth: int = 8,
     instance: str | int | None = None,
 ) -> str:
-    """Inspect QML (QQuickItem) trees: class, objectName, geometry, text and other basics.
+    """Inspect the Qt Quick (QML) item tree: class, objectName, geometry, text and other basics of
+    each QQuickItem.
+
+    Use it for QML windows, QQuickWidget and QQuickView content; qt_snapshot covers the widget
+    side. Refs in this tree work with the other tools (qt_mouse, qt_get_text, qt_screenshot).
+    For one item's properties and methods use qt_qml_property.
 
     Args:
         ref: A QQuickWidget/QQuickView/QQuickWindow (default: search every open Quick window).
@@ -2678,7 +2782,13 @@ async def qt_qml_property(
     args: list[object] | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Read/write QML properties and list or call members of a QML item, window or any object.
+    """Read or write properties, list signals and methods, or call methods of a QML item, a window
+    or any other object.
+
+    get and set work on one property by `name`; list shows every property with its value;
+    signals and methods list those members; call runs a QML function or Q_INVOKABLE with `args`.
+    set and call run app code and can change state. For Python/C++ slots use qt_invoke_slot, and
+    for widget properties qt_set_property.
 
     Args:
         ref: A QML item/window ref (q...) or any other ref (a Popup, a QQuickWidget's root).
@@ -2800,7 +2910,15 @@ async def qt_visual_diff(
     update_baseline: bool = False,
     instance: str | int | None = None,
 ) -> ContentBlocks:
-    """Compare the current screenshot with a named visual-regression baseline.
+    """Compare a screenshot of a widget or window with a stored baseline image and report whether
+    they match.
+
+    The first call under a `name` saves the screenshot as the baseline and reports a match;
+    later calls diff against it, and update_baseline=true replaces it. Differences within
+    `tolerance` still match; a different image size never does. Returns "Match: True/False" and,
+    when a diff image exists, the image with differing pixels in red. Baselines live in the
+    evidence directory (QTPY_MCP_EVIDENCE_DIR, default a temp folder). To just look at the UI
+    use qt_screenshot; to assert a value, qt_expect.
 
     Args:
         name: Baseline name. The first call under a name saves the baseline and reports a match.
@@ -2851,7 +2969,15 @@ async def qt_trace(
     include_tree: bool = True,
     instance: str | int | None = None,
 ) -> str:
-    """Start, capture, or stop an on-disk visual evidence trace.
+    """Save a numbered series of screenshots (and widget trees) to a folder on disk, as evidence of
+    a test run.
+
+    start creates a timestamped trace folder and returns the trace_id (to pass to later calls)
+    and its path. capture adds a PNG named from `label` and `phase` (before, after or manual),
+    plus the widget tree when include_tree is true. stop writes manifest.json and ends the
+    trace. Files go to the evidence directory (QTPY_MCP_EVIDENCE_DIR, default a temp folder) and
+    nothing is deleted. The images are saved, not returned: use qt_screenshot to look at the
+    screen, and qt_visual_diff to compare with a baseline.
 
     Args:
         action: start creates the trace folder; capture adds a screenshot; stop ends it.
@@ -2911,7 +3037,13 @@ async def qt_highlight(
     capture: bool = True,
     instance: str | int | None = None,
 ) -> ContentBlocks:
-    """Highlight a widget and optionally return an annotated screenshot.
+    """Draw a temporary coloured box over a widget or QML item on the real screen, and optionally
+    return a screenshot with it.
+
+    Use it to show the user which element you mean, or to confirm what a ref points at. The box
+    closes by itself after duration_ms and does not take input. Returns the annotated screenshot
+    (when capture is true) and a one-line note. For numbered boxes on every widget use
+    qt_screenshot(annotate=true); to keep evidence over time, qt_trace.
 
     Args:
         ref: Widget or QML item ref.
@@ -2942,7 +3074,13 @@ async def qt_highlight(
 
 @qt_tool(group="evidence", read_only=True)
 async def qt_accessibility_audit(instance: str | int | None = None) -> str:
-    """Audit visible UI widgets for accessibility problems."""
+    """Scan the visible windows for accessibility problems: missing accessible names, a broken tab
+    order and low text contrast.
+
+    Returns JSON {"issues": [...], "scanned": n}; each issue has type, ref, widget_class,
+    object_name, severity and detail. Covers widgets and Qt Quick items. The app is not changed.
+    For layout problems use qt_layout_check; to walk the tab order yourself, qt_focus.
+    """
     result = await (await _ensure_connected(instance)).call("accessibility_audit", {})
     return json.dumps(result, indent=2)
 
@@ -2956,7 +3094,13 @@ async def qt_timing(
     timeout_ms: int = 1000,
     instance: str | int | None = None,
 ) -> str:
-    """Measure best-effort event-loop latency or repaint timing.
+    """Measure best-effort UI responsiveness: how late the event loop answers, or how long a widget
+    takes to repaint.
+
+    event_loop posts timed callbacks to the GUI thread and reports the average delay; paint
+    repaints `ref` and reports the average time. The numbers are indicative, not benchmarks:
+    they depend on machine load and on offscreen rendering. Use them to spot a blocked GUI
+    thread or an expensive custom paint; for threading mistakes see qt_thread_check.
 
     Args:
         kind: event_loop (how late the Qt event loop answers) or paint (how long a widget takes
@@ -2995,7 +3139,12 @@ async def _call_json(method: str, params: JsonObject, instance: str | int | None
 async def qt_emit_signal(
     ref: str, signal: str, args: list[object] | None = None, instance: str | int | None = None
 ) -> str:
-    """Emit a signal on a QObject (e.g. signal='clicked', args=[true]).
+    """Emit a signal on a QObject or QML item, as if the app had emitted it.
+
+    Use it to trigger behaviour that has no UI control. Every slot connected to the signal runs,
+    so it can change app state. Arguments are JSON values. Fails when the object has no such
+    signal. To call a method instead use qt_invoke_slot; to observe what an object emits,
+    qt_signal_spy.
 
     Args:
         ref: Ref of the QObject or QML item that owns the signal.
@@ -3016,7 +3165,12 @@ async def qt_signal_spy(
     clear: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Record signal emissions: start a spy, do something, then read what was emitted.
+    """Record signal emissions: start a spy, do something in the app, then read what was emitted.
+
+    Emissions are kept in memory until the spy is stopped, so start it before the action that
+    should emit. Returns a spy id from start, and the recorded emissions with their arguments
+    from read. To emit a signal yourself use qt_emit_signal; to wait for one,
+    qt_wait_until(condition='signal_emitted').
 
     Args:
         action: start needs ref and signal and returns a spy id; read and stop need spy_id.
@@ -3045,9 +3199,14 @@ async def qt_settings(
     directory: str | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """QSettings: read or write a key, or redirect them into a scratch folder.
+    """Read or write QSettings values, or redirect settings to a scratch folder so a test leaves
+    the user's real settings alone.
 
-    'isolate' redirects QSettings objects created afterwards into a scratch directory.
+    read returns one key, or every key without `key`. write sets a key and saves it: that
+    changes what the app stores, so call isolate first in tests. isolate points QSettings
+    objects created afterwards at a scratch directory; objects the app already holds keep the
+    real location. `file` uses a specific INI file instead of the app's own settings. Returns
+    JSON.
 
     Args:
         action: read returns one key, or all keys without `key`; write sets `key` to `value`;
@@ -3072,7 +3231,11 @@ async def qt_settings(
 
 @qt_tool(group="app")
 async def qt_clipboard(text: str | None = None, instance: str | int | None = None) -> str:
-    """Read the clipboard text, or set it when 'text' is given.
+    """Read the application clipboard text, or replace it when `text` is given.
+
+    Always returns the clipboard text after the call. Replacing it overwrites what the user
+    copied. To paste into a widget use qt_keys(method='paste'), which restores the clipboard
+    afterwards.
 
     Args:
         text: Text to put on the clipboard. Omit to only read it.
@@ -3084,9 +3247,12 @@ async def qt_clipboard(text: str | None = None, instance: str | int | None = Non
 async def qt_animations(
     action: AnimationAction = "list", ms: int = 0, instance: str | int | None = None
 ) -> str:
-    """Best-effort fake time: 'list', 'advance' (by ms) or 'finish' QAbstractAnimations.
+    """Control QAbstractAnimation objects without waiting in real time: list them, advance them by
+    some milliseconds, or finish them.
 
-    Not a global clock: QTimer and non-animation timing are unaffected.
+    Best effort, not a global clock: QTimer and anything that is not an animation is unaffected.
+    Use it to make a test deterministic instead of sleeping. To wait for animations to end by
+    themselves use qt_wait_until(condition='animation_finished').
 
     Args:
         action: list shows running animations; advance moves them forward by `ms`; finish jumps
@@ -3146,7 +3312,14 @@ async def qt_host(
     kwargs: dict[str, object] | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """DCC helpers (Houdini, Blender, Maya, Nuke). Houdini, Maya, Nuke: see docs/VERIFIED.md.
+    """Run host-application commands inside a DCC (Houdini, Blender, Maya or Nuke): identify the
+    host, run a command, read the selection or open a panel.
+
+    info says which host the app runs in (none for a plain Qt app). run executes in the host
+    process and can change the open scene or file: hscript, Tcl or MEL text, or a Blender
+    operator name with `kwargs`. The other actions fail with "No supported host found" outside a
+    DCC. Houdini, Maya and Nuke support is unverified (see docs/VERIFIED.md). Returns the host's
+    reply as JSON.
 
     Args:
         action: info says which host; run executes `command`; selection reads the selection;
