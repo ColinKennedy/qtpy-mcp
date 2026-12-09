@@ -6,12 +6,12 @@ RecursionError, a wrong picture or a raw "C++ object already deleted".
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickViewLike
 from qtpy_mcp.probe.introspector import MAX_WALK_DEPTH, Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -27,20 +27,22 @@ LEVELS = 1200
 
 
 @pytest.fixture
-def view(qapp: QtWidgets.QApplication) -> Iterator[Any]:
-    v = load_view("deep_tree.qml")
+def view(qapp: QtWidgets.QApplication) -> Iterator[QuickViewLike]:
+    v: QuickViewLike = load_view("deep_tree.qml")
     yield v
     v.close()
     v.deleteLater()
     pump(20)
 
 
-def build_deep(view: Any) -> None:
-    view.rootObject().setProperty("deepLevels", LEVELS)
+def build_deep(view: QuickViewLike) -> None:
+    root = view.rootObject()
+    assert root is not None
+    root.setProperty("deepLevels", LEVELS)
     pump(50)
 
 
-def test_find_reaches_the_bottom_of_a_very_deep_tree(view: Any) -> None:
+def test_find_reaches_the_bottom_of_a_very_deep_tree(view: QuickViewLike) -> None:
     build_deep(view)
 
     found = Introspector(RefRegistry()).find_widget(
@@ -52,7 +54,7 @@ def test_find_reaches_the_bottom_of_a_very_deep_tree(view: Any) -> None:
 
 
 def test_snapshot_and_object_tree_cut_a_very_deep_tree_with_a_note(
-    view: Any,
+    view: QuickViewLike,
 ) -> None:
     build_deep(view)
     introspector = Introspector(RefRegistry())
@@ -66,7 +68,7 @@ def test_snapshot_and_object_tree_cut_a_very_deep_tree_with_a_note(
         assert f'"deep{LEVELS - 1}"' not in text
 
 
-def test_screenshot_of_an_item_outside_the_window_is_refused(view: Any) -> None:
+def test_screenshot_of_an_item_outside_the_window_is_refused(view: QuickViewLike) -> None:
     registry = RefRegistry()
     off = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "offWindow"
@@ -76,7 +78,7 @@ def test_screenshot_of_an_item_outside_the_window_is_refused(view: Any) -> None:
         Screenshotter(registry).screenshot(ref=registry.register(off, prefix="q"))
 
 
-def test_screenshot_of_a_zero_size_item_is_refused(view: Any) -> None:
+def test_screenshot_of_a_zero_size_item_is_refused(view: QuickViewLike) -> None:
     registry = RefRegistry()
     zero = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "zeroSize"
@@ -86,7 +88,7 @@ def test_screenshot_of_a_zero_size_item_is_refused(view: Any) -> None:
         Screenshotter(registry).screenshot(ref=registry.register(zero, prefix="q"))
 
 
-def test_screenshot_of_a_visible_item_is_its_size(view: Any) -> None:
+def test_screenshot_of_a_visible_item_is_its_size(view: QuickViewLike) -> None:
     registry = RefRegistry()
     box = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "visibleBox"
@@ -97,7 +99,7 @@ def test_screenshot_of_a_visible_item_is_its_size(view: Any) -> None:
     assert (shot["width"], shot["height"]) == (60, 40)
 
 
-def test_a_ref_to_a_destroyed_item_says_it_was_destroyed(view: Any) -> None:
+def test_a_ref_to_a_destroyed_item_says_it_was_destroyed(view: QuickViewLike) -> None:
     registry = RefRegistry()
     loaded = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "loaded"

@@ -1,6 +1,6 @@
 // A scene for the "hostile QML" tests: a chain of nested items deeper than Python's recursion
 // limit, items with no visible area, and an item a Loader destroys on demand.
-import QtQuick
+import QtQuick 2.15
 
 Rectangle {
     id: root
