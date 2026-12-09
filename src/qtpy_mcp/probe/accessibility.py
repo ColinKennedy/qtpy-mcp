@@ -15,6 +15,7 @@ from qtpy_mcp.probe._qt import (
     QtCore,
     QtGui,
     QtWidgets,
+    focus_chain,
     native,
     running_app,
     scoped,
@@ -50,6 +51,22 @@ WCAG_FAIL_RATIO = 3.0
 
 MAX_TAB_CHAIN_STEPS = 500
 """Hard cap on focus-chain traversal so a broken chain can't loop forever."""
+
+
+def _is_visible_widget(widget: QWidget) -> bool:
+    try:
+        return widget.isVisible()
+    except RuntimeError:
+        logger.debug("Widget was deleted while walking for focusable widgets", exc_info=True)
+        return False
+
+
+def _is_focusable_widget(widget: QWidget) -> bool:
+    try:
+        return widget.isEnabled() and widget.focusPolicy() != Qt.FocusPolicy.NoFocus
+    except RuntimeError:
+        logger.debug("Widget was deleted while checking its focus policy", exc_info=True)
+        return False
 
 
 def _safe_text(widget: QtCore.QObject) -> str:
@@ -332,19 +349,9 @@ class AccessibilityAuditor:
             return []
         focusable_ids = {id(w) for w in focusable}
 
-        chain: list[QWidget] = [focusable[0]]
-        seen = {id(focusable[0])}
-        current = focusable[0]
-        for _ in range(min(MAX_TAB_CHAIN_STEPS, len(focusable) * 2)):
-            try:
-                nxt = current.nextInFocusChain()
-            except RuntimeError:
-                break
-            if nxt is None or id(nxt) in seen or id(nxt) not in focusable_ids:
-                break
-            chain.append(nxt)
-            seen.add(id(nxt))
-            current = nxt
+        # Walk the whole chain (not step by step from a focusable widget): PySide2 5.15 leaks
+        # and crashes at exit when nextInFocusChain() returns a Python-owned window.
+        chain = [w for w in focus_chain(window, MAX_TAB_CHAIN_STEPS) if id(w) in focusable_ids]
 
         issues: list[Issue] = []
         for a, b in itertools.pairwise(chain):
@@ -375,19 +382,15 @@ class AccessibilityAuditor:
         return issues
 
     def _focusable_descendants(self, widget: QWidget) -> list[QWidget]:
+        """Visible, enabled, focusable widgets under ``widget``, parents before children."""
         result: list[QWidget] = []
-
-        def _walk(w: QWidget) -> None:
-            try:
-                if not w.isVisible():
-                    return
-                if w.isEnabled() and w.focusPolicy() != Qt.FocusPolicy.NoFocus:
-                    result.append(w)
-            except RuntimeError:
-                return
-            for child in w.children():
-                if isinstance(child, QWidget):
-                    _walk(child)
-
-        _walk(widget)
+        pending = [widget]
+        while pending:
+            w = pending.pop()
+            if not _is_visible_widget(w):
+                continue
+            if _is_focusable_widget(w):
+                result.append(w)
+            children = [c for c in w.children() if isinstance(c, QWidget)]
+            pending.extend(reversed(children))
         return result
