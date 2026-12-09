@@ -16,6 +16,7 @@ Usage::
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 import os
@@ -286,6 +287,22 @@ def scoped(owner: _T) -> _T:
     return _Scoped(owner)  # type: ignore[return-value]
 
 
+@functools.cache
+def _optional_module(name: str) -> ModuleType | None:
+    """``name`` imported, or ``None``; the answer is cached.
+
+    A failed import is not cached by Python: it re-scans every ``sys.path`` entry each time,
+    which costs ~10 ms in a DCC with a long path. The wrapper checks below run once per Qt
+    object while walking a scene, so an uncached miss turned one ``qt_find_widget`` over a
+    1000-item QML scene into a 30 s GUI-thread stall in Houdini.
+    """
+    try:
+        return importlib.import_module(name)
+    except ImportError:
+        logger.debug("optional module %r is not installed", name)
+        return None
+
+
 def owned_by_python(obj: object) -> bool:
     """Whether the binding's wrapper owns ``obj``'s C++ object (dropping it deletes the object).
 
@@ -293,15 +310,13 @@ def owned_by_python(obj: object) -> bool:
     caller never keeps an object alive that it did not need to.
     """
     for name in ("shiboken6", "shiboken2"):
-        try:
-            module = importlib.import_module(name)
-        except ImportError:
+        module = _optional_module(name)
+        if module is None:
             continue
         return bool(module.ownedByPython(obj))
     for name in ("PyQt6.sip", "PyQt5.sip", "sip"):
-        try:
-            module = importlib.import_module(name)
-        except ImportError:
+        module = _optional_module(name)
+        if module is None:
             continue
         return bool(module.ispyowned(obj))
     return True
@@ -315,9 +330,8 @@ def invalidate_wrapper(obj: object) -> bool:
     the new object. Invalidating it makes the next lookup build a correct one.
     """
     for name in ("shiboken6", "shiboken2"):
-        try:
-            module = importlib.import_module(name)
-        except ImportError:
+        module = _optional_module(name)
+        if module is None:
             continue
         module.invalidate(obj)
         return True
@@ -330,9 +344,8 @@ def is_valid_wrapper(obj: object) -> bool:
     Bindings without such a check (PyQt raises ``RuntimeError`` on use) report ``True``.
     """
     for name in ("shiboken6", "shiboken2"):
-        try:
-            module = importlib.import_module(name)
-        except ImportError:
+        module = _optional_module(name)
+        if module is None:
             continue
         return bool(module.isValid(obj))
     return True
