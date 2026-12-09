@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from qtpy_mcp.json_types import JsonValue
+from qtpy_mcp.json_types import JSON
 from qtpy_mcp.probe import Probe, _quick
 from qtpy_mcp.probe._qt import QtWidgets
 from tests.qml_core_support import has_quick, load_view, pump
@@ -34,7 +34,7 @@ def probe(qapp: QtWidgets.QApplication) -> Iterator[Probe]:
     pump(20)
 
 
-def _call(probe: Probe, method: str, **params: JsonValue) -> object:
+def _call(probe: Probe, method: str, **params: JSON) -> object:
     return probe._dispatch_guarded(method, params)
 
 
