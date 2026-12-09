@@ -36,10 +36,13 @@ def test_widget_wait_with_absurd_timeout_is_refused_at_once(
     qapp: QtWidgets.QApplication,
 ) -> None:
     probe = Probe(qapp)
-    started = time.monotonic()
-    with pytest.raises(ValueError, match="timeout_ms"):
-        probe._dispatch_guarded("wait_for", {"condition": "exists", "timeout_ms": 10**9})
-    assert time.monotonic() - started < 2
+    try:
+        started = time.monotonic()
+        with pytest.raises(ValueError, match="timeout_ms"):
+            probe._dispatch_guarded("wait_for", {"condition": "exists", "timeout_ms": 10**9})
+        assert time.monotonic() - started < 2
+    finally:
+        probe.shutdown()
 
 
 @pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick")
@@ -61,3 +64,4 @@ def test_quick_click_with_absurd_timeout_is_refused_at_once(
     finally:
         view.close()
         view.deleteLater()
+        probe.shutdown()
