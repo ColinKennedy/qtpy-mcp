@@ -13,6 +13,7 @@ from qtpy_mcp.probe.layout_inspector import LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.window_control import WindowControl
+from tests.qml_core_support import has_quick, load_view
 
 Qt = scoped(QtCore.Qt)
 QWidget = QtWidgets.QWidget
@@ -129,6 +130,36 @@ def test_resize_sweep_validation(qapp: QtWidgets.QApplication, control: Any, for
         wc.resize_sweep([])
     with pytest.raises(ValueError, match="Bad size"):
         wc.resize_sweep([[0, 5]], ref=registry.register(form))
+
+
+def test_resize_rejects_absurd_dimensions(
+    qapp: QtWidgets.QApplication, control: Any, form: Any
+) -> None:
+    """Resizing to 10**9 pixels used to spin the GUI thread for over a minute."""
+    registry, wc, _ = control
+    ref = registry.register(form)
+    with pytest.raises(ValueError, match="at most"):
+        wc.window("resize", ref=ref, width=10**9, height=10**9)
+    with pytest.raises(ValueError, match="at most"):
+        wc.resize_sweep([[600, 10**9]], ref=ref)
+    assert (form.width(), form.height()) == (500, 300)
+
+
+@pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick")
+def test_resize_rejects_absurd_dimensions_for_a_quick_window(
+    qapp: QtWidgets.QApplication, control: Any
+) -> None:
+    registry, wc, _ = control
+    view = load_view("basic.qml")
+    try:
+        ref = registry.register(view)
+        with pytest.raises(ValueError, match="at most"):
+            wc.window("resize", ref=ref, width=10**9, height=10**9)
+        info = wc.window("resize", ref=ref, width=300, height=200)
+        assert (info["width"], info["height"]) == (300, 200)
+    finally:
+        view.close()
+        view.deleteLater()
 
 
 def test_find_min_size(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:

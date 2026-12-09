@@ -42,6 +42,9 @@ DOCK_ACTIONS = (
     "restore_state",
 )
 MAX_SWEEP_SIZES = 20
+# Beyond the largest GPU texture a window cannot be rendered: resizing to 10**9 made the
+# GUI thread spin for over a minute allocating the surface (Qt's own limit is 16777215).
+MAX_WINDOW_DIMENSION = 16384
 _AREAS = {
     "left": Qt.DockWidgetArea.LeftDockWidgetArea,
     "right": Qt.DockWidgetArea.RightDockWidgetArea,
@@ -61,6 +64,15 @@ def _pump(app: QtWidgets.QApplication | None, rounds: int = 3) -> None:
         return
     for _ in range(rounds):
         app.processEvents()
+
+
+def _check_dimensions(width: int, height: int) -> None:
+    if width < 1 or height < 1:
+        raise ValueError("width and height must be positive")
+    if width > MAX_WINDOW_DIMENSION or height > MAX_WINDOW_DIMENSION:
+        raise ValueError(
+            f"width and height must be at most {MAX_WINDOW_DIMENSION} pixels, got {width}x{height}"
+        )
 
 
 def _states(window: TopLevel) -> list[str]:
@@ -261,8 +273,7 @@ class WindowControl:
         if action == "resize":
             if width is None or height is None:
                 raise ValueError("resize needs width and height")
-            if width < 1 or height < 1:
-                raise ValueError("width and height must be positive")
+            _check_dimensions(width, height)
             self._set_size(window, width, height)
         elif action == "move":
             if x is None or y is None:
@@ -314,6 +325,7 @@ class WindowControl:
         for size in sizes:
             if len(size) != 2 or size[0] < 1 or size[1] < 1:
                 raise ValueError(f"Bad size {size!r}; expected [width, height]")
+            _check_dimensions(size[0], size[1])
         window = self._window(ref)
         original = window.geometry()
         was_normal = _states(window) == ["normal"]

@@ -13,6 +13,7 @@ from __future__ import annotations
 import gc
 import importlib
 import logging
+import math
 import time
 from collections.abc import Callable, Iterator, Mapping
 from types import ModuleType
@@ -37,6 +38,7 @@ from qtpy_mcp.probe._quick_protocols import (
     QuickWidgetLike,
     QuickWindowLike,
     RectLike,
+    SizedLike,
     WindowLike,
 )
 from qtpy_mcp.probe.redaction import redact_text
@@ -348,8 +350,27 @@ def is_quick(obj: object) -> bool:
 
 
 # ------------------------------------------------------------------- geometry
-def _round(value: float) -> int:
-    return round(value)
+_INT_LIMIT = 2**30  # headroom: callers add small offsets and pass the result to int32 APIs
+
+
+def finite_round(value: float) -> int:
+    """``round(value)`` for a QML geometry value, which may be NaN or infinite.
+
+    A binding such as ``height: Infinity`` or ``width: 0 / 0`` is legal QML, but ``round``
+    raises on it, which used to fail a whole snapshot or layout check for one odd item. NaN
+    becomes 0 and infinities (and anything past int32) clamp to the int32 range.
+    """
+    if math.isnan(value):
+        return 0
+    return max(-_INT_LIMIT, min(_INT_LIMIT, round(max(-1e18, min(1e18, value)))))
+
+
+_round = finite_round
+
+
+def size_text(obj: SizedLike) -> str:
+    """``"WxH"`` of an item or window (``width()`` and ``height()``), safe for NaN/infinity."""
+    return f"{finite_round(obj.width())}x{finite_round(obj.height())}"
 
 
 def item_window_rect(item: QuickItemLike) -> Rect:

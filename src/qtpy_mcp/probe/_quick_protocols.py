@@ -22,6 +22,13 @@ class RectLike(Protocol):
     def height(self) -> float: ...
 
 
+class SizedLike(Protocol):
+    """Anything with ``width()`` and ``height()`` (a ``QQuickItem``, window or widget)."""
+
+    def width(self) -> float: ...
+    def height(self) -> float: ...
+
+
 @runtime_checkable
 class NamedLike(Protocol):
     """Anything with a zero-argument ``name()`` (``QColor``, ``QFont`` ...)."""

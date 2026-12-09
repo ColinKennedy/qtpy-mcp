@@ -662,7 +662,7 @@ class Introspector:
                     "class": "Popup",
                     "objectName": owner.objectName() if owner is not None else "",
                     "modal": bool(owner.property("modal")) if owner is not None else False,
-                    "size": f"{round(item.width())}x{round(item.height())}",
+                    "size": _quick.size_text(item),
                 }
             )
         result["qml_popups"] = popups
@@ -836,7 +836,7 @@ class Introspector:
         text = _quick.item_text(item)
         if text:
             parts.append(f'"{_truncate(text, 80)}"')
-        parts.append(f"[{round(item.width())}x{round(item.height())}]")
+        parts.append(f"[{_quick.size_text(item)}]")
         wr = window_rect(item)
         parts.append(f"@{wr[0]},{wr[1]}")
         hidden = not item.isVisible()

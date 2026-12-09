@@ -8,6 +8,7 @@ a widget (deterministic, works offscreen); :class:`OsPointer` drives the real cu
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -65,6 +66,17 @@ MOUSE_ACTIONS = (
     "context_menu",
 )
 WHEEL_NOTCH = 120
+# One wheel event is sent per notch, so ``dy=10**9`` would keep the GUI thread busy for days.
+MAX_WHEEL_NOTCHES = 5000
+
+
+def check_notches(dx: float, dy: float) -> None:
+    """Raise ``ValueError`` for a non-finite or absurd scroll amount."""
+    for name, value in (("dx", dx), ("dy", dy)):
+        if not math.isfinite(value) or abs(value) > MAX_WHEEL_NOTCHES:
+            raise ValueError(f"{name} must be a number of notches within +/-{MAX_WHEEL_NOTCHES}")
+
+
 OS_STEP_DELAY_S = 0.015
 
 logger = logging.getLogger(__name__)
@@ -506,6 +518,7 @@ class MouseInput:
     ) -> InputReply:
         """Wheel scroll by notches (dy>0 down, dx>0 right), scroll to an end, or into view."""
         check_mode(input_mode)
+        check_notches(dx, dy)
         if self._quick.wants(ref):
             return self._quick.scroll(
                 ref, dx, dy, to, into_view, position, row, text, modifiers, input_mode

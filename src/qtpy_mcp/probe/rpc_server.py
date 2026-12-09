@@ -24,10 +24,15 @@ ERROR_INVALID_PARAMS = -32602
 ERROR_INTERNAL = -32000
 ERROR_UNAUTHORIZED = -32001
 ERROR_REQUEST_TOO_LARGE = -32002
+ERROR_REPLY_UNSERIALISABLE = -32003
 
 # A request is one JSON line (method name and a few parameters), so this is generous. It
 # bounds memory used by a client that never sends a newline.
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
+# The MCP server reads one reply per line with a 16 MiB limit; a longer line makes it drop the
+# whole connection ("Connection to probe lost") instead of failing the one call. Answer with
+# an error that says what happened before that point.
+MAX_REPLY_BYTES = 15 * 1024 * 1024
 
 
 def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
@@ -169,7 +174,7 @@ class JsonRpcServer(QObject):
             logger.debug("dropped a reply for id %r: client socket deleted", resp.get("id"))
             self._buffers.pop(sock, None)
             return
-        payload = json.dumps(resp).encode("utf-8") + b"\n"
+        payload = _encode_reply(resp)
         if not _write_and_flush(sock, payload):
             logger.debug(
                 "dropped a reply for id %r: client socket deleted mid-write", resp.get("id")
@@ -268,6 +273,36 @@ def _abort(sock: QtNetwork.QTcpSocket) -> None:
         sock.abort()
     except RuntimeError as exc:
         logger.debug("client socket already deleted, not aborted: %s", exc)
+
+
+def _error_reply(request_id: object, code: int, message: str) -> bytes:
+    error = {"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": request_id}
+    return json.dumps(error).encode("utf-8") + b"\n"
+
+
+def _encode_reply(resp: Mapping[str, object]) -> bytes:
+    """One reply line; a result that cannot be encoded or is too large becomes an error reply.
+
+    Without this a result JSON cannot express (or one past the client's line limit) would
+    leave the caller waiting for its timeout, or cost it the connection.
+    """
+    request_id = resp.get("id")
+    try:
+        payload = json.dumps(resp).encode("utf-8") + b"\n"
+    except (TypeError, ValueError, RecursionError) as exc:
+        logger.warning("reply for id %r is not JSON-serialisable: %s", request_id, exc)
+        return _error_reply(
+            request_id, ERROR_REPLY_UNSERIALISABLE, f"result is not JSON-serialisable: {exc}"
+        )
+    if len(payload) > MAX_REPLY_BYTES:
+        logger.warning("reply for id %r is %d bytes; over the limit", request_id, len(payload))
+        return _error_reply(
+            request_id,
+            ERROR_REQUEST_TOO_LARGE,
+            f"reply is {len(payload)} bytes, over the {MAX_REPLY_BYTES} byte limit; "
+            "narrow the request (a ref, a smaller max_depth or max_results)",
+        )
+    return payload
 
 
 def _write_and_flush(sock: QtNetwork.QTcpSocket, payload: bytes) -> bool:
