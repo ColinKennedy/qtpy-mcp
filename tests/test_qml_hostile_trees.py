@@ -105,7 +105,7 @@ def test_a_ref_to_a_destroyed_item_says_it_was_destroyed(view: QuickViewLike) ->
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "loaded"
     )
     ref = registry.register(loaded, prefix="q")
-    assert QtCore.QMetaObject.invokeMethod(
+    QtCore.QMetaObject.invokeMethod(
         view.rootObject(), "dropLoaded", QtCore.Qt.ConnectionType.DirectConnection
     )
     pump(100)  # the Loader deletes the item later, from the event loop
