@@ -410,6 +410,11 @@ class Introspector:
         if app is None:
             return {"widgets": [], "count": 0}
 
+        # A QQuickItem cannot be a QWidget.  Apart from avoiding work for this common query,
+        # this prevents PySide2 from asking QGuiApplication for stale QQuickWindow wrappers
+        # after a hosted scene has closed (that binding can segfault while wrapping one).
+        include_quick = class_name.casefold() != "qwidget"
+
         if root_ref:
             root: object = self._registry.resolve_or_raise(root_ref)
             if _quick.is_window(root) and not isinstance(root, QWidget):
@@ -421,16 +426,22 @@ class Introspector:
         elif visible_only:
             search_roots = [
                 *_visible_top_level_widgets(app),
-                *self._visible_quick_roots(),
-                # Popups sit beside the root item, so a hosted scene's tree walk misses them.
-                *_quick.popup_items(visible_only=True),
             ]
+            if include_quick:
+                search_roots.extend(
+                    [
+                        *self._visible_quick_roots(),
+                        # Popups sit beside the root item, so a hosted scene's tree walk
+                        # misses them.
+                        *_quick.popup_items(visible_only=True),
+                    ]
+                )
         else:
-            search_roots = [
-                *top_level_widgets(app),
-                *_quick.content_roots(),
-                *_quick.popup_items(visible_only=False),
-            ]
+            search_roots = [*top_level_widgets(app)]
+            if include_quick:
+                search_roots.extend(
+                    [*_quick.content_roots(), *_quick.popup_items(visible_only=False)]
+                )
 
         pattern_lower = pattern.lower()
         class_lower = class_name.lower()
