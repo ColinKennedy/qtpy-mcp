@@ -134,6 +134,15 @@ def test_paint_time_measures_a_quick_frame(view: Any, registry: RefRegistry) -> 
     assert len(out["samples_ms"]) == 2
 
 
+def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
+    view: Any, registry: RefRegistry
+) -> None:
+    ref = _item_ref(view, registry, "saveButton")
+
+    with pytest.raises(ValueError, match="repaints must be between"):
+        TimingProbe(registry).paint_time(ref, repaints=10**9)
+
+
 def test_paint_time_rejects_a_ref_that_is_not_shown(registry: RefRegistry) -> None:
     from qtpy_mcp.probe._qt import QtCore
 

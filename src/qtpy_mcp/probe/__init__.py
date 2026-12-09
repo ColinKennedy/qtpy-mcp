@@ -19,7 +19,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from qtpy_mcp import registry
-from qtpy_mcp.json_types import JsonList, JsonObject, as_json, call_with_params, json_int
+from qtpy_mcp.json_types import (
+    JSON,
+    JsonList,
+    JsonObject,
+    as_json,
+    call_with_params,
+    json_int,
+)
 from qtpy_mcp.probe import _quick, dcc
 from qtpy_mcp.probe._qt import (
     QT_BINDING,
@@ -89,6 +96,32 @@ _MSG_TYPE_MAP = {
 }
 
 _LEVEL_SEVERITY = {"debug": 0, "info": 1, "warning": 2, "critical": 3}
+
+#: Longest a single call may keep the GUI thread busy waiting (the client gives up well before:
+#: the default action timeout is 30 s). A larger ``timeout_ms`` (or an infinite one sent over the
+#: raw socket) would otherwise freeze the host until it elapsed.
+MAX_WAIT_MS = 120_000
+_WAIT_KEYS = ("timeout_ms", "wait_timeout_ms", "wait_ms", "idle_ms")
+
+
+def _clamp_wait(value: JSON) -> JSON:
+    """``value`` limited to ``MAX_WAIT_MS`` when it is a number; anything else is unchanged."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    if value != value:  # NaN: no usable wait, treat it as none
+        return 0
+    return min(value, MAX_WAIT_MS)
+
+
+def _bounded_waits(params: JsonObject) -> JsonObject:
+    """``params`` with every wait/timeout value limited to ``MAX_WAIT_MS``."""
+    if not any(key in params for key in _WAIT_KEYS):
+        return params
+    bounded = dict(params)
+    for key in _WAIT_KEYS:
+        if key in bounded:
+            bounded[key] = _clamp_wait(bounded[key])
+    return bounded
 
 
 _APP_CONTROL_METHODS = frozenset(
@@ -459,6 +492,7 @@ class Probe(QObject):
         in one place instead of duplicated per method.
         """
         check_durations(params)
+        params = _bounded_waits(params)
         self._auto_waiter.ensure_ready(method, params)
         return self._dispatch(method, params)
 
@@ -484,7 +518,7 @@ class Probe(QObject):
 
             try:
                 if method == "wait":
-                    ms = json_int(params.get("ms", 0))
+                    ms = json_int(_clamp_wait(params.get("ms", 0)))
                     _process_events_for(ms)
                     results.append({"ok": True, "result": {"waited_ms": ms}})
                 else:
@@ -494,6 +528,7 @@ class Probe(QObject):
                 results.append({"ok": False, "error": str(exc)})
                 return {"results": results, "completed": i, "failed_at": i}
 
+            wait_ms = _clamp_wait(wait_ms)
             if isinstance(wait_ms, (int, float)) and wait_ms > 0:
                 _process_events_for(int(wait_ms))
 

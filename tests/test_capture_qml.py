@@ -192,6 +192,16 @@ def test_highlight_quick_item_boxes_the_item(
     assert hl.highlight_stop(result["highlight_id"]) == {"ok": True}
 
 
+def test_highlight_quick_item_rejects_a_pen_qt_cannot_take(
+    registry: RefRegistry, scene: Any, qapp: QtWidgets.QApplication
+) -> None:
+    hl = Highlighter(registry, Screenshotter(registry))
+    ref = registry.register(_find(scene, "blueBox"), "q")
+
+    with pytest.raises(ValueError, match="line_width must be between"):
+        hl.highlight(ref, line_width=10**18, duration_ms=0)
+
+
 def test_visual_diff_quick_item(
     registry: RefRegistry,
     scene: Any,
