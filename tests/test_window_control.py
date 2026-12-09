@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -145,7 +145,10 @@ def test_resize_rejects_absurd_dimensions(
     assert (form.width(), form.height()) == (500, 300)
 
 
-@pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick")
+@pytest.mark.skipif(
+    not has_quick() or QT_BINDING == "PySide2",
+    reason="binding has no QtQuick or PySide2 aborts while pumping an offscreen QQuickView",
+)
 def test_resize_rejects_absurd_dimensions_for_a_quick_window(
     qapp: QtWidgets.QApplication, control: Any
 ) -> None:
