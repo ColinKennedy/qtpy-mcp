@@ -43,6 +43,9 @@ def test_widget_wait_with_absurd_timeout_is_refused_at_once(
         assert time.monotonic() - started < 2
     finally:
         probe.shutdown()
+        probe.setParent(None)
+        probe.deleteLater()
+        qapp.processEvents()
 
 
 @pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick")
@@ -65,3 +68,6 @@ def test_quick_click_with_absurd_timeout_is_refused_at_once(
         view.close()
         view.deleteLater()
         probe.shutdown()
+        probe.setParent(None)
+        probe.deleteLater()
+        qapp.processEvents()
