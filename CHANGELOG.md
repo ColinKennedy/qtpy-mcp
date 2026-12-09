@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Screenshots, GIFs and annotated captures of a `QQuickView` embedded with `QWidget.createWindowContainer` no longer call `QQuickWindow.grabWindow()`, which crashed Nuke 17 (access violation) once a `Popup`, `Menu` or `ComboBox` had been opened in the view. Such windows are grabbed from the screen instead.
+
 ## [0.24.1] - 2026-12-09
 
 ### Fixed
