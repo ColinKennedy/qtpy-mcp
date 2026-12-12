@@ -36,6 +36,13 @@ class NamedLike(Protocol):
     def name(self) -> object: ...
 
 
+@runtime_checkable
+class QmlContextLike(Protocol):
+    """The small QQmlContext surface needed to recover a QML item's id."""
+
+    def nameForObject(self, obj: object) -> object: ...
+
+
 class SignalSpyLike(Protocol):
     """A ``QSignalSpy`` (QtTest is imported lazily)."""
 

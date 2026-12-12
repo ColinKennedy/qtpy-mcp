@@ -28,11 +28,13 @@ from qtpy_mcp.probe._qt import (
     all_widgets,
     invalidate_wrapper,
     is_valid_wrapper,
+    optional,
     owned_by_python,
     scoped,
 )
 from qtpy_mcp.probe._quick_protocols import (
     NamedLike,
+    QmlContextLike,
     QtObjectLike,
     QuickItemLike,
     QuickWidgetLike,
@@ -469,9 +471,17 @@ def item_id(item: QuickItemLike) -> str:
     if qml is None:
         return ""
     context = qml.QQmlEngine.contextForObject(item)
-    if context is None:
-        return ""
-    return str(context.nameForObject(item) or "")
+    if not isinstance(context, QmlContextLike):
+        # Qt.py exposes this dynamically and PySide can occasionally hand back a different
+        # wrapper (notably QMetaObject) after QML teardown.  Never assume its Qt API surface.
+        log.debug(
+            "QQmlEngine.contextForObject(%s) returned %s without nameForObject",
+            type(item).__name__,
+            type(context).__name__,
+        )
+        return item.objectName()
+    name = context.nameForObject(item)
+    return str(name or item.objectName())
 
 
 def item_text(item: QtObjectLike) -> str:
@@ -924,6 +934,8 @@ def grab_window_image(window: QuickWindowLike, timeout_ms: int = 500) -> QtGui.Q
     falls back to ``QScreen.grabWindow(winId)``, which does return the rendered pixels there.
     Returns the null image when both fail; callers raise their own error.
     """
+    if _is_embedded_window(window):
+        return _screen_grab(window)
     app = QtGui.QGuiApplication.instance()
     deadline = time.monotonic() + timeout_ms / 1000.0
     image = window.grabWindow()
@@ -932,11 +944,26 @@ def grab_window_image(window: QuickWindowLike, timeout_ms: int = 500) -> QtGui.Q
         QtCore.QThread.msleep(10)
         image = window.grabWindow()
     if image.isNull():
-        screen = window.screen()
-        if screen is not None:
-            log.debug("grabWindow() returned a null image; falling back to QScreen.grabWindow")
-            image = screen.grabWindow(window.winId()).toImage()
+        log.debug("grabWindow() returned a null image; falling back to QScreen.grabWindow")
+        image = _screen_grab(window)
     return image
+
+
+def _is_embedded_window(window: QuickWindowLike) -> bool:
+    """Whether ``window`` is a child window, as ``QWidget.createWindowContainer`` makes it.
+
+    ``QQuickWindow.grabWindow()`` on such a window crashes Nuke 17 (access violation) once a
+    ``Popup``, ``Menu`` or ``ComboBox`` popup has been opened in it, so it is never called.
+    """
+    return window.parent() is not None
+
+
+def _screen_grab(window: QuickWindowLike) -> QtGui.QImage:
+    """The window's pixels from the screen (a null image when it has no screen)."""
+    screen = optional(window.screen())
+    if screen is None:
+        return QtGui.QImage()
+    return screen.grabWindow(window.winId()).toImage()
 
 
 def grab_item(target: object) -> QtGui.QPixmap:
