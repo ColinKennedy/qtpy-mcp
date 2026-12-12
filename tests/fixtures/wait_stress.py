@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, native
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe.expectations import AutoWaiter, Expectations, Waiter
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -41,16 +41,18 @@ def _scenario(fn: Callable[[RefRegistry], str]) -> Callable[[RefRegistry], str]:
     return fn
 
 
+_DELETERS = {
+    "PySide2": "shiboken2",
+    "PySide6": "shiboken6",
+    "PyQt5": "PyQt5.sip",
+    "PyQt6": "PyQt6.sip",
+}
+
+
 def _delete(obj: QtCore.QObject) -> None:
     """Delete the C++ object now, the way ``delete`` in C++ would."""
-    for name in ("shiboken6", "shiboken2"):
-        try:
-            module = importlib.import_module(name)
-        except ImportError:
-            continue
-        module.delete(obj)
-        return
-    raise RuntimeError("no shiboken module to delete the object with")
+    module = importlib.import_module(_DELETERS[QT_BINDING])
+    module.delete(obj)
 
 
 def _doom(obj: QtCore.QObject) -> None:
