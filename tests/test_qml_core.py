@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import os
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
