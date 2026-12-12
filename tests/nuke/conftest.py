@@ -155,6 +155,10 @@ def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 
 @pytest.fixture(scope="session")
 def harness(_registry_dir: Path) -> Iterator[Harness]:
+    from qtpy_mcp.server import capabilities
+
+    # Session fixtures (``qml_imports``) call tools before the per-test autouse fixture runs.
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
     mcp_server._instances = InstanceManager()
     h = Harness()
     yield h

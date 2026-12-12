@@ -158,7 +158,14 @@ def _grab_non_widget(obj: object) -> tuple[QtGui.QPixmap, str]:
         if pixmap.isNull():
             raise ValueError("The QML item has no visible area (zero size or off-window).")
         if _quick.quick_widget_for(window) is None:
-            fallback = _window_screen_fallback(window, pixmap, _quick.item_window_rect(obj))
+            # A solid-colored item can be correct even when the desktop behind it differs.
+            # Only use the uniform-image fallback when the whole rendered window is uniform.
+            whole_window = _quick.grab_item(window) if _is_uniform(pixmap.toImage()) else pixmap
+            fallback = (
+                _window_screen_fallback(window, pixmap, _quick.item_window_rect(obj))
+                if _is_uniform(whole_window.toImage())
+                else None
+            )
             if fallback is not None:
                 return fallback, "screen"
         return pixmap, "render"
