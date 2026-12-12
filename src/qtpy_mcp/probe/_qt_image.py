@@ -140,7 +140,11 @@ def diff_images(
                 out_px[index] = _RED
     total_pixels = width * height
     diff_ratio = diff_pixels / total_pixels if total_pixels else 0.0
-    overlay = QImage(out_px.tobytes(), width, height, width * 4, _RGB32).copy()
+    # QImage borrows the buffer without owning it: keep ``raw`` alive until ``.copy()`` has made
+    # the overlay its own pixels (a temporary here is freed early and PySide2 reads freed memory).
+    raw = out_px.tobytes()
+    overlay = QImage(raw, width, height, width * 4, _RGB32).copy()
+    del raw
     return {
         "match": diff_ratio <= tolerance,
         "diff_ratio": diff_ratio,

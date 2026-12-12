@@ -246,6 +246,49 @@ def focus_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | Non
     return None
 
 
+def _focus_domain_size(window: QtWidgets.QWidget) -> int:
+    """Widgets in ``window``'s focus chain: itself plus descendants, minus nested windows."""
+    count = 0
+    pending = [window]
+    while pending:
+        widget = pending.pop()
+        count += 1
+        for child in widget.children():
+            if isinstance(child, QtWidgets.QWidget) and not child.isWindow():
+                pending.append(child)
+    return count
+
+
+def _next_in_focus_chain(widget: QtWidgets.QWidget) -> QtWidgets.QWidget | None:
+    try:
+        return optional(widget.nextInFocusChain())
+    except RuntimeError:
+        logger.debug("nextInFocusChain failed for %r", widget, exc_info=True)
+        return None
+
+
+def focus_chain(window: QtWidgets.QWidget, limit: int = 5000) -> list[QtWidgets.QWidget]:
+    """``window`` and the widgets after it in its Tab focus chain, in chain order.
+
+    The chain is circular and its last link is ``window`` itself. PySide2 5.15 has a bug: when
+    ``nextInFocusChain()`` returns a Python-owned top-level widget it hands that widget to C++
+    and leaks a reference, and the interpreter then crashes in garbage collection at exit. So
+    the walk makes exactly as many calls as there are other widgets in the window's focus
+    domain and never asks for the link that closes the circle.
+    """
+    chain = [window]
+    seen = {id(window)}
+    current = window
+    for _ in range(min(_focus_domain_size(window), limit) - 1):
+        nxt = _next_in_focus_chain(current)
+        if nxt is None or id(nxt) in seen:
+            break
+        chain.append(nxt)
+        seen.add(id(nxt))
+        current = nxt
+    return chain
+
+
 # PySide2 does not provide Q_ARG; callers fall back to calling the method directly.
 Q_ARG: Callable[..., object] | None = (
     native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
