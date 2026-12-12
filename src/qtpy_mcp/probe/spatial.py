@@ -22,6 +22,7 @@ from qtpy_mcp.probe._qt import (
     QtGui,
     QtWidgets,
     active_window,
+    focus_chain,
     optional,
     running_app,
     scoped,
@@ -810,22 +811,11 @@ class SpatialInspector:
         """Widgets reachable with Tab, in focus-chain order."""
         policy = Qt.FocusPolicy
         tabbable = (policy.TabFocus, policy.StrongFocus, policy.WheelFocus)
-        order: list[QWidget] = []
-        seen: set[int] = set()
-        current = window.nextInFocusChain()
-        guard = 0
-        while current is not None and id(current) not in seen and guard < 5000:
-            seen.add(id(current))
-            guard += 1
-            if (
-                current.isVisible()
-                and current.isEnabled()
-                and current.focusPolicy() in tabbable
-                and (current is window or window.isAncestorOf(current))
-            ):
-                order.append(current)
-            current = current.nextInFocusChain()
-        return order
+        return [
+            current
+            for current in focus_chain(window)
+            if current.isVisible() and current.isEnabled() and current.focusPolicy() in tabbable
+        ]
 
     # ------------------------------------------------------------- occlusion
     def occlusion(self, ref: str, grid: int = 7) -> OcclusionReply:
