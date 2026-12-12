@@ -34,6 +34,7 @@ from qtpy_mcp.probe._qt import (
 )
 from qtpy_mcp.probe._quick_protocols import (
     NamedLike,
+    QmlContextLike,
     QtObjectLike,
     QuickItemLike,
     QuickWidgetLike,
@@ -470,9 +471,17 @@ def item_id(item: QuickItemLike) -> str:
     if qml is None:
         return ""
     context = qml.QQmlEngine.contextForObject(item)
-    if context is None:
-        return ""
-    return str(context.nameForObject(item) or "")
+    if not isinstance(context, QmlContextLike):
+        # Qt.py exposes this dynamically and PySide can occasionally hand back a different
+        # wrapper (notably QMetaObject) after QML teardown.  Never assume its Qt API surface.
+        log.debug(
+            "QQmlEngine.contextForObject(%s) returned %s without nameForObject",
+            type(item).__name__,
+            type(context).__name__,
+        )
+        return item.objectName()
+    name = context.nameForObject(item)
+    return str(name or item.objectName())
 
 
 def item_text(item: QtObjectLike) -> str:
