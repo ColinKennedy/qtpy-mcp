@@ -303,17 +303,31 @@ def _optional_module(name: str) -> ModuleType | None:
         return None
 
 
+_SHIBOKEN_FOR = {"PySide2": "shiboken2", "PySide6": "shiboken6"}
+
+
+def _shiboken() -> ModuleType | None:
+    """The shiboken module of the *selected* binding, or ``None`` for a sip-based binding.
+
+    Never pick by "whichever imports": a Maya (PySide2) whose Python can also see a pip-installed
+    PySide6 would get ``shiboken6``, which calls every PySide2 wrapper valid (so deleted objects
+    pass the check) and raises ``TypeError`` from ``ownedByPython``.
+    """
+    name = _SHIBOKEN_FOR.get(QT_BINDING)
+    if name is None:
+        return None
+    return _optional_module(name)
+
+
 def owned_by_python(obj: object) -> bool:
     """Whether the binding's wrapper owns ``obj``'s C++ object (dropping it deletes the object).
 
     ``False`` for objects created by C++ or QML. Unknown bindings count as Python-owned, so the
     caller never keeps an object alive that it did not need to.
     """
-    for name in ("shiboken6", "shiboken2"):
-        module = _optional_module(name)
-        if module is None:
-            continue
-        return bool(module.ownedByPython(obj))
+    shiboken = _shiboken()
+    if shiboken is not None:
+        return bool(shiboken.ownedByPython(obj))
     for name in ("PyQt6.sip", "PyQt5.sip", "sip"):
         module = _optional_module(name)
         if module is None:
@@ -329,13 +343,11 @@ def invalidate_wrapper(obj: object) -> bool:
     at the same address, the old wrapper (for example a ``QMetaObject``) can be handed back for
     the new object. Invalidating it makes the next lookup build a correct one.
     """
-    for name in ("shiboken6", "shiboken2"):
-        module = _optional_module(name)
-        if module is None:
-            continue
-        module.invalidate(obj)
-        return True
-    return False
+    shiboken = _shiboken()
+    if shiboken is None:
+        return False
+    shiboken.invalidate(obj)
+    return True
 
 
 def is_valid_wrapper(obj: object) -> bool:
@@ -343,9 +355,7 @@ def is_valid_wrapper(obj: object) -> bool:
 
     Bindings without such a check (PyQt raises ``RuntimeError`` on use) report ``True``.
     """
-    for name in ("shiboken6", "shiboken2"):
-        module = _optional_module(name)
-        if module is None:
-            continue
-        return bool(module.isValid(obj))
-    return True
+    shiboken = _shiboken()
+    if shiboken is None:
+        return True
+    return bool(shiboken.isValid(obj))

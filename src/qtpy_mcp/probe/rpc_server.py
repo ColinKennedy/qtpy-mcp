@@ -25,6 +25,7 @@ ERROR_INTERNAL = -32000
 ERROR_UNAUTHORIZED = -32001
 ERROR_REQUEST_TOO_LARGE = -32002
 ERROR_REPLY_UNSERIALISABLE = -32003
+ERROR_PARSE = -32700
 
 # A request is one JSON line (method name and a few parameters), so this is generous. It
 # bounds memory used by a client that never sends a newline.
@@ -40,6 +41,23 @@ def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
     if idx == -1:
         return None, buffer
     return buffer[:idx], buffer[idx + 1 :]
+
+
+def _parse_line(line: bytes) -> tuple[JSON, str | None]:
+    """``(request, None)`` for a JSON line, or ``(None, reason)`` when it cannot be decoded.
+
+    Deeply nested input raises ``RecursionError`` from the decoder and bytes that are not valid
+    text raise ``UnicodeDecodeError``; neither may escape into the Qt slot that read the line.
+    """
+    try:
+        return json.loads(line), None
+    except (ValueError, RecursionError) as exc:  # JSONDecodeError and UnicodeDecodeError are both
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def _error_line(request_id: object, code: int, message: str) -> bytes:
+    failure = {"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": request_id}
+    return json.dumps(failure).encode("utf-8") + b"\n"
 
 
 def _token_matches(supplied: object, expected: str) -> bool:
@@ -122,10 +140,17 @@ class JsonRpcServer(QObject):
             line = line.strip()
             if not line:
                 continue
-            try:
-                req: JSON = json.loads(line)
-            except json.JSONDecodeError:
-                logger.debug("dropped a request line that is not JSON (%d bytes)", len(line))
+            req, problem = _parse_line(line)
+            if problem is not None:
+                logger.debug("rejected a request line that is not JSON (%d bytes)", len(line))
+                self._write_response(
+                    sock,
+                    {
+                        "jsonrpc": "2.0",
+                        "error": {"code": ERROR_PARSE, "message": f"Parse error: {problem[:200]}"},
+                        "id": None,
+                    },
+                )
                 continue
             # Run the handler from the event loop, not from inside readyRead: Qt does not emit
             # readyRead again while a slot for it is running, so a handler that spins a nested

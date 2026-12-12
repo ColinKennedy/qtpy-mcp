@@ -41,6 +41,8 @@ __all__ = [
     "DEFAULT_COLOR",
     "DEFAULT_DURATION_MS",
     "DEFAULT_LINE_WIDTH_PX",
+    "MAX_DURATION_MS",
+    "MAX_LINE_WIDTH_PX",
     "Highlighter",
     "box_rect",
 ]
@@ -49,6 +51,11 @@ DEFAULT_COLOR = "#ff3b30"
 DEFAULT_LINE_WIDTH_PX = 3
 DEFAULT_DURATION_MS = 1500
 DEFAULT_PADDING_PX = 2
+#: Limits that keep the values inside what Qt accepts: a pen wider than a C ``int`` raises from
+#: ``paintEvent`` with the painter still active, which aborts the host when the overlay dies, and
+#: a timer interval past ``INT_MAX`` raises after the overlay is already on screen.
+MAX_LINE_WIDTH_PX = 100
+MAX_DURATION_MS = 3_600_000
 
 
 def box_rect(
@@ -143,8 +150,10 @@ class Highlighter:
             raise ValueError(
                 f"Ref {ref} ({type(widget).__name__}) is not a widget, QML item or window"
             )
-        if line_width < 1:
-            raise ValueError("line_width must be >= 1")
+        if not 1 <= line_width <= MAX_LINE_WIDTH_PX:
+            raise ValueError(f"line_width must be between 1 and {MAX_LINE_WIDTH_PX}")
+        if duration_ms > MAX_DURATION_MS:
+            raise ValueError(f"duration_ms must be at most {MAX_DURATION_MS}")
 
         rgb = _parse_color(color)
         qcolor = QColor(*rgb)

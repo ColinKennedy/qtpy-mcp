@@ -11,14 +11,21 @@ import json
 import socket
 import threading
 import time
-from typing import Any
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
 
-pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
+pytestmark = [
+    pytest.mark.requires_socket,
+    pytest.mark.qt,
+    pytest.mark.skipif(
+        QT_BINDING == "PySide2",
+        reason="PySide2 aborts during re-entrant nested QEventLoop callbacks",
+    ),
+]
 
 
 def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
@@ -26,7 +33,7 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
 ) -> None:
     release = {"flag": False}
 
-    def handler(method: str, params: dict[str, Any]) -> str:
+    def handler(method: str, params: JsonObject) -> str:
         if method == "block":  # like QMessageBox.exec(): returns only when told to
             loop = QtCore.QEventLoop()
             ticker = QtCore.QTimer()
@@ -42,7 +49,7 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
     server = JsonRpcServer(handler)
     assert server.start(0)
     port = server.port()
-    replies: list[dict[str, Any]] = []
+    replies: list[JsonObject] = []
     errors: list[BaseException] = []
 
     def client() -> None:

@@ -8,7 +8,7 @@ import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.timing import TimingProbe
+from qtpy_mcp.probe.timing import MAX_SAMPLES, TimingProbe
 
 
 def test_event_loop_latency_returns_stats(
@@ -31,6 +31,24 @@ def test_event_loop_latency_rejects_zero_iterations(
 
     with pytest.raises(ValueError, match="iterations"):
         probe.event_loop_latency(iterations=0)
+
+
+def test_event_loop_latency_rejects_a_sample_count_that_would_freeze_the_gui(
+    qapp: QtWidgets.QApplication, registry: RefRegistry
+) -> None:
+    with pytest.raises(ValueError, match="iterations must be between"):
+        TimingProbe(registry).event_loop_latency(iterations=MAX_SAMPLES + 1)
+    with pytest.raises(ValueError, match="iterations must be between"):
+        TimingProbe(registry).event_loop_latency(iterations=float("nan"))
+
+
+def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
+    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+) -> None:
+    ref = registry.register(sample_window)
+
+    with pytest.raises(ValueError, match="repaints must be between"):
+        TimingProbe(registry).paint_time(ref, repaints=10**9)
 
 
 def test_paint_time_returns_stats_or_note(

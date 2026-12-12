@@ -284,6 +284,8 @@ def test_qml_password_field_text_is_redacted(qapp: object, tmp_path: Path) -> No
 
     if not support.has_quick():
         pytest.skip("QtQuick is not available")
+    if QT_BINDING == "PySide2":
+        pytest.skip("PySide2 aborts while pumping an offscreen QQuickView")
     qml = tmp_path / "secret.qml"
     qml.write_text(
         "import QtQuick 2.0\n"

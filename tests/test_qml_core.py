@@ -296,6 +296,18 @@ def test_occlusion_detects_covering_item(view: Any, registry: RefRegistry) -> No
     assert cover is not None
 
 
+def test_occlusion_caps_a_huge_grid_instead_of_freezing_the_gui(
+    view: Any, registry: RefRegistry
+) -> None:
+    finder = SemanticFinder(registry)
+    spatial = SpatialInspector(registry, finder)
+    ref = finder.find(object_name="saveButton")["widgets"][0]["ref"]
+
+    info = spatial.occlusion(ref, grid=10**9)
+
+    assert info["visible"]
+
+
 # -------------------------------------------------------------- accessibility
 @flaky.QML_STALE_WRAPPER
 def test_accessibility_audits_qml(view: Any, registry: RefRegistry) -> None:

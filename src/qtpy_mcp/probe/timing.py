@@ -27,10 +27,12 @@ QTimer = QtCore.QTimer
 QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
 
-__all__ = ["DEFAULT_ITERATIONS", "DEFAULT_TIMEOUT_MS", "TimingProbe"]
+__all__ = ["DEFAULT_ITERATIONS", "DEFAULT_TIMEOUT_MS", "MAX_SAMPLES", "TimingProbe"]
 
 DEFAULT_ITERATIONS = 5
 DEFAULT_TIMEOUT_MS = 1000
+#: Most samples one call may take; each runs on the GUI thread, so an unbounded count freezes it.
+MAX_SAMPLES = 1000
 
 
 @contextlib.contextmanager
@@ -88,8 +90,8 @@ class TimingProbe:
         app = running_app()
         if app is None:
             raise ValueError("No QApplication running")
-        if iterations < 1:
-            raise ValueError("iterations must be >= 1")
+        if not 1 <= iterations <= MAX_SAMPLES:
+            raise ValueError(f"iterations must be between 1 and {MAX_SAMPLES}")
 
         samples_ms: list[float] = []
         for _ in range(iterations):
@@ -125,8 +127,8 @@ class TimingProbe:
         if app is None:
             raise ValueError("No QApplication running")
         widget = self._registry.resolve_or_raise(ref)
-        if repaints < 1:
-            raise ValueError("repaints must be >= 1")
+        if not 1 <= repaints <= MAX_SAMPLES:
+            raise ValueError(f"repaints must be between 1 and {MAX_SAMPLES}")
         if _quick.is_quick(widget):
             return self._quick_paint_time(ref, _quick.as_qobject(widget), repaints, timeout_ms)
         if not isinstance(widget, QWidget):

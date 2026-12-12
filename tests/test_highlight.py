@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 from qtpy_mcp.probe._qt import QtWidgets
-from qtpy_mcp.probe.highlight import Highlighter, box_rect
+from qtpy_mcp.probe.highlight import MAX_LINE_WIDTH_PX, Highlighter, box_rect
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 
@@ -101,6 +101,27 @@ def test_highlight_invalid_color_raises(
 
     with pytest.raises(ValueError, match="Invalid color"):
         highlighter.highlight(ref, color="not-a-real-color", duration_ms=0)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"line_width": 10**18}, {"line_width": MAX_LINE_WIDTH_PX + 1}, {"duration_ms": 10**18}],
+    ids=["huge-pen", "wide-pen", "huge-duration"],
+)
+def test_highlight_rejects_values_qt_cannot_take_before_showing_an_overlay(
+    qapp: QtWidgets.QApplication,
+    sample_window: Any,
+    registry: RefRegistry,
+    kwargs: dict[str, int],
+) -> None:
+    highlighter = Highlighter(registry, Screenshotter(registry))
+    ref = registry.register(sample_window, prefix="w")
+    before = {w for w in qapp.topLevelWidgets() if w.isVisible()}
+
+    with pytest.raises(ValueError, match="must be"):
+        highlighter.highlight(ref, capture=False, **kwargs)
+
+    assert {w for w in qapp.topLevelWidgets() if w.isVisible()} == before
 
 
 def test_highlight_non_widget_ref_raises(registry: RefRegistry) -> None:

@@ -180,6 +180,15 @@ def test_occlusion(ui: dict[str, Any]) -> None:
     assert sp.occlusion(ref)["visible"] is False
 
 
+def test_occlusion_caps_a_huge_grid_instead_of_freezing_the_gui(ui: dict[str, Any]) -> None:
+    sp, reg = _spatial()
+    ref = reg.register(ui["ok"])
+
+    info = sp.occlusion(ref, grid=10**9)
+
+    assert info["visible"] and info["fully_visible"]
+
+
 def test_occlusion_clipped_by_parent(ui: dict[str, Any]) -> None:
     sp, reg = _spatial()
     ref = reg.register(ui["ok"])

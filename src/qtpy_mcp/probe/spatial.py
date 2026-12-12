@@ -463,6 +463,16 @@ def _encode(pixmap: QtGui.QPixmap, fmt: str, quality: int) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
+#: Samples per side of an occlusion probe; each of the ``n * n`` points costs a ``childAt`` on the
+#: GUI thread, so a huge value (it is a plain integer on the wire) would freeze the host.
+MAX_OCCLUSION_GRID = 64
+
+
+def _grid_size(grid: int) -> int:
+    """``grid`` limited to between 2 and ``MAX_OCCLUSION_GRID`` samples per side."""
+    return min(max(2, grid), MAX_OCCLUSION_GRID)
+
+
 class SpatialInspector:
     """Relations, neighbours, layout maps, occlusion and annotated screenshots."""
 
@@ -850,7 +860,7 @@ class SpatialInspector:
 
         total = hidden = clipped = 0
         occluders: dict[int, QWidget] = {}
-        n = max(2, grid)
+        n = _grid_size(grid)
         for i in range(n):
             for j in range(n):
                 px = w_rect[0] + int((i + 0.5) * w_rect[2] / n)
@@ -926,7 +936,7 @@ class SpatialInspector:
 
         total = hidden = clipped = 0
         occluders: dict[int, QuickItemLike] = {}
-        n = max(2, grid)
+        n = _grid_size(grid)
         for ix in range(n):
             for iy in range(n):
                 px = w_rect[0] + int((ix + 0.5) * w_rect[2] / n)
