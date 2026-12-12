@@ -81,7 +81,9 @@ def test_top_level_view_still_uses_grab_window(qapp: QtWidgets.QApplication) -> 
 
     grab_window_image(view)
 
-    assert grab_calls == ["grabWindow"]
+    # Qt 5's software backend returns a null image, so grab_window_image retries the call.
+    assert grab_calls
+    assert set(grab_calls) == {"grabWindow"}
     view.close()  # type: ignore[attr-defined]
     view.deleteLater()  # type: ignore[attr-defined]
     _pump(qapp)
