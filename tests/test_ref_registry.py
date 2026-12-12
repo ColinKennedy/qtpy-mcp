@@ -38,6 +38,16 @@ def test_clear():
     assert len(reg) == 0
 
 
+def test_refs_from_before_a_clear_expire_instead_of_naming_new_objects():
+    reg = RefRegistry()
+    old = reg.register(object())
+    reg.clear()
+    fresh = reg.register(object())
+
+    assert fresh != old
+    assert reg.resolve(old) is None
+
+
 def test_resolve_unknown():
     reg = RefRegistry()
     assert reg.resolve("w999") is None

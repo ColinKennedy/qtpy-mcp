@@ -30,7 +30,8 @@ class RefRegistry:
         return self._generation
 
     def clear(self) -> None:
-        self._counter = 0
+        # The counter keeps counting: restarting at 1 made a ref taken before a snapshot
+        # (``w5``) silently name a different widget afterwards instead of reporting it expired.
         self._generation += 1
         self._refs.clear()
         self._reverse.clear()
