@@ -109,6 +109,30 @@ _APP_CONTROL_METHODS = frozenset(
         "stub_calls",
     }
 )
+# Parameters that make the GUI thread spin or sleep for the stated time. Nothing legitimate
+# needs more than ten minutes, and ``timeout_ms=10**9`` otherwise pins the host's UI for days
+# (the MCP client gives up after its own timeout, but the probe keeps looping).
+MAX_DURATION_MS = 600_000
+_DURATION_PARAMS = (
+    "timeout_ms",
+    "wait_timeout_ms",
+    "delay_ms",
+    "step_delay_ms",
+    "hold_ms",
+    "idle_ms",
+)
+
+
+def check_durations(params: JsonObject) -> None:
+    """Raise ``ValueError`` when a wait or delay parameter exceeds :data:`MAX_DURATION_MS`."""
+    for name in _DURATION_PARAMS:
+        value = params.get(name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value > MAX_DURATION_MS:
+            raise ValueError(f"{name} must be at most {MAX_DURATION_MS} ms, got {value}")
+
+
 _DCC_METHODS = {
     "host_info": "host_info",
     "host_run": "run_command",
@@ -434,6 +458,7 @@ class Probe(QObject):
         Keeps the auto-wait wiring (visible/enabled/stable before an input/action method)
         in one place instead of duplicated per method.
         """
+        check_durations(params)
         self._auto_waiter.ensure_ready(method, params)
         return self._dispatch(method, params)
 

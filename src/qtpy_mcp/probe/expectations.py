@@ -151,7 +151,8 @@ class AutoWaiter:
                     # Qt Quick: visible + enabled + effectively opaque, rect in scene coordinates.
                     visible = visible and _quick.effective_opacity(widget) > 0.0
                     qx, qy, qw, qh = _quick.item_scene_rect(widget)
-                    rect = (round(qx), round(qy), round(qw), round(qh))
+                    fr = _quick.finite_round
+                    rect = (fr(qx), fr(qy), fr(qw), fr(qh))
                 else:
                     rect = window_rect(widget)
             except RuntimeError:

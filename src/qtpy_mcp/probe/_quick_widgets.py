@@ -773,7 +773,8 @@ def expect_value(
         raise ValueError(f"expect kind={kind!r} needs a QML item, not {_quick.qml_type(obj)}")
     if kind == "geometry" and _quick.is_item(obj):
         x, y, w, h = _quick.item_scene_rect(obj)
-        return {"x": round(x), "y": round(y), "width": round(w), "height": round(h)}, True
+        fr = _quick.finite_round
+        return {"x": fr(x), "y": fr(y), "width": fr(w), "height": fr(h)}, True
     if kind == "actionable" and _quick.is_item(obj):
         center = obj.mapToScene(QtCore.QPointF(obj.width() / 2, obj.height() / 2))
         report = qi.actionability(None, obj, center)

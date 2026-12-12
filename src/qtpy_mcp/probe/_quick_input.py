@@ -225,7 +225,7 @@ class QuickTarget:
 
     @property
     def qpoint(self) -> QtCore.QPoint:
-        return QPoint(round(self.point.x()), round(self.point.y()))
+        return QPoint(_quick.finite_round(self.point.x()), _quick.finite_round(self.point.y()))
 
     @property
     def local(self) -> QtCore.QPointF:

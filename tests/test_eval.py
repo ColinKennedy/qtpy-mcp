@@ -321,6 +321,29 @@ def test_eval_timeout_cannot_be_swallowed_by_except_exception(
     assert "TimeoutError" in result["error"]
 
 
+@pytest.mark.parametrize("exit_exc", ["SystemExit(3)", "KeyboardInterrupt()", "GeneratorExit()"])
+def test_eval_process_exit_exceptions_are_reported_not_raised(
+    qapp: QtWidgets.QApplication, allow_eval: None, exit_exc: str
+) -> None:
+    """``raise SystemExit`` in a snippet must not escape the RPC boundary and end the host."""
+    result = Evaluator(RefRegistry()).run(f"raise {exit_exc}")
+    assert not result["ok"]
+    assert result["error"] is not None
+    assert exit_exc.split("(", maxsplit=1)[0] in result["error"]
+
+
+def test_eval_result_with_a_failing_repr_is_reported(
+    qapp: QtWidgets.QApplication, allow_eval: None
+) -> None:
+    code = (
+        "class Hostile:\n    def __repr__(self):\n        raise SystemExit(1)\nresult = Hostile()"
+    )
+    result = Evaluator(RefRegistry()).run(code)
+    assert result["ok"]
+    assert "Hostile" in result["value_repr"]
+    assert "SystemExit" in result["value_repr"]
+
+
 def test_eval_output_is_capped(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
     evaluator = Evaluator(RefRegistry())
     printed = evaluator.run("print('x' * 100000)", max_output_chars=100)

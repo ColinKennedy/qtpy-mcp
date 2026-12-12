@@ -32,7 +32,7 @@ import traceback
 from types import CodeType
 from typing import TypedDict
 
-from qtpy_mcp.probe._json import JsonValue, to_json
+from qtpy_mcp.probe._json import JsonValue, safe_repr, to_json
 from qtpy_mcp.probe._qt import QT_MODULE as Qt
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -54,6 +54,12 @@ class EvalDisabledError(PermissionError):
 
 class EvalTimeout(BaseException):
     """Raised inside the evaluated code when it runs past its time limit."""
+
+
+#: Process-control exceptions the evaluated code can raise. They are not ``Exception``
+#: subclasses, so without a catch they leave the RPC boundary and end the host application
+#: (``raise SystemExit`` inside a Qt slot exits the process).
+_CODE_EXITS = (SystemExit, KeyboardInterrupt, GeneratorExit)
 
 
 class EvalResult(TypedDict):
@@ -210,10 +216,13 @@ class Evaluator:
                     outcome = eval(compiled, namespace)
                 value = outcome if is_expression else namespace.get("result")
             except EvalTimeout:
+                deadline.finish()
                 error = f"TimeoutError: code did not finish within {timeout_ms} ms"
                 log.warning("qt_eval timed out after %d ms", timeout_ms)
-            except Exception:
-                # Deliberate boundary: any failure of the evaluated code is the answer.
+            except (Exception, *_CODE_EXITS):
+                # Deliberate boundary: any failure of the evaluated code is the answer,
+                # including SystemExit and KeyboardInterrupt, which must not end the host.
+                deadline.finish()  # a deadline firing while the traceback is built would escape
                 error = traceback.format_exc()
                 log.warning("qt_eval code raised", exc_info=True)
         finally:
@@ -230,7 +239,7 @@ class Evaluator:
         started: float,
     ) -> EvalResult:
         truncated = output.truncated
-        value_repr, cut = _cut(repr(value), limit)
+        value_repr, cut = _cut(safe_repr(value), limit)
         truncated = truncated or cut
         json_value, _exact = to_json(value)
         if len(json.dumps(json_value)) > limit:

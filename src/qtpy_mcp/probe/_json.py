@@ -8,12 +8,15 @@ back to ``repr`` (and saying so) for objects JSON cannot express.
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TypeAlias
 
 from qtpy_mcp.json_types import JSON
 
 JsonValue: TypeAlias = JSON
+
+logger = logging.getLogger(__name__)
 
 MAX_DEPTH = 8
 MAX_ITEMS = 10_000
@@ -95,6 +98,20 @@ def coerce_arg(value: JsonValue, type_name: str) -> object:
     raise ArgumentError(f"expected {type_name}, got {type(value).__name__}: {value!r}")
 
 
+def safe_repr(value: object) -> str:
+    """``repr(value)``, or a note saying why it failed.
+
+    A ``__repr__`` (a Python subclass, or an evaluated snippet's object) can raise, and
+    ``SystemExit`` and its kin are not ``Exception`` subclasses: left alone they would leave
+    the RPC boundary and end the host application.
+    """
+    try:
+        return repr(value)
+    except (Exception, SystemExit, KeyboardInterrupt, GeneratorExit) as exc:
+        logger.warning("repr() of a %s raised %s", type(value).__name__, type(exc).__name__)
+        return f"<{type(value).__name__}: repr() raised {type(exc).__name__}: {exc}>"
+
+
 def to_json(value: object, _depth: int = 0) -> tuple[JsonValue, bool]:
     """``(json_value, exact)``. ``exact`` is False when something was replaced by its ``repr``.
 
@@ -106,9 +123,9 @@ def to_json(value: object, _depth: int = 0) -> tuple[JsonValue, bool]:
     if isinstance(value, float):
         if math.isfinite(value):
             return value, True
-        return repr(value), False
+        return safe_repr(value), False
     if _depth >= MAX_DEPTH:
-        return repr(value), False
+        return safe_repr(value), False
     if isinstance(value, (list, tuple, set, frozenset)):
         items = list(value)
         exact = len(items) <= MAX_ITEMS
@@ -123,7 +140,7 @@ def to_json(value: object, _depth: int = 0) -> tuple[JsonValue, bool]:
         mapping: dict[str, JsonValue] = {}
         for key, item in list(value.items())[:MAX_ITEMS]:
             converted, item_exact = to_json(item, _depth + 1)
-            mapping[key if isinstance(key, str) else repr(key)] = converted
+            mapping[key if isinstance(key, str) else safe_repr(key)] = converted
             exact = exact and item_exact and isinstance(key, str)
         return mapping, exact
-    return repr(value), False
+    return safe_repr(value), False

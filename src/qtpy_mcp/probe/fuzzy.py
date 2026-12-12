@@ -41,6 +41,9 @@ FIELD_WEIGHTS: dict[str, float] = {
 _EXACT_ONLY_FIELDS = frozenset({"style_sheet", "whats_this", "properties"})
 _MAX_FUZZY_LEN = 300
 _MAX_CANDIDATE_LEN = 4000
+# A description is a phrase, not a document. ``score`` runs once per candidate field of every
+# item in the scene, so an unbounded query multiplies into minutes of GUI-thread time.
+_MAX_QUERY_LEN = 1000
 
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _NON_WORD = re.compile(r"[^\w\s]|_", re.UNICODE)
@@ -55,7 +58,7 @@ def normalize(text: str) -> str:
 
 def score(query: str, candidate: str, *, fuzzy: bool = True) -> float:
     """Similarity in ``[0, 1]`` between a description and some widget text."""
-    q = normalize(query)
+    q = normalize(query[:_MAX_QUERY_LEN])
     c = normalize(candidate[:_MAX_CANDIDATE_LEN])
     if not q or not c:
         return 0.0

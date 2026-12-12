@@ -228,6 +228,14 @@ def test_scroll_flickable(scene: Scene) -> None:
     assert row["after"]["y"] > 0
 
 
+def test_scroll_refuses_absurd_or_non_finite_amounts(scene: Scene) -> None:
+    """``dy=1e9`` sent a billion wheel events and held the GUI thread for minutes."""
+    lv = scene.ref("list")
+    for dx, dy in ((0, 10**9), (-(10**9), 0), (0, float("inf")), (float("nan"), 0)):
+        with pytest.raises(ValueError, match="notches"):
+            scene.mouse.scroll(lv, dx=dx, dy=dy)
+
+
 @flaky.QML_FIND_RACE
 def test_drag_slider_handle_and_delta(scene: Scene) -> None:
     slider_item = scene.window.findChild(QtQuick.QQuickItem, "slider")

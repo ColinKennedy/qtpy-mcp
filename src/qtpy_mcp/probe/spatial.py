@@ -665,10 +665,7 @@ class SpatialInspector:
             lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
         else:
             title = _window_title(window)
-            lines = [
-                f'Window {_class_name(window)} "{title}" '
-                f"{round(window.width())}x{round(window.height())} (QML)"
-            ]
+            lines = [f'Window {_class_name(window)} "{title}" {_quick.size_text(window)} (QML)']
         lines.append(f"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:")
         for i, row in enumerate(rows, 1):
             top = min(r[1] for _w, r in row)
