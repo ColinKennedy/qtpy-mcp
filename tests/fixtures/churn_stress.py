@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import faulthandler
 import json
+import logging
 import os
 import sys
 import time
@@ -19,41 +20,63 @@ from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QML = Path(__file__).resolve().parent / "qml" / "churn_stress.qml"
+logger = logging.getLogger(__name__)
 
 
-def main(iterations: int) -> None:
+def main(iterations: int, *, normal_exit: bool = False) -> None:
     faulthandler.enable()
+    if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
+        faulthandler.dump_traceback_later(float(stack_after))
     app = QtWidgets.QApplication(sys.argv)
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
+    root = view.rootObject()
+    assert root is not None, view.errors()
     view.show()
     registry = RefRegistry()
     snapshots = clicks = refused = 0
     inspector = Introspector(registry)
     actor = Interactor(registry)
-    for _ in range(iterations):
+    for iteration in range(iterations):
         end = time.monotonic() + 0.02
         while time.monotonic() < end:
             app.processEvents()
         inspector.snapshot(max_depth=6)
         snapshots += 1
         for name in ("tap", "loader", "list", "rep"):
-            item = view.rootObject().findChild(QtCore.QObject, name)
-            if item is None:
-                continue
+            item = root.findChild(QtCore.QObject, name)
+            assert item is not None, (iteration, name)
+            ref = registry.register(item)
+            before = root.property("buttonTaps")
             try:
-                actor.click(registry.register(item))
+                actor.click(ref)
+            except ValueError as exc:
+                logger.debug("Click of %s at iteration %d refused: %s", name, iteration, exc)
+                if name == "tap" or "is not actionable:" not in str(exc):
+                    raise
+                refused += 1
+            else:
                 clicks += 1
-            except (ValueError, RuntimeError, TimeoutError):
-                refused += 1  # a churned-away or covered target is an honest refusal
-    print(json.dumps({"snapshots": snapshots, "clicks": clicks, "refused": refused}), flush=True)
+            assert root.property("buttonTaps") == before + (name == "tap")
+            del item
+    counts = {
+        "snapshots": snapshots,
+        "clicks": clicks,
+        "refused": refused,
+        "tick": root.property("tick"),
+        "destroyed": root.property("destroyedChildren"),
+        "button_taps": root.property("buttonTaps"),
+    }
     # Tear down in order: refs first, then the view, then the app (exiting with live wrappers
     # of QML-owned items crashes in interpreter shutdown, which is not a probe fault).
     registry.clear()
     view.close()
     view.destroy()
-    del view, inspector, actor
+    del root, view, inspector, actor
     app.processEvents()
+    print(json.dumps(counts), flush=True)
+    if normal_exit:
+        return
     # Interpreter teardown with live QML wrappers segfaults on PySide2 (a shutdown fault, not a
     # traversal one); the traversal result is already printed, so skip finalisation.
     sys.stdout.flush()
@@ -62,4 +85,4 @@ def main(iterations: int) -> None:
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 300)
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else 300, normal_exit="normal" in sys.argv[2:])

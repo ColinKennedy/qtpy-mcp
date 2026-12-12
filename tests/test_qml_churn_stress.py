@@ -9,13 +9,11 @@ reproduce; this keeps it that way.
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
+from tests.native_crash_support import run_native_case
 from tests.qml_core_support import has_quick
 
 pytestmark = [
@@ -27,19 +25,13 @@ SCRIPT = Path(__file__).resolve().parent / "fixtures" / "churn_stress.py"
 SNAPSHOTS = 30
 
 
-def test_snapshot_and_click_survive_a_churning_scene() -> None:
-    env = {**os.environ, "QT_QPA_PLATFORM": os.environ.get("QT_QPA_PLATFORM", "offscreen")}
-    proc = subprocess.run(
-        [sys.executable, "-X", "faulthandler", str(SCRIPT), str(SNAPSHOTS)],
-        capture_output=True,
-        text=True,
-        timeout=100,
-        env=env,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
+@pytest.mark.parametrize("exit_mode", ["immediate", "normal"])
+def test_snapshot_and_click_survive_a_churning_scene(exit_mode: str) -> None:
+    proc = run_native_case(SCRIPT, str(SNAPSHOTS), exit_mode)
     counts = json.loads(proc.stdout.strip().splitlines()[-1])
     assert counts["snapshots"] == SNAPSHOTS
     # Four targets per iteration: each is either clicked or honestly refused, never lost.
-    assert counts["clicks"] + counts["refused"] <= SNAPSHOTS * 4
-    assert counts["clicks"] > 0
+    assert counts["clicks"] + counts["refused"] == SNAPSHOTS * 4
+    assert counts["button_taps"] == SNAPSHOTS
+    assert counts["tick"] > 0
+    assert counts["destroyed"] > 0

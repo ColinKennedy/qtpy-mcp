@@ -8,6 +8,8 @@ Item {
     width: 480
     height: 400
     property int taps: 0
+    property int buttonTaps: 0
+    property int destroyedChildren: 0
     property int tick: 0
 
     Timer {
@@ -21,6 +23,7 @@ Item {
         x: 0; y: 0; width: 240; height: 120
         active: root.tick % 3 !== 0
         sourceComponent: Rectangle {
+            Component.onDestruction: root.destroyedChildren += 1
             color: "lightgreen"
             TextArea { objectName: "loaded_area"; anchors.fill: parent; text: "loaded" }
             TapHandler { onTapped: root.taps += 1 }
@@ -56,6 +59,6 @@ Item {
         objectName: "tap"
         x: 260; y: 60; width: 100; height: 40
         text: "Tap"
-        onClicked: root.taps += 1
+        onClicked: root.buttonTaps += 1
     }
 }
