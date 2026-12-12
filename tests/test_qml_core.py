@@ -6,8 +6,6 @@ binding has no QtQuick.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import os
 from collections.abc import Iterator
 from types import SimpleNamespace
