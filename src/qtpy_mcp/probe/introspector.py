@@ -164,6 +164,21 @@ def _visible_top_level_widgets(app: QApplication) -> list[QWidget]:
     return [w for w in top_level_widgets(app) if w.isVisible()]
 
 
+#: Deepest tree the recursive snapshot and object-tree walks descend into. Python's recursion
+#: limit is 1000 frames, shared with the host (a DCC's own stack is already deep) and a QML tree
+#: can nest items hundreds of levels, so a larger ``max_depth`` is cut here, with a note in the
+#: output, instead of failing the call with a RecursionError.
+MAX_WALK_DEPTH = 300
+
+
+def _limit_depth(max_depth: int, lines: list[str]) -> int:
+    """``max_depth`` capped at ``MAX_WALK_DEPTH``; a note line is added to ``lines`` if it was."""
+    if max_depth <= MAX_WALK_DEPTH:
+        return max_depth
+    lines.append(f"[tree depth limited to {MAX_WALK_DEPTH} levels; deeper items are not shown]")
+    return MAX_WALK_DEPTH
+
+
 class Introspector:
     """Walks QObject trees and reads widget properties."""
 
@@ -185,6 +200,7 @@ class Introspector:
             # Subtree snapshot: don't clear registry
             root = self._registry.resolve_or_raise(root_ref)
             lines: list[str] = []
+            max_depth = _limit_depth(max_depth, lines)
             if isinstance(root, QWidget):
                 count = self._walk_widget(root, 0, max_depth, lines, skip_hidden)
             elif _quick.is_item(root) or _quick.is_window(root):
@@ -199,6 +215,7 @@ class Introspector:
 
         self._registry.clear()
         lines = []
+        max_depth = _limit_depth(max_depth, lines)
         count = 0
 
         windows = _visible_top_level_widgets(app)
@@ -427,17 +444,22 @@ class Introspector:
         # a different object look visited.
         visited: dict[int, SceneObject] = {}
 
-        def _walk(widget: SceneObject) -> None:
+        def _visit(widget: SceneObject) -> list[SceneObject]:
+            """Match ``widget`` and return the objects below it still to visit, in order.
+
+            The walk is iterative (see below): a QML tree can nest deeper than Python's
+            recursion limit, and a recursive walk made every find fail with a RecursionError.
+            """
             if len(matches) >= max_results or id(widget) in visited:
-                return
+                return []
             visited[id(widget)] = widget
             qitem = widget if _quick.is_item(widget) else None
             if qitem is not None and not _quick.is_alive(qitem):
-                return  # QML destroyed it (a closed popup's content) since it was listed
+                return []  # QML destroyed it (a closed popup's content) since it was listed
             if visible_only and not (
                 _quick.effective_visible(qitem) if qitem is not None else widget.isVisible()
             ):
-                return
+                return []
 
             w_class = _quick.item_class_name(qitem) if qitem is not None else type(widget).__name__
             w_name = widget.objectName()
@@ -501,25 +523,24 @@ class Introspector:
                 add_rect_fields(widget, widget_match)
                 matches.append(widget_match)
 
+            below: list[SceneObject] = []
             if qitem is not None:
-                for child_item in _quick.child_items(qitem):
-                    if len(matches) < max_results:
-                        _walk(child_item)
-                return
-            for child in widget.children():
-                if isinstance(child, QWidget) and len(matches) < max_results:
-                    _walk(child)
+                below.extend(_quick.child_items(qitem))
+                return below
+            below.extend(c for c in widget.children() if isinstance(c, QWidget))
             if isinstance(widget, QWidget) and _quick.is_quick_widget(widget):
                 hosted = _quick.content_item(widget)
-                if hosted is not None and len(matches) < max_results:
-                    _walk(hosted)
+                if hosted is not None:
+                    below.append(hosted)
+            return below
 
-        for root in search_roots:
-            _walk(root)
-            if len(matches) >= max_results:
-                break
+        # Depth first, parents before children, siblings in order: the stack holds the objects
+        # still to visit, the next one on top.
+        pending: list[SceneObject] = list(reversed(search_roots))
+        while pending and len(matches) < max_results:
+            pending.extend(reversed(_visit(pending.pop())))
 
-        # ``_walk`` refers to itself through its closure, a reference cycle that keeps ``visited``
+        # ``_visit`` refers to ``visited`` through its closure, a reference cycle that keeps it
         # (and so every wrapper it touched) for the cyclic garbage collector. Collected in
         # arbitrary order, a parent wrapper can go before its children's and PySide then deletes
         # the C++ children: a QML popup's content vanished from the scene this way. Release the
@@ -582,6 +603,7 @@ class Introspector:
             # Issue #2: resolve FIRST, then walk WITHOUT clearing
             root = _quick.as_qobject(self._registry.resolve_or_raise(root_ref))
             lines: list[str] = []
+            max_depth = _limit_depth(max_depth, lines)
             count = self._walk_object(root, 0, max_depth, lines)
             return {"tree": "\n".join(lines), "count": count}
 
@@ -592,6 +614,7 @@ class Introspector:
 
         self._registry.clear()
         lines = []
+        max_depth = _limit_depth(max_depth, lines)
         ref = self._registry.register(app, prefix="w")
         lines.append(f"- QApplication [ref={ref}]")
         count = 1

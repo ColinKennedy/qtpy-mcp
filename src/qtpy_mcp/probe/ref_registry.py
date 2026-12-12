@@ -57,6 +57,16 @@ class RefRegistry:
                 f"Ref {ref} not found — it may have expired. "
                 f"Call qt_snapshot to get fresh refs (current generation: {self._generation})"
             )
+        # Imported here: _quick imports this module.
+        from qtpy_mcp.probe import _quick
+        from qtpy_mcp.probe._qt import QtCore
+
+        if isinstance(obj, QtCore.QObject) and not _quick.is_alive(obj):
+            raise ValueError(
+                f"Ref {ref} points at an object that no longer exists (QML or the app destroyed "
+                f"it: a Loader swap, a recycled delegate, a closed popup or window). "
+                f"Find it again with qt_find_widget or qt_snapshot."
+            )
         return obj
 
     def __len__(self) -> int:

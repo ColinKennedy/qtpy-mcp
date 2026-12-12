@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-09
+
+### Fixed
+
+- Deep QML tree traversal no longer overflows Python's recursion limit; snapshots and object trees cap depth, screenshots reject items with no visible area, and stale QML refs explain how to find a fresh target.
+
 ## [0.24.0] - 2026-12-08
 
 ### Added

@@ -935,9 +935,14 @@ def grab_item(target: object) -> QtGui.QPixmap:
     x, y, w, h = item_window_rect(target)
     sx = pixmap.width() / max(1.0, window.width())
     sy = pixmap.height() / max(1.0, window.height())
-    return pixmap.copy(
-        QtCore.QRect(int(x * sx), int(y * sy), max(1, int(w * sx)), max(1, int(h * sy)))
-    )
+    # Only what lies inside the grabbed window: ``QPixmap.copy`` of a rect that misses the pixmap
+    # returned the whole window (an item at x=-5000) and a 0x0 item came back as one pixel of its
+    # neighbour. No visible area is a null pixmap, which callers report as such.
+    wanted = QtCore.QRect(int(x * sx), int(y * sy), int(w * sx), int(h * sy))
+    visible = wanted.intersected(pixmap.rect())
+    if wanted.width() <= 0 or wanted.height() <= 0 or visible.isEmpty():
+        return QtGui.QPixmap()
+    return pixmap.copy(visible)
 
 
 def declared_properties(obj: QtObjectLike) -> JsonObject:

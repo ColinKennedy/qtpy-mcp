@@ -179,6 +179,12 @@ def row_for_text(view: QuickItemLike, text: str) -> int:
         label = item.property("text")
         if isinstance(label, str) and wanted in label.casefold():
             return i
+    total = row_count(view)
+    if total > SCAN_LIMIT:
+        raise ValueError(
+            f"No row with text {text!r} in the first {SCAN_LIMIT} of {total} rows (only that many "
+            f"are searched); pass row= to scroll to a row by index"
+        )
     raise ValueError(f"No row with text {text!r}")
 
 
