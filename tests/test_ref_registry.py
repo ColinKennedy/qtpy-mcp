@@ -79,3 +79,21 @@ def test_resolve_or_raise_not_found():
     reg = RefRegistry()
     with pytest.raises(ValueError, match="Ref w999 not found"):
         reg.resolve_or_raise("w999")
+
+
+def test_repeated_holds_retain_one_reference_until_clear() -> None:
+    import weakref
+
+    class Owner:
+        pass
+
+    reg = RefRegistry()
+    owner = Owner()
+    weak = weakref.ref(owner)
+    for _ in range(100):
+        reg.hold(owner)
+    del owner
+    assert weak() is not None
+    assert len(reg._held) == 1
+    reg.clear()
+    assert weak() is None

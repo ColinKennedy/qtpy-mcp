@@ -102,12 +102,16 @@ def _widget_fields(widget: QtWidgets.QWidget) -> dict[str, str]:
     }
 
 
-def _owner_name(item: QuickItemLike) -> str:
+def _owner_name(item: QuickItemLike, registry: RefRegistry) -> str:
     popup = _quick.popup_object(item)
+    if popup is not None:
+        # PySide ties the visual item's wrapper to this temporary QObject wrapper.
+        # Keep the owner for as long as the item's ref can be used.
+        registry.hold(popup)
     return str(popup.objectName()) if popup is not None else ""
 
 
-def _item_fields(item: QuickItemLike) -> dict[str, str]:
+def _item_fields(item: QuickItemLike, registry: RefRegistry) -> dict[str, str]:
     """Searchable descriptions of a QML item (same keys as :func:`widget_fields`)."""
     declared = _quick.declared_properties(item)
     props = [f"{k} {v}" for k, v in declared.items() if isinstance(v, str | int | float | bool)]
@@ -133,7 +137,7 @@ def _item_fields(item: QuickItemLike) -> dict[str, str]:
         "status_tip": "",
         "accessible_name": "",
         "accessible_description": "",
-        "object_name": item.objectName() or _owner_name(item) or qml_id,
+        "object_name": item.objectName() or _owner_name(item, registry) or qml_id,
         "tab_text": "",
         "properties": " | ".join(props),
         "class_name": _quick.item_class_name(item),
@@ -153,14 +157,14 @@ def _window_title(win: SceneObject) -> str:
     return str(window.title()) if window is not None else ""
 
 
-def _name_matches(widget: SceneObject, pattern: str) -> bool:
+def _name_matches(widget: SceneObject, pattern: str, registry: RefRegistry) -> bool:
     """objectName glob; a QML item also matches by its ``id``."""
     if fnmatch.fnmatchcase(_call_str(widget, "objectName"), pattern):
         return True
     if isinstance(widget, QtWidgets.QWidget):
         return False
     return fnmatch.fnmatchcase(_quick.item_id(widget), pattern) or fnmatch.fnmatchcase(
-        _owner_name(widget), pattern
+        _owner_name(widget, registry), pattern
     )
 
 
@@ -271,6 +275,7 @@ class SemanticFinder:
             roots = self._windows(visible_only)
 
         windows_only = bool(window_title) and not (describe or class_name or object_name)
+        self._registry.hold(*(root for root in roots if _quick.is_item(root)))
         hits: list[tuple[SceneObject, float, str, str]] = []
         seen: set[int] = set()
         for win in roots:
@@ -289,6 +294,10 @@ class SemanticFinder:
                 members.extend(self._hosted_items(members))
             else:
                 members = list(_quick.iter_items(win))
+            # PySide can invalidate a matching item's wrapper when a non-matching
+            # ancestor wrapper from this traversal is collected. Retain the walk
+            # until refs expire, including items from earlier windows.
+            self._registry.hold(*(member for member in members if _quick.is_item(member)))
             for widget in members:
                 if id(widget) in seen:
                     continue
@@ -302,14 +311,14 @@ class SemanticFinder:
                     continue
                 if class_name and not _class_matches(widget, class_name):
                     continue
-                if object_name and not _name_matches(widget, object_name):
+                if object_name and not _name_matches(widget, object_name, self._registry):
                     continue
                 seen.add(id(widget))
                 if describe:
                     fields = (
                         _widget_fields(widget)
                         if isinstance(widget, _QWidget)
-                        else _item_fields(widget)
+                        else _item_fields(widget, self._registry)
                     )
                     match = best_match(describe, fields, only=only)
                     if match is None or match.score < min_score:
