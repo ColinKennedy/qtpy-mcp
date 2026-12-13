@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from qtpy_mcp import registry
+from qtpy_mcp.constant import DRAG_TARGET_KEYS, REF_KEY, REF_PARAM_KEYS
 from qtpy_mcp.json_types import (
     JSON,
     JsonList,
@@ -493,6 +494,16 @@ class Probe(QObject):
         """
         check_durations(params)
         params = _bounded_waits(params)
+        for key in REF_PARAM_KEYS:
+            ref = params.get(key)
+            if isinstance(ref, str) and ref:
+                self._registry.resolve_or_raise(ref)
+        if method in ("drag", "drop"):
+            for key in DRAG_TARGET_KEYS:
+                target = params.get(key)
+                ref = target.get(REF_KEY) if isinstance(target, dict) else target
+                if isinstance(ref, str) and ref:
+                    self._registry.resolve_or_raise(ref)
         self._auto_waiter.ensure_ready(method, params)
         return self._dispatch(method, params)
 
