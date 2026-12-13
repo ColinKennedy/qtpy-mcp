@@ -1227,12 +1227,13 @@ async def qt_find_anywhere(
 
 @qt_tool(group="core", read_only=True)
 async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
-    """Get detailed properties of a specific widget.
+    """Get the full detail of one widget: Qt properties, geometry, size hints, layout, parent chain.
+
+    Read-only. For a whole tree use qt_object_tree or qt_snapshot, for neighbours and layout use
+    qt_neighbors or qt_describe_layout, and for only the text use qt_get_text.
 
     Args:
         ref: Widget ref from qt_snapshot (e.g., 'w5').
-
-    Returns all Qt properties, geometry, parent chain, and more.
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, WidgetDetailsReply, "widget_details", {"ref": ref})
@@ -1373,8 +1374,8 @@ async def qt_invoke_slot(
 
     Use it for logic that has no UI control. It runs app code on the GUI thread and can change
     state. Returns the method's return value as JSON when it has one. To set a property use
-    qt_set_property; to emit a signal for connected slots, qt_emit_signal; for QML members,
-    qt_qml_property.
+    qt_set_property; to emit a signal for connected slots, qt_emit_signal (opt-in group: app);
+    for QML members, qt_qml_property.
 
     Args:
         ref: Object ref from qt_snapshot.
@@ -1453,13 +1454,14 @@ async def qt_eval(
 
 @qt_tool(group="core", read_only=True)
 async def qt_get_text(ref: str, instance: str | int | None = None) -> str:
-    """Extract text content from a text editor or input widget.
+    """Read the text of one widget: its length, line count and read-only flag, plus the text.
+
+    Works with QPlainTextEdit, QTextEdit, QLineEdit, QLabel, QComboBox, Qt Quick text items and
+    any widget with a text() or toPlainText() method. Read-only. To assert a text, use qt_expect;
+    for every property of the widget use qt_widget_details.
 
     Args:
         ref: Widget ref from qt_snapshot (e.g., 'w5').
-
-    Works with QPlainTextEdit, QTextEdit, QLineEdit, QLabel, QComboBox,
-    and any widget with a text() or toPlainText() method.
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, GetTextReply, "get_text", {"ref": ref})
@@ -1527,7 +1529,12 @@ async def qt_wait_for(
     value: str | int | float | bool | None = None,
     instance: str | int | None = None,
 ) -> str:
-    """Wait for a UI state change.
+    """Block until a widget is visible, a property has a value, or a window opens or closes.
+
+    Polls the app's event loop until the condition holds, then returns "Condition met after Nms."
+    On timeout it fails with an error (it does not return a negative result). For dialogs,
+    animations, signals or an idle event loop use qt_wait_until; for a one-shot check without
+    waiting use qt_expect.
 
     Args:
         condition: widget_visible needs object_name; property_equals needs ref, property_name
@@ -1661,7 +1668,8 @@ async def qt_list_windows(skip_hidden: bool = True, instance: str | int | None =
     """List the app's top-level windows with class, title, ref and size.
 
     Hidden windows are left out unless skip_hidden=false, and then they are marked [hidden]. Use
-    it to find a window ref for qt_window, qt_screenshot or qt_describe_layout. To list the
+    it to find a window ref for qt_screenshot, qt_describe_layout or qt_window (opt-in group:
+    window). To list the
     running apps use qt_list_instances; for every widget, qt_snapshot.
 
     Args:
@@ -1859,7 +1867,7 @@ async def qt_layout_check(instance: str | int | None = None) -> str:
     - text_truncated: text wider than the widget
     - overlapping_siblings: sibling widgets with intersecting geometries
 
-    Nothing is resized: use qt_resize_sweep to check other window sizes.
+    Nothing is resized: use qt_resize_sweep (opt-in group: window) to check other window sizes.
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, IssuesReply, "layout_check", {})
@@ -2359,7 +2367,7 @@ async def qt_focus(
     get reports the focused widget; set focuses `ref`; next and prev press Tab or Shift+Tab
     `steps` times and list every widget reached, which shows the real tab order. Focus really
     moves, so a later qt_keys without a ref goes to the new widget. For tab-order problems see
-    also qt_accessibility_audit.
+    also qt_accessibility_audit (opt-in group: evidence).
 
     Args:
         action: get reports the focused widget; set focuses `ref`; next and prev press Tab or
@@ -2707,7 +2715,12 @@ async def qt_item_view(
     all: bool = False,
     instance: str | int | None = None,
 ) -> str:
-    """Work with a list, table or tree view through its model.
+    """Read, find, select, edit, sort, expand or collapse rows of a list, table or tree view.
+
+    Works through the view's model, so rows that are scrolled out of sight are reachable. select,
+    edit, sort, expand and collapse change the view (select with mode=replace drops the current
+    selection); read and find do not. For a plain widget's text use qt_get_text; to click a row
+    with the mouse use qt_mouse.
 
     Args:
         ref: Ref to a QListView/QTableView/QTreeView (or the *Widget variants).
@@ -2812,7 +2825,7 @@ async def qt_container(
     info lists the pages and the current one; select shows page `target`; toggle sets or flips a
     group box's checkbox; scroll moves the scroll bars or brings `child_ref` into view. It sets
     the state directly, without mouse events: to click a tab like a user, use qt_mouse(tab=...).
-    For list, table and tree views use qt_item_view; for windows, qt_window.
+    For list, table and tree views use qt_item_view; for windows, qt_window (opt-in group: window).
 
     Args:
         ref: Ref to a QTabWidget/QTabBar/QStackedWidget/QToolBox/QGroupBox/scroll area.
@@ -3036,7 +3049,9 @@ async def qt_wait_until(
 ) -> str:
     """Wait for a UI event (window, dialog, busy cursor, animation, idle, signal).
 
-    For widget visibility or property values, use qt_wait_for instead.
+    For widget visibility or property values, use qt_wait_for instead. Blocks until the event
+    happens and returns a JSON result; if timeout_ms elapses first it fails with an error rather
+    than returning a negative result.
 
     Args:
         condition: UI event to wait for.
