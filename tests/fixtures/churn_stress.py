@@ -7,6 +7,7 @@ otherwise one JSON line with the counts is printed. Not collected by pytest.
 from __future__ import annotations
 
 import faulthandler
+import gc
 import json
 import logging
 import os
@@ -73,6 +74,8 @@ def main(iterations: int, *, normal_exit: bool = False) -> None:
     view.close()
     view.destroy()
     del root, view, inspector, actor
+    gc.collect()
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     app.processEvents()
     print(json.dumps(counts), flush=True)
     if normal_exit:
