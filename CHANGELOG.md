@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.15] - 2026-12-12
+
+### Changed
+
+- CI runs the `lapsed` dead-code finder (`deadcode src tests examples`, configured under `[tool.deadcode]` in `pyproject.toml`).
+
+### Removed
+
+- Unused helpers and write-only attributes the finder reported: `json_types.req_str` and `req_int`, `item_center_global`, `is_view`, `os_input.MODIFIER_KEYS`, `ERROR_METHOD_NOT_FOUND`, `untyped.FridaObject` and a few private functions and attributes.
+
 ## [0.24.14] - 2026-12-12
 
 ### Fixed

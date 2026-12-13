@@ -88,15 +88,8 @@ class AsyncQtClient:
         except (ProbeConnectionError, ProbeError) as exc:
             raise QtClientError(str(exc)) from exc
 
-    async def _call_dict(self, method: str, **params: JSON) -> JsonObject:
-        """Like :meth:`call`, typed for methods whose result is a JSON object."""
-        result = await self.call(method, **params)
-        if not isinstance(result, dict):
-            raise QtClientError(f"{method} returned {type(result).__name__}, expected an object")
-        return result
-
     async def _call_typed(self, shape: Callable[..., _T], method: str, **params: JSON) -> _T:
-        """Like :meth:`_call_dict`, with the reply checked and typed as the ``TypedDict``."""
+        """Like :meth:`call`, with the reply checked and typed as the ``TypedDict``."""
         return as_shape(shape, await self.call(method, **params), method)
 
     async def close(self) -> None:

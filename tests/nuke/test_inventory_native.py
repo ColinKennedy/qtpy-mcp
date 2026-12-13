@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 
 from tests.nuke.conftest import NukeApp
-from tests.nuke.test_native_knobs import grade  # noqa: F401  (fixture)
+from tests.nuke.test_native_knobs import grade  # noqa: F401  fixture
 from tests.real.conftest import text_of
 
 

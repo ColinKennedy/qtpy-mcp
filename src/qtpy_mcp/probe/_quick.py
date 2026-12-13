@@ -401,12 +401,6 @@ def item_center_in_window(item: QuickItemLike) -> QtCore.QPointF:
     return item.mapToScene(QtCore.QPointF(item.width() / 2.0, item.height() / 2.0))
 
 
-def item_center_global(item: QuickItemLike) -> object:
-    """Centre of ``item`` as a ``QPoint`` in screen coordinates."""
-    x, y, w, h = item_screen_rect(item)
-    return QtCore.QPoint(x + w // 2, y + h // 2)
-
-
 def window_screen_rect(window: WindowLike) -> Rect:
     """Rect of a ``QWindow`` (or of the QQuickWidget holding a QQuickWindow) on screen."""
     hosting = quick_widget_for(window)

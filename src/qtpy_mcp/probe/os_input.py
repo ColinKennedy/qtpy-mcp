@@ -24,8 +24,6 @@ class OsInputError(RuntimeError):
     """Real OS input is unavailable here (no display, unsupported platform, no permission)."""
 
 
-MODIFIER_KEYS = {"shift": "shift", "ctrl": "ctrl", "alt": "alt", "meta": "meta"}
-
 # Names shared by all backends; each backend maps them to its own codes.
 _NAMED = [
     "return",
@@ -127,8 +125,6 @@ class _WindowsBackend(OsBackend):
         class INPUT(ctypes.Structure):
             _fields_ = [("type", ctypes.c_ulong), ("u", _Union)]
 
-        self._MOUSEINPUT = MOUSEINPUT
-        self._KEYBDINPUT = KEYBDINPUT
         self._INPUT = INPUT
 
     def _send(self, kind: int, **fields: int) -> None:

@@ -62,13 +62,14 @@ qtpy_mcp = "qtpy_mcp.pytest_plugin"
 [dependency-groups]
 dev = [
     "Qt.py>=2.0.3,<3",
-    "mypy>=1.11",
+    "mypy>=1.11,<3",
     "pip-audit>=2.9",
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "pytest-timeout>=2.3",
     "frida>=16.0,<18",
-    "ruff>=0.6",
+    "lapsed>=3.4,<4",
+    "ruff>=0.6,<0.18",
 ]
 
 [tool.hatch.version]
@@ -207,3 +208,34 @@ exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "\\.\\.\\."]
 # assertion. The shape itself is what the test asserts, so a wrong shape fails the test anyway.
 module = ["tests.*"]
 disable_error_code = ["index", "union-attr", "operator", "call-overload", "arg-type", "misc", "str-unpack", "typeddict-item"]
+
+# ---------------------------------------------------------------- deadcode (PyPI: lapsed)
+[tool.deadcode]
+# CI runs `deadcode src tests examples`: tests and examples are scanned so their calls count
+# as usage, but only findings in `src/` matter (see ignore-names-in-files below).
+exclude = ["tests/fixtures", ".venv", "build", "dist"]
+# MCP tools are registered by the decorator and never called by name.
+ignore-definitions-if-decorated-with = ["@qt_tool*"]
+# Names the interpreter, Qt or ctypes call for us.
+ignore-names = [
+    "*Event",        # QWidget/QObject virtual overrides
+    "eventFilter",
+    "isSequential",  # QIODevice virtual overrides
+    "readData",
+    "writable",      # io.TextIOBase override
+    "argtypes",      # ctypes function prototypes
+    "restype",
+    "daemon",        # threading.Thread attribute
+    "pytest_*",      # pytest hooks and module-level plugin lists
+    "pytestmark*",
+]
+# TypedDict / NamedTuple fields are the wire format; readers are on the other side of the socket.
+ignore-names-in-files = [
+    "src/qtpy_mcp/reply_types.py",
+    "src/qtpy_mcp/locator_types.py",
+    "src/qtpy_mcp/probe/slots.py",
+    "src/qtpy_mcp/probe/evaluator.py",
+    # Test and example code is scanned only so its calls count as usage.
+    "tests/*",
+    "examples/*",
+]

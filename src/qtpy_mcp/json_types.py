@@ -146,18 +146,3 @@ def opt_tab(mapping: Mapping[str, JSON], key: str) -> int | str | None:
     if value is None or isinstance(value, str):
         return value
     return json_int(value)
-
-
-def req_str(mapping: Mapping[str, JSON], key: str) -> str:
-    """``mapping[key]`` as a string; a missing key or another type raises ``ValueError``."""
-    value = mapping.get(key)
-    if not isinstance(value, str):
-        raise ValueError(f"Expected {key!r} to be a string, got {value!r}")
-    return value
-
-
-def req_int(mapping: Mapping[str, JSON], key: str) -> int:
-    """``mapping[key]`` as an int; a missing key or a non-number raises ``ValueError``."""
-    if key not in mapping:
-        raise ValueError(f"Missing {key!r}")
-    return json_int(mapping[key])

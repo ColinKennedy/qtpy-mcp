@@ -44,7 +44,6 @@ from qtpy_mcp.reply_types import (
 log = logging.getLogger(__name__)
 
 SCAN_LIMIT = 2000
-DEFAULT_LIMIT = 50
 
 
 # ----------------------------------------------------------------- flickables
@@ -117,10 +116,6 @@ def flick_into_view(
 
 
 # ------------------------------------------------------------- views/delegates
-
-
-def is_view(item: QuickItemLike) -> bool:
-    return _quick.is_type(item, "ListView", "GridView", "TableView", "Repeater", "PathView")
 
 
 def view_of(item: QtObjectLike) -> QuickItemLike:
@@ -642,7 +637,7 @@ def _settle_on_step(
         quick_input.keys(ref, key, "press", None, "keys", False, 0)
 
 
-# ----------------------------------------------------------- containers (tabs)
+# ----------------------------------------------------------- containers: tabs
 
 
 def container(

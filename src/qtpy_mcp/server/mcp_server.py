@@ -1982,7 +1982,7 @@ async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
     return "\n".join(lines)
 
 
-# ------------------------------------------------------------------ input (mouse, drag, keys)
+# ------------------------------------------------------------------ input: mouse, drag, keys
 def _input_summary(label: str, result: InputReply) -> str:
     """One readable line for an input tool result (details the agent may need, no noise)."""
     parts = [label]

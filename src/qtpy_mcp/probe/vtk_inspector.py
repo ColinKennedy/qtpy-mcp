@@ -19,15 +19,6 @@ from qtpy_mcp.untyped import VtkObject
 QWidget = QtWidgets.QWidget
 
 
-def _try_import_vtk() -> bool:
-    try:
-        import vtkmodules  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
 def _invoke(obj: VtkObject | None, method_name: str) -> VtkObject | None:
     if obj is None or not hasattr(obj, method_name):
         return None

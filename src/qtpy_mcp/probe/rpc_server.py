@@ -18,7 +18,6 @@ QTcpServer = QtNetwork.QTcpServer
 
 logger = logging.getLogger(__name__)
 
-ERROR_METHOD_NOT_FOUND = -32601
 ERROR_INVALID_REQUEST = -32600
 ERROR_INVALID_PARAMS = -32602
 ERROR_INTERNAL = -32000
@@ -53,11 +52,6 @@ def _parse_line(line: bytes) -> tuple[JSON, str | None]:
         return json.loads(line), None
     except (ValueError, RecursionError) as exc:  # JSONDecodeError and UnicodeDecodeError are both
         return None, f"{type(exc).__name__}: {exc}"
-
-
-def _error_line(request_id: object, code: int, message: str) -> bytes:
-    failure = {"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": request_id}
-    return json.dumps(failure).encode("utf-8") + b"\n"
 
 
 def _token_matches(supplied: object, expected: str) -> bool:

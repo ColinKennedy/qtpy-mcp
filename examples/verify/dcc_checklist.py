@@ -42,7 +42,7 @@ from qtpy_mcp import registry
 from qtpy_mcp.probe import dcc, install
 
 TITLE = "PIPE-1234 - qtpy-mcp checklist"
-results: list[tuple[str, str, str]] = []  # (step, PASS|FAIL|SKIP, detail)
+results: list[tuple[str, str, str]] = []  # step, PASS or FAIL or SKIP, detail
 
 
 def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None) -> Any:
