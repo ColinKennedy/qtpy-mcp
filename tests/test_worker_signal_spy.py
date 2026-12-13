@@ -1,0 +1,108 @@
+"""Verify signal spy callbacks and bounded retention for worker-thread senders."""
+
+import threading
+import time
+from collections.abc import Iterator
+
+import pytest
+
+from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe.app_control import SPY_MAX_EVENTS, AppControl, _Spy
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+pytestmark = pytest.mark.qt
+
+
+class Emitter(QtCore.QObject):
+    value = QtCore.Signal(int)
+    finished = QtCore.Signal()
+
+    @QtCore.Slot()
+    def emit_values(self) -> None:
+        for index in range(SPY_MAX_EVENTS + 100):
+            self.value.emit(index)
+        self.finished.emit()
+
+
+@pytest.fixture
+def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
+    worker = Emitter()
+    thread = QtCore.QThread()
+    worker.moveToThread(thread)
+    thread.finished.connect(worker.deleteLater)
+    thread.start()
+    try:
+        yield worker
+    finally:
+        thread.quit()
+        assert thread.wait(3000), "signal sender thread failed to stop"
+
+
+def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
+    qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    callback_threads: list[bool] = []
+    original = _Spy._record
+
+    def record(spy: _Spy, *args: object) -> None:
+        callback_threads.append(QtCore.QThread.currentThread() == qapp.thread())
+        original(spy, *args)
+
+    monkeypatch.setattr(_Spy, "_record", record)
+    completed = threading.Event()
+    emitter.finished.connect(completed.set, QtCore.Qt.ConnectionType.DirectConnection)
+    registry = RefRegistry()
+    ref = registry.register(emitter)
+    control = AppControl(registry)
+    spy_id = control.spy_start(ref, "value")["spy_id"]
+    QtCore.QMetaObject.invokeMethod(
+        emitter, "emit_values", QtCore.Qt.ConnectionType.QueuedConnection
+    )
+    deadline = time.monotonic() + 5
+    while len(callback_threads) < SPY_MAX_EVENTS + 100 and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.001)
+    assert len(callback_threads) == SPY_MAX_EVENTS + 100
+    assert all(callback_threads), "spy mutated its event buffer from a worker thread"
+    captured = control.spy_read(spy_id)
+    assert captured["dropped"] == 100
+    assert len(captured["events"]) == SPY_MAX_EVENTS
+    assert captured["events"][0]["args"] == [100]
+    assert captured["events"][-1]["args"] == [SPY_MAX_EVENTS + 99]
+    assert control.spy_stop(spy_id) == captured
+    before = len(callback_threads)
+    completed.clear()
+    QtCore.QMetaObject.invokeMethod(
+        emitter, "emit_values", QtCore.Qt.ConnectionType.QueuedConnection
+    )
+    assert completed.wait(3), "worker did not finish after the spy stopped"
+    qapp.processEvents()
+    assert len(callback_threads) == before
+    registry.clear()
+
+
+def test_stopping_spy_discards_queued_worker_events(
+    qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded: list[tuple[object, ...]] = []
+    original = _Spy._record
+
+    def record(spy: _Spy, *args: object) -> None:
+        recorded.append(args)
+        original(spy, *args)
+
+    monkeypatch.setattr(_Spy, "_record", record)
+    completed = threading.Event()
+    emitter.finished.connect(completed.set, QtCore.Qt.ConnectionType.DirectConnection)
+    registry = RefRegistry()
+    control = AppControl(registry)
+    spy_id = control.spy_start(registry.register(emitter), "value")["spy_id"]
+    QtCore.QMetaObject.invokeMethod(
+        emitter, "emit_values", QtCore.Qt.ConnectionType.QueuedConnection
+    )
+    assert completed.wait(3), "worker did not finish emitting"
+    assert recorded == []
+    assert control.spy_stop(spy_id)["events"] == []
+    qapp.processEvents()
+    assert recorded == [], "stopped spy recorded a queued callback"
+    registry.clear()

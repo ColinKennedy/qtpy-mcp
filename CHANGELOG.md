@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.13] - 2026-12-12
+
+### Fixed
+
+- Record worker-thread signal spy events on the probe thread and discard queued events after stop.
+
 ## [0.24.12] - 2026-12-12
 
 ### Added

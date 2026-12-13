@@ -86,17 +86,31 @@ def _close_window(window: QtWidgets.QWidget | QtGui.QWindow) -> bool:
         return True
 
 
-class _Spy:
+class _Spy(QtCore.QObject):
+    _forwarded = QtCore.Signal(object)
+
     def __init__(self, obj: QtCore.QObject, name: str) -> None:
+        super().__init__()
         self.obj = obj
         self.name = name
         self.events: list[JsonObject] = []
         self.dropped = 0
-        self.slot = self._record
+        self._active = True
+        self._forwarded.connect(self._record_args)
+        self.slot = self._forward
         signal = _signal_of(obj, name)
         if signal is None:
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
         signal.connect(self.slot)
+
+    def _forward(self, *args: object) -> None:
+        if self._active:
+            self._forwarded.emit(args)
+
+    @QtCore.Slot(object)
+    def _record_args(self, args: object) -> None:
+        if self._active and isinstance(args, tuple):
+            self._record(*args)
 
     def _record(self, *args: object) -> None:
         if len(self.events) >= SPY_MAX_EVENTS:
@@ -108,8 +122,10 @@ class _Spy:
         return
 
     def stop(self) -> None:
+        self._active = False
         signal = _signal_of(self.obj, self.name)
         if signal is None:
+            self.deleteLater()
             return
         try:
             signal.disconnect(self.slot)
@@ -117,6 +133,7 @@ class _Spy:
             logger.debug(
                 "spy on %s.%s: already disconnected: %s", type(self.obj).__name__, self.name, exc
             )
+        self.deleteLater()
 
 
 class _QmlSpy:
