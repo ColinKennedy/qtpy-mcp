@@ -6,10 +6,13 @@ is opt-in per call. Stubs patch Qt classes process-wide until ``unstub`` is call
 
 from __future__ import annotations
 
+import functools
 import itertools
 import logging
 import tempfile
 import time
+from collections.abc import Callable
+from typing import Protocol
 
 from qtpy_mcp.json_types import JSON, JsonList, JsonObject, opt_int
 from qtpy_mcp.probe import _quick, _quick_widgets
@@ -86,37 +89,79 @@ def _close_window(window: QtWidgets.QWidget | QtGui.QWindow) -> bool:
         return True
 
 
-class _Spy:
-    def __init__(self, obj: QtCore.QObject, name: str) -> None:
-        self.obj = obj
-        self.name = name
-        self.events: list[JsonObject] = []
-        self.dropped = 0
-        self.slot = self._record
-        signal = _signal_of(obj, name)
-        if signal is None:
-            raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
-        signal.connect(self.slot)
+class _SpyLike(Protocol):
+    """What ``spy_read`` and ``spy_stop`` need from either kind of signal spy."""
 
-    def _record(self, *args: object) -> None:
-        if len(self.events) >= SPY_MAX_EVENTS:
-            self.events.pop(0)
-            self.dropped += 1
-        self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
+    name: str
+    events: list[JsonObject]
+    dropped: int
 
-    def sync(self) -> None:
-        return
+    def sync(self) -> None: ...
 
-    def stop(self) -> None:
-        signal = _signal_of(self.obj, self.name)
-        if signal is None:
+    def stop(self) -> None: ...
+
+
+@functools.cache
+def _spy_factory() -> Callable[[QtCore.QObject, str], _SpyLike]:
+    """The Python-signal spy class, built on first use.
+
+    A ``QObject`` subclass with a ``Signal`` cannot be declared at import time: the probe is
+    imported before (and sometimes without) a usable Qt binding.
+    """
+
+    class _Spy(QtCore.QObject):
+        _forwarded = QtCore.Signal(object)
+
+        def __init__(self, obj: QtCore.QObject, name: str) -> None:
+            super().__init__()
+            self.obj = obj
+            self.name = name
+            self.events: list[JsonObject] = []
+            self.dropped = 0
+            self._active = True
+            self._forwarded.connect(self._record_args)
+            self.slot = self._forward
+            signal = _signal_of(obj, name)
+            if signal is None:
+                raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+            signal.connect(self.slot)
+
+        def _forward(self, *args: object) -> None:
+            if self._active:
+                self._forwarded.emit(args)
+
+        @QtCore.Slot(object)
+        def _record_args(self, args: object) -> None:
+            if self._active and isinstance(args, tuple):
+                self._record(*args)
+
+        def _record(self, *args: object) -> None:
+            if len(self.events) >= SPY_MAX_EVENTS:
+                self.events.pop(0)
+                self.dropped += 1
+            self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
+
+        def sync(self) -> None:
             return
-        try:
-            signal.disconnect(self.slot)
-        except (RuntimeError, TypeError) as exc:
-            logger.debug(
-                "spy on %s.%s: already disconnected: %s", type(self.obj).__name__, self.name, exc
-            )
+
+        def stop(self) -> None:
+            self._active = False
+            signal = _signal_of(self.obj, self.name)
+            if signal is None:
+                self.deleteLater()
+                return
+            try:
+                signal.disconnect(self.slot)
+            except (RuntimeError, TypeError) as exc:
+                logger.debug(
+                    "spy on %s.%s: already disconnected: %s",
+                    type(self.obj).__name__,
+                    self.name,
+                    exc,
+                )
+            self.deleteLater()
+
+    return _Spy
 
 
 class _QmlSpy:
@@ -187,7 +232,7 @@ class AppControl:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
-        self._spies: dict[str, _Spy | _QmlSpy] = {}
+        self._spies: dict[str, _SpyLike] = {}
         self._spy_ids = itertools.count(1)
         self._originals: dict[tuple[type, str], object] = {}
         self._dialog_calls: list[JsonObject] = []
@@ -257,7 +302,7 @@ class AppControl:
             return {"spy_id": spy_id, "signal": name, "qml": True}
         if sig is None:
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
-        self._spies[spy_id] = _Spy(obj, name)
+        self._spies[spy_id] = _spy_factory()(obj, name)
         return {"spy_id": spy_id, "signal": name}
 
     def spy_read(self, spy_id: str, clear: bool = False) -> SpyReadReply:
@@ -281,7 +326,7 @@ class AppControl:
         del self._spies[spy_id]
         return result
 
-    def _spy(self, spy_id: str) -> _Spy | _QmlSpy:
+    def _spy(self, spy_id: str) -> _SpyLike:
         spy = self._spies.get(spy_id)
         if spy is None:
             raise ValueError(f"Unknown spy {spy_id!r}; active: {sorted(self._spies)}")
