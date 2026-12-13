@@ -23,6 +23,18 @@ passed unchanged when re-run, and PRs #48 and #49 (no related changes) were gree
   returned ``None`` for ``invisible``, an item that is in the fixture); the same commit passed on
   other runs and on re-run. ``test_auto_wait_times_out_on_invisible_item`` does the same lookup.
 
+* PRs #73, #81 and #84 (Windows ``Qt . pyside6 . py3.12``): ``test_multiprocess.py`` failed with
+  ``apps did not register within 120.0s: started {3 pids}, registered {2 pids}`` in the shared
+  ``fleet`` fixture (``test_routes_by_window_title[1]`` each time); it passed on re-run. The
+  fixture now skips instead of failing on Windows (``SLOW_APP_REGISTRATION_ON_WINDOWS``).
+* PRs #74 and #81 (Linux ``Qt . pyside6 . py3.10`` and ``py3.12``): the pytest process itself
+  died with a segmentation fault just after ``test_batch.py`` started (the tests before it are
+  the QML background matrix); it passed on re-run. A crash cannot be skipped from inside a test,
+  and it may be a real stale-wrapper fault in a test that ran earlier, so nothing is marked.
+* PR #78 (macOS ``Qt . pyside6 . py3.12``):
+  ``test_qml_core.py::test_active_popup_reports_qml_popup`` segfaulted once;
+  it passed on re-run. Not marked, for the same reason.
+
 The QML failures are all a first ``find`` that returns no widgets right after the window shows;
 the cause is not understood yet. Remove the markers once it is fixed.
 """
@@ -37,6 +49,9 @@ QML_FIND_RACE = pytest.mark.skip(
 SLOW_APP_REGISTRATION = pytest.mark.skip(
     reason="flaky on CI: launched apps sometimes miss the 120s registration window "
     "(see tests/flaky.py)"
+)
+SLOW_APP_REGISTRATION_ON_WINDOWS = (
+    "flaky on Windows CI: launched apps sometimes miss the registration window (see tests/flaky.py)"
 )
 QML_STALE_WRAPPER = pytest.mark.skip(
     reason="flaky on CI: PySide returns a stale QMetaObject wrapper for a QML item "
