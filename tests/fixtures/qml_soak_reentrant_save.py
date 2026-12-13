@@ -20,12 +20,12 @@ from qtpy_mcp.server.probe_client import ProbeClient
 
 
 class _SaveController(QtCore.QObject):
-    def __init__(self, journal: Path, nested: bool, pause_reply: bool) -> None:
+    def __init__(self, journal: Path, nested: bool, pause_at: str) -> None:
         super().__init__()
         self.journal = journal
         self.entered = threading.Event()
-        self.awaiting_ack = threading.Event()
-        self._pause_reply = pause_reply
+        self.paused = threading.Event()
+        self._pause_at = pause_at
         self._ack_loop = QtCore.QEventLoop()
         self.modal = QtWidgets.QDialog()
         self.pending = False
@@ -82,12 +82,19 @@ class _SaveController(QtCore.QObject):
     @QtCore.Slot()
     def releaseReply(self) -> None:
         assert self._ack_loop.isRunning()
-        self._log("leave_after_commit")
+        self._log(f"released_{self._pause_at}")
         self._ack_loop.quit()
+
+    def _pause(self, stage: str) -> None:
+        if stage == self._pause_at:
+            self._log(f"paused_{stage}")
+            QtCore.QTimer.singleShot(0, self.paused.set)
+            self._ack_loop.exec()
 
     def _finish(self, accept: bool) -> None:
         if accept:
             self._log("before_commit")
+            self._pause("before")
             assert self.revision == 0
             with self.journal.open("a", encoding="utf-8") as stream:
                 stream.write(
@@ -97,9 +104,7 @@ class _SaveController(QtCore.QObject):
                 os.fsync(stream.fileno())
             self.revision = 1
             self._log("committed")
-            if self._pause_reply:
-                QtCore.QTimer.singleShot(0, self.awaiting_ack.set)
-                self._ack_loop.exec()
+            self._pause("after")
         else:
             self._log("cancelled")
         self.pending = False
@@ -152,8 +157,8 @@ async def _drive(
         await first.close()
 
 
-async def _disconnect_after_commit(
-    port: int, token: str, entered: threading.Event, awaiting_ack: threading.Event
+async def _disconnect_during_save(
+    port: int, token: str, controller: _SaveController, phase: str
 ) -> None:
     observer = ProbeClient(port=port, token=token)
     await observer.connect()
@@ -166,21 +171,37 @@ async def _disconnect_after_commit(
         ref = as_json_object(matches[0])["ref"]
         assert isinstance(ref, str)
         await observer.call("invoke_slot", {"ref": ref, "method_name": "save"}, timeout=5)
-        assert await asyncio.to_thread(entered.wait, 5), "validation never opened"
+        assert await asyncio.to_thread(controller.entered.wait, 5), "validation never opened"
 
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         try:
             request = {
                 "jsonrpc": "2.0",
-                "id": "stopped-after-commit",
+                "id": f"disconnected-{phase}",
                 "token": token,
                 "method": "invoke_slot",
                 "params": {"ref": ref, "method_name": "respond", "args": [True]},
             }
-            writer.write(json.dumps(request).encode("utf-8") + b"\n")
-            await writer.drain()
-            assert await asyncio.to_thread(awaiting_ack.wait, 5), "commit barrier never reached"
-            assert not reader.at_eof(), "client disconnected before the commit barrier"
+            if phase == "undelivered":
+                # Send a complete discovery line plus a partial save line in one write.
+                # The discovery reply proves the socket received the buffered request prefix.
+                ping = {
+                    "jsonrpc": "2.0",
+                    "id": "before-partial-save",
+                    "token": token,
+                    "method": "find_semantic",
+                    "params": {"object_name": "documentEditor"},
+                }
+                writer.write(json.dumps(ping).encode() + b"\n" + json.dumps(request).encode()[:-1])
+                await writer.drain()
+                reply = as_json_object(json.loads(await asyncio.wait_for(reader.readline(), 5)))
+                assert reply["id"] == ping["id"] and "result" in reply, reply
+            else:
+                writer.write(json.dumps(request).encode() + b"\n")
+                await writer.drain()
+                assert await asyncio.to_thread(controller.paused.wait, 5), "commit barrier missing"
+                assert not reader.at_eof()
+                assert controller.journal.exists() == (phase == "after")
         finally:
             writer.close()
             await writer.wait_closed()
@@ -188,9 +209,16 @@ async def _disconnect_after_commit(
         recovered = ProbeClient(port=port, token=token)
         await recovered.connect()
         try:
-            await recovered.call(
-                "invoke_slot", {"ref": ref, "method_name": "releaseReply"}, timeout=5
-            )
+            if phase == "undelivered":
+                await recovered.call(
+                    "invoke_slot",
+                    {"ref": ref, "method_name": "respond", "args": [False]},
+                    timeout=5,
+                )
+            else:
+                await recovered.call(
+                    "invoke_slot", {"ref": ref, "method_name": "releaseReply"}, timeout=5
+                )
             await recovered.call("find_semantic", {"object_name": "documentEditor"}, timeout=5)
         finally:
             await recovered.close()
@@ -198,11 +226,11 @@ async def _disconnect_after_commit(
         await observer.close()
 
 
-def _run(journal: Path, nested: bool, accept: bool, pause_reply: bool) -> None:
+def _run(journal: Path, nested: bool, accept: bool, pause_at: str) -> None:
     app = QtWidgets.QApplication([])
     # Closing the only top-level QWidget must leave the Quick host running.
     app.setQuitOnLastWindowClosed(False)
-    controller = _SaveController(journal, nested, pause_reply)
+    controller = _SaveController(journal, nested, pause_at)
     view = native("QtQuick").QQuickView()
     view.rootContext().setContextProperty("controller", controller)
     source = Path(__file__).resolve().parent / "qml" / "soak_reentrant_save.qml"
@@ -214,8 +242,8 @@ def _run(journal: Path, nested: bool, accept: bool, pause_reply: bool) -> None:
     try:
         port, token = probe.port(), registry.resolve_token()
         action = (
-            _disconnect_after_commit(port, token, controller.entered, controller.awaiting_ack)
-            if pause_reply
+            _disconnect_during_save(port, token, controller, pause_at)
+            if pause_at
             else _drive(port, token, controller.entered, accept, nested)
         )
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -244,8 +272,9 @@ def _run(journal: Path, nested: bool, accept: bool, pause_reply: bool) -> None:
 if __name__ == "__main__":
     journal_path, dialog, decision = sys.argv[1:]
     assert dialog in ("qml", "nested")
-    assert decision in ("accept", "cancel", "disconnect")
-    if decision == "disconnect":
+    assert decision in ("accept", "cancel", "before", "after", "undelivered")
+    disconnect = decision not in ("accept", "cancel")
+    if disconnect:
         assert dialog == "qml"
         logging.getLogger("qtpy_mcp.probe.rpc_server").setLevel(logging.DEBUG)
         logging.basicConfig()
@@ -254,4 +283,9 @@ if __name__ == "__main__":
     )
     with tempfile.TemporaryDirectory(prefix="qml-soak-save-") as isolated_registry:
         os.environ[registry._ENV_DIR] = isolated_registry
-        _run(Path(journal_path), dialog == "nested", decision == "accept", decision == "disconnect")
+        _run(
+            Path(journal_path),
+            dialog == "nested",
+            decision == "accept",
+            decision if disconnect else "",
+        )

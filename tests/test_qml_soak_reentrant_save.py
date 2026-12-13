@@ -46,24 +46,29 @@ def test_second_save_during_validation(
         assert not journal.exists()
 
 
-def test_client_disconnect_after_durable_commit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("phase", ["undelivered", "before", "after"])
+def test_client_disconnect_across_save_boundaries(
+    phase: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("QTPY_MCP_PROBE", raising=False)
     journal = tmp_path / "journal.jsonl"
-    proc = run_native_case(
-        SCRIPT, str(journal), "qml", "disconnect", require_return=True, timeout=30
-    )
-    phases = [json.loads(line)["phase"] for line in proc.stdout.splitlines()]
-    assert phases == [
-        "save_started",
-        "validation_open",
-        "response_entered",
-        "before_commit",
-        "committed",
-        "leave_after_commit",
-        "save_finished",
-    ]
-    assert "dropped a reply for id 'stopped-after-commit': client disconnected" in proc.stderr
+    proc = run_native_case(SCRIPT, str(journal), "qml", phase, require_return=True, timeout=30)
+    trace = [json.loads(line) for line in proc.stdout.splitlines()]
+    phases = [event["phase"] for event in trace]
+    expected = ["save_started", "validation_open", "response_entered"]
+    if phase == "undelivered":
+        assert phases == [*expected, "cancelled", "save_finished"]
+        assert not journal.exists()
+        return
+    expected += ["before_commit"]
+    if phase == "before":
+        expected += ["paused_before", "released_before"]
+    expected += ["committed"]
+    if phase == "after":
+        expected += ["paused_after", "released_after"]
+    assert phases == [*expected, "save_finished"]
+    paused = next(event for event in trace if event["phase"] == f"paused_{phase}")
+    assert paused["revision"] == int(phase == "after")
+    assert f"dropped a reply for id 'disconnected-{phase}': client disconnected" in proc.stderr
     rows = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
     assert rows == [{"document": "project-a", "revision": 1, "op": "save-a"}]
