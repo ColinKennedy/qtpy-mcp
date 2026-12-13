@@ -4,9 +4,8 @@ The method is looked up in the object's Qt meta-object, which gives the declared
 types; the JSON arguments are converted to them (see :mod:`qtpy_mcp.probe._json`) before the
 call. Only meta-object methods can be called, never an arbitrary Python attribute.
 
-QML: this module only handles ``QObject`` refs. When the QML branches land, QML refs should
-route to ``qt_qml_property(action="call")`` instead of growing a second call path here
-(parity plan, workstream 2).
+QML functions appear as dynamic methods on their owning QObject. When the binding supports
+the declared signature, native meta-object dispatch avoids constructing Python callables.
 """
 
 from __future__ import annotations
@@ -30,6 +29,8 @@ class _Candidate(TypedDict):
 
 
 _MethodType = scoped(_QMetaMethod).MethodType
+_QML_META_ARGUMENTS = frozenset({"bool", "int", "double", "float", "qreal", "QString"})
+_QML_META_RETURNS = _QML_META_ARGUMENTS | {"void", "QVariant"}
 
 
 def _candidates(obj: object, method_name: str) -> tuple[list[_Candidate], list[int]]:
@@ -90,11 +91,9 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
 def _call(
     obj: QObject, method_name: str, converted: list[object], candidate: _Candidate
 ) -> InvokeResult:
-    # A dynamic QML method can shadow a Python member inherited from QQuickItem (for example
-    # ``scale``). That member is unrelated to the overload selected from the meta-object.
-    meta_dispatch = _shadows_python_member(obj, method_name, candidate)
+    meta_dispatch = _uses_meta_dispatch(obj, method_name, candidate)
     attribute = (
-        getattr(obj, method_name) if hasattr(obj, method_name) and not meta_dispatch else None
+        getattr(obj, method_name) if not meta_dispatch and hasattr(obj, method_name) else None
     )
     value: object = None
     if candidate["is_signal"]:
@@ -138,14 +137,26 @@ def _static_method_count(obj: QObject) -> int:
     return int(meta.methodCount())
 
 
-def _shadows_python_member(obj: QObject, method_name: str, candidate: _Candidate) -> bool:
-    """True for a PySide6 dynamic (QML) method named like a callable Python class member."""
+def _uses_meta_dispatch(obj: QObject, method_name: str, candidate: _Candidate) -> bool:
+    """Use the QML meta-method where Python binding lookup is unsafe."""
     if Q_ARG is None or candidate["is_signal"]:
         return False
     static_count = _static_method_count(obj)
     if candidate["method"].methodIndex() < static_count:
         return False
-    return callable(getattr(type(obj), method_name, None))
+    cls = type(obj)
+    # A dynamic method named like an inherited Python method must dispatch to QML.
+    if hasattr(cls, method_name) and callable(getattr(cls, method_name)):
+        return True
+    # PySide6 can retain generated Python callables for destroyed QML instances.
+    # Native dispatch avoids those allocations for supported signatures.
+    types = candidate["types"]
+    return (
+        QT_BINDING == "PySide6"
+        and len(types) <= 3
+        and _QML_META_ARGUMENTS.issuperset(types)
+        and candidate["return_type"] in _QML_META_RETURNS
+    )
 
 
 def _call_meta_method(obj: QObject, converted: list[object], candidate: _Candidate) -> object:
