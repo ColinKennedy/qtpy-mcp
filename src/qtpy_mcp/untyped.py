@@ -20,9 +20,6 @@ if TYPE_CHECKING:
     class BlenderObject(Any):  # type: ignore[misc]
         """Any object from Blender's ``bpy`` (no type stubs)."""
 
-    class FridaObject(Any):  # type: ignore[misc]
-        """Any object from ``frida`` (no type stubs in the supported range)."""
-
     class ProbeResult(Any):  # type: ignore[misc]
         """A decoded JSON reply from a probe RPC method.
 
@@ -36,9 +33,6 @@ else:
         """See the ``TYPE_CHECKING`` branch."""
 
     class BlenderObject:
-        """See the ``TYPE_CHECKING`` branch."""
-
-    class FridaObject:
         """See the ``TYPE_CHECKING`` branch."""
 
     class ProbeResult:

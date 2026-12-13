@@ -239,7 +239,6 @@ class AppControl:
         self._network_calls: list[JsonObject] = []
         self._network_rules: list[JsonObject] = []
         self._reply_factory: _FakeReplyFactory | None = None
-        self._isolated_dir: str | None = None
 
     # -- lifecycle -------------------------------------------------------------------
 
@@ -341,7 +340,6 @@ class AppControl:
         application already holds keep writing to the real location.
         """
         target = directory or tempfile.mkdtemp(prefix="qtpy-mcp-settings-")
-        self._isolated_dir = target
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
         for scope in (QSettings.Scope.UserScope, QSettings.Scope.SystemScope):
             QSettings.setPath(QSettings.Format.IniFormat, scope, target)

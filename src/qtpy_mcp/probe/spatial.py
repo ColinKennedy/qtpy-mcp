@@ -74,7 +74,7 @@ ROW_OVERLAP = 0.5  # share of the shorter widget's height that must overlap a ro
 ALIGN_TOLERANCE = 2  # px for "same left edge" columns
 _REF = re.compile(r"^[A-Za-z]+\d+$")
 
-# Rect = (x, y, width, height)
+# A Rect is the tuple x, y, width, height.
 Rect = tuple[int, int, int, int]
 
 

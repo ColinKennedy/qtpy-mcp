@@ -107,7 +107,7 @@ def test_background_recording_start_stop(real_app: RealApp) -> None:
     assert not stopped.is_error
 
 
-# --- input (qt)
+# --- input via qt
 def test_click_type_key_and_get_text(real_app: RealApp) -> None:
     before = label(real_app, "counterLabel")
     real_app.text("qt_click", ref=real_app.ref("incrementButton"))

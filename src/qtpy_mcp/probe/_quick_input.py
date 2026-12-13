@@ -238,7 +238,6 @@ class QuickInput:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
         self._held: list[str] = []
-        self._hover_item: QuickItemLike | None = None
 
     # -------------------------------------------------------------- resolve
     def resolve(self, ref: str) -> QuickItemLike | QuickWindowLike:
@@ -409,7 +408,6 @@ class QuickInput:
                 self._held.remove(button)
         elif action in ("move", "hover"):
             self._move_pointer(recv, target.qpoint, self._held)
-            self._hover_item = target.item
         elif action == "context_menu":
             self._mouse_call("mouseClick", target, "right", mods)
             if choose:
