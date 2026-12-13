@@ -17,7 +17,7 @@ from typing import Protocol
 from qtpy_mcp.json_types import JSON, JsonList, JsonObject, opt_int
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtNetwork, QtWidgets, top_level_widgets
-from qtpy_mcp.probe._quick_protocols import SignalLike
+from qtpy_mcp.probe._quick_protocols import SignalLike, SignalSpyLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
     AnimationInfo,
@@ -159,7 +159,11 @@ def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
                     logger.debug("QML spy %s already disconnected", self.name)
                 self.deleteLater()
                 return
-            signal = _signal_of(self.obj, self.name)
+            try:
+                signal = _signal_of(self.obj, self.name)
+            except RuntimeError as exc:
+                logger.debug("Spy sender %s disappeared before cleanup: %s", self.name, exc)
+                signal = None
             if signal is None:
                 self.deleteLater()
                 return
@@ -185,12 +189,15 @@ class _QmlSpy:
         self.name = name
         self.events: list[JsonObject] = []
         self.dropped = 0
-        self._spy = _quick_widgets.signal_spy(obj, name)
+        self._spy: SignalSpyLike | None = _quick_widgets.signal_spy(obj, name)
         self._seen = 0
 
     def sync(self) -> None:
-        while self._seen < self._spy.count():
-            args = self._spy.at(self._seen)
+        spy = self._spy
+        if spy is None:
+            return
+        while self._seen < spy.count():
+            args = spy.at(self._seen)
             self._seen += 1
             if len(self.events) >= _SPY_MAX_EVENTS:
                 self.events.pop(0)
@@ -198,7 +205,7 @@ class _QmlSpy:
             self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
 
     def stop(self) -> None:
-        self.sync()
+        self._spy = None
 
 
 class _FakeReplyFactory:
@@ -342,6 +349,12 @@ class AppControl:
         spy.stop()
         del self._spies[spy_id]
         return result
+
+    def stop_spies(self) -> None:
+        """Disconnect every observer before the probe leaves the running application."""
+        for spy in self._spies.values():
+            spy.stop()
+        self._spies.clear()
 
     def _spy(self, spy_id: str) -> _SpyLike:
         spy = self._spies.get(spy_id)

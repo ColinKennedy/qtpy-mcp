@@ -318,7 +318,7 @@ class Probe(QObject):
         other threads) while the host tears down, and a Python callback that runs after the
         interpreter has begun to finalise dereferences a missing thread state and crashes the
         host (seen in Nuke 17.1, ``python311.dll`` null read). Set the ``_down`` flag first.
-        Stop the RPC server, recording timers and live highlights, then restore Qt's previous
+        Stop the RPC server, recordings, highlights and signal spies, then restore Qt's previous
         message handler and leave the registry.
         """
         if self._down:
@@ -327,6 +327,7 @@ class Probe(QObject):
         self._rpc.close()
         self._recorder.stop_all()
         self._highlighter.close()
+        self._app_control.stop_spies()
         self._restore_message_handler()
         if self._info is not None:
             registry.unregister(self._info.id)
