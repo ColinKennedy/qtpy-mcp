@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TypedDict
 
 from qtpy_mcp.probe._json import ArgumentError, JsonValue, coerce_arg, to_json
-from qtpy_mcp.probe._qt import Q_ARG, QT_BINDING, QtCore, native, scoped
+from qtpy_mcp.probe._qt import Q_ARG, QT_BINDING, QtCore, native, require_object_thread, scoped
 from qtpy_mcp.reply_types import InvokeResult
 
 QMetaMethod = QtCore.QMetaMethod
@@ -61,6 +61,7 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
     Raises ``ValueError`` when no such meta-method exists, no overload takes this many
     arguments, or the arguments do not convert (the message lists what each overload wanted).
     """
+    require_object_thread(obj, f"invoke {method_name!r}")
     arguments: list[JsonValue] = list(args or [])
     candidates, arities = _candidates(obj, method_name)
     if not candidates:

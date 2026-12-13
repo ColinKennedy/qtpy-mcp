@@ -12,6 +12,7 @@ from qtpy_mcp.probe._qt import (
     QtWidgets,
     focus_widget,
     optional,
+    require_object_thread,
     running_app,
     scoped,
     top_level_widgets,
@@ -289,6 +290,7 @@ class Interactor:
         if not isinstance(obj, QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
 
+        require_object_thread(obj, f"set property {property_name!r}")
         old_value = _quick.read_value(obj, property_name)
         ok = obj.setProperty(property_name, value)
         QApplication.processEvents()

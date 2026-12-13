@@ -192,6 +192,15 @@ def optional(value: _T) -> _T | None:
     return value
 
 
+def require_object_thread(obj: QtCore.QObject, operation: str) -> None:
+    """Refuse synchronous access from outside a QObject's owning thread."""
+    if obj.thread() != QtCore.QThread.currentThread():
+        raise ValueError(
+            f"Cannot {operation} on {type(obj).__name__} from another thread. "
+            "Run this operation in the object's owning Qt thread."
+        )
+
+
 def running_app() -> QtWidgets.QApplication | None:
     """The live ``QApplication``, or ``None`` when no application exists yet.
 
