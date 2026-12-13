@@ -103,7 +103,7 @@ def test_item_id_falls_back_to_object_name_for_unexpected_context(
 
     monkeypatch.setattr(
         _quick,
-        "qml_module",
+        "_qml_module",
         lambda: SimpleNamespace(QQmlEngine=Engine),
     )
 

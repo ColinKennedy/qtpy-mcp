@@ -229,6 +229,11 @@ ignore-names = [
     "daemon",        # threading.Thread attribute
     "pytest_*",      # pytest hooks and module-level plugin lists
     "pytestmark*",
+    # Looked up by name through ``_DCC_METHODS`` (getattr on the dcc module).
+    "_host_info",
+    "_run_command",
+    "_read_selection",
+    "_open_panel",
 ]
 # TypedDict / NamedTuple fields are the wire format; readers are on the other side of the socket.
 ignore-names-in-files = [
