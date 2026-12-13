@@ -23,9 +23,11 @@ def popup_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
     assert root is not None
     popup = _quick.as_qobject(root).findChild(QtCore.QObject, "confirmPopup")
     assert popup is not None
-    assert QtCore.QMetaObject.invokeMethod(popup, "open")
-    del popup
+    # PyQt returns None from invokeMethod for void slots, so check the result instead.
+    QtCore.QMetaObject.invokeMethod(popup, "open")
     pump(150)
+    assert popup.property("opened") is True
+    del popup
     yield view
     view.close()
     view.deleteLater()
