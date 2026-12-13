@@ -6,8 +6,10 @@ from collections.abc import Iterator
 
 import pytest
 
+from qtpy_mcp.json_types import JSON
+from qtpy_mcp.probe import app_control
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
-from qtpy_mcp.probe.app_control import SPY_MAX_EVENTS, AppControl, _Spy
+from qtpy_mcp.probe.app_control import SPY_MAX_EVENTS, AppControl
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 pytestmark = pytest.mark.qt
@@ -42,13 +44,13 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
     qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     callback_threads: list[bool] = []
-    original = _Spy._record
+    original = app_control._plain
 
-    def record(spy: _Spy, *args: object) -> None:
+    def record(value: object) -> JSON:
         callback_threads.append(QtCore.QThread.currentThread() == qapp.thread())
-        original(spy, *args)
+        return original(value)
 
-    monkeypatch.setattr(_Spy, "_record", record)
+    monkeypatch.setattr(app_control, "_plain", record)
     completed = threading.Event()
     emitter.finished.connect(completed.set, QtCore.Qt.ConnectionType.DirectConnection)
     registry = RefRegistry()
@@ -84,14 +86,14 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
 def test_stopping_spy_discards_queued_worker_events(
     qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    recorded: list[tuple[object, ...]] = []
-    original = _Spy._record
+    recorded: list[object] = []
+    original = app_control._plain
 
-    def record(spy: _Spy, *args: object) -> None:
-        recorded.append(args)
-        original(spy, *args)
+    def record(value: object) -> JSON:
+        recorded.append(value)
+        return original(value)
 
-    monkeypatch.setattr(_Spy, "_record", record)
+    monkeypatch.setattr(app_control, "_plain", record)
     completed = threading.Event()
     emitter.finished.connect(completed.set, QtCore.Qt.ConnectionType.DirectConnection)
     registry = RefRegistry()
