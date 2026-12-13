@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.33] - 2026-12-13
+
+### Added
+
+- Verify PySide6 editor cancellation during QML incubation and recovery after a failed load.
+
 ## [0.24.32] - 2026-12-13
 
 ### Added
