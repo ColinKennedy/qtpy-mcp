@@ -481,3 +481,34 @@ def test_install_after_shutdown_returns_a_fresh_listening_probe(
     finally:
         if second is not None:
             second.shutdown()
+
+
+@needs_quick
+@pytest.mark.requires_socket
+def test_shutdown_closes_live_quick_highlights(qapp: QtWidgets.QApplication, probe: Probe) -> None:
+    view = native("QtQuick").QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "soak_registry.qml")))
+    view.show()
+    qapp.processEvents()
+    root = view.rootObject()
+    assert root is not None, view.errors()
+    ref = probe._registry.register(root)
+    try:
+        pinned = probe._highlighter.highlight(ref, duration_ms=0, capture=False)
+        timed = probe._highlighter.highlight(ref, duration_ms=30_000, capture=False)
+        overlays = [probe._highlighter._overlays[item["highlight_id"]] for item in (pinned, timed)]
+        assert all(overlay.isVisible() for overlay in overlays)
+        timers = overlays[1].findChildren(QtCore.QTimer)
+
+        probe.shutdown()
+
+        assert all(not overlay.isVisible() for overlay in overlays)
+        assert len(timers) == 1 and not timers[0].isActive()
+        assert not probe._highlighter._overlays
+        assert not probe._highlighter.highlight_stop(timed["highlight_id"])["ok"]
+    finally:
+        for highlight_id in list(probe._highlighter._overlays):
+            probe._highlighter.highlight_stop(highlight_id)
+        view.close()
+        view.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

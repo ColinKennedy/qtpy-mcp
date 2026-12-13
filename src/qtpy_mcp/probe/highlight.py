@@ -19,6 +19,8 @@ from __future__ import annotations
 import base64
 import io
 import itertools
+import logging
+from collections.abc import Callable
 
 from qtpy_mcp.probe import _qt_image
 from qtpy_mcp.probe._activation import keep_active_window
@@ -28,6 +30,8 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.reply_types import HighlightReply, HighlightStopReply
+
+logger = logging.getLogger(__name__)
 
 _Qt = scoped(QtCore.Qt)
 _QRect = QtCore.QRect
@@ -90,7 +94,27 @@ class _Overlay(_QWidget):
         self.setAttribute(_Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self._color = color
         self._line_width = line_width
+        self._expiry: QtCore.QTimer | None = None
         self.setGeometry(rect)
+
+    def auto_close(self, duration_ms: int, callback: Callable[[], object]) -> None:
+        timer = _QTimer(self)
+        timer.setSingleShot(True)
+        timer.timeout.connect(callback)
+        self._expiry = timer
+        timer.start(duration_ms)
+
+    def dismiss(self) -> None:
+        timer = self._expiry
+        if timer is not None:
+            timer.stop()
+            try:
+                timer.timeout.disconnect()
+            except (RuntimeError, TypeError) as exc:
+                logger.debug("Highlight expiry callback already disconnected: %s", exc)
+            self._expiry = None
+        self.close()
+        self.deleteLater()
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         painter = _QPainter(self)
@@ -135,6 +159,7 @@ class Highlighter:
         self._screenshotter = screenshotter
         self._overlays: dict[str, _Overlay] = {}
         self._ids = itertools.count(1)
+        self._closed = False
 
     def highlight(
         self,
@@ -145,6 +170,8 @@ class Highlighter:
         capture: bool = True,
     ) -> HighlightReply:
         """Show an on-screen box around ``ref`` and (optionally) return an annotated image."""
+        if self._closed:
+            raise ValueError("The highlight service has shut down")
         widget = self._registry.resolve_or_raise(ref)
         if not supported_target(widget):
             raise ValueError(
@@ -166,6 +193,8 @@ class Highlighter:
             annotated = annotate(shot["image"], rgb, line_width)
             widget = self._registry.resolve_or_raise(ref)
 
+        if self._closed:
+            raise ValueError("The highlight service shut down during capture")
         gx, gy, gw, gh = global_rect(widget)
         x, y, w, h = box_rect(gx, gy, gw, gh)
         overlay = _Overlay(_QRect(x, y, w, h), qcolor, line_width)
@@ -175,7 +204,7 @@ class Highlighter:
         highlight_id = f"h{next(self._ids)}"
         self._overlays[highlight_id] = overlay
         if duration_ms > 0:
-            _QTimer.singleShot(duration_ms, lambda: self.highlight_stop(highlight_id))
+            overlay.auto_close(duration_ms, lambda: self.highlight_stop(highlight_id))
 
         result: HighlightReply = {"highlight_id": highlight_id, "ref": ref}
 
@@ -184,11 +213,16 @@ class Highlighter:
 
         return result
 
+    def close(self) -> None:
+        """Stop timers and dismiss every overlay while the host is still running."""
+        self._closed = True
+        for highlight_id in list(self._overlays):
+            self.highlight_stop(highlight_id)
+
     def highlight_stop(self, highlight_id: str) -> HighlightStopReply:
         """Close an overlay early (it would otherwise auto-close after ``duration_ms``)."""
         overlay = self._overlays.pop(highlight_id, None)
         if overlay is None:
             return {"ok": False, "error": f"Unknown highlight_id {highlight_id!r}"}
-        overlay.close()
-        overlay.deleteLater()
+        overlay.dismiss()
         return {"ok": True}

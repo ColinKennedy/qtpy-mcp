@@ -317,15 +317,16 @@ class Probe(QObject):
         Qt keeps delivering events (socket data, single-shot timers, log messages, even from
         other threads) while the host tears down, and a Python callback that runs after the
         interpreter has begun to finalise dereferences a missing thread state and crashes the
-        host (seen in Nuke 17.1, ``python311.dll`` null read). So: raise the ``_down`` flag that
-        every callback checks first, stop the RPC server and its sockets, stop recording timers,
-        give Qt its previous message handler back and leave the registry.
+        host (seen in Nuke 17.1, ``python311.dll`` null read). Set the ``_down`` flag first.
+        Stop the RPC server, recording timers and live highlights, then restore Qt's previous
+        message handler and leave the registry.
         """
         if self._down:
             return
         self._down = True
         self._rpc.close()
         self._recorder.stop_all()
+        self._highlighter.close()
         self._restore_message_handler()
         if self._info is not None:
             registry.unregister(self._info.id)
