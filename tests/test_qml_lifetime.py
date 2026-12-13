@@ -106,6 +106,7 @@ def test_late_engines_with_duplicate_names_keep_independent_refs(
     with pytest.raises(ValueError, match="no longer exists"):
         registry.resolve_or_raise(first_ref)
     assert registry.resolve_or_raise(second_ref) is second
+    assert isinstance(second, QtCore.QObject)
     assert second.setProperty("generation", 3)
     child = second.findChild(QtCore.QObject, "loadedChild")
     assert child is not None
@@ -140,11 +141,13 @@ def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QAppli
     actor.invoke_slot(root_ref, "changeRowKey", [22])
     qapp.processEvents()
     assert registry.resolve_or_raise(ref) is delegate
+    assert isinstance(delegate, QtCore.QObject)
     assert delegate.property("modelKey") == 22
     assert root.property("lastActivated") == 11
     # Resolve the current row by its key before issuing the next action.
     current = visual_list.property("currentItem")
     assert current is delegate
+    assert isinstance(current, QtCore.QObject)
     assert current.property("modelKey") == 22
     actor.invoke_slot(registry.register(current), "activate")
     assert root.property("lastActivated") == 22

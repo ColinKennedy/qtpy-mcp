@@ -96,7 +96,8 @@ def test_pending_content_grab_stops_when_window_is_destroyed(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     view = _make_view([])
-    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURE)))
+    assert isinstance(view, QtGui.QWindow)
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURE)))  # type: ignore[attr-defined]
     view.show()
     _pump(qapp)
 
