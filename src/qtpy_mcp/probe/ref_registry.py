@@ -16,7 +16,7 @@ class RefRegistry:
         self._held: dict[int, object] = {}
 
     def hold(self, *objects: object) -> None:
-        """Keep Python wrappers alive until the next :meth:`clear`.
+        """Keep valid Python wrappers alive until the next :meth:`clear`.
 
         PySide ties wrappers of related Qt objects together: letting a temporary wrapper (for
         example the ancestors or the window an item walk touched) be garbage collected can turn
@@ -25,6 +25,16 @@ class RefRegistry:
         """
         for obj in objects:
             self._held[builtins.id(obj)] = obj
+
+    def release_invalid_holds(self) -> None:
+        """Release holds for invalid wrappers while preserving registered ref diagnostics."""
+        from qtpy_mcp.probe._qt import QT_BINDING, is_valid_wrapper
+
+        if QT_BINDING not in ("PySide2", "PySide6"):
+            return
+        invalid = [key for key, obj in self._held.items() if not is_valid_wrapper(obj)]
+        for key in invalid:
+            del self._held[key]
 
     @property
     def generation(self) -> int:
