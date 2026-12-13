@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.21] - 2026-12-13
+
+### Added
+
+- Standalone Frida regression coverage for QGuiApplication and QApplication hosts that create their QML engine after attachment.
+
 ## [0.24.20] - 2026-12-13
 
 ### Fixed

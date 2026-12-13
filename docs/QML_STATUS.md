@@ -40,7 +40,9 @@ Notes on the table:
   window system expose.
 - `qt_drag` with `input_mode="os"` does not work on QML items (pointer events do).
 - `qt_qml_property(call)` needs `Q_ARG`, which PySide2 lacks.
-- `qt_attach` (Frida) into a QML-only app, and an engine created after attaching, are untried.
+- Opt-in `tests/test_attach_late_qml.py` covers Frida attachment before engine creation in
+  QGuiApplication and QApplication hosts. Both passed on Windows/offscreen with PySide6 6.5.3,
+  including late discovery, input, capture and normal exit. Other host builds remain unverified.
 - `qt_item_view` on a `TableView` needs Qt 6 (`itemAtCell`).
 - `qt_environment` font and scale changes do not reach Quick items that already exist.
 
