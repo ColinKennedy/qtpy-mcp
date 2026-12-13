@@ -123,7 +123,7 @@ class QuickItemLike(QtObjectLike, Protocol):
     def forceActiveFocus(self) -> None: ...
 
 
-class QuickViewLike(QuickWindowLike, Protocol):
+class _QuickViewLike(QuickWindowLike, Protocol):
     """A ``QQuickView``: a window with a QML root object."""
 
     def rootObject(self) -> QuickItemLike | None: ...

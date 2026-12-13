@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from qtpy_mcp.probe.rpc_server import ERROR_INVALID_REQUEST
+from qtpy_mcp.probe.rpc_server import _ERROR_INVALID_REQUEST
 
 READ_BUFFER_SIZE = 4096
 pytestmark = pytest.mark.requires_socket
@@ -177,5 +177,5 @@ def test_probe_invalid_non_object_payload(qapp, sample_window):
 
     assert "error" not in result, result.get("error")
     assert "error" in result["resp"]
-    assert result["resp"]["error"]["code"] == ERROR_INVALID_REQUEST
+    assert result["resp"]["error"]["code"] == _ERROR_INVALID_REQUEST
     assert result["resp"]["id"] is None

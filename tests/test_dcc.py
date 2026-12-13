@@ -28,19 +28,19 @@ def host(request: Any) -> Any:
 
 
 def test_no_host() -> None:
-    assert dcc.detect_host() is None
+    assert dcc._detect_host() is None
     with pytest.raises(ValueError, match="No supported host"):
-        dcc.read_selection()
+        dcc._read_selection()
     with pytest.raises(ValueError, match="Unknown host"):
-        dcc.read_selection("gimp")
+        dcc._read_selection("gimp")
     with pytest.raises(ValueError, match="not running"):
-        dcc.read_selection("houdini")
+        dcc._read_selection("houdini")
 
 
 @pytest.mark.parametrize("host", ["houdini", "blender", "maya", "nuke"], indirect=True)
 def test_detect_and_selection(host: str) -> None:
-    assert dcc.detect_host() == host
-    sel = dcc.read_selection()["selection"]
+    assert dcc._detect_host() == host
+    sel = dcc._read_selection()["selection"]
     assert (
         sel
         == {
@@ -54,19 +54,19 @@ def test_detect_and_selection(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["houdini"], indirect=True)
 def test_houdini(host: str) -> None:
-    assert dcc.run_command("echo hi")["output"] == "ran echo hi\n"
-    dcc.open_panel("NetworkEditor")
+    assert dcc._run_command("echo hi")["output"] == "ran echo hi\n"
+    dcc._open_panel("NetworkEditor")
     assert fake_hosts.CALLS[-1] == ("pane", "NE")
     with pytest.raises(ValueError, match="paneTabType"):
-        dcc.open_panel("Nope")
+        dcc._open_panel("Nope")
 
 
 @pytest.mark.parametrize("host", ["blender"], indirect=True)
 def test_blender(host: str) -> None:
-    out = dcc.run_command("mesh.primitive_cube_add", kwargs={"size": 2})
+    out = dcc._run_command("mesh.primitive_cube_add", kwargs={"size": 2})
     assert out["output"] == ["FINISHED"]
     assert fake_hosts.CALLS[-1] == ("cube", {"size": 2})
-    dcc.open_panel("ShaderNodeTree")
+    dcc._open_panel("ShaderNodeTree")
     import bpy  # type: ignore[import-not-found]
 
     assert bpy.context.screen.areas[0].ui_type == "ShaderNodeTree"
@@ -74,20 +74,20 @@ def test_blender(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["maya"], indirect=True)
 def test_maya(host: str) -> None:
-    assert dcc.run_command("polyCube")["output"] == "mel:polyCube"
-    dcc.open_panel("outlinerPanel")
+    assert dcc._run_command("polyCube")["output"] == "mel:polyCube"
+    dcc._open_panel("outlinerPanel")
     assert fake_hosts.CALLS[-1][0] == "workspace"
-    dcc.open_panel("NodeEditorWindow")
+    dcc._open_panel("NodeEditorWindow")
     assert fake_hosts.CALLS[-1] == ("mel", "NodeEditorWindow")
 
 
 @pytest.mark.parametrize("host", ["nuke"], indirect=True)
 def test_nuke(host: str) -> None:
-    assert dcc.run_command("puts 1")["output"] == "tcl:puts 1"
-    dcc.open_panel("Node Graph")
+    assert dcc._run_command("puts 1")["output"] == "tcl:puts 1"
+    dcc._open_panel("Node Graph")
     assert fake_hosts.CALLS[-1] == ("pane-item",)
     with pytest.raises(ValueError, match="Pane menu"):
-        dcc.open_panel("Missing")
+        dcc._open_panel("Missing")
 
 
 @pytest.mark.requires_socket

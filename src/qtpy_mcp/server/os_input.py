@@ -30,14 +30,14 @@ OS_INPUT_CHOICES: tuple[OsInput, ...] = ("on", "off", "minimal")
 DEFAULT_OS_INPUT: OsInput = "minimal"
 
 #: The parameter that is hidden from the schema.
-PARAMETER = "input_mode"
+_PARAMETER = "input_mode"
 
 #: Tools that keep ``input_mode="os"`` under ``minimal``: a native ``QDrag`` loop and
 #: OS-wide key handling cannot be reached with synthesized Qt events.
-OS_REQUIRED_TOOLS: frozenset[str] = frozenset({"qt_drag", "qt_keys"})
+_OS_REQUIRED_TOOLS: frozenset[str] = frozenset({"qt_drag", "qt_keys"})
 
 #: ``qt_batch`` step method -> the tool that has the same ``input_mode`` parameter.
-BATCH_METHOD_TOOLS: Mapping[str, str] = {
+_BATCH_METHOD_TOOLS: Mapping[str, str] = {
     "click": "qt_mouse",
     "mouse": "qt_mouse",
     "scroll": "qt_scroll",
@@ -69,28 +69,24 @@ def on_change(listener: Callable[[], None]) -> None:
     _listeners.append(listener)
 
 
-def policy() -> OsInput:
-    return _policy
-
-
-def allows(tool: str, setting: OsInput | None = None) -> bool:
+def _allows(tool: str, setting: OsInput | None = None) -> bool:
     """Whether ``tool`` offers ``input_mode="os"`` under ``setting`` (default: the active one)."""
     active = _policy if setting is None else setting
     if active == "on":
         return True
-    return active == "minimal" and tool in OS_REQUIRED_TOOLS
+    return active == "minimal" and tool in _OS_REQUIRED_TOOLS
 
 
-def any_allowed(setting: OsInput | None = None) -> bool:
+def _any_allowed(setting: OsInput | None = None) -> bool:
     """Whether at least one tool offers ``input_mode="os"``."""
     return (_policy if setting is None else setting) != "off"
 
 
-def refusal(tool: str, setting: OsInput | None = None) -> str:
+def _refusal(tool: str, setting: OsInput | None = None) -> str:
     """The message for an agent that asked ``tool`` for ``input_mode="os"``."""
     active = _policy if setting is None else setting
     if active == "minimal":
-        scope = f"is only available on {', '.join(sorted(OS_REQUIRED_TOOLS))}"
+        scope = f"is only available on {', '.join(sorted(_OS_REQUIRED_TOOLS))}"
     else:
         scope = "is disabled on this server"
     return (
@@ -107,39 +103,39 @@ def resolve(tool: str, input_mode: str) -> str | None:
     """
     if input_mode == "qt":
         return None
-    if input_mode == "os" and not allows(tool):
-        raise OsInputDisabledError(refusal(tool))
+    if input_mode == "os" and not _allows(tool):
+        raise OsInputDisabledError(_refusal(tool))
     return input_mode
 
 
 def check_batch_step(method: str, params: Mapping[str, object]) -> str | None:
     """Why a ``qt_batch`` step may not run under the policy, or ``None``."""
-    if params.get(PARAMETER) != "os":
+    if params.get(_PARAMETER) != "os":
         return None
-    tool = BATCH_METHOD_TOOLS.get(method, method)
-    return None if allows(tool) else refusal(tool)
+    tool = _BATCH_METHOD_TOOLS.get(method, method)
+    return None if _allows(tool) else _refusal(tool)
 
 
 def hide_parameter(tool: str, schema: dict[str, object]) -> None:
     """Remove ``input_mode`` from a tool's input schema (in place) unless the tool offers os."""
-    if allows(tool):
+    if _allows(tool):
         return
     properties = schema.get("properties")
     if isinstance(properties, dict):
-        properties.pop(PARAMETER, None)
+        properties.pop(_PARAMETER, None)
     required = schema.get("required")
-    if isinstance(required, list) and PARAMETER in required:
-        required.remove(PARAMETER)
+    if isinstance(required, list) and _PARAMETER in required:
+        required.remove(_PARAMETER)
 
 
-def render_text(text: str, *, visible: bool) -> str:
+def _render_text(text: str, *, visible: bool) -> str:
     """Resolve ``<os>...</os>`` spans: keep the inside when ``visible``, else drop the span."""
     return _MARKED.sub(lambda m: m.group(1) if visible else "", text)
 
 
 def render_for_tool(tool: str, text: str) -> str:
-    return render_text(text, visible=allows(tool))
+    return _render_text(text, visible=_allows(tool))
 
 
 def render_global(text: str) -> str:
-    return render_text(text, visible=any_allowed())
+    return _render_text(text, visible=_any_allowed())

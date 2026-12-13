@@ -33,7 +33,7 @@ _HIT_TEST_PLATFORMS = ("windows", "xcb", "cocoa")
 PointerOwner = QtWidgets.QWidget | WindowLike
 
 
-def hit_test_supported() -> bool:
+def _hit_test_supported() -> bool:
     """True when Qt can tell which top-level window is under a screen point."""
     return str(QtGui.QGuiApplication.platformName()).lower() in _HIT_TEST_PLATFORMS
 
@@ -54,7 +54,7 @@ def _win32_root_at(global_pt: QtCore.QPoint) -> int | None:
     return int(root or hwnd)
 
 
-def window_id_at(global_pt: QtCore.QPoint) -> int | None:
+def _window_id_at(global_pt: QtCore.QPoint) -> int | None:
     """Native id of the top-level window on top at ``global_pt``; ``None`` if there is none.
 
     On Windows this asks the OS (``WindowFromPoint``), which also sees other applications'
@@ -67,13 +67,13 @@ def window_id_at(global_pt: QtCore.QPoint) -> int | None:
     return int(found.winId()) if found is not None else None
 
 
-def window_title_at(global_pt: QtCore.QPoint) -> str:
+def _window_title_at(global_pt: QtCore.QPoint) -> str:
     """Title of the window on top at ``global_pt`` for error messages (empty if unknown)."""
     found = optional(QtGui.QGuiApplication.topLevelAt(global_pt))
     if found is not None:
         return found.title()
     if _IS_WINDOWS:
-        return _win32_title(window_id_at(global_pt))
+        return _win32_title(_window_id_at(global_pt))
     return ""
 
 
@@ -137,11 +137,11 @@ def _is_on_top(owner: PointerOwner, global_pt: QtCore.QPoint) -> bool:
     handle = _handle_of(owner)
     if handle is None:
         return False
-    return window_id_at(global_pt) == int(handle.winId())
+    return _window_id_at(global_pt) == int(handle.winId())
 
 
 def _describe_blocker(global_pt: QtCore.QPoint) -> str:
-    title = window_title_at(global_pt)
+    title = _window_title_at(global_pt)
     if not title:
         return "another window (or the desktop)"
     return f"the window {title!r}"
@@ -155,7 +155,7 @@ def require_pointer_target(owner: PointerOwner | None, global_pt: QtCore.QPoint,
     """
     if owner is None:
         return
-    if not hit_test_supported():
+    if not _hit_test_supported():
         logger.debug("OS pointer hit-test unavailable on this Qt platform; not verifying %s", ref)
         return
     if _is_on_top(owner, global_pt):

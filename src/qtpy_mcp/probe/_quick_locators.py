@@ -28,9 +28,9 @@ from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
-KIND: Literal["quick"] = "quick"
+_KIND: Literal["quick"] = "quick"
 _STRATEGIES: tuple[Strategy, ...] = ("object_name", "qml_id", "text", "tree_path")
-STABILITY: dict[Strategy, Stability] = {
+_STABILITY: dict[Strategy, Stability] = {
     "object_name": "high",
     "qml_id": "high",
     "text": "medium",
@@ -122,7 +122,7 @@ def _path_to(item: QuickItemLike) -> list[PathStep]:
 
 
 def _candidate(item: QuickItemLike, strategy: Strategy) -> tuple[Locator | None, str]:
-    base: Locator = {"version": LOCATOR_VERSION, "kind": KIND, "strategy": strategy}
+    base: Locator = {"version": LOCATOR_VERSION, "kind": _KIND, "strategy": strategy}
     if strategy == "object_name":
         name = item.objectName()
         if not name:
@@ -190,7 +190,7 @@ def generate(registry: RefRegistry, ref: str, item: QuickItemLike) -> LocatorRes
     if chosen is None:
         raise ValueError(f"Could not build a unique locator for {ref} (item may be gone)")
     strategy, locator, count = chosen
-    stability = STABILITY[strategy]
+    stability = _STABILITY[strategy]
     return {
         "ref": ref,
         "locator": locator,

@@ -54,9 +54,9 @@ def _pump(qapp: QtWidgets.QApplication, seconds: float) -> None:
 
 
 def test_grab_png_returns_a_png_of_the_widget(qapp: QtWidgets.QApplication, animated: Any) -> None:
-    from qtpy_mcp.probe.recording import grab_png
+    from qtpy_mcp.probe.recording import _grab_png
 
-    png, width, height = grab_png(animated)
+    png, width, height = _grab_png(animated)
     assert png.startswith(b"\x89PNG")
     assert (width, height) == (160, 90)
 

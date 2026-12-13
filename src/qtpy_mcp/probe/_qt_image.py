@@ -14,9 +14,9 @@ import base64
 from qtpy_mcp.probe._qt import QtCore, QtGui, scoped
 from qtpy_mcp.reply_types import DiffReply
 
-QBuffer = QtCore.QBuffer
-QIODevice = scoped(QtCore.QIODevice)
-QImage = QtGui.QImage
+_QBuffer = QtCore.QBuffer
+_QIODevice = scoped(QtCore.QIODevice)
+_QImage = QtGui.QImage
 _RGB32 = scoped(QtGui.QImage).Format.Format_RGB32
 
 _RED = 0xFFFF0000
@@ -25,7 +25,7 @@ _BLACK = 0xFF000000
 
 def decode_png(b64: str) -> QtGui.QImage:
     """A ``QImage`` (RGB32) from a base64 PNG."""
-    image = QImage()
+    image = _QImage()
     if not image.loadFromData(base64.b64decode(b64)):
         raise ValueError("the image data is not a readable picture")
     return image.convertToFormat(_RGB32)
@@ -33,7 +33,7 @@ def decode_png(b64: str) -> QtGui.QImage:
 
 def load_png(path: str) -> QtGui.QImage:
     """A ``QImage`` (RGB32) from a PNG file."""
-    image = QImage(path)
+    image = _QImage(path)
     if image.isNull():
         raise ValueError(f"cannot read the image at {path}")
     return image.convertToFormat(_RGB32)
@@ -41,8 +41,8 @@ def load_png(path: str) -> QtGui.QImage:
 
 def encode_png(image: QtGui.QImage) -> str:
     """The base64 PNG of a ``QImage``."""
-    buf = QBuffer()
-    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    buf = _QBuffer()
+    buf.open(_QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buf, "PNG"):  # type: ignore[call-overload]  # PyQt takes str, stubs want bytes
         raise RuntimeError("Qt could not encode the image as PNG")
     data = bytes(buf.data())
@@ -143,7 +143,7 @@ def diff_images(
     # QImage borrows the buffer without owning it: keep ``raw`` alive until ``.copy()`` has made
     # the overlay its own pixels (a temporary here is freed early and PySide2 reads freed memory).
     raw = out_px.tobytes()
-    overlay = QImage(raw, width, height, width * 4, _RGB32).copy()
+    overlay = _QImage(raw, width, height, width * 4, _RGB32).copy()
     del raw
     return {
         "match": diff_ratio <= tolerance,

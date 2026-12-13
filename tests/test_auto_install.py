@@ -35,7 +35,7 @@ def test_auto_hook_installs_probe():
         sys.argv = ["test", "-platform", "offscreen"]
         from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
         QApplication = _QtWidgets.QApplication
-        from qtpy_mcp.probe import PROBE_OBJECT_NAME
+        from qtpy_mcp.probe import _PROBE_OBJECT_NAME as PROBE_OBJECT_NAME
         app = QApplication(sys.argv)
         found = any(c.objectName() == PROBE_OBJECT_NAME for c in app.children())
         print(f"probe_found={found}")
@@ -53,7 +53,7 @@ def test_auto_hook_noop_without_env():
         sys.argv = ["test", "-platform", "offscreen"]
         from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
         QApplication = _QtWidgets.QApplication
-        from qtpy_mcp.probe import PROBE_OBJECT_NAME
+        from qtpy_mcp.probe import _PROBE_OBJECT_NAME as PROBE_OBJECT_NAME
         app = QApplication(sys.argv)
         found = any(c.objectName() == PROBE_OBJECT_NAME for c in app.children())
         print(f"probe_found={found}")

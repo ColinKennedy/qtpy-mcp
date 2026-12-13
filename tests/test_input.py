@@ -746,9 +746,9 @@ class FakeBackend(os_input.OsBackend):
 @pytest.fixture
 def fake_os() -> Iterator[FakeBackend]:
     backend = FakeBackend()
-    os_input.set_backend(backend)
+    os_input._set_backend(backend)
     yield backend
-    os_input.set_backend(None)
+    os_input._set_backend(None)
 
 
 def test_os_click_moves_cursor_and_presses(
@@ -868,9 +868,9 @@ def test_os_keys_refuse_when_target_cannot_become_foreground(
 def test_os_mode_unavailable_offscreen(
     qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
 ) -> None:
-    os_input.set_backend(None)
+    os_input._set_backend(None)
     rec = _show(qapp, Recorder())
-    with pytest.raises(os_input.OsInputError, match="real desktop"):
+    with pytest.raises(os_input._OsInputError, match="real desktop"):
         inputs.mouse.mouse(_ref(registry, rec), input_mode="os")
     rec.close()
 
@@ -878,7 +878,7 @@ def test_os_mode_unavailable_offscreen(
 def test_os_backend_import_is_safe() -> None:
     # Importing and constructing nothing must never touch platform libraries.
     assert os_input.get_backend is not None
-    assert issubclass(os_input.OsInputError, RuntimeError)
+    assert issubclass(os_input._OsInputError, RuntimeError)
 
 
 # --------------------------------------------------------------------------- dispatch

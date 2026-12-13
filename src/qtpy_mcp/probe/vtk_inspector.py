@@ -16,7 +16,7 @@ from qtpy_mcp.reply_types import (
 )
 from qtpy_mcp.untyped import VtkObject
 
-QWidget = QtWidgets.QWidget
+_QWidget = QtWidgets.QWidget
 
 
 def _invoke(obj: VtkObject | None, method_name: str) -> VtkObject | None:
@@ -132,16 +132,16 @@ class VtkInspector:
         size = render_window.GetSize()
         return {"image": b64, "width": size[0], "height": size[1]}
 
-    def _resolve(self, ref: str) -> QWidget:
+    def _resolve(self, ref: str) -> _QWidget:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
         _quick.reject_quick(obj, ref, "a VTK widget", "Capture Quick items with qt_screenshot.")
-        if not isinstance(obj, QWidget):
+        if not isinstance(obj, _QWidget):
             raise ValueError(f"Ref {ref} is not a QWidget")
         return obj
 
-    def _get_render_window(self, widget: QWidget) -> VtkObject:
+    def _get_render_window(self, widget: _QWidget) -> VtkObject:
         """Extract vtkRenderWindow from a PyVista or VTK Qt widget."""
         # pyvistaqt.QtInteractor
         if hasattr(widget, "GetRenderWindow"):

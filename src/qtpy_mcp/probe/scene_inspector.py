@@ -7,7 +7,7 @@ from qtpy_mcp.probe._qt import QtWidgets, optional
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import SceneItemDetails, SceneItemSummary, SceneSnapshotReply
 
-QGraphicsView = QtWidgets.QGraphicsView
+_QGraphicsView = QtWidgets.QGraphicsView
 
 
 class SceneInspector:
@@ -22,7 +22,7 @@ class SceneInspector:
         _quick.reject_quick(
             obj, ref, "a QGraphicsView", "Inspect Quick items with qt_qml or qt_snapshot."
         )
-        if not isinstance(obj, QGraphicsView):
+        if not isinstance(obj, _QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 
         # The stubs say scene() is never None; a view without a scene returns None.
@@ -57,7 +57,7 @@ class SceneInspector:
     def scene_item_details(self, ref: str, item_index: int) -> SceneItemDetails:
         """Get details of a specific scene item by index."""
         obj = self._registry.resolve_or_raise(ref)
-        if not isinstance(obj, QGraphicsView):
+        if not isinstance(obj, _QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 
         scene = obj.scene()

@@ -25,10 +25,10 @@ from qtpy_mcp.client.launcher import launch_and_wait, terminate
 from qtpy_mcp.probe._json import ArgumentError, JsonValue, coerce_arg, to_json
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
 from qtpy_mcp.probe.evaluator import (
-    ENV_ALLOW_EVAL,
-    EvalDisabledError,
+    _ENV_ALLOW_EVAL,
     EvalResult,
     Evaluator,
+    _EvalDisabledError,
 )
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import invoke
@@ -100,7 +100,7 @@ def refs(sink: Sink) -> tuple[RefRegistry, str]:
 
 @pytest.fixture
 def allow_eval(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_ALLOW_EVAL, "1")
+    monkeypatch.setenv(_ENV_ALLOW_EVAL, "1")
 
 
 # --------------------------------------------------------------- invoke_slot arguments
@@ -220,12 +220,12 @@ def test_eval_rejected_without_env_switch(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     evaluator = Evaluator(RefRegistry())
-    monkeypatch.delenv(ENV_ALLOW_EVAL, raising=False)
-    with pytest.raises(EvalDisabledError, match=ENV_ALLOW_EVAL):
+    monkeypatch.delenv(_ENV_ALLOW_EVAL, raising=False)
+    with pytest.raises(_EvalDisabledError, match=_ENV_ALLOW_EVAL):
         evaluator.run("1 + 1")
     for not_one in ("0", "true", "yes", ""):
-        monkeypatch.setenv(ENV_ALLOW_EVAL, not_one)
-        with pytest.raises(EvalDisabledError):
+        monkeypatch.setenv(_ENV_ALLOW_EVAL, not_one)
+        with pytest.raises(_EvalDisabledError):
             evaluator.run("1 + 1")
 
 
@@ -425,11 +425,11 @@ def test_rpc_eval_runs_on_gui_thread_not_the_connection_thread(
 def test_rpc_eval_rejected_without_probe_switch(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv(ENV_ALLOW_EVAL, raising=False)
+    monkeypatch.delenv(_ENV_ALLOW_EVAL, raising=False)
     reply = _serve_while(qapp, lambda port: _rpc(port, "eval", {"code": "1"}))
     error = reply["error"]
     assert isinstance(error, dict)
-    assert ENV_ALLOW_EVAL in str(error["message"])
+    assert _ENV_ALLOW_EVAL in str(error["message"])
 
 
 @pytest.mark.requires_socket
@@ -467,7 +467,7 @@ def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
 def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     path = tmp_path_factory.mktemp("reg")
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv(registry.ENV_DIR, str(path))
+        patch.setenv(registry._ENV_DIR, str(path))
         patch.delenv("QTPY_MCP_PORT", raising=False)
         yield path
 
@@ -484,18 +484,18 @@ def _launch(name: str, env: dict[str, str]) -> Iterator[tuple[str, QtClient]]:
 
 @pytest.fixture(scope="module")
 def app_with_eval(_registry_dir: Path) -> Iterator[tuple[str, QtClient]]:
-    yield from _launch("eval-on", {ENV_ALLOW_EVAL: "1"})
+    yield from _launch("eval-on", {_ENV_ALLOW_EVAL: "1"})
 
 
 @pytest.fixture(scope="module")
 def app_without_eval(_registry_dir: Path) -> Iterator[tuple[str, QtClient]]:
-    yield from _launch("eval-off", {ENV_ALLOW_EVAL: ""})
+    yield from _launch("eval-off", {_ENV_ALLOW_EVAL: ""})
 
 
 @pytest.fixture
 def default_capabilities(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # Other tests leave connections bound to closed event loops in the shared manager.
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     capabilities.apply(capabilities.CapabilitiesConfig())
     yield
     capabilities.apply(capabilities.CapabilitiesConfig())
@@ -505,7 +505,7 @@ async def _tool(name: str, args: dict[str, object]) -> tuple[str, bool]:
     try:
         return await call(name, args)
     finally:
-        await mcp_server._instances.aclose()
+        await mcp_server.instance_manager.aclose()
 
 
 def _call(name: str, args: dict[str, object]) -> tuple[str, bool]:
@@ -540,7 +540,7 @@ def test_e2e_eval_refused_by_probe_when_env_switch_is_off(
     )
     text, is_error = _call("qt_eval", {"code": "1 + 1", "instance": instance})
     assert is_error
-    assert ENV_ALLOW_EVAL in text
+    assert _ENV_ALLOW_EVAL in text
 
 
 @pytest.mark.requires_socket
@@ -599,8 +599,8 @@ def test_e2e_invoke_slot_with_args_through_mcp(
 
 
 def test_eval_tool_is_in_the_eval_group_only(default_capabilities: None) -> None:
-    assert capabilities.tool_group("qt_eval") == "eval"
-    assert capabilities.tool_group("qt_invoke_slot") == "input"
+    assert capabilities._tool_group("qt_eval") == "eval"
+    assert capabilities._tool_group("qt_invoke_slot") == "input"
     config = capabilities.current_config()
     assert not config.allows("eval", read_only=False)
     assert config.allows("input", read_only=False)

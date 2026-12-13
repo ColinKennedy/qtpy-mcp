@@ -40,9 +40,9 @@ class InputProbe(fakes.FakeProbe):
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
     monkeypatch.setattr(fakes, "FakeProbe", InputProbe)
 

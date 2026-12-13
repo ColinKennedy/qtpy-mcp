@@ -28,7 +28,7 @@ STARTUP_TIMEOUT = 30.0
 
 @pytest.fixture(autouse=True)
 def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
 
 
@@ -56,7 +56,7 @@ def test_failed_test_saves_a_screenshot_artifact(
 ) -> None:
     artifacts = tmp_path / "artifacts"
     monkeypatch.setenv("QTPY_MCP_ARTIFACTS_DIR", str(artifacts))
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg2"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg2"))
     client_app = str(CLIENT_APP)
     timeout = STARTUP_TIMEOUT
     pytester.makepyfile(

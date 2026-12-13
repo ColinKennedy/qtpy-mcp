@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.16] - 2026-12-12
+
+### Changed
+
+- CI runs the `privata` module-privacy checker (`privata .`). Module-level names that no other production module uses are now private (leading underscore), including in tests that import them. Names that are used from outside their module are public and, where the module has an `__all__`, listed in it.
+- `qtpy_mcp.server.mcp_server._instances` is now `instance_manager`, and `qtpy_mcp.probe` re-exports `QtWidgets` and `running_app` for the in-process client, so no module imports another package's private names.
+
 ## [0.24.15] - 2026-12-12
 
 ### Changed

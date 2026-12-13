@@ -25,7 +25,7 @@ from qtpy_mcp.probe._qt import (
 from qtpy_mcp.probe._quick_input import QuickInput, describe_item
 from qtpy_mcp.probe._quick_protocols import QuickItemLike, WindowLike
 from qtpy_mcp.probe._targets import check_mode, describe, pump, resolve_widget
-from qtpy_mcp.probe.interactor import _KEY_MAP, _MODIFIER_MAP
+from qtpy_mcp.probe.interactor import KEY_MAP, MODIFIER_MAP
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
     InputReply,
@@ -34,23 +34,23 @@ from qtpy_mcp.reply_types import (
 
 logger = logging.getLogger(__name__)
 
-QuickOwner = QtWidgets.QWidget | WindowLike
+_QuickOwner = QtWidgets.QWidget | WindowLike
 _FOREGROUND_WAIT_S = 1.0
 
-QEvent = scoped(QtCore.QEvent)
-Qt = scoped(QtCore.Qt)
-QApplication = QtWidgets.QApplication
-QKeyEvent = QtGui.QKeyEvent
+_QEvent = scoped(QtCore.QEvent)
+_Qt = scoped(QtCore.Qt)
+_QApplication = QtWidgets.QApplication
+_QKeyEvent = QtGui.QKeyEvent
 
-KEY_ACTIONS = ("press", "down", "up")
-TEXT_METHODS = ("keys", "paste", "ime")
-FOCUS_ACTIONS = ("get", "set", "next", "prev")
+_KEY_ACTIONS = ("press", "down", "up")
+_TEXT_METHODS = ("keys", "paste", "ime")
+_FOCUS_ACTIONS = ("get", "set", "next", "prev")
 
-_MODIFIER_KEYS = {
-    "shift": Qt.Key.Key_Shift,
-    "ctrl": Qt.Key.Key_Control,
-    "alt": Qt.Key.Key_Alt,
-    "meta": Qt.Key.Key_Meta,
+MODIFIER_KEYS = {
+    "shift": _Qt.Key.Key_Shift,
+    "ctrl": _Qt.Key.Key_Control,
+    "alt": _Qt.Key.Key_Alt,
+    "meta": _Qt.Key.Key_Meta,
 }
 _MODIFIER_ALIASES = {
     "control": "ctrl",
@@ -61,15 +61,15 @@ _MODIFIER_ALIASES = {
     "option": "alt",
 }
 _EXTRA_KEYS: dict[str, int] = {
-    "insert": Qt.Key.Key_Insert,
-    "backtab": Qt.Key.Key_Backtab,
-    "menu": Qt.Key.Key_Menu,
-    "plus": Qt.Key.Key_Plus,
-    "minus": Qt.Key.Key_Minus,
-    "ctrl": Qt.Key.Key_Control,
-    "shift": Qt.Key.Key_Shift,
-    "alt": Qt.Key.Key_Alt,
-    "meta": Qt.Key.Key_Meta,
+    "insert": _Qt.Key.Key_Insert,
+    "backtab": _Qt.Key.Key_Backtab,
+    "menu": _Qt.Key.Key_Menu,
+    "plus": _Qt.Key.Key_Plus,
+    "minus": _Qt.Key.Key_Minus,
+    "ctrl": _Qt.Key.Key_Control,
+    "shift": _Qt.Key.Key_Shift,
+    "alt": _Qt.Key.Key_Alt,
+    "meta": _Qt.Key.Key_Meta,
 }
 
 
@@ -87,18 +87,18 @@ def parse_chord(chord: str) -> tuple[list[str], str]:
     mods: list[str] = []
     for name in names:
         lower = _MODIFIER_ALIASES.get(name.strip().lower(), name.strip().lower())
-        if lower not in _MODIFIER_MAP:
+        if lower not in MODIFIER_MAP:
             raise ValueError(f"Unknown modifier {name!r} in {chord!r}; use shift, ctrl, alt, meta")
         if lower not in mods:
             mods.append(lower)
     return mods, key
 
 
-def _qt_key(key: str) -> tuple[int, str]:
+def qt_key(key: str) -> tuple[int, str]:
     """(Qt key code, event text) for a key name or a single character."""
     lower = key.lower()
-    if lower in _KEY_MAP:
-        return _KEY_MAP[lower], ""
+    if lower in KEY_MAP:
+        return KEY_MAP[lower], ""
     if lower in _EXTRA_KEYS:
         return _EXTRA_KEYS[lower], ""
     if len(key) == 1:
@@ -107,10 +107,10 @@ def _qt_key(key: str) -> tuple[int, str]:
     raise ValueError(f"Unknown key {key!r}")
 
 
-def _flags(mods: list[str]) -> QtCore.Qt.KeyboardModifier:
-    result = Qt.KeyboardModifier.NoModifier
+def modifier_flags(mods: list[str]) -> QtCore.Qt.KeyboardModifier:
+    result = _Qt.KeyboardModifier.NoModifier
     for name in mods:
-        result = result | _MODIFIER_MAP[name]
+        result = result | MODIFIER_MAP[name]
     return result
 
 
@@ -121,7 +121,7 @@ def _send_key(
     mods: QtCore.Qt.KeyboardModifier,
     text: str,
 ) -> None:
-    QApplication.sendEvent(widget, QKeyEvent(kind, key, mods, text))
+    _QApplication.sendEvent(widget, _QKeyEvent(kind, key, mods, text))
 
 
 class KeyboardInput:
@@ -160,10 +160,10 @@ class KeyboardInput:
         clipboard ("paste") or commits through the input method ("ime"); any Unicode works.
         """
         check_mode(input_mode)
-        if action not in KEY_ACTIONS:
-            raise ValueError(f"action must be one of {KEY_ACTIONS}, got {action!r}")
-        if method not in TEXT_METHODS:
-            raise ValueError(f"method must be one of {TEXT_METHODS}, got {method!r}")
+        if action not in _KEY_ACTIONS:
+            raise ValueError(f"action must be one of {_KEY_ACTIONS}, got {action!r}")
+        if method not in _TEXT_METHODS:
+            raise ValueError(f"method must be one of {_TEXT_METHODS}, got {method!r}")
         if keys is None and text is None and not clear_first:
             raise ValueError("Give keys= and/or text=")
 
@@ -207,7 +207,7 @@ class KeyboardInput:
         return result
 
     @staticmethod
-    def _quick_owner(obj: object) -> QuickOwner | None:
+    def _quick_owner(obj: object) -> _QuickOwner | None:
         """The native window that shows a Qt Quick object: its host widget's top level, else the
         ``QQuickWindow`` itself."""
         host = _quick.host_widget(obj)
@@ -216,12 +216,12 @@ class KeyboardInput:
         return _quick.quick_window_of(obj)
 
     @staticmethod
-    def _is_foreground(owner: QuickOwner) -> bool:
+    def _is_foreground(owner: _QuickOwner) -> bool:
         if isinstance(owner, QtWidgets.QWidget):
             return owner.isActiveWindow()
         return owner.isActive()
 
-    def _require_os_foreground(self, owner: QuickOwner | None, ref: str | None) -> None:
+    def _require_os_foreground(self, owner: _QuickOwner | None, ref: str | None) -> None:
         """Real OS keys go to whatever window the OS has focused, not to ``ref``.
 
         Activate the target's window and confirm it took the foreground; refuse otherwise,
@@ -255,13 +255,13 @@ class KeyboardInput:
         self, widget: QtWidgets.QWidget | None, chord: str, action: str, input_mode: str
     ) -> None:
         mods, key = parse_chord(chord)
-        code, text = _qt_key(key)
+        code, text = qt_key(key)
         if input_mode == "os":
             self._os_chord(mods, key, action)
             return
         if widget is None:
             raise ValueError("No focused widget to send keys to")
-        flags = _flags(mods)
+        flags = modifier_flags(mods)
         with qt_active_window(optional(widget.window())):
             self._deliver_chord(widget, mods, key, code, text, flags, action)
 
@@ -275,20 +275,20 @@ class KeyboardInput:
         flags: QtCore.Qt.KeyboardModifier,
         action: str,
     ) -> None:
-        press, release = QEvent.Type.KeyPress, QEvent.Type.KeyRelease
+        press, release = _QEvent.Type.KeyPress, _QEvent.Type.KeyRelease
         if action == "press" and KeyboardInput._qtest_click(widget, key, code, flags):
             return
-        held = Qt.KeyboardModifier.NoModifier
+        held = _Qt.KeyboardModifier.NoModifier
         if action in ("press", "down"):
             for name in mods:  # each modifier goes down with the ones before it
-                _send_key(widget, press, _MODIFIER_KEYS[name], held | _MODIFIER_MAP[name], "")
-                held = held | _MODIFIER_MAP[name]
+                _send_key(widget, press, MODIFIER_KEYS[name], held | MODIFIER_MAP[name], "")
+                held = held | MODIFIER_MAP[name]
             _send_key(widget, press, code, flags, text)
         if action in ("press", "up"):
             _send_key(widget, release, code, flags, text)
             for i in reversed(range(len(mods))):
-                remaining = _flags(mods[:i])
-                _send_key(widget, release, _MODIFIER_KEYS[mods[i]], remaining, "")
+                remaining = modifier_flags(mods[:i])
+                _send_key(widget, release, MODIFIER_KEYS[mods[i]], remaining, "")
 
     @staticmethod
     def _qtest_click(
@@ -299,7 +299,7 @@ class KeyboardInput:
             logger.debug("QtTest is unavailable in this binding; skipping QTest key click")
             return False
         try:
-            QT_MODULE.QtTest.QTest.keyClick(widget, Qt.Key(code), flags)
+            QT_MODULE.QtTest.QTest.keyClick(widget, _Qt.Key(code), flags)
         except (TypeError, ValueError, AttributeError):
             return False
         return True
@@ -326,7 +326,7 @@ class KeyboardInput:
             os_input.pause(0.02)
             return
         if method == "paste":
-            clipboard = QApplication.clipboard()
+            clipboard = _QApplication.clipboard()
             previous = clipboard.text()
             try:
                 clipboard.setText(text)
@@ -339,13 +339,13 @@ class KeyboardInput:
         elif method == "ime":
             event = QtGui.QInputMethodEvent()
             event.setCommitString(text)
-            QApplication.sendEvent(widget, event)
+            _QApplication.sendEvent(widget, event)
         else:
-            no_mod = Qt.KeyboardModifier.NoModifier
+            no_mod = _Qt.KeyboardModifier.NoModifier
             for char in text:
-                code, key_text = _special_char(char)
-                _send_key(widget, QEvent.Type.KeyPress, code, no_mod, key_text)
-                _send_key(widget, QEvent.Type.KeyRelease, code, no_mod, key_text)
+                code, key_text = special_char(char)
+                _send_key(widget, _QEvent.Type.KeyPress, code, no_mod, key_text)
+                _send_key(widget, _QEvent.Type.KeyRelease, code, no_mod, key_text)
 
     # ----------------------------------------------------------------- focus
     def focus(
@@ -353,8 +353,8 @@ class KeyboardInput:
     ) -> InputReply:
         """Read or move keyboard focus: get, set (ref), next/prev (Tab / Shift+Tab walks)."""
         check_mode(input_mode)
-        if action not in FOCUS_ACTIONS:
-            raise ValueError(f"action must be one of {FOCUS_ACTIONS}, got {action!r}")
+        if action not in _FOCUS_ACTIONS:
+            raise ValueError(f"action must be one of {_FOCUS_ACTIONS}, got {action!r}")
         path: list[TargetInfo] = []
         if self._is_quick_focus(ref) and input_mode == "qt":
             return self._quick.focus(action, ref, steps)
@@ -422,23 +422,23 @@ class KeyboardInput:
     @staticmethod
     def _focus_step(current: QtWidgets.QWidget, forward: bool) -> None:
         """Tab / Shift+Tab as the focused widget would see it (Qt walks the focus chain)."""
-        no_mod = Qt.KeyboardModifier.NoModifier
+        no_mod = _Qt.KeyboardModifier.NoModifier
         if forward:
-            event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, no_mod, "")
+            event = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Tab, no_mod, "")
         else:
-            event = QKeyEvent(
-                QEvent.Type.KeyPress, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier, ""
+            event = _QKeyEvent(
+                _QEvent.Type.KeyPress, _Qt.Key.Key_Backtab, _Qt.KeyboardModifier.ShiftModifier, ""
             )
-        QApplication.sendEvent(current, event)
+        _QApplication.sendEvent(current, event)
 
 
 def _tab_args(action: str) -> tuple[list[str], str, str]:
     return (["shift"] if action == "prev" else []), "tab", "press"
 
 
-def _special_char(char: str) -> tuple[int, str]:
+def special_char(char: str) -> tuple[int, str]:
     if char == "\n":
-        return Qt.Key.Key_Return, "\r"
+        return _Qt.Key.Key_Return, "\r"
     if char == "\t":
-        return Qt.Key.Key_Tab, "\t"
+        return _Qt.Key.Key_Tab, "\t"
     return 0, char

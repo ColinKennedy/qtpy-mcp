@@ -28,7 +28,7 @@ __all__ = [
     "supported_target",
 ]
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
 _RGB32 = scoped(QtGui.QImage).Format.Format_RGB32
 
@@ -99,7 +99,7 @@ def _screen_fallback(widget: QtWidgets.QWidget, rendered: QtGui.QPixmap) -> QtGu
     screen_pixmap = _screen_pixmap(widget)
     if screen_pixmap.isNull() or _is_uniform(screen_pixmap.toImage()):
         return None
-    log.debug("%s rendered a uniform image; using the screen capture", type(widget).__name__)
+    _log.debug("%s rendered a uniform image; using the screen capture", type(widget).__name__)
     return screen_pixmap
 
 
@@ -143,7 +143,7 @@ def _window_screen_fallback(
     captured = _screen_grab(window, screen, crop)
     if captured.isNull() or _is_uniform(captured.toImage()):
         return None
-    log.debug("%s rendered a uniform image; using the screen capture", type(window).__name__)
+    _log.debug("%s rendered a uniform image; using the screen capture", type(window).__name__)
     return captured
 
 

@@ -56,7 +56,7 @@ def test_startup_script_registers_the_probe_without_attach(startup_houdini: Houd
 
 def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_path: Path) -> None:
     """``hython`` is Houdini without a UI: no ``QApplication`` exists to attach to."""
-    env = clean_environment(tmp_path / "prefs", Path(os.environ[registry.ENV_DIR]))
+    env = clean_environment(tmp_path / "prefs", Path(os.environ[registry._ENV_DIR]))
     proc = subprocess.Popen(
         [
             str(houdini_root() / "bin" / "hython.exe"),

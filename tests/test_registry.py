@@ -18,7 +18,7 @@ from qtpy_mcp.registry import InstanceInfo
 
 @pytest.fixture(autouse=True)
 def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_many_instances_listed_oldest_first(listener: socket.socket) -> None:
 def test_long_unreachable_entry_is_pruned(listener: socket.socket) -> None:
     port = listener.getsockname()[1]
     info = _info("gone", port)
-    info.started_at = time.time() - registry.STALE_AFTER_SECONDS - 10
+    info.started_at = time.time() - registry._STALE_AFTER_SECONDS - 10
     registry.register(info)
     listener.close()
     assert registry.list_instances() == []

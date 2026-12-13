@@ -21,7 +21,7 @@ def _default_capabilities() -> Iterator[None]:
     """Every test starts and ends with the default configuration."""
     capabilities.apply(capabilities.CapabilitiesConfig())
     yield
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
 
 
 async def _names() -> set[str]:
@@ -34,23 +34,23 @@ def names() -> set[str]:
 
 
 def tools_in(*groups: str) -> set[str]:
-    return {n for n, spec in capabilities.specs().items() if spec.group in groups}
+    return {n for n, spec in capabilities._specs().items() if spec.group in groups}
 
 
 def test_every_group_is_known_and_every_tool_is_tagged() -> None:
-    registered = set(capabilities.specs())
+    registered = set(capabilities._specs())
     assert registered, "no tools registered"
-    assert {spec.group for spec in capabilities.specs().values()} <= set(capabilities.GROUPS)
-    assert tools_in(*capabilities.DEFAULT_GROUPS) == names()  # the default list
+    assert {spec.group for spec in capabilities._specs().values()} <= set(capabilities.GROUPS)
+    assert tools_in(*capabilities._DEFAULT_GROUPS) == names()  # the default list
 
 
 def test_default_is_the_core_working_set() -> None:
     assert {
         "core", "input", "widgets", "assert", "lifecycle", "attach"
-    } == capabilities.DEFAULT_GROUPS  # fmt: skip
-    assert set(capabilities.GROUPS) - {"eval"} == capabilities.ALL_BUT_EVAL
-    assert capabilities.parse_capabilities(None) == capabilities.DEFAULT_GROUPS
-    assert capabilities.parse_capabilities("") == capabilities.DEFAULT_GROUPS
+    } == capabilities._DEFAULT_GROUPS  # fmt: skip
+    assert set(capabilities.GROUPS) - {"eval"} == capabilities._ALL_BUT_EVAL
+    assert capabilities.parse_capabilities(None) == capabilities._DEFAULT_GROUPS
+    assert capabilities.parse_capabilities("") == capabilities._DEFAULT_GROUPS
 
 
 def test_default_leaves_window_evidence_app_vtk_and_eval_to_opt_in() -> None:
@@ -69,7 +69,7 @@ def test_opt_in_groups_add_their_tools() -> None:
 
 def test_every_group_but_eval_restores_the_old_default() -> None:
     groups = capabilities.parse_capabilities("+window,+evidence,+app,+vtk")
-    assert groups == capabilities.ALL_BUT_EVAL
+    assert groups == capabilities._ALL_BUT_EVAL
 
 
 def test_explicit_list_replaces_default_and_keeps_core() -> None:
@@ -78,11 +78,11 @@ def test_explicit_list_replaces_default_and_keeps_core() -> None:
 
 
 def test_plus_minus_edit_the_default() -> None:
-    assert capabilities.parse_capabilities("-input,-assert") == capabilities.DEFAULT_GROUPS - {
+    assert capabilities.parse_capabilities("-input,-assert") == capabilities._DEFAULT_GROUPS - {
         "input",
         "assert",
     }
-    assert capabilities.parse_capabilities("+window") == capabilities.DEFAULT_GROUPS | {"window"}
+    assert capabilities.parse_capabilities("+window") == capabilities._DEFAULT_GROUPS | {"window"}
     assert "core" in capabilities.parse_capabilities("-core")
 
 
@@ -95,13 +95,13 @@ def test_bad_capabilities_rejected() -> None:
 
 def test_disabled_group_absent_from_tool_list() -> None:
     capabilities.apply(
-        capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL - {"app", "vtk"})
+        capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL - {"app", "vtk"})
     )
     listed = names()
     assert not listed & tools_in("app", "vtk")
     assert "qt_settings" not in listed
     assert "qt_click" in listed
-    assert listed == set(capabilities.specs()) - tools_in("app", "vtk", "eval")
+    assert listed == set(capabilities._specs()) - tools_in("app", "vtk", "eval")
 
 
 def test_disabled_tool_is_rejected_when_called() -> None:
@@ -140,15 +140,15 @@ def test_regrouping_adds_tools_back() -> None:
     )
     assert names() == tools_in("core")
     capabilities.apply(capabilities.CapabilitiesConfig())
-    assert names() == tools_in(*capabilities.DEFAULT_GROUPS)
+    assert names() == tools_in(*capabilities._DEFAULT_GROUPS)
 
 
 def test_read_only_keeps_only_read_only_tools() -> None:
     capabilities.apply(
-        capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL, read_only=True)
+        capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL, read_only=True)
     )
     listed = names()
-    expected = {n for n, s in capabilities.specs().items() if s.read_only}
+    expected = {n for n, s in capabilities._specs().items() if s.read_only}
     assert listed == expected
     assert {"qt_snapshot", "qt_find_widget", "qt_screenshot", "qt_expect"} <= listed
     assert not listed & {"qt_click", "qt_type", "qt_set_property", "qt_invoke_slot", "qt_stub"}
@@ -181,20 +181,20 @@ def test_read_only_combines_with_groups() -> None:
 
 
 def test_env_vars() -> None:
-    cfg = capabilities.config_from_env(
+    cfg = capabilities._config_from_env(
         {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "1"}
     )
     assert cfg.groups == {"core", "input"}
     assert cfg.read_only
-    assert not capabilities.config_from_env({}).read_only
-    assert not capabilities.config_from_env({"QTPY_MCP_READ_ONLY": "0"}).read_only
+    assert not capabilities._config_from_env({}).read_only
+    assert not capabilities._config_from_env({"QTPY_MCP_READ_ONLY": "0"}).read_only
 
 
 def test_cli_flags_beat_env() -> None:
     env = {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "0"}
-    assert capabilities.config_from_args("vtk", False, env).groups == {"core", "vtk"}
-    assert capabilities.config_from_args(None, False, env).groups == {"core", "input"}
-    assert capabilities.config_from_args(None, True, env).read_only
+    assert capabilities._config_from_args("vtk", False, env).groups == {"core", "vtk"}
+    assert capabilities._config_from_args(None, False, env).groups == {"core", "input"}
+    assert capabilities._config_from_args(None, True, env).read_only
 
 
 def test_cli_rejects_unknown_group(capsys: pytest.CaptureFixture[str]) -> None:
@@ -219,10 +219,10 @@ def test_cli_applies_flags_before_serving(monkeypatch: pytest.MonkeyPatch) -> No
     async def fake_serve(settings: object) -> None:
         served.append(await _names())
 
-    monkeypatch.setattr(main_module, "serve", fake_serve)
+    monkeypatch.setattr(main_module, "_serve", fake_serve)
     main(["--capabilities", "core,input", "--read-only"])
     assert served
-    assert served[0] == {n for n in tools_in("core", "input") if capabilities.specs()[n].read_only}
+    assert served[0] == {n for n in tools_in("core", "input") if capabilities._specs()[n].read_only}
 
 
 def test_duplicate_registration_rejected() -> None:
@@ -254,7 +254,7 @@ def test_late_registration_follows_current_config() -> None:
         )
         assert "qt_dummy_eval" in names()
     finally:
-        capabilities.unregister("qt_dummy_eval")
+        capabilities._unregister("qt_dummy_eval")
     assert "qt_dummy_eval" not in names()
 
 
@@ -284,7 +284,7 @@ def test_batch_default_allows_the_default_groups_only() -> None:
 
 
 def test_batch_with_every_group_but_eval_allows_any_method() -> None:
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
     assert capabilities.batch_step_error("host_run") is None
     assert capabilities.batch_step_error("eval") is not None
 

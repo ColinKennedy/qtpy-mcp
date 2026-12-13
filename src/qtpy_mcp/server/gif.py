@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from PIL import Image
 
-__all__ = ["EncodedGif", "encode_gif"]
+__all__ = ["DEFAULT_MAX_WIDTH", "EncodedGif", "encode_gif"]
 
 DEFAULT_MAX_WIDTH = 640
 

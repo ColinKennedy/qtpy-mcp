@@ -37,10 +37,15 @@ from qtpy_mcp.client import QtClient
 from qtpy_mcp.client.inprocess import InProcessQtClient
 from qtpy_mcp.client.launcher import headless_default, headless_env, launch_and_wait, terminate
 
-__all__ = ["qtpy_mcp_inprocess", "qtpy_mcp_launch", "qtpy_mcp_settings_env"]
+__all__ = [
+    "pytest_runtest_makereport",
+    "qtpy_mcp_inprocess",
+    "qtpy_mcp_launch",
+    "qtpy_mcp_settings_env",
+]
 
-ARTIFACTS_DIR_ENV = "QTPY_MCP_ARTIFACTS_DIR"
-DEFAULT_ARTIFACTS_DIR = "test-artifacts"
+_ARTIFACTS_DIR_ENV = "QTPY_MCP_ARTIFACTS_DIR"
+_DEFAULT_ARTIFACTS_DIR = "test-artifacts"
 
 # nodeid -> every QtClient still open for that test, so the failure hook can screenshot them.
 _live_clients: dict[str, list[QtClient]] = {}
@@ -158,8 +163,8 @@ def qtpy_mcp_inprocess() -> Iterator[InProcessQtClient]:
 
 
 def _artifacts_dir(config: pytest.Config) -> Path:
-    override = os.environ.get(ARTIFACTS_DIR_ENV)
-    base = Path(override) if override else Path(str(config.rootpath)) / DEFAULT_ARTIFACTS_DIR
+    override = os.environ.get(_ARTIFACTS_DIR_ENV)
+    base = Path(override) if override else Path(str(config.rootpath)) / _DEFAULT_ARTIFACTS_DIR
     base.mkdir(parents=True, exist_ok=True)
     return base
 

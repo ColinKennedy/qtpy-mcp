@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from qtpy_mcp.probe._qt import QtGui, QtWidgets, scoped
-from qtpy_mcp.probe.accessibility import AccessibilityAuditor, contrast_ratio
+from qtpy_mcp.probe.accessibility import AccessibilityAuditor, _wcag_contrast_ratio
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 QColor = QtGui.QColor
@@ -24,18 +24,18 @@ def _auditor(registry: RefRegistry) -> AccessibilityAuditor:
 
 
 def test_contrast_ratio_black_on_white_is_max() -> None:
-    ratio = contrast_ratio(QColor(0, 0, 0), QColor(255, 255, 255))
+    ratio = _wcag_contrast_ratio(QColor(0, 0, 0), QColor(255, 255, 255))
     assert round(ratio, 1) == 21.0
 
 
 def test_contrast_ratio_identical_colors_is_one() -> None:
-    ratio = contrast_ratio(QColor(128, 128, 128), QColor(128, 128, 128))
+    ratio = _wcag_contrast_ratio(QColor(128, 128, 128), QColor(128, 128, 128))
     assert round(ratio, 2) == 1.0
 
 
 def test_contrast_ratio_is_symmetric() -> None:
     a, b = QColor(10, 20, 30), QColor(200, 210, 220)
-    assert contrast_ratio(a, b) == contrast_ratio(b, a)
+    assert _wcag_contrast_ratio(a, b) == _wcag_contrast_ratio(b, a)
 
 
 # --- missing accessible name ---

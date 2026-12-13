@@ -54,7 +54,7 @@ def running_app(
         qml_file = ensure_app(app)
     except FetchError as exc:
         pytest.skip(f"cannot fetch {app.name}: {exc}")
-    os.environ[registry.ENV_DIR] = str(tmp_path_factory.mktemp("reg"))
+    os.environ[registry._ENV_DIR] = str(tmp_path_factory.mktemp("reg"))
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     try:
         launched = launch_and_wait(
@@ -79,4 +79,4 @@ def running_app(
     finally:
         client.close()
         terminate(launched.process)
-        os.environ.pop(registry.ENV_DIR, None)
+        os.environ.pop(registry._ENV_DIR, None)

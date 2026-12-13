@@ -140,10 +140,10 @@ class Harness:
         return self._portal.call(main)
 
     def reset_connections(self) -> None:
-        self._portal.call(mcp_server._instances.aclose)
+        self._portal.call(mcp_server.instance_manager.aclose)
 
     def close(self) -> None:
-        self._portal.call(mcp_server._instances.aclose)
+        self._portal.call(mcp_server.instance_manager.aclose)
         self._cm.__exit__(None, None, None)
 
 
@@ -159,19 +159,19 @@ def png_of(result: Any) -> Image.Image:
 @pytest.fixture(scope="session")
 def _registry_env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     reg = tmp_path_factory.mktemp("registry")
-    old = os.environ.get(registry.ENV_DIR)
-    os.environ[registry.ENV_DIR] = str(reg)
+    old = os.environ.get(registry._ENV_DIR)
+    os.environ[registry._ENV_DIR] = str(reg)
     os.environ.pop("QTPY_MCP_PORT", None)
     yield reg
     if old is None:
-        os.environ.pop(registry.ENV_DIR, None)
+        os.environ.pop(registry._ENV_DIR, None)
     else:
-        os.environ[registry.ENV_DIR] = old
+        os.environ[registry._ENV_DIR] = old
 
 
 @pytest.fixture(scope="session")
 def harness(_registry_env: Path) -> Iterator[Harness]:
-    mcp_server._instances = InstanceManager()
+    mcp_server.instance_manager = InstanceManager()
     # These tests drive real OS input through every tool; the default hides it from most.
     os_input.set_policy("on")
     h = Harness()

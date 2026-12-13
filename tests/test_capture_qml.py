@@ -19,7 +19,7 @@ from qtpy_mcp.probe._qt import QT_BINDING, QtCore, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe.evidence import VisualRegression
 from qtpy_mcp.probe.highlight import Highlighter
-from qtpy_mcp.probe.recording import RecordingManager, grab_png
+from qtpy_mcp.probe.recording import RecordingManager, _grab_png
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.spatial import SpatialInspector
@@ -157,7 +157,7 @@ def test_gif_frames_from_quick_item_show_animation(
     registry: RefRegistry, scene: Any, qapp: QtWidgets.QApplication
 ) -> None:
     box = _find(scene, "animBox")
-    first, w, h = grab_png(box)
+    first, w, h = _grab_png(box)
     assert first[:4] == b"\x89PNG" and (w, h) == (60, 60)
     mgr = RecordingManager(registry)
     started = mgr.record_start(ref=registry.register(scene), fps=20, max_seconds=2, max_width=320)

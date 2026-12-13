@@ -33,7 +33,7 @@ from qtpy_mcp.probe._targets import (
     resolve_widget,
     run_steps,
 )
-from qtpy_mcp.probe.interactor import _BUTTON_MAP, _MODIFIER_MAP, _parse_modifiers
+from qtpy_mcp.probe.interactor import BUTTON_MAP, MODIFIER_MAP, parse_modifiers
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
     FlickValues,
@@ -43,19 +43,19 @@ from qtpy_mcp.reply_types import (
 
 logger = logging.getLogger(__name__)
 
-QEvent = scoped(QtCore.QEvent)
-Qt = scoped(QtCore.Qt)
-QPoint = QtCore.QPoint
-QPointF = QtCore.QPointF
-QTimer = QtCore.QTimer
-QApplication = QtWidgets.QApplication
-QMenu = QtWidgets.QMenu
-QAbstractScrollArea = QtWidgets.QAbstractScrollArea
-QScrollArea = QtWidgets.QScrollArea
-QMouseEvent = QtGui.QMouseEvent
-QKeyEvent = QtGui.QKeyEvent
+_QEvent = scoped(QtCore.QEvent)
+_Qt = scoped(QtCore.Qt)
+_QPoint = QtCore.QPoint
+_QPointF = QtCore.QPointF
+_QTimer = QtCore.QTimer
+_QApplication = QtWidgets.QApplication
+_QMenu = QtWidgets.QMenu
+_QAbstractScrollArea = QtWidgets.QAbstractScrollArea
+_QScrollArea = QtWidgets.QScrollArea
+_QMouseEvent = QtGui.QMouseEvent
+_QKeyEvent = QtGui.QKeyEvent
 
-MOUSE_ACTIONS = (
+_MOUSE_ACTIONS = (
     "click",
     "double_click",
     "triple_click",
@@ -67,17 +67,17 @@ MOUSE_ACTIONS = (
 )
 WHEEL_NOTCH = 120
 # One wheel event is sent per notch, so ``dy=10**9`` would keep the GUI thread busy for days.
-MAX_WHEEL_NOTCHES = 5000
+_MAX_WHEEL_NOTCHES = 5000
 
 
-def check_notches(dx: float, dy: float) -> None:
+def _check_notches(dx: float, dy: float) -> None:
     """Raise ``ValueError`` for a non-finite or absurd scroll amount."""
     for name, value in (("dx", dx), ("dy", dy)):
-        if not math.isfinite(value) or abs(value) > MAX_WHEEL_NOTCHES:
-            raise ValueError(f"{name} must be a number of notches within +/-{MAX_WHEEL_NOTCHES}")
+        if not math.isfinite(value) or abs(value) > _MAX_WHEEL_NOTCHES:
+            raise ValueError(f"{name} must be a number of notches within +/-{_MAX_WHEEL_NOTCHES}")
 
 
-OS_STEP_DELAY_S = 0.015
+_OS_STEP_DELAY_S = 0.015
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ class _MenuState:
     last: QtWidgets.QMenu | None = None
 
 
-class QtPointer:
+class _QtPointer:
     """Synthesized pointer: events go to the grabbing widget with global coordinates."""
 
     def __init__(self, widget: QtWidgets.QWidget, modifiers: QtCore.Qt.KeyboardModifier) -> None:
@@ -113,44 +113,44 @@ class QtPointer:
         self.held: list[str] = []
 
     def _buttons(self) -> QtCore.Qt.MouseButton:
-        result = Qt.MouseButton.NoButton
+        result = _Qt.MouseButton.NoButton
         for name in self.held:
-            result = result | _BUTTON_MAP[name]
+            result = result | BUTTON_MAP[name]
         return result
 
     def _send(
         self, kind: QtCore.QEvent.Type, global_pt: QtCore.QPoint, button: QtCore.Qt.MouseButton
     ) -> None:
         local = self.widget.mapFromGlobal(global_pt)
-        event = QMouseEvent(
-            kind, QPointF(local), QPointF(global_pt), button, self._buttons(), self.mods
+        event = _QMouseEvent(
+            kind, _QPointF(local), _QPointF(global_pt), button, self._buttons(), self.mods
         )
-        QApplication.sendEvent(self.widget, event)
+        _QApplication.sendEvent(self.widget, event)
 
     def move(self, global_pt: QtCore.QPoint) -> None:
-        self._send(QEvent.Type.MouseMove, global_pt, Qt.MouseButton.NoButton)
+        self._send(_QEvent.Type.MouseMove, global_pt, _Qt.MouseButton.NoButton)
 
     def press(self, global_pt: QtCore.QPoint, button: str) -> None:
         if button not in self.held:
             self.held.append(button)
-        self._send(QEvent.Type.MouseButtonPress, global_pt, _BUTTON_MAP[button])
+        self._send(_QEvent.Type.MouseButtonPress, global_pt, BUTTON_MAP[button])
 
     def release(self, global_pt: QtCore.QPoint, button: str) -> None:
         if button in self.held:
             self.held.remove(button)
-        self._send(QEvent.Type.MouseButtonRelease, global_pt, _BUTTON_MAP[button])
+        self._send(_QEvent.Type.MouseButtonRelease, global_pt, BUTTON_MAP[button])
 
     def double(self, global_pt: QtCore.QPoint, button: str) -> None:
         """The press that Qt reports as ``MouseButtonDblClick`` (after a click)."""
         if button not in self.held:
             self.held.append(button)
-        self._send(QEvent.Type.MouseButtonDblClick, global_pt, _BUTTON_MAP[button])
+        self._send(_QEvent.Type.MouseButtonDblClick, global_pt, BUTTON_MAP[button])
 
     def hover(self, global_pt: QtCore.QPoint) -> None:
         local = self.widget.mapFromGlobal(global_pt)
         try:
-            enter = QtGui.QEnterEvent(QPointF(local), QPointF(local), QPointF(global_pt))
-            QApplication.sendEvent(self.widget, enter)
+            enter = QtGui.QEnterEvent(_QPointF(local), _QPointF(local), _QPointF(global_pt))
+            _QApplication.sendEvent(self.widget, enter)
         except (TypeError, AttributeError):
             pass
         self.move(global_pt)
@@ -173,7 +173,7 @@ class OsPointer:
         self.held: list[str] = []
 
     def _settle(self) -> None:
-        os_input.pause(OS_STEP_DELAY_S)
+        os_input.pause(_OS_STEP_DELAY_S)
 
     def move(self, global_pt: QtCore.QPoint) -> None:
         self.backend.move(global_pt.x(), global_pt.y())
@@ -233,12 +233,12 @@ def make_pointer(
     check_mode(input_mode)
     if input_mode == "os":
         return OsPointer(os_input.get_backend())
-    return QtPointer(widget, _parse_modifiers(modifiers))
+    return _QtPointer(widget, parse_modifiers(modifiers))
 
 
 def modifier_names(modifiers: list[str] | None) -> list[str]:
     names = [m.lower() for m in modifiers or []]
-    unknown = [m for m in names if m not in _MODIFIER_MAP]
+    unknown = [m for m in names if m not in MODIFIER_MAP]
     if unknown:
         raise ValueError(f"Unknown modifiers {unknown}; use shift, ctrl, alt, meta")
     return names
@@ -248,11 +248,11 @@ def _clean(text: str) -> str:
     return text.replace("&", "").replace("...", "").replace("…", "").strip().lower()
 
 
-def scroll_area_of(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractScrollArea | None:
+def _scroll_area_of(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractScrollArea | None:
     """The nearest QAbstractScrollArea at or above ``widget`` (a viewport counts)."""
     current: QtWidgets.QWidget | None = widget
     while current is not None:
-        if isinstance(current, QAbstractScrollArea):
+        if isinstance(current, _QAbstractScrollArea):
             return current
         current = current.parentWidget()
     return None
@@ -289,10 +289,10 @@ class MouseInput:
         position after an actionability check (visible, enabled, opaque, on-screen, not covered
         by another item); ``force=True`` skips the check. ``position`` is item-local.
         """
-        if action not in MOUSE_ACTIONS:
-            raise ValueError(f"action must be one of {MOUSE_ACTIONS}, got {action!r}")
-        if button not in _BUTTON_MAP:
-            raise ValueError(f"button must be one of {sorted(_BUTTON_MAP)}, got {button!r}")
+        if action not in _MOUSE_ACTIONS:
+            raise ValueError(f"action must be one of {_MOUSE_ACTIONS}, got {action!r}")
+        if button not in BUTTON_MAP:
+            raise ValueError(f"button must be one of {sorted(BUTTON_MAP)}, got {button!r}")
         mods = modifier_names(modifiers)
         if self._quick.wants(ref):
             check_mode(input_mode)
@@ -382,7 +382,7 @@ class MouseInput:
     @staticmethod
     def _leave(widget: QtWidgets.QWidget) -> None:
         try:
-            QApplication.sendEvent(widget, QtCore.QEvent(QEvent.Type.Leave))
+            _QApplication.sendEvent(widget, QtCore.QEvent(_QEvent.Type.Leave))
         except RuntimeError:
             return  # the widget was deleted since the last hover
 
@@ -405,8 +405,8 @@ class MouseInput:
             try:
                 pointer.press(gpt, "right")
                 pointer.release(gpt, "right")
-                event = QtGui.QContextMenuEvent(reason, target.point, gpt, _parse_modifiers(mods))
-                QApplication.sendEvent(widget, event)
+                event = QtGui.QContextMenuEvent(reason, target.point, gpt, parse_modifiers(mods))
+                _QApplication.sendEvent(widget, event)
             except Exception as exc:
                 logger.debug("context-menu send failed", exc_info=True)
                 state.error = exc
@@ -415,7 +415,7 @@ class MouseInput:
 
         # menu.exec() blocks inside the event: run it from a timer so this call can still
         # pick the entry (below) or return while the menu is open.
-        QTimer.singleShot(0, send)
+        _QTimer.singleShot(0, send)
         if not choose:
             return {
                 "pending": True,
@@ -440,12 +440,12 @@ class MouseInput:
 
         def popup() -> QtWidgets.QMenu | None:
             widget = active_popup_widget(running_app())
-            return widget if isinstance(widget, QMenu) else None
+            return widget if isinstance(widget, _QMenu) else None
 
         def key(menu: QtWidgets.QMenu, key_code: QtCore.Qt.Key) -> None:
-            no_mod = Qt.KeyboardModifier.NoModifier
-            for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
-                QApplication.sendEvent(menu, QKeyEvent(kind, key_code, no_mod, ""))
+            no_mod = _Qt.KeyboardModifier.NoModifier
+            for kind in (_QEvent.Type.KeyPress, _QEvent.Type.KeyRelease):
+                _QApplication.sendEvent(menu, _QKeyEvent(kind, key_code, no_mod, ""))
 
         def close_all() -> None:
             # A menu.exec() further up the stack only returns once its popups are closed.
@@ -454,7 +454,7 @@ class MouseInput:
                 if menu is None:
                     return
                 menu.close()
-                QApplication.processEvents()
+                _QApplication.processEvents()
 
         def poll_step() -> None:
             if poll.error is not None or len(picked) >= len(path):
@@ -467,7 +467,7 @@ class MouseInput:
                 return
             menu = popup()
             if menu is None or menu is poll.last:
-                QTimer.singleShot(20, poll_step)
+                _QTimer.singleShot(20, poll_step)
                 return
             wanted = path[len(picked)]
             match = [a for a in menu.actions() if _clean(a.text()) == _clean(wanted)]
@@ -480,21 +480,21 @@ class MouseInput:
             menu.setActiveAction(match[0])
             picked.append(match[0].text())
             if len(picked) == len(path):
-                key(menu, Qt.Key.Key_Return)
+                key(menu, _Qt.Key.Key_Return)
             else:
-                key(menu, Qt.Key.Key_Right)
-                QTimer.singleShot(20, poll_step)
+                key(menu, _Qt.Key.Key_Right)
+                _QTimer.singleShot(20, poll_step)
 
-        QTimer.singleShot(0, poll_step)
+        _QTimer.singleShot(0, poll_step)
         while len(picked) < len(path) and poll.error is None:
             if time.monotonic() > deadline + 0.5:
                 poll.error = TimeoutError("Timed out choosing a menu entry")
                 break
-            QApplication.processEvents()
+            _QApplication.processEvents()
             QtCore.QThread.msleep(2)
         if state is not None:
             while not state.done and time.monotonic() < deadline + 1.0:
-                QApplication.processEvents()
+                _QApplication.processEvents()
                 QtCore.QThread.msleep(2)
         if poll.error is not None:
             close_all()
@@ -518,13 +518,13 @@ class MouseInput:
     ) -> InputReply:
         """Wheel scroll by notches (dy>0 down, dx>0 right), scroll to an end, or into view."""
         check_mode(input_mode)
-        check_notches(dx, dy)
+        _check_notches(dx, dy)
         if self._quick.wants(ref):
             return self._quick.scroll(
                 ref, dx, dy, to, into_view, position, row, text, modifiers, input_mode
             )
         widget = resolve_widget(self._registry, ref)
-        area = scroll_area_of(widget)
+        area = _scroll_area_of(widget)
         before = self._scroll_values(area)
 
         if to is not None:
@@ -572,7 +572,7 @@ class MouseInput:
             return
         current = widget.parentWidget()
         while current is not None:
-            if isinstance(current, QScrollArea):
+            if isinstance(current, _QScrollArea):
                 current.ensureWidgetVisible(widget)
                 pump(0)
                 return
@@ -597,11 +597,11 @@ class MouseInput:
             )
             backend = os_input.get_backend()
             backend.move(target.global_point.x(), target.global_point.y())
-            os_input.pause(OS_STEP_DELAY_S)
+            os_input.pause(_OS_STEP_DELAY_S)
             backend.wheel(int(dx), int(dy))
-            os_input.pause(OS_STEP_DELAY_S * 4)
+            os_input.pause(_OS_STEP_DELAY_S * 4)
             return
-        mods = _parse_modifiers(modifiers)
+        mods = parse_modifiers(modifiers)
         gpt = target.global_point
         notches = max(abs(int(dx)), abs(int(dy)))
         step_x = (1 if dx > 0 else -1) if dx else 0
@@ -623,28 +623,28 @@ def _wheel_step(
 ) -> Callable[[], None]:
     def send() -> None:
         # Wheel angle: positive = away from the user (scroll up/left); we expose "down/right".
-        angle = QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
-        event = _make_wheel_event(QPointF(local), QPointF(gpt), angle, mods)
-        QApplication.sendEvent(widget, event)
+        angle = _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
+        event = make_wheel_event(_QPointF(local), _QPointF(gpt), angle, mods)
+        _QApplication.sendEvent(widget, event)
 
     return send
 
 
-def _make_wheel_event(
+def make_wheel_event(
     local: QtCore.QPointF,
     gpt: QtCore.QPointF,
     angle: QtCore.QPoint,
     mods: QtCore.Qt.KeyboardModifier,
 ) -> QtGui.QWheelEvent:
-    no_button = Qt.MouseButton.NoButton
+    no_button = _Qt.MouseButton.NoButton
     try:  # Qt 6 / PySide6 / PyQt6
-        phase = Qt.ScrollPhase.NoScrollPhase
-        return QtGui.QWheelEvent(local, gpt, QPoint(), angle, no_button, mods, phase, False)
+        phase = _Qt.ScrollPhase.NoScrollPhase
+        return QtGui.QWheelEvent(local, gpt, _QPoint(), angle, no_button, mods, phase, False)
     except (TypeError, AttributeError):
         pass
-    orientation = Qt.Orientation.Horizontal if angle.x() else Qt.Orientation.Vertical
+    orientation = _Qt.Orientation.Horizontal if angle.x() else _Qt.Orientation.Vertical
     delta = angle.x() or angle.y()
     legacy: QtGui.QWheelEvent = QtGui.QWheelEvent(  # type: ignore[call-overload]
-        local, gpt, QPoint(), angle, delta, orientation, no_button, mods
+        local, gpt, _QPoint(), angle, delta, orientation, no_button, mods
     )
     return legacy

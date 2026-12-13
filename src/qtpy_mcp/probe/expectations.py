@@ -47,7 +47,7 @@ from qtpy_mcp.reply_types import (
 )
 
 
-def window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
+def _window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
     """Rect relative to the widget's top-level window's client area.
 
     Duplicated from ``qtpy_mcp.probe.spatial.window_rect`` (PR1, a separate branch not
@@ -59,12 +59,12 @@ def window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
     return (top.x(), top.y(), widget.width(), widget.height())
 
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
-QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
-QDialog = QtWidgets.QDialog
-QThread = QtCore.QThread
+_QApplication = QtWidgets.QApplication
+_QWidget = QtWidgets.QWidget
+_QDialog = QtWidgets.QDialog
+_QThread = QtCore.QThread
 
 # ------------------------------------------------------------------- auto-wait
 
@@ -73,7 +73,7 @@ QThread = QtCore.QThread
 #: or that deliberately bypass the UI (``set_property``, ``invoke_slot``), are excluded —
 #: auto-waiting ``set_property`` on "enabled" would deadlock the common case of a slot
 #: that itself flips a disabled widget enabled.
-ACTION_METHODS = frozenset(
+_ACTION_METHODS = frozenset(
     {
         "click",
         "type_text",
@@ -94,15 +94,15 @@ ACTION_METHODS = frozenset(
     }
 )
 
-DEFAULT_AUTO_WAIT_TIMEOUT_MS = 2000
-AUTO_WAIT_POLL_MS = 15
+_DEFAULT_AUTO_WAIT_TIMEOUT_MS = 2000
+_AUTO_WAIT_POLL_MS = 15
 #: Consecutive identical-geometry polls required before a widget counts as "stable".
-AUTO_WAIT_STABLE_POLLS = 2
-AUTO_WAIT_SCREENSHOT_MAX_WIDTH = 480
-AUTO_WAIT_SCREENSHOT_MAX_HEIGHT = 360
+_AUTO_WAIT_STABLE_POLLS = 2
+_AUTO_WAIT_SCREENSHOT_MAX_WIDTH = 480
+_AUTO_WAIT_SCREENSHOT_MAX_HEIGHT = 360
 
 
-class AutoWaitTimeout(RuntimeError):
+class _AutoWaitTimeout(RuntimeError):
     """A widget did not become visible, enabled and positionally stable in time."""
 
 
@@ -125,13 +125,13 @@ class AutoWaiter:
 
     def ensure_ready(self, method: str, params: JsonObject) -> None:
         """No-op unless ``method`` is an action with a resolvable widget target ref."""
-        if method not in ACTION_METHODS:
+        if method not in _ACTION_METHODS:
             return
         widget = self._widget_for(params)
         if widget is None:
             return
         timeout_ms = opt_int(params, "wait_timeout_ms") or (
-            0 if params.get("wait_timeout_ms") == 0 else DEFAULT_AUTO_WAIT_TIMEOUT_MS
+            0 if params.get("wait_timeout_ms") == 0 else _DEFAULT_AUTO_WAIT_TIMEOUT_MS
         )
         if timeout_ms <= 0:
             return
@@ -154,7 +154,7 @@ class AutoWaiter:
                     fr = _quick.finite_round
                     rect = (fr(qx), fr(qy), fr(qw), fr(qh))
                 else:
-                    rect = window_rect(widget)
+                    rect = _window_rect(widget)
             except RuntimeError:
                 return  # the widget died underneath us; let the real call report "not found"
 
@@ -163,7 +163,7 @@ class AutoWaiter:
                     stable_count += 1
                 else:
                     stable_rect, stable_count = rect, 1
-                if stable_count >= AUTO_WAIT_STABLE_POLLS:
+                if stable_count >= _AUTO_WAIT_STABLE_POLLS:
                     return
                 reason = "position is still moving"
             else:
@@ -171,9 +171,9 @@ class AutoWaiter:
                 reason = "not visible" if not visible else "disabled"
 
             if time.monotonic() >= deadline:
-                raise AutoWaitTimeout(self._timeout_message(method, widget, reason, timeout_ms))
+                raise _AutoWaitTimeout(self._timeout_message(method, widget, reason, timeout_ms))
             app.processEvents()
-            QThread.msleep(AUTO_WAIT_POLL_MS)
+            _QThread.msleep(_AUTO_WAIT_POLL_MS)
             app.processEvents()
 
     def _widget_for(self, params: JsonObject) -> SceneObject | None:
@@ -182,7 +182,7 @@ class AutoWaiter:
             if ref is None:
                 continue
             obj = self._registry.resolve(ref)
-            if isinstance(obj, QWidget) or _quick.is_item(obj):
+            if isinstance(obj, _QWidget) or _quick.is_item(obj):
                 return obj
         return None
 
@@ -199,20 +199,20 @@ class AutoWaiter:
         try:
             shot = self._screenshotter.screenshot(
                 ref=ref,
-                max_width=AUTO_WAIT_SCREENSHOT_MAX_WIDTH,
-                max_height=AUTO_WAIT_SCREENSHOT_MAX_HEIGHT,
+                max_width=_AUTO_WAIT_SCREENSHOT_MAX_WIDTH,
+                max_height=_AUTO_WAIT_SCREENSHOT_MAX_HEIGHT,
                 format="jpeg",
                 quality=60,
             )
         except (RuntimeError, ValueError, AttributeError) as exc:
-            log.debug("auto-wait failure screenshot unavailable for %s: %s", ref, exc)
+            _log.debug("auto-wait failure screenshot unavailable for %s: %s", ref, exc)
             return message
         return f"{message}\n\n![auto-wait failure](data:image/jpeg;base64,{shot['image']})"
 
 
 # -------------------------------------------------------------------- qt_expect
 
-EXPECT_KINDS = (
+_EXPECT_KINDS = (
     "text",
     "enabled",
     "checked",
@@ -224,11 +224,11 @@ EXPECT_KINDS = (
     "model_data",
     "actionable",
 )
-EXPECT_MODES = ("equals", "contains")
-EXPECT_POLL_MS = 25
+_EXPECT_MODES = ("equals", "contains")
+_EXPECT_POLL_MS = 25
 
 
-class ExpectationError(AssertionError):
+class _ExpectationError(AssertionError):
     """Raised by :meth:`Expectations.expect`; the message is a readable diff."""
 
 
@@ -247,7 +247,7 @@ def _widget_text(obj: object) -> str:
             try:
                 value = fn()
             except (RuntimeError, TypeError) as exc:
-                log.debug("%s.%s() failed: %s", type(obj).__name__, attr, exc)
+                _log.debug("%s.%s() failed: %s", type(obj).__name__, attr, exc)
                 continue
             if isinstance(value, str):
                 return value
@@ -260,7 +260,7 @@ def _count_of(obj: object) -> int:
         try:
             return to_int(count())
         except TypeError as exc:
-            log.debug("%s.count() needs arguments: %s", type(obj).__name__, exc)
+            _log.debug("%s.count() needs arguments: %s", type(obj).__name__, exc)
     model_fn = obj.model if hasattr(obj, "model") else None
     if callable(model_fn):
         model = model_fn()
@@ -280,9 +280,9 @@ def _model_data(obj: object, row: int, column: int) -> object:
 
 
 def _rect_dict(widget: object) -> dict[str, int]:
-    if not isinstance(widget, QWidget):
+    if not isinstance(widget, _QWidget):
         raise ValueError(f"kind='geometry' needs a widget, got {type(widget).__name__}")
-    x, y, width, height = window_rect(widget)
+    x, y, width, height = _window_rect(widget)
     return {"x": x, "y": y, "width": width, "height": height}
 
 
@@ -432,10 +432,10 @@ class Expectations:
         negate: bool = False,
     ) -> ExpectReply:
         """Check ``kind`` on ``ref`` against ``expected``; retry until ``timeout_ms`` elapses."""
-        if kind not in EXPECT_KINDS:
-            raise ValueError(f"kind must be one of {EXPECT_KINDS}, got {kind!r}")
-        if mode not in EXPECT_MODES:
-            raise ValueError(f"mode must be one of {EXPECT_MODES}, got {mode!r}")
+        if kind not in _EXPECT_KINDS:
+            raise ValueError(f"kind must be one of {_EXPECT_KINDS}, got {kind!r}")
+        if mode not in _EXPECT_MODES:
+            raise ValueError(f"mode must be one of {_EXPECT_MODES}, got {mode!r}")
         guarded = self._registry.resolve(ref)
         if (
             guarded is not None
@@ -468,7 +468,7 @@ class Expectations:
                 break
             if app is not None:
                 app.processEvents()
-            QThread.msleep(EXPECT_POLL_MS)
+            _QThread.msleep(_EXPECT_POLL_MS)
             if app is not None:
                 app.processEvents()
 
@@ -478,7 +478,7 @@ class Expectations:
             expected = REDACTED if expected else expected
         if ok:
             return {"ok": True, "ref": ref, "kind": kind, "actual": _quick.plain(actual)}
-        raise ExpectationError(
+        raise _ExpectationError(
             _diff_message(
                 ref, obj, kind, expected, actual, mode, negate, property_name, row, column
             )
@@ -487,7 +487,7 @@ class Expectations:
 
 # -------------------------------------------------------------------- qt_wait_until
 
-WAIT_CONDITIONS = (
+_WAIT_CONDITIONS = (
     "window_appears",
     "window_closes",
     "dialog_appears",
@@ -497,11 +497,11 @@ WAIT_CONDITIONS = (
     "event_loop_idle",
     "signal_emitted",
 )
-DEFAULT_WAIT_UNTIL_TIMEOUT_MS = 5000
-WAIT_UNTIL_POLL_MS = 25
+_DEFAULT_WAIT_UNTIL_TIMEOUT_MS = 5000
+_WAIT_UNTIL_POLL_MS = 25
 
 
-class WaitTimeout(TimeoutError):
+class _WaitTimeout(TimeoutError):
     """Raised by :meth:`Waiter.wait_until` when the condition never becomes true."""
 
 
@@ -538,7 +538,7 @@ class Waiter:
         for widget in top_level_widgets(app):
             if not widget.isWindow() or not widget.isVisible():
                 continue
-            if dialogs_only and not isinstance(widget, QDialog):
+            if dialogs_only and not isinstance(widget, _QDialog):
                 continue
             out.append(widget)
         # Qt Quick: top-level QQuickWindows and open QML Popup/Dialog objects.
@@ -547,15 +547,15 @@ class Waiter:
     def wait_until(
         self,
         condition: str,
-        timeout_ms: int = DEFAULT_WAIT_UNTIL_TIMEOUT_MS,
+        timeout_ms: int = _DEFAULT_WAIT_UNTIL_TIMEOUT_MS,
         window_title: str = "",
         class_name: str = "",
         ref: str | None = None,
         signal_name: str | None = None,
         idle_ms: int = 100,
     ) -> WaitUntilReply:
-        if condition not in WAIT_CONDITIONS:
-            raise ValueError(f"condition must be one of {WAIT_CONDITIONS}, got {condition!r}")
+        if condition not in _WAIT_CONDITIONS:
+            raise ValueError(f"condition must be one of {_WAIT_CONDITIONS}, got {condition!r}")
         app = running_app()
         if app is None:
             raise ValueError("No QApplication running")
@@ -578,7 +578,7 @@ class Waiter:
                     return self._ok(start, ref=self._registry.register(hit, prefix="w"))
                 if time.monotonic() >= deadline:
                     break
-                QThread.msleep(WAIT_UNTIL_POLL_MS)
+                _QThread.msleep(_WAIT_UNTIL_POLL_MS)
 
         elif condition in ("window_closes", "dialog_closes"):
             dialogs_only = condition == "dialog_closes"
@@ -596,16 +596,16 @@ class Waiter:
                     return self._ok(start)
                 if time.monotonic() >= deadline:
                     break
-                QThread.msleep(WAIT_UNTIL_POLL_MS)
+                _QThread.msleep(_WAIT_UNTIL_POLL_MS)
 
         elif condition == "busy_cursor_ends":
             while True:
                 app.processEvents()
-                if QApplication.overrideCursor() is None:
+                if _QApplication.overrideCursor() is None:
                     return self._ok(start)
                 if time.monotonic() >= deadline:
                     break
-                QThread.msleep(WAIT_UNTIL_POLL_MS)
+                _QThread.msleep(_WAIT_UNTIL_POLL_MS)
 
         elif condition == "animation_finished":
             if not ref:
@@ -619,8 +619,8 @@ class Waiter:
                         return self._ok(start)
                     if time.monotonic() >= deadline:
                         break
-                    QThread.msleep(WAIT_UNTIL_POLL_MS)
-                raise WaitTimeout(
+                    _QThread.msleep(_WAIT_UNTIL_POLL_MS)
+                raise _WaitTimeout(
                     f"Timed out after {timeout_ms}ms waiting for condition={condition!r}"
                 )
             state_fn = _require(obj, "state")
@@ -631,7 +631,7 @@ class Waiter:
                     return self._ok(start)
                 if time.monotonic() >= deadline:
                     break
-                QThread.msleep(WAIT_UNTIL_POLL_MS)
+                _QThread.msleep(_WAIT_UNTIL_POLL_MS)
 
         elif condition == "event_loop_idle":
             quiet_target = max(0, idle_ms) / 1000.0
@@ -647,7 +647,7 @@ class Waiter:
                     return self._ok(start)
                 if now >= deadline:
                     break
-                QThread.msleep(5)
+                _QThread.msleep(5)
 
         elif condition == "signal_emitted":
             if not ref or not signal_name:
@@ -657,7 +657,7 @@ class Waiter:
             if signal is None and _quick.is_quick(obj):
                 got = _quick_widgets.wait_signal(_quick.as_qobject(obj), signal_name, timeout_ms)
                 if got is None:
-                    raise WaitTimeout(
+                    raise _WaitTimeout(
                         f"Timed out after {timeout_ms}ms waiting for condition={condition!r}"
                     )
                 return self._ok(start, args=got)
@@ -680,12 +680,12 @@ class Waiter:
                         return self._ok(start, args=[repr(a) for a in fired[0]])
                     if time.monotonic() >= deadline:
                         break
-                    QThread.msleep(WAIT_UNTIL_POLL_MS)
+                    _QThread.msleep(_WAIT_UNTIL_POLL_MS)
             finally:
                 with contextlib.suppress(RuntimeError, TypeError):
                     signal.disconnect(_on)
 
-        raise WaitTimeout(f"Timed out after {timeout_ms}ms waiting for condition={condition!r}")
+        raise _WaitTimeout(f"Timed out after {timeout_ms}ms waiting for condition={condition!r}")
 
     @staticmethod
     def _ok(

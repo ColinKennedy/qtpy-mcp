@@ -14,13 +14,13 @@ from collections.abc import Iterator
 
 import pytest
 
-from qtpy_mcp.probe import MAX_WAIT_MS, _bounded_waits, _clamp_wait
+from qtpy_mcp.probe import _MAX_WAIT_MS, _bounded_waits, _clamp_wait
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.rpc_server import (
-    ERROR_PARSE,
-    ERROR_REPLY_UNSERIALISABLE,
-    ERROR_REQUEST_TOO_LARGE,
-    MAX_REPLY_BYTES,
+    _ERROR_PARSE,
+    _ERROR_REPLY_UNSERIALISABLE,
+    _ERROR_REQUEST_TOO_LARGE,
+    _MAX_REPLY_BYTES,
     JsonRpcServer,
 )
 
@@ -59,7 +59,7 @@ def served(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, socket
     """``(server, connection)`` for a server whose handler returns what the method names."""
     results: dict[str, object] = {
         "set": {1, 2},
-        "huge": "x" * (MAX_REPLY_BYTES + 10),
+        "huge": "x" * (_MAX_REPLY_BYTES + 10),
         "ok": "fine",
     }
     server = JsonRpcServer(lambda method, params: results[method])
@@ -86,7 +86,7 @@ def test_a_result_json_cannot_hold_becomes_an_error_reply(
 
     assert reply["id"] == 7
     assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == ERROR_REPLY_UNSERIALISABLE
+    assert reply["error"]["code"] == _ERROR_REPLY_UNSERIALISABLE
     assert "not JSON-serialisable" in reply["error"]["message"]
 
 
@@ -100,7 +100,7 @@ def test_a_reply_over_the_client_limit_becomes_an_error_reply(
 
     assert reply["id"] == 3
     assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == ERROR_REQUEST_TOO_LARGE
+    assert reply["error"]["code"] == _ERROR_REQUEST_TOO_LARGE
 
 
 @pytest.mark.parametrize(
@@ -117,7 +117,7 @@ def test_an_undecodable_line_gets_a_parse_error_and_the_connection_survives(
     reply = _read_line(qapp, conn)
 
     assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == ERROR_PARSE
+    assert reply["error"]["code"] == _ERROR_PARSE
     assert reply["id"] is None
     _call(conn, "ok", request_id=9)
     follow_up = _read_line(qapp, conn)
@@ -125,12 +125,12 @@ def test_an_undecodable_line_gets_a_parse_error_and_the_connection_survives(
     assert follow_up["id"] == 9
 
 
-@pytest.mark.parametrize("value", [10**12, float("inf"), MAX_WAIT_MS + 1])
+@pytest.mark.parametrize("value", [10**12, float("inf"), _MAX_WAIT_MS + 1])
 def test_a_wait_is_limited(value: float) -> None:
-    assert _clamp_wait(value) == MAX_WAIT_MS
+    assert _clamp_wait(value) == _MAX_WAIT_MS
 
 
-@pytest.mark.parametrize("value", [0, 250, -5, MAX_WAIT_MS])
+@pytest.mark.parametrize("value", [0, 250, -5, _MAX_WAIT_MS])
 def test_a_reasonable_wait_is_kept(value: int) -> None:
     assert _clamp_wait(value) == value
 
@@ -152,9 +152,9 @@ def test_every_timeout_key_of_a_call_is_limited() -> None:
 
     assert bounded == {
         "ref": "w1",
-        "timeout_ms": MAX_WAIT_MS,
-        "wait_timeout_ms": MAX_WAIT_MS,
-        "idle_ms": MAX_WAIT_MS,
+        "timeout_ms": _MAX_WAIT_MS,
+        "wait_timeout_ms": _MAX_WAIT_MS,
+        "idle_ms": _MAX_WAIT_MS,
     }
 
 

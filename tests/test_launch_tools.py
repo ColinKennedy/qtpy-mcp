@@ -29,10 +29,10 @@ STARTUP = 30.0
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
     monkeypatch.delenv("QTPY_MCP_TOKEN", raising=False)
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     yield
     lifecycle.stop_all()
 

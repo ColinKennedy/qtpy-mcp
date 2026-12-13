@@ -30,7 +30,7 @@ class AttachResult:
     message: str
 
 
-def default_package_root() -> Path:
+def _default_package_root() -> Path:
     """Directory that must be importable by the target process."""
     return Path(__file__).resolve().parent.parent
 
@@ -49,7 +49,7 @@ def _find_qt_py_file() -> Path | None:
     return Path(origin)
 
 
-def stage_qt_py(directory: Path) -> Path | None:
+def _stage_qt_py(directory: Path) -> Path | None:
     """Copy the server's ``Qt.py`` alone into ``directory``; ``None`` when there is none.
 
     A host without Qt.py (Nuke ships none) can then import it from a folder that holds nothing
@@ -63,7 +63,7 @@ def stage_qt_py(directory: Path) -> Path | None:
     return directory
 
 
-def bootstrap_source(
+def _bootstrap_source(
     package_root: Path,
     name: str | None = None,
     error_path: Path | None = None,
@@ -258,9 +258,9 @@ def attach(
     report_dir = Path(tempfile.mkdtemp(prefix="qtpy-mcp-attach-"))
     error_path = report_dir / "error.txt"
     try:
-        qt_py_dir = stage_qt_py(report_dir / "qt_py")
-        bootstrap = bootstrap_source(
-            package_root or default_package_root(), name, error_path, qt_py_dir
+        qt_py_dir = _stage_qt_py(report_dir / "qt_py")
+        bootstrap = _bootstrap_source(
+            package_root or _default_package_root(), name, error_path, qt_py_dir
         )
         script = session.create_script(_agent_source(bootstrap))
         script.on("message", on_message)

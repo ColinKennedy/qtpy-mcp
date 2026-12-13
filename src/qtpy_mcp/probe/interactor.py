@@ -31,61 +31,61 @@ from qtpy_mcp.reply_types import (
     WaitReply,
 )
 
-QEvent = scoped(QtCore.QEvent)
-QObject = QtCore.QObject
-QPointF = QtCore.QPointF
-Qt = scoped(QtCore.Qt)
-QThread = QtCore.QThread
-QKeyEvent = QtGui.QKeyEvent
-QMouseEvent = QtGui.QMouseEvent
-QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
+_QEvent = scoped(QtCore.QEvent)
+_QObject = QtCore.QObject
+_QPointF = QtCore.QPointF
+_Qt = scoped(QtCore.Qt)
+_QThread = QtCore.QThread
+_QKeyEvent = QtGui.QKeyEvent
+_QMouseEvent = QtGui.QMouseEvent
+_QApplication = QtWidgets.QApplication
+_QWidget = QtWidgets.QWidget
 
-DEFAULT_WAIT_TIMEOUT_MS = 5000
-WAIT_POLL_INTERVAL_MS = 50
+_DEFAULT_WAIT_TIMEOUT_MS = 5000
+_WAIT_POLL_INTERVAL_MS = 50
 
-_BUTTON_MAP = {
-    "left": Qt.MouseButton.LeftButton,
-    "right": Qt.MouseButton.RightButton,
-    "middle": Qt.MouseButton.MiddleButton,
+BUTTON_MAP = {
+    "left": _Qt.MouseButton.LeftButton,
+    "right": _Qt.MouseButton.RightButton,
+    "middle": _Qt.MouseButton.MiddleButton,
 }
 
-_MODIFIER_MAP = {
-    "shift": Qt.KeyboardModifier.ShiftModifier,
-    "ctrl": Qt.KeyboardModifier.ControlModifier,
-    "alt": Qt.KeyboardModifier.AltModifier,
-    "meta": Qt.KeyboardModifier.MetaModifier,
+MODIFIER_MAP = {
+    "shift": _Qt.KeyboardModifier.ShiftModifier,
+    "ctrl": _Qt.KeyboardModifier.ControlModifier,
+    "alt": _Qt.KeyboardModifier.AltModifier,
+    "meta": _Qt.KeyboardModifier.MetaModifier,
 }
 
-_KEY_MAP: dict[str, int] = {
-    "return": Qt.Key.Key_Return,
-    "enter": Qt.Key.Key_Return,
-    "escape": Qt.Key.Key_Escape,
-    "esc": Qt.Key.Key_Escape,
-    "tab": Qt.Key.Key_Tab,
-    "backspace": Qt.Key.Key_Backspace,
-    "delete": Qt.Key.Key_Delete,
-    "space": Qt.Key.Key_Space,
-    "up": Qt.Key.Key_Up,
-    "down": Qt.Key.Key_Down,
-    "left": Qt.Key.Key_Left,
-    "right": Qt.Key.Key_Right,
-    "home": Qt.Key.Key_Home,
-    "end": Qt.Key.Key_End,
-    "pageup": Qt.Key.Key_PageUp,
-    "pagedown": Qt.Key.Key_PageDown,
-    "f1": Qt.Key.Key_F1,
-    "f2": Qt.Key.Key_F2,
-    "f3": Qt.Key.Key_F3,
-    "f4": Qt.Key.Key_F4,
-    "f5": Qt.Key.Key_F5,
-    "f6": Qt.Key.Key_F6,
-    "f7": Qt.Key.Key_F7,
-    "f8": Qt.Key.Key_F8,
-    "f9": Qt.Key.Key_F9,
-    "f10": Qt.Key.Key_F10,
-    "f11": Qt.Key.Key_F11,
-    "f12": Qt.Key.Key_F12,
+KEY_MAP: dict[str, int] = {
+    "return": _Qt.Key.Key_Return,
+    "enter": _Qt.Key.Key_Return,
+    "escape": _Qt.Key.Key_Escape,
+    "esc": _Qt.Key.Key_Escape,
+    "tab": _Qt.Key.Key_Tab,
+    "backspace": _Qt.Key.Key_Backspace,
+    "delete": _Qt.Key.Key_Delete,
+    "space": _Qt.Key.Key_Space,
+    "up": _Qt.Key.Key_Up,
+    "down": _Qt.Key.Key_Down,
+    "left": _Qt.Key.Key_Left,
+    "right": _Qt.Key.Key_Right,
+    "home": _Qt.Key.Key_Home,
+    "end": _Qt.Key.Key_End,
+    "pageup": _Qt.Key.Key_PageUp,
+    "pagedown": _Qt.Key.Key_PageDown,
+    "f1": _Qt.Key.Key_F1,
+    "f2": _Qt.Key.Key_F2,
+    "f3": _Qt.Key.Key_F3,
+    "f4": _Qt.Key.Key_F4,
+    "f5": _Qt.Key.Key_F5,
+    "f6": _Qt.Key.Key_F6,
+    "f7": _Qt.Key.Key_F7,
+    "f8": _Qt.Key.Key_F8,
+    "f9": _Qt.Key.Key_F9,
+    "f10": _Qt.Key.Key_F10,
+    "f11": _Qt.Key.Key_F11,
+    "f12": _Qt.Key.Key_F12,
 }
 
 
@@ -111,10 +111,10 @@ def _ref_condition(registry: RefRegistry, ref: str, condition: str) -> bool:
     raise ValueError(f"{type(obj).__name__} has no visibility")
 
 
-def _parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
-    result = Qt.KeyboardModifier.NoModifier
+def parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
+    result = _Qt.KeyboardModifier.NoModifier
     for m in modifiers or []:
-        mod = _MODIFIER_MAP.get(m.lower())
+        mod = MODIFIER_MAP.get(m.lower())
         if mod:
             result = result | mod
     return result
@@ -123,16 +123,16 @@ def _parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
 def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
     """Parse key string like 'Ctrl+S' into (qt_key, modifiers, text)."""
     parts = key_str.split("+")
-    modifiers = Qt.KeyboardModifier.NoModifier
+    modifiers = _Qt.KeyboardModifier.NoModifier
     key_part = parts[-1]
     for mod_str in parts[:-1]:
-        mod = _MODIFIER_MAP.get(mod_str.lower())
+        mod = MODIFIER_MAP.get(mod_str.lower())
         if mod:
             modifiers = modifiers | mod
 
     key_lower = key_part.lower()
-    if key_lower in _KEY_MAP:
-        return _KEY_MAP[key_lower], modifiers, ""
+    if key_lower in KEY_MAP:
+        return KEY_MAP[key_lower], modifiers, ""
 
     # Single character
     if len(key_part) == 1:
@@ -143,7 +143,7 @@ def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
     return 0, modifiers, key_part
 
 
-def _find_widget_by_name(name: str) -> QWidget | None:
+def _find_widget_by_name(name: str) -> _QWidget | None:
     """Find a visible widget by objectName across all top-level widgets."""
     app = running_app()
     if app is None:
@@ -152,7 +152,7 @@ def _find_widget_by_name(name: str) -> QWidget | None:
         if tlw.objectName() == name and tlw.isVisible():
             return tlw
         # The stubs say findChild() never returns None; it does when nothing matches.
-        found = optional(tlw.findChild(QWidget, name))
+        found = optional(tlw.findChild(_QWidget, name))
         if found is not None and found.isVisible():
             return found
     return None
@@ -177,31 +177,31 @@ class Interactor:
             return self._quick.mouse(ref, "click", button, modifiers, position, force=False)
         widget = self._resolve_widget(ref)
 
-        qt_button = _BUTTON_MAP.get(button, Qt.MouseButton.LeftButton)
-        qt_mods = _parse_modifiers(modifiers)
+        qt_button = BUTTON_MAP.get(button, _Qt.MouseButton.LeftButton)
+        qt_mods = parse_modifiers(modifiers)
 
         if position:
-            pos = QPointF(float(position[0]), float(position[1]))
+            pos = _QPointF(float(position[0]), float(position[1]))
         else:
-            pos = QPointF(default_point(widget))
+            pos = _QPointF(default_point(widget))
 
-        global_pos = QPointF(widget.mapToGlobal(pos.toPoint()))
+        global_pos = _QPointF(widget.mapToGlobal(pos.toPoint()))
 
-        press = QMouseEvent(
-            QEvent.Type.MouseButtonPress, pos, global_pos, qt_button, qt_button, qt_mods
+        press = _QMouseEvent(
+            _QEvent.Type.MouseButtonPress, pos, global_pos, qt_button, qt_button, qt_mods
         )
-        release = QMouseEvent(
-            QEvent.Type.MouseButtonRelease,
+        release = _QMouseEvent(
+            _QEvent.Type.MouseButtonRelease,
             pos,
             global_pos,
             qt_button,
-            Qt.MouseButton.NoButton,
+            _Qt.MouseButton.NoButton,
             qt_mods,
         )
 
-        QApplication.sendEvent(widget, press)
-        QApplication.sendEvent(widget, release)
-        QApplication.processEvents()
+        _QApplication.sendEvent(widget, press)
+        _QApplication.sendEvent(widget, release)
+        _QApplication.processEvents()
 
         return {"ok": True}
 
@@ -223,40 +223,42 @@ class Interactor:
             return self._quick.keys(ref, None, "press", text, method, clear_first, 0)
         widget = self._resolve_widget(ref)
         widget.setFocus()
-        QApplication.processEvents()
+        _QApplication.processEvents()
 
         if clear_first:
-            ctrl = Qt.KeyboardModifier.ControlModifier
-            no_mod = Qt.KeyboardModifier.NoModifier
-            select_all = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, ctrl, "")
-            QApplication.sendEvent(widget, select_all)
-            delete = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, no_mod, "")
-            QApplication.sendEvent(widget, delete)
-            QApplication.processEvents()
+            ctrl = _Qt.KeyboardModifier.ControlModifier
+            no_mod = _Qt.KeyboardModifier.NoModifier
+            select_all = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_A, ctrl, "")
+            _QApplication.sendEvent(widget, select_all)
+            delete = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Delete, no_mod, "")
+            _QApplication.sendEvent(widget, delete)
+            _QApplication.processEvents()
 
         if use_clipboard:
-            clipboard = QApplication.clipboard()
+            clipboard = _QApplication.clipboard()
             previous = clipboard.text()
             try:
                 clipboard.setText(text)
-                ctrl = Qt.KeyboardModifier.ControlModifier
-                paste = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_V, ctrl, "")
-                paste_rel = QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_V, ctrl, "")
-                QApplication.sendEvent(widget, paste)
-                QApplication.sendEvent(widget, paste_rel)
-                QApplication.processEvents()
+                ctrl = _Qt.KeyboardModifier.ControlModifier
+                paste = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_V, ctrl, "")
+                paste_rel = _QKeyEvent(_QEvent.Type.KeyRelease, _Qt.Key.Key_V, ctrl, "")
+                _QApplication.sendEvent(widget, paste)
+                _QApplication.sendEvent(widget, paste_rel)
+                _QApplication.processEvents()
             finally:
                 clipboard.setText(previous)  # always restore previous clipboard content
         else:
             for char in text:
-                key_press = QKeyEvent(QEvent.Type.KeyPress, 0, Qt.KeyboardModifier.NoModifier, char)
-                key_release = QKeyEvent(
-                    QEvent.Type.KeyRelease, 0, Qt.KeyboardModifier.NoModifier, char
+                key_press = _QKeyEvent(
+                    _QEvent.Type.KeyPress, 0, _Qt.KeyboardModifier.NoModifier, char
                 )
-                QApplication.sendEvent(widget, key_press)
-                QApplication.sendEvent(widget, key_release)
+                key_release = _QKeyEvent(
+                    _QEvent.Type.KeyRelease, 0, _Qt.KeyboardModifier.NoModifier, char
+                )
+                _QApplication.sendEvent(widget, key_press)
+                _QApplication.sendEvent(widget, key_release)
 
-        QApplication.processEvents()
+        _QApplication.processEvents()
         return {"ok": True}
 
     def key_press(self, key: str, ref: str | None = None) -> InputReply:
@@ -274,11 +276,11 @@ class Interactor:
             widget = focused
 
         qt_key, qt_mods, text = _parse_key(key)
-        press = QKeyEvent(QEvent.Type.KeyPress, qt_key, qt_mods, text)
-        release = QKeyEvent(QEvent.Type.KeyRelease, qt_key, qt_mods, text)
-        QApplication.sendEvent(widget, press)
-        QApplication.sendEvent(widget, release)
-        QApplication.processEvents()
+        press = _QKeyEvent(_QEvent.Type.KeyPress, qt_key, qt_mods, text)
+        release = _QKeyEvent(_QEvent.Type.KeyRelease, qt_key, qt_mods, text)
+        _QApplication.sendEvent(widget, press)
+        _QApplication.sendEvent(widget, release)
+        _QApplication.processEvents()
 
         return {"ok": True}
 
@@ -287,13 +289,13 @@ class Interactor:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
-        if not isinstance(obj, QObject):
+        if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
 
         require_object_thread(obj, f"set property {property_name!r}")
         old_value = _quick.read_value(obj, property_name)
         ok = obj.setProperty(property_name, value)
-        QApplication.processEvents()
+        _QApplication.processEvents()
         shown = repr(old_value)
         if is_secret(obj) and property_name in TEXT_PROPS and old_value:
             shown = REDACTED
@@ -306,16 +308,16 @@ class Interactor:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
-        if not isinstance(obj, QObject):
+        if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
         result = invoke_method(obj, method_name, args)
-        QApplication.processEvents()
+        _QApplication.processEvents()
         return result
 
     def wait_for(
         self,
         condition: str,
-        timeout_ms: int = DEFAULT_WAIT_TIMEOUT_MS,
+        timeout_ms: int = _DEFAULT_WAIT_TIMEOUT_MS,
         object_name: str | None = None,
         ref: str | None = None,
         property_name: str | None = None,
@@ -337,7 +339,7 @@ class Interactor:
                 if _find_widget_by_name(object_name) or _quick_widgets.find_item(object_name):
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
-                QThread.msleep(WAIT_POLL_INTERVAL_MS)
+                _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
         elif condition == "window_count_changed":
@@ -347,7 +349,7 @@ class Interactor:
                 if len(top_level_widgets(app)) + _quick_widgets.window_count() != initial:
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
-                QThread.msleep(WAIT_POLL_INTERVAL_MS)
+                _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
         elif condition in ("visible", "enabled", "exists"):
@@ -358,7 +360,7 @@ class Interactor:
                 if _ref_condition(self._registry, ref, condition):
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
-                QThread.msleep(WAIT_POLL_INTERVAL_MS)
+                _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
 
         elif condition == "property_equals":
             if not ref or not property_name:
@@ -366,7 +368,7 @@ class Interactor:
             obj = self._registry.resolve(ref)
             if obj is None:
                 raise ValueError(f"Ref not found: {ref}")
-            if not isinstance(obj, QObject):
+            if not isinstance(obj, _QObject):
                 raise ValueError(f"Ref {ref} is not a QObject")
             while time.monotonic() < deadline:
                 app.processEvents()
@@ -375,7 +377,7 @@ class Interactor:
                 if current == value:
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
-                QThread.msleep(WAIT_POLL_INTERVAL_MS)
+                _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
         else:
@@ -476,13 +478,13 @@ class Interactor:
             raise ValueError(f"Action '{target.text()}' is disabled")
 
         target.trigger()
-        QApplication.processEvents()
+        _QApplication.processEvents()
         return {"ok": True, "action_text": target.text()}
 
-    def _resolve_widget(self, ref: str) -> QWidget:
+    def _resolve_widget(self, ref: str) -> _QWidget:
         obj = self._registry.resolve(ref)
         if obj is None:
             raise ValueError(f"Widget ref not found: {ref}")
-        if not isinstance(obj, QWidget):
+        if not isinstance(obj, _QWidget):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget")
         return obj

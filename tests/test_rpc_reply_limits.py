@@ -15,9 +15,9 @@ import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.rpc_server import (
-    ERROR_REPLY_UNSERIALISABLE,
-    ERROR_REQUEST_TOO_LARGE,
-    MAX_REPLY_BYTES,
+    _ERROR_REPLY_UNSERIALISABLE,
+    _ERROR_REQUEST_TOO_LARGE,
+    _MAX_REPLY_BYTES,
     JsonRpcServer,
 )
 
@@ -54,11 +54,11 @@ def _ask(
 def test_oversized_reply_becomes_an_error_that_names_the_limit(
     qapp: QtWidgets.QApplication,
 ) -> None:
-    reply = _ask(qapp, "x" * (MAX_REPLY_BYTES + 10))
+    reply = _ask(qapp, "x" * (_MAX_REPLY_BYTES + 10))
     assert reply["id"] == 7
     error = reply["error"]
     assert isinstance(error, dict)
-    assert error["code"] == ERROR_REQUEST_TOO_LARGE
+    assert error["code"] == _ERROR_REQUEST_TOO_LARGE
     assert "narrow the request" in str(error["message"])
 
 
@@ -69,7 +69,7 @@ def test_unserialisable_result_becomes_an_error_instead_of_silence(
     assert reply["id"] == 7
     error = reply["error"]
     assert isinstance(error, dict)
-    assert error["code"] == ERROR_REPLY_UNSERIALISABLE
+    assert error["code"] == _ERROR_REPLY_UNSERIALISABLE
 
 
 def test_cyclic_result_becomes_an_error(qapp: QtWidgets.QApplication) -> None:
@@ -78,7 +78,7 @@ def test_cyclic_result_becomes_an_error(qapp: QtWidgets.QApplication) -> None:
     reply = _ask(qapp, cycle)
     error = reply["error"]
     assert isinstance(error, dict)
-    assert error["code"] == ERROR_REPLY_UNSERIALISABLE
+    assert error["code"] == _ERROR_REPLY_UNSERIALISABLE
 
 
 def test_a_normal_reply_is_unchanged(qapp: QtWidgets.QApplication) -> None:

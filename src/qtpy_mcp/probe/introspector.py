@@ -20,7 +20,7 @@ from qtpy_mcp.probe._qt import (
 from qtpy_mcp.probe._quick_protocols import QtObjectLike, QuickItemLike, SceneObject
 from qtpy_mcp.probe.redaction import REDACTED, TEXT_PROPS, is_secret, redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.spatial import _item_is_internal, add_rect_fields, window_rect
+from qtpy_mcp.probe.spatial import add_rect_fields, item_is_internal, window_rect
 from qtpy_mcp.reply_types import (
     ActivePopupReply,
     ChildRef,
@@ -39,14 +39,14 @@ from qtpy_mcp.reply_types import (
 
 logger = logging.getLogger(__name__)
 
-QObject = QtCore.QObject
-QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
+_QObject = QtCore.QObject
+_QApplication = QtWidgets.QApplication
+_QWidget = QtWidgets.QWidget
 
 # Properties already shown in the snapshot header line
 _SKIP_PROPS = {"objectName", "visible", "enabled", "geometry"}
 
-MAX_PROPERTY_LENGTH = 500
+_MAX_PROPERTY_LENGTH = 500
 
 # PySide2 (Houdini) deletes the C++ items of a QML scene when the wrappers a find walked are
 # freed right away: later calls fail with "already deleted". The walked wrappers of the last few
@@ -55,10 +55,10 @@ MAX_PROPERTY_LENGTH = 500
 _KEEP_FIND_WALKS = QT_BINDING == "PySide2"
 _RECENT_FIND_WALKS: deque[list[object]] = deque(maxlen=64)
 
-WINDOW_RETRY_DELAY_SEC = 0.05
+_WINDOW_RETRY_DELAY_SEC = 0.05
 
 
-def _truncate(val: str, limit: int = MAX_PROPERTY_LENGTH) -> str:
+def _truncate(val: str, limit: int = _MAX_PROPERTY_LENGTH) -> str:
     if len(val) > limit:
         return val[:limit] + f" [...{len(val) - limit} more chars]"
     return val
@@ -160,7 +160,7 @@ def _read_tree_widget_items(
     return items
 
 
-def _visible_top_level_widgets(app: QApplication) -> list[QWidget]:
+def _visible_top_level_widgets(app: _QApplication) -> list[_QWidget]:
     return [w for w in top_level_widgets(app) if w.isVisible()]
 
 
@@ -168,15 +168,15 @@ def _visible_top_level_widgets(app: QApplication) -> list[QWidget]:
 #: limit is 1000 frames, shared with the host (a DCC's own stack is already deep) and a QML tree
 #: can nest items hundreds of levels, so a larger ``max_depth`` is cut here, with a note in the
 #: output, instead of failing the call with a RecursionError.
-MAX_WALK_DEPTH = 300
+_MAX_WALK_DEPTH = 300
 
 
 def _limit_depth(max_depth: int, lines: list[str]) -> int:
     """``max_depth`` capped at ``MAX_WALK_DEPTH``; a note line is added to ``lines`` if it was."""
-    if max_depth <= MAX_WALK_DEPTH:
+    if max_depth <= _MAX_WALK_DEPTH:
         return max_depth
-    lines.append(f"[tree depth limited to {MAX_WALK_DEPTH} levels; deeper items are not shown]")
-    return MAX_WALK_DEPTH
+    lines.append(f"[tree depth limited to {_MAX_WALK_DEPTH} levels; deeper items are not shown]")
+    return _MAX_WALK_DEPTH
 
 
 class Introspector:
@@ -201,7 +201,7 @@ class Introspector:
             root = self._registry.resolve_or_raise(root_ref)
             lines: list[str] = []
             max_depth = _limit_depth(max_depth, lines)
-            if isinstance(root, QWidget):
+            if isinstance(root, _QWidget):
                 count = self._walk_widget(root, 0, max_depth, lines, skip_hidden)
             elif _quick.is_item(root) or _quick.is_window(root):
                 count = self._walk_quick_root(root, 0, max_depth, lines, skip_hidden)
@@ -223,7 +223,7 @@ class Introspector:
         # Issue #1: retry once if no visible windows during transition
         if not windows and not any(w.isVisible() for w in _quick.quick_windows()):
             app.processEvents()
-            time.sleep(WINDOW_RETRY_DELAY_SEC)
+            time.sleep(_WINDOW_RETRY_DELAY_SEC)
             app.processEvents()
             windows = _visible_top_level_widgets(app)
 
@@ -249,16 +249,16 @@ class Introspector:
     def widget_details(self, ref: str) -> WidgetDetailsReply:
         """Get detailed properties of a specific widget."""
         obj = self._registry.resolve_or_raise(ref)
-        if _quick.is_item(obj) or (_quick.is_window(obj) and not isinstance(obj, QWidget)):
+        if _quick.is_item(obj) or (_quick.is_window(obj) and not isinstance(obj, _QWidget)):
             return self._item_details(obj)
 
-        meta = obj.metaObject() if isinstance(obj, QObject) else None
+        meta = obj.metaObject() if isinstance(obj, _QObject) else None
         result: WidgetDetailsReply = {
             "class": type(obj).__name__,
-            "objectName": obj.objectName() if isinstance(obj, QObject) else "",
+            "objectName": obj.objectName() if isinstance(obj, _QObject) else "",
         }
 
-        if isinstance(obj, QWidget):
+        if isinstance(obj, _QWidget):
             g = obj.geometry()
             result["geometry"] = {
                 "x": g.x(),
@@ -270,7 +270,7 @@ class Introspector:
             result["enabled"] = obj.isEnabled()
             add_rect_fields(obj, result)
 
-        if isinstance(obj, QWidget):
+        if isinstance(obj, _QWidget):
             # Layout fields — only available on live widgets
             try:
                 hint = obj.sizeHint()
@@ -297,7 +297,7 @@ class Introspector:
             except RuntimeError:
                 pass
 
-        if isinstance(obj, QObject) and meta is not None:
+        if isinstance(obj, _QObject) and meta is not None:
             result["properties"] = _read_properties(obj)
             # Parent chain
             chain: list[str] = []
@@ -357,7 +357,7 @@ class Introspector:
             children: list[ChildRef] = [
                 {"ref": reg.register(c, prefix="q"), "class": _quick.item_class_name(c)}
                 for c in _quick.child_items(obj)
-                if not _item_is_internal(c, obj) or c.objectName()
+                if not item_is_internal(c, obj) or c.objectName()
             ]
             del children[100:]
             result["children"] = children
@@ -417,9 +417,9 @@ class Introspector:
 
         if root_ref:
             root: object = self._registry.resolve_or_raise(root_ref)
-            if _quick.is_window(root) and not isinstance(root, QWidget):
+            if _quick.is_window(root) and not isinstance(root, _QWidget):
                 root = _quick.content_item(root)
-            if isinstance(root, QWidget) or _quick.is_item(root):
+            if isinstance(root, _QWidget) or _quick.is_item(root):
                 search_roots: list[SceneObject] = [root]
             else:
                 raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
@@ -519,7 +519,7 @@ class Introspector:
                 }
                 add_rect_fields(qitem, item_match)
                 matches.append(item_match)
-            elif ok and isinstance(widget, QWidget):
+            elif ok and isinstance(widget, _QWidget):
                 ref = self._registry.register(widget, prefix="w")
                 g = widget.geometry()
                 widget_match: FoundWidget = {
@@ -538,8 +538,8 @@ class Introspector:
             if qitem is not None:
                 below.extend(_quick.child_items(qitem))
                 return below
-            below.extend(c for c in widget.children() if isinstance(c, QWidget))
-            if isinstance(widget, QWidget) and _quick.is_quick_widget(widget):
+            below.extend(c for c in widget.children() if isinstance(c, _QWidget))
+            if isinstance(widget, _QWidget) and _quick.is_quick_widget(widget):
                 hosted = _quick.content_item(widget)
                 if hosted is not None:
                     below.append(hosted)
@@ -632,7 +632,7 @@ class Introspector:
 
         for widget in top_level_widgets(app):
             try:
-                if isinstance(widget, QWidget):
+                if isinstance(widget, _QWidget):
                     count += self._walk_object(widget, 1, max_depth, lines)
             except RuntimeError:
                 continue
@@ -715,7 +715,7 @@ class Introspector:
 
     def _walk_widget(
         self,
-        widget: QWidget,
+        widget: _QWidget,
         depth: int,
         max_depth: int,
         lines: list[str],
@@ -793,7 +793,7 @@ class Introspector:
 
         # Recurse into child widgets
         for child in widget.children():
-            if isinstance(child, QWidget):
+            if isinstance(child, _QWidget):
                 count += self._walk_widget(child, depth + 1, max_depth, lines, skip_hidden)
 
         # A QQuickWidget bridges to a QML scene: show its items under it
@@ -863,7 +863,7 @@ class Introspector:
             return count  # children at depth > max_depth are never printed: do not enumerate them
         children, dead = _quick.child_items_and_dead(item)
         for child in children:
-            if _item_is_internal(child, item) and not child.objectName():
+            if item_is_internal(child, item) and not child.objectName():
                 continue
             count += self._walk_item(child, depth + 1, max_depth, lines, skip_hidden)
         if dead:

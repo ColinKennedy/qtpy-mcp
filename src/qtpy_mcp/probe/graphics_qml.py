@@ -15,15 +15,15 @@ from qtpy_mcp.reply_types import (
     QmlPropertyReply,
 )
 
-QApplication = QtWidgets.QApplication
-QGraphicsView = QtWidgets.QGraphicsView
-QPointF = QtCore.QPointF
-QEvent = scoped(QtCore.QEvent)
-Qt = scoped(QtCore.Qt)
-QMouseEvent = QtGui.QMouseEvent
+_QApplication = QtWidgets.QApplication
+_QGraphicsView = QtWidgets.QGraphicsView
+_QPointF = QtCore.QPointF
+_QEvent = scoped(QtCore.QEvent)
+_Qt = scoped(QtCore.Qt)
+_QMouseEvent = QtGui.QMouseEvent
 
-DRAG_STEPS = 6
-MAX_QML_NODES = 500
+_DRAG_STEPS = 6
+_MAX_QML_NODES = 500
 
 
 class GraphicsQmlActions:
@@ -56,7 +56,7 @@ class GraphicsQmlActions:
         _quick.reject_quick(
             view, ref, "a QGraphicsView", "Click or drag Quick items with qt_click or qt_drag."
         )
-        if not isinstance(view, QGraphicsView):
+        if not isinstance(view, _QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
         scene = view.scene()
         if scene is None:
@@ -64,13 +64,13 @@ class GraphicsQmlActions:
         items = scene.items()
         target = self._pick(items, item, text)
         start = target.sceneBoundingRect().center()
-        qt_button = Qt.MouseButton.RightButton if button == "right" else Qt.MouseButton.LeftButton
+        qt_button = _Qt.MouseButton.RightButton if button == "right" else _Qt.MouseButton.LeftButton
 
         if action == "click":
             self._press_release(view, start, qt_button, double)
         elif action == "drag":
             if to is not None:
-                end = QPointF(float(to[0]), float(to[1]))
+                end = _QPointF(float(to[0]), float(to[1]))
             elif to_item is not None:
                 end = self._pick(items, to_item, None).sceneBoundingRect().center()
             else:
@@ -79,7 +79,7 @@ class GraphicsQmlActions:
         else:
             raise ValueError(f"Unknown action {action!r} (click, drag)")
 
-        QApplication.processEvents()
+        _QApplication.processEvents()
         pos = target.pos()
         return {
             "ok": True,
@@ -107,51 +107,51 @@ class GraphicsQmlActions:
         raise ValueError("Provide item (index) or text")
 
     @staticmethod
-    def _viewport_point(view: QGraphicsView, scene_pos: QPointF) -> tuple[QPointF, QPointF]:
+    def _viewport_point(view: _QGraphicsView, scene_pos: _QPointF) -> tuple[_QPointF, _QPointF]:
         local = view.mapFromScene(scene_pos)
-        point = QPointF(float(local.x()), float(local.y()))
+        point = _QPointF(float(local.x()), float(local.y()))
         viewport = view.viewport()
-        return point, QPointF(viewport.mapToGlobal(local))
+        return point, _QPointF(viewport.mapToGlobal(local))
 
     def _send(
         self,
-        view: QGraphicsView,
+        view: _QGraphicsView,
         kind: QtCore.QEvent.Type,
-        scene_pos: QPointF,
+        scene_pos: _QPointF,
         button: QtCore.Qt.MouseButton,
         buttons: QtCore.Qt.MouseButton,
         mods: QtCore.Qt.KeyboardModifier | None = None,
     ) -> None:
         local, global_pos = self._viewport_point(view, scene_pos)
-        mods = Qt.KeyboardModifier.NoModifier if mods is None else mods
-        event = QMouseEvent(kind, local, global_pos, button, buttons, mods)
-        QApplication.sendEvent(view.viewport(), event)
+        mods = _Qt.KeyboardModifier.NoModifier if mods is None else mods
+        event = _QMouseEvent(kind, local, global_pos, button, buttons, mods)
+        _QApplication.sendEvent(view.viewport(), event)
 
     def _press_release(
-        self, view: QGraphicsView, pos: QPointF, button: QtCore.Qt.MouseButton, double: bool
+        self, view: _QGraphicsView, pos: _QPointF, button: QtCore.Qt.MouseButton, double: bool
     ) -> None:
-        none = Qt.MouseButton.NoButton
-        press = QEvent.Type.MouseButtonPress
-        release = QEvent.Type.MouseButtonRelease
+        none = _Qt.MouseButton.NoButton
+        press = _QEvent.Type.MouseButtonPress
+        release = _QEvent.Type.MouseButtonRelease
         self._send(view, press, pos, button, button)
         self._send(view, release, pos, button, none)
         if double:
-            self._send(view, QEvent.Type.MouseButtonDblClick, pos, button, button)
+            self._send(view, _QEvent.Type.MouseButtonDblClick, pos, button, button)
             self._send(view, release, pos, button, none)
 
     def _drag(
-        self, view: QGraphicsView, start: QPointF, end: QPointF, button: QtCore.Qt.MouseButton
+        self, view: _QGraphicsView, start: _QPointF, end: _QPointF, button: QtCore.Qt.MouseButton
     ) -> None:
-        none = Qt.MouseButton.NoButton
-        self._send(view, QEvent.Type.MouseButtonPress, start, button, button)
-        for step in range(1, DRAG_STEPS + 1):
-            t = step / DRAG_STEPS
-            point = QPointF(
+        none = _Qt.MouseButton.NoButton
+        self._send(view, _QEvent.Type.MouseButtonPress, start, button, button)
+        for step in range(1, _DRAG_STEPS + 1):
+            t = step / _DRAG_STEPS
+            point = _QPointF(
                 start.x() + (end.x() - start.x()) * t, start.y() + (end.y() - start.y()) * t
             )
-            self._send(view, QEvent.Type.MouseMove, point, none, button)
-            QApplication.processEvents()
-        self._send(view, QEvent.Type.MouseButtonRelease, end, button, none)
+            self._send(view, _QEvent.Type.MouseMove, point, none, button)
+            _QApplication.processEvents()
+        self._send(view, _QEvent.Type.MouseButtonRelease, end, button, none)
 
     # -------------------------------------------------------------------- QML
 
@@ -175,7 +175,7 @@ class GraphicsQmlActions:
             roots.extend(_quick.content_roots())
         counter = [0]
         trees = [self._item(r, max_depth, counter) for r in roots]
-        return {"available": True, "roots": trees, "truncated": counter[0] >= MAX_QML_NODES}
+        return {"available": True, "roots": trees, "truncated": counter[0] >= _MAX_QML_NODES}
 
     def _item(self, item: QuickItemLike, depth: int, counter: list[int]) -> QmlItem:
         counter[0] += 1
@@ -195,9 +195,9 @@ class GraphicsQmlActions:
             if _quick.has_property(item, prop):
                 info[prop] = _quick.plain(item.property(prop))
         children = _quick.child_items(item)
-        if depth > 0 and counter[0] < MAX_QML_NODES:
+        if depth > 0 and counter[0] < _MAX_QML_NODES:
             info["children"] = [
-                self._item(c, depth - 1, counter) for c in children if counter[0] < MAX_QML_NODES
+                self._item(c, depth - 1, counter) for c in children if counter[0] < _MAX_QML_NODES
             ]
         elif children:
             info["children_hidden"] = len(children)
@@ -236,12 +236,12 @@ class GraphicsQmlActions:
             self._need_name(name, action)
             info["name"] = name
             info["value"] = _quick.plain(_quick.write_property(qobj, name, value))
-            QApplication.processEvents()
+            _QApplication.processEvents()
         elif action == "call":
             self._need_name(name, action)
             info["name"] = name
             info["result"] = _quick.plain(self._call(qobj, name, args or []))
-            QApplication.processEvents()
+            _QApplication.processEvents()
         else:
             raise ValueError(f"Unknown action {action!r} (get, set, list, signals, methods, call)")
         return info

@@ -29,13 +29,13 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.reply_types import HighlightReply, HighlightStopReply
 
-Qt = scoped(QtCore.Qt)
-QRect = QtCore.QRect
-QTimer = QtCore.QTimer
-QColor = QtGui.QColor
-QPainter = QtGui.QPainter
-QPen = QtGui.QPen
-QWidget = QtWidgets.QWidget
+_Qt = scoped(QtCore.Qt)
+_QRect = QtCore.QRect
+_QTimer = QtCore.QTimer
+_QColor = QtGui.QColor
+_QPainter = QtGui.QPainter
+_QPen = QtGui.QPen
+_QWidget = QtWidgets.QWidget
 
 __all__ = [
     "DEFAULT_COLOR",
@@ -50,7 +50,7 @@ __all__ = [
 DEFAULT_COLOR = "#ff3b30"
 DEFAULT_LINE_WIDTH_PX = 3
 DEFAULT_DURATION_MS = 1500
-DEFAULT_PADDING_PX = 2
+_DEFAULT_PADDING_PX = 2
 #: Limits that keep the values inside what Qt accepts: a pen wider than a C ``int`` raises from
 #: ``paintEvent`` with the painter still active, which aborts the host when the overlay dies, and
 #: a timer interval past ``INT_MAX`` raises after the overlay is already on screen.
@@ -59,42 +59,42 @@ MAX_DURATION_MS = 3_600_000
 
 
 def box_rect(
-    x: int, y: int, width: int, height: int, padding: int = DEFAULT_PADDING_PX
+    x: int, y: int, width: int, height: int, padding: int = _DEFAULT_PADDING_PX
 ) -> tuple[int, int, int, int]:
     """``(x, y, width, height)`` of a box padded around a widget's rect."""
     return (x - padding, y - padding, width + 2 * padding, height + 2 * padding)
 
 
 def _parse_color(color: str) -> tuple[int, int, int]:
-    qcolor = QColor(color)
+    qcolor = _QColor(color)
     if not qcolor.isValid():
         raise ValueError(f"Invalid color: {color!r}")
     return qcolor.red(), qcolor.green(), qcolor.blue()
 
 
-class _Overlay(QWidget):
+class _Overlay(_QWidget):
     """Frameless, click-through, translucent box drawn over a widget on screen."""
 
     def __init__(self, rect: QtCore.QRect, color: QtGui.QColor, line_width: int) -> None:
         flags = (
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowTransparentForInput
+            _Qt.WindowType.FramelessWindowHint
+            | _Qt.WindowType.WindowStaysOnTopHint
+            | _Qt.WindowType.Tool
+            | _Qt.WindowType.WindowTransparentForInput
             # WA_ShowWithoutActivating is only honoured at show time; Qt 5 still made the overlay
             # the active window on the next event pass, taking activation from the app's window.
-            | Qt.WindowType.WindowDoesNotAcceptFocus
+            | _Qt.WindowType.WindowDoesNotAcceptFocus
         )
         super().__init__(None, flags)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(_Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(_Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self._color = color
         self._line_width = line_width
         self.setGeometry(rect)
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        painter = QPainter(self)
-        pen = QPen(self._color)
+        painter = _QPainter(self)
+        pen = _QPen(self._color)
         pen.setWidth(self._line_width)
         painter.setPen(pen)
         half = max(1, self._line_width // 2)
@@ -156,18 +156,18 @@ class Highlighter:
             raise ValueError(f"duration_ms must be at most {MAX_DURATION_MS}")
 
         rgb = _parse_color(color)
-        qcolor = QColor(*rgb)
+        qcolor = _QColor(*rgb)
 
         gx, gy, gw, gh = global_rect(widget)
         x, y, w, h = box_rect(gx, gy, gw, gh)
-        overlay = _Overlay(QRect(x, y, w, h), qcolor, line_width)
+        overlay = _Overlay(_QRect(x, y, w, h), qcolor, line_width)
         with keep_active_window():
             overlay.show()
 
         highlight_id = f"h{next(self._ids)}"
         self._overlays[highlight_id] = overlay
         if duration_ms > 0:
-            QTimer.singleShot(duration_ms, lambda: self.highlight_stop(highlight_id))
+            _QTimer.singleShot(duration_ms, lambda: self.highlight_stop(highlight_id))
 
         result: HighlightReply = {"highlight_id": highlight_id, "ref": ref}
 

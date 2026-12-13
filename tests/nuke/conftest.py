@@ -70,7 +70,7 @@ def clean_environment(registry_dir: Path, nuke_path: Path | None = None) -> dict
     }
     env["PYTHONNOUSERSITE"] = "1"
     # Only the registry location is shared, so this test run never sees other apps.
-    env[registry.ENV_DIR] = str(registry_dir)
+    env[registry._ENV_DIR] = str(registry_dir)
     if nuke_path is not None:
         env["NUKE_PATH"] = str(nuke_path)
     return env
@@ -144,13 +144,13 @@ class NukeApp:
 @pytest.fixture(scope="session")
 def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     reg = tmp_path_factory.mktemp("registry")
-    old = os.environ.get(registry.ENV_DIR)
-    os.environ[registry.ENV_DIR] = str(reg)
+    old = os.environ.get(registry._ENV_DIR)
+    os.environ[registry._ENV_DIR] = str(reg)
     yield reg
     if old is None:
-        os.environ.pop(registry.ENV_DIR, None)
+        os.environ.pop(registry._ENV_DIR, None)
     else:
-        os.environ[registry.ENV_DIR] = old
+        os.environ[registry._ENV_DIR] = old
 
 
 @pytest.fixture(scope="session")
@@ -158,8 +158,8 @@ def harness(_registry_dir: Path) -> Iterator[Harness]:
     from qtpy_mcp.server import capabilities
 
     # Session fixtures (``qml_imports``) call tools before the per-test autouse fixture runs.
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
-    mcp_server._instances = InstanceManager()
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
+    mcp_server.instance_manager = InstanceManager()
     h = Harness()
     yield h
     h.close()

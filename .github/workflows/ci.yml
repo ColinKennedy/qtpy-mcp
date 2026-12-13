@@ -78,6 +78,8 @@ jobs:
         run: uv run ruff format --check .
       - name: Dead code (lapsed)
         run: uv run deadcode src tests examples
+      - name: Module privacy (privata)
+        run: uv run privata .
       - name: mypy --strict
         shell: bash
         run: |

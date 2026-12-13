@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from qtpy_mcp.probe import MAX_DURATION_MS, Probe, check_durations
+from qtpy_mcp.probe import _MAX_DURATION_MS, Probe, _check_durations
 from qtpy_mcp.probe._qt import QtWidgets
 from tests.qml_core_support import has_quick, load_view
 
@@ -23,13 +23,13 @@ pytestmark = pytest.mark.qt
 )
 def test_check_durations_refuses_an_absurd_value(name: str) -> None:
     with pytest.raises(ValueError, match=name):
-        check_durations({name: 10**9})
+        _check_durations({name: 10**9})
 
 
 def test_check_durations_accepts_normal_and_missing_values() -> None:
-    check_durations({"timeout_ms": 5000, "delay_ms": MAX_DURATION_MS, "other": 10**12})
-    check_durations({"timeout_ms": None, "hold_ms": True})
-    check_durations({})
+    _check_durations({"timeout_ms": 5000, "delay_ms": _MAX_DURATION_MS, "other": 10**12})
+    _check_durations({"timeout_ms": None, "hold_ms": True})
+    _check_durations({})
 
 
 def test_widget_wait_with_absurd_timeout_is_refused_at_once(

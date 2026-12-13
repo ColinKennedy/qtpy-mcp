@@ -32,12 +32,14 @@ from qtpy_mcp.probe import _quick, dcc
 from qtpy_mcp.probe._qt import (
     QT_BINDING,
     QtCore,
-    QtWidgets,
     active_window,
-    running_app,
     scoped,
     top_level_widgets,
 )
+
+# Explicit re-exports: the in-process client (outside this package) needs them.
+from qtpy_mcp.probe._qt import QtWidgets as QtWidgets
+from qtpy_mcp.probe._qt import running_app as running_app
 from qtpy_mcp.probe.accessibility import AccessibilityAuditor
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.app_control import AppControl
@@ -76,14 +78,14 @@ from qtpy_mcp.reply_types import (
 )
 
 QObject = QtCore.QObject
-QThread = QtCore.QThread
-QApplication = QtWidgets.QApplication
+_QThread = QtCore.QThread
+_QApplication = QtWidgets.QApplication
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PORT = 0  # 0 = pick a free port; instances are found through the registry
-PROBE_OBJECT_NAME = "qtpy_mcp_probe"
-MESSAGE_BUFFER_MAX = 500
+_DEFAULT_PORT = 0  # 0 = pick a free port; instances are found through the registry
+_PROBE_OBJECT_NAME = "qtpy_mcp_probe"
+_MESSAGE_BUFFER_MAX = 500
 
 _MsgType = scoped(QtCore).QtMsgType
 
@@ -101,7 +103,7 @@ _LEVEL_SEVERITY = {"debug": 0, "info": 1, "warning": 2, "critical": 3}
 #: Longest a single call may keep the GUI thread busy waiting (the client gives up well before:
 #: the default action timeout is 30 s). A larger ``timeout_ms`` (or an infinite one sent over the
 #: raw socket) would otherwise freeze the host until it elapsed.
-MAX_WAIT_MS = 120_000
+_MAX_WAIT_MS = 120_000
 _WAIT_KEYS = ("timeout_ms", "wait_timeout_ms", "wait_ms", "idle_ms")
 
 
@@ -111,7 +113,7 @@ def _clamp_wait(value: JSON) -> JSON:
         return value
     if value != value:  # NaN: no usable wait, treat it as none
         return 0
-    return min(value, MAX_WAIT_MS)
+    return min(value, _MAX_WAIT_MS)
 
 
 def _bounded_waits(params: JsonObject) -> JsonObject:
@@ -146,7 +148,7 @@ _APP_CONTROL_METHODS = frozenset(
 # Parameters that make the GUI thread spin or sleep for the stated time. Nothing legitimate
 # needs more than ten minutes, and ``timeout_ms=10**9`` otherwise pins the host's UI for days
 # (the MCP client gives up after its own timeout, but the probe keeps looping).
-MAX_DURATION_MS = 600_000
+_MAX_DURATION_MS = 600_000
 _DURATION_PARAMS = (
     "timeout_ms",
     "wait_timeout_ms",
@@ -157,30 +159,30 @@ _DURATION_PARAMS = (
 )
 
 
-def check_durations(params: JsonObject) -> None:
+def _check_durations(params: JsonObject) -> None:
     """Raise ``ValueError`` when a wait or delay parameter exceeds :data:`MAX_DURATION_MS`."""
     for name in _DURATION_PARAMS:
         value = params.get(name)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        if value > MAX_DURATION_MS:
-            raise ValueError(f"{name} must be at most {MAX_DURATION_MS} ms, got {value}")
+        if value > _MAX_DURATION_MS:
+            raise ValueError(f"{name} must be at most {_MAX_DURATION_MS} ms, got {value}")
 
 
 _DCC_METHODS = {
-    "host_info": "host_info",
-    "host_run": "run_command",
-    "host_selection": "read_selection",
-    "host_open_panel": "open_panel",
+    "host_info": "_host_info",
+    "host_run": "_run_command",
+    "host_selection": "_read_selection",
+    "host_open_panel": "_open_panel",
 }
 
 
 class Probe(QObject):
     """Central coordinator: JSON-RPC server dispatching to capability modules."""
 
-    def __init__(self, parent: QObject, port: int = DEFAULT_PORT, name: str | None = None) -> None:
+    def __init__(self, parent: QObject, port: int = _DEFAULT_PORT, name: str | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName(PROBE_OBJECT_NAME)
+        self.setObjectName(_PROBE_OBJECT_NAME)
         self._token = registry.resolve_token()
         self._name = name
         self._info: registry.InstanceInfo | None = None
@@ -219,7 +221,7 @@ class Probe(QObject):
         self._evaluator = Evaluator(self._registry)
 
         # Qt message capture ring buffer
-        self._messages: collections.deque[QtMessage] = collections.deque(maxlen=MESSAGE_BUFFER_MAX)
+        self._messages: collections.deque[QtMessage] = collections.deque(maxlen=_MESSAGE_BUFFER_MAX)
         self._previous_handler = QtCore.qInstallMessageHandler(self._message_handler)
         self._handler_installed = True
         self._down = False  # set by shutdown(); every Qt-delivered callback checks it first
@@ -492,7 +494,7 @@ class Probe(QObject):
         Keeps the auto-wait wiring (visible/enabled/stable before an input/action method)
         in one place instead of duplicated per method.
         """
-        check_durations(params)
+        _check_durations(params)
         params = _bounded_waits(params)
         for key in REF_PARAM_KEYS:
             ref = params.get(key)
@@ -555,7 +557,7 @@ def _process_events_for(ms: int) -> None:
             app.processEvents()
         remaining = deadline - time.monotonic()
         if remaining > 0:
-            QThread.msleep(min(50, max(1, int(remaining * 1000))))
+            _QThread.msleep(min(50, max(1, int(remaining * 1000))))
 
 
 def _slug(text: str) -> str:
@@ -586,7 +588,7 @@ def install(port: int | None = None, name: str | None = None) -> Probe | None:
     if app is None:
         return None
     if port is None:
-        port = int(os.environ.get("QTPY_MCP_PORT", str(DEFAULT_PORT)))
+        port = int(os.environ.get("QTPY_MCP_PORT", str(_DEFAULT_PORT)))
 
     for child in app.children():
         if isinstance(child, Probe):
@@ -597,7 +599,7 @@ def install(port: int | None = None, name: str | None = None) -> Probe | None:
             child.setParent(None)
             child.deleteLater()
             continue
-        if child.objectName() == PROBE_OBJECT_NAME:
+        if child.objectName() == _PROBE_OBJECT_NAME:
             # A probe whose wrapper was recreated by the binding is not an instance of ``Probe``.
             return child  # type: ignore[return-value]
 
@@ -617,17 +619,17 @@ def _auto_hook() -> None:
         return
 
     hook_flag = "_qtpy_mcp_probe_hooked"
-    if hasattr(QApplication, hook_flag) and getattr(QApplication, hook_flag):
+    if hasattr(_QApplication, hook_flag) and getattr(_QApplication, hook_flag):
         return
-    setattr(QApplication, hook_flag, True)
+    setattr(_QApplication, hook_flag, True)
 
-    _original_init = QApplication.__init__
+    _original_init = _QApplication.__init__
 
-    def _patched_init(self: QApplication, *args: object, **kwargs: object) -> None:
+    def _patched_init(self: _QApplication, *args: object, **kwargs: object) -> None:
         _original_init(self, *args, **kwargs)  # type: ignore[call-overload]
         install()
 
-    QApplication.__init__ = _patched_init  # type: ignore[method-assign]
+    _QApplication.__init__ = _patched_init  # type: ignore[method-assign]
     if running_app() is not None:
         install()
 

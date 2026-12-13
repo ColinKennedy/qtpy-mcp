@@ -55,14 +55,14 @@ else:  # pragma: no cover - exercised on Python 3.10 only
 logger = logging.getLogger("qtpy_mcp.server.config")
 
 ENV_CONFIG = "QTPY_MCP_CONFIG"
-LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
-DEFAULT_ACTION_TIMEOUT_S = 30.0
-DEFAULT_WAIT_TIMEOUT_S = 5.0
-DEFAULT_SCREENSHOT_TIMEOUT_S = 30.0
-DEFAULT_MAX_WIDTH = 1920
-DEFAULT_MAX_HEIGHT = 1080
-DEFAULT_HTTP_PORT = 8000
-REDACTED = "[redacted]"
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+_DEFAULT_ACTION_TIMEOUT_S = 30.0
+_DEFAULT_WAIT_TIMEOUT_S = 5.0
+_DEFAULT_SCREENSHOT_TIMEOUT_S = 30.0
+_DEFAULT_MAX_WIDTH = 1920
+_DEFAULT_MAX_HEIGHT = 1080
+_DEFAULT_HTTP_PORT = 8000
+_REDACTED = "[redacted]"
 
 FilePaths = Literal["relative", "absolute"]
 Transport = Literal["stdio", "http"]
@@ -113,19 +113,20 @@ OPTIONS: tuple[Option, ...] = (
         "action_timeout",
         "QTPY_MCP_ACTION_TIMEOUT",
         ("timeouts", "action"),
-        f"seconds to wait for the app to answer one request (default {DEFAULT_ACTION_TIMEOUT_S:g})",
+        "seconds to wait for the app to answer one request "
+        f"(default {_DEFAULT_ACTION_TIMEOUT_S:g})",
     ),
     Option(
         "wait_timeout",
         "QTPY_MCP_WAIT_TIMEOUT",
         ("timeouts", "wait"),
-        f"default seconds for qt_wait_for (default {DEFAULT_WAIT_TIMEOUT_S:g})",
+        f"default seconds for qt_wait_for (default {_DEFAULT_WAIT_TIMEOUT_S:g})",
     ),
     Option(
         "screenshot_timeout",
         "QTPY_MCP_SCREENSHOT_TIMEOUT",
         ("timeouts", "screenshot"),
-        f"seconds to wait for a screenshot (default {DEFAULT_SCREENSHOT_TIMEOUT_S:g})",
+        f"seconds to wait for a screenshot (default {_DEFAULT_SCREENSHOT_TIMEOUT_S:g})",
     ),
     Option(
         "output_dir",
@@ -143,13 +144,13 @@ OPTIONS: tuple[Option, ...] = (
         "screenshot_max_width",
         "QTPY_MCP_SCREENSHOT_MAX_WIDTH",
         ("screenshot", "max_width"),
-        f"largest screenshot width in pixels (default {DEFAULT_MAX_WIDTH})",
+        f"largest screenshot width in pixels (default {_DEFAULT_MAX_WIDTH})",
     ),
     Option(
         "screenshot_max_height",
         "QTPY_MCP_SCREENSHOT_MAX_HEIGHT",
         ("screenshot", "max_height"),
-        f"largest screenshot height in pixels (default {DEFAULT_MAX_HEIGHT})",
+        f"largest screenshot height in pixels (default {_DEFAULT_MAX_HEIGHT})",
     ),
     Option(
         "redact",
@@ -179,7 +180,7 @@ OPTIONS: tuple[Option, ...] = (
         "port",
         "QTPY_MCP_HTTP_PORT",
         ("http", "port"),
-        f"HTTP port; implies the http transport (default {DEFAULT_HTTP_PORT})",
+        f"HTTP port; implies the http transport (default {_DEFAULT_HTTP_PORT})",
     ),
     Option(
         "allowed_hosts",
@@ -206,18 +207,18 @@ class Settings:
     )
     os_input: os_policy.OsInput = os_policy.DEFAULT_OS_INPUT
     instance: str | None = None
-    action_timeout: float = DEFAULT_ACTION_TIMEOUT_S
-    wait_timeout: float = DEFAULT_WAIT_TIMEOUT_S
-    screenshot_timeout: float = DEFAULT_SCREENSHOT_TIMEOUT_S
+    action_timeout: float = _DEFAULT_ACTION_TIMEOUT_S
+    wait_timeout: float = _DEFAULT_WAIT_TIMEOUT_S
+    screenshot_timeout: float = _DEFAULT_SCREENSHOT_TIMEOUT_S
     output_dir: Path | None = None
     file_paths: FilePaths = "relative"
-    screenshot_max_width: int = DEFAULT_MAX_WIDTH
-    screenshot_max_height: int = DEFAULT_MAX_HEIGHT
+    screenshot_max_width: int = _DEFAULT_MAX_WIDTH
+    screenshot_max_height: int = _DEFAULT_MAX_HEIGHT
     redact: tuple[re.Pattern[str], ...] = ()
     secrets: Mapping[str, str] = field(default_factory=dict)
     transport: Transport = "stdio"
     host: str = "127.0.0.1"
-    port: int = DEFAULT_HTTP_PORT
+    port: int = _DEFAULT_HTTP_PORT
     allowed_hosts: tuple[str, ...] = ()
     idle_timeout: float = 0.0
 
@@ -245,7 +246,7 @@ class Settings:
             if value:
                 text = text.replace(value, f"${{secret:{name}}}")
         for pattern in self.redact:
-            text = pattern.sub(REDACTED, text)
+            text = pattern.sub(_REDACTED, text)
         return text
 
     # ---- file paths
@@ -264,7 +265,7 @@ class Settings:
 
     @property
     def beyond_loopback(self) -> bool:
-        return self.host not in LOOPBACK_HOSTS
+        return self.host not in _LOOPBACK_HOSTS
 
 
 # ------------------------------------------------------------------ parsing
@@ -343,7 +344,7 @@ def _as_patterns(raw: object) -> tuple[re.Pattern[str], ...]:
     return tuple(patterns)
 
 
-def parse_dotenv(text: str) -> dict[str, str]:
+def _parse_dotenv(text: str) -> dict[str, str]:
     """Parse ``NAME=value`` lines (``export`` prefix, quotes and ``#`` comments allowed)."""
     values: dict[str, str] = {}
     for number, line in enumerate(text.splitlines(), start=1):
@@ -362,14 +363,14 @@ def parse_dotenv(text: str) -> dict[str, str]:
     return values
 
 
-def load_secrets(path: Path) -> dict[str, str]:
+def _load_secrets(path: Path) -> dict[str, str]:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ConfigError(f"cannot read secrets file {path}: {exc}") from exc
     if os.name == "posix" and path.stat().st_mode & 0o077:
         logger.warning("secrets file %s is readable by other users; run: chmod 600 %s", path, path)
-    return parse_dotenv(text)
+    return _parse_dotenv(text)
 
 
 def _nested(table: Mapping[str, object], path: tuple[str, ...]) -> object | None:
@@ -397,7 +398,7 @@ def _check_file_keys(table: Mapping[str, object], prefix: tuple[str, ...] = ()) 
         raise ConfigError(f"unknown key {'.'.join(here)!r} in config file")
 
 
-def load_file(path: Path) -> dict[str, object]:
+def _load_file(path: Path) -> dict[str, object]:
     """Read a config file into ``{option key: raw value}``; relative paths resolve to it."""
     try:
         with path.open("rb") as handle:
@@ -421,7 +422,7 @@ def load_file(path: Path) -> dict[str, object]:
     return values
 
 
-def env_values(env: Mapping[str, str]) -> dict[str, object]:
+def _env_values(env: Mapping[str, str]) -> dict[str, object]:
     return {o.key: env[o.env] for o in OPTIONS if o.env in env}
 
 
@@ -438,10 +439,10 @@ def resolve(
     source = os.environ if env is None else env
     cli_values = {k: v for k, v in (cli or {}).items() if v is not None and k in _BY_KEY}
     file_path = config_path or source.get(ENV_CONFIG)
-    file_values = load_file(Path(file_path)) if file_path else {}
+    file_values = _load_file(Path(file_path)) if file_path else {}
     layers: list[tuple[Callable[[Option], str], Mapping[str, object]]] = [
         (lambda o: o.flag, cli_values),
-        (lambda o: o.env, env_values(source)),
+        (lambda o: o.env, _env_values(source)),
         (lambda o: f"config file [{'.'.join(o.file)}]", file_values),
     ]
 
@@ -485,22 +486,22 @@ def resolve(
         capabilities=replace(groups, read_only=read_only),
         os_input=os_input_choice,
         instance=pick("instance", _as_str, None),
-        action_timeout=pick("action_timeout", _as_float, DEFAULT_ACTION_TIMEOUT_S),
-        wait_timeout=pick("wait_timeout", _as_float, DEFAULT_WAIT_TIMEOUT_S),
-        screenshot_timeout=pick("screenshot_timeout", _as_float, DEFAULT_SCREENSHOT_TIMEOUT_S),
+        action_timeout=pick("action_timeout", _as_float, _DEFAULT_ACTION_TIMEOUT_S),
+        wait_timeout=pick("wait_timeout", _as_float, _DEFAULT_WAIT_TIMEOUT_S),
+        screenshot_timeout=pick("screenshot_timeout", _as_float, _DEFAULT_SCREENSHOT_TIMEOUT_S),
         output_dir=output_dir,
         file_paths="absolute" if file_paths == "absolute" else "relative",
         screenshot_max_width=pick(
-            "screenshot_max_width", lambda r: _as_int(r, low=1, high=7680), DEFAULT_MAX_WIDTH
+            "screenshot_max_width", lambda r: _as_int(r, low=1, high=7680), _DEFAULT_MAX_WIDTH
         ),
         screenshot_max_height=pick(
-            "screenshot_max_height", lambda r: _as_int(r, low=1, high=4320), DEFAULT_MAX_HEIGHT
+            "screenshot_max_height", lambda r: _as_int(r, low=1, high=4320), _DEFAULT_MAX_HEIGHT
         ),
         redact=pick("redact", _as_patterns, ()),
-        secrets=load_secrets(secrets_path) if secrets_path else {},
+        secrets=_load_secrets(secrets_path) if secrets_path else {},
         transport="http" if transport == "http" else "stdio",
         host=pick("host", _as_str, "127.0.0.1"),
-        port=pick("port", lambda r: _as_int(r, low=1, high=65535), DEFAULT_HTTP_PORT),
+        port=pick("port", lambda r: _as_int(r, low=1, high=65535), _DEFAULT_HTTP_PORT),
         allowed_hosts=tuple(pick("allowed_hosts", lambda r: _as_list(r, sep=","), [])),
         idle_timeout=pick("idle_timeout", lambda r: _as_float(r, allow_zero=True), 0.0),
     )

@@ -23,9 +23,9 @@ INPUT_TOOLS = ("qt_mouse", "qt_scroll", "qt_drag", "qt_keys")
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
     monkeypatch.setattr(fakes, "FakeProbe", InputProbe)
     capabilities.apply(capabilities.CapabilitiesConfig(groups=frozenset(capabilities.GROUPS)))
@@ -56,27 +56,27 @@ def _properties(tool: Tool) -> dict[str, Any]:
 
 
 def test_on_allows_every_tool() -> None:
-    assert all(os_input.allows(name, "on") for name in INPUT_TOOLS)
+    assert all(os_input._allows(name, "on") for name in INPUT_TOOLS)
 
 
 def test_off_allows_no_tool() -> None:
-    assert not any(os_input.allows(name, "off") for name in INPUT_TOOLS)
+    assert not any(os_input._allows(name, "off") for name in INPUT_TOOLS)
 
 
 def test_minimal_keeps_only_the_tools_that_need_os() -> None:
-    allowed = {name for name in INPUT_TOOLS if os_input.allows(name, "minimal")}
+    allowed = {name for name in INPUT_TOOLS if os_input._allows(name, "minimal")}
     assert allowed == {"qt_drag", "qt_keys"}
 
 
 def test_marked_text_is_kept_or_dropped() -> None:
     text = "Click<os>, or use input_mode='os'</os>."
-    assert os_input.render_text(text, visible=True) == "Click, or use input_mode='os'."
-    assert os_input.render_text(text, visible=False) == "Click."
+    assert os_input._render_text(text, visible=True) == "Click, or use input_mode='os'."
+    assert os_input._render_text(text, visible=False) == "Click."
 
 
 def test_refusal_names_the_other_mode() -> None:
-    assert "input_mode='qt'" in os_input.refusal("qt_mouse", "off")
-    assert "qt_drag" in os_input.refusal("qt_mouse", "minimal")
+    assert "input_mode='qt'" in os_input._refusal("qt_mouse", "off")
+    assert "qt_drag" in os_input._refusal("qt_mouse", "minimal")
 
 
 # ------------------------------------------------------------------------ what is shown
@@ -86,7 +86,7 @@ def test_refusal_names_the_other_mode() -> None:
 def test_hidden_tools_do_not_mention_os(policy: str) -> None:
     _use(policy)
     for name, tool in _tools().items():
-        if os_input.allows(name, "minimal" if policy == "minimal" else "off"):
+        if os_input._allows(name, "minimal" if policy == "minimal" else "off"):
             continue
         assert "input_mode" not in _properties(tool), name
         dumped = json.dumps(tool.model_dump(by_alias=True, mode="json"))

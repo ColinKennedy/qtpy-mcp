@@ -55,11 +55,11 @@ from qtpy_mcp.reply_types import (
 if TYPE_CHECKING:
     from typing_extensions import TypeIs
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
-QWindow = QtGui.QWindow
-QMetaMethod = QtCore.QMetaMethod
-_MethodType = scoped(QMetaMethod).MethodType
+_QWindow = QtGui.QWindow
+_QMetaMethod = QtCore.QMetaMethod
+_MethodType = scoped(_QMetaMethod).MethodType
 
 Rect = tuple[int, int, int, int]
 
@@ -72,7 +72,7 @@ def _optional(name: str) -> ModuleType | None:
     try:
         module = importlib.import_module(f"{QT_BINDING}.{name}")
     except ImportError:
-        log.debug("%s.%s is not installed; QML support for it is disabled", QT_BINDING, name)
+        _log.debug("%s.%s is not installed; QML support for it is disabled", QT_BINDING, name)
         module = None
     _modules[name] = module
     return module
@@ -83,12 +83,12 @@ def quick_module() -> ModuleType | None:
     return _optional("QtQuick")
 
 
-def qml_module() -> ModuleType | None:
+def _qml_module() -> ModuleType | None:
     """The binding's ``QtQml`` module, or ``None``."""
     return _optional("QtQml")
 
 
-def quickwidgets_module() -> ModuleType | None:
+def _quickwidgets_module() -> ModuleType | None:
     """The binding's ``QtQuickWidgets`` module, or ``None``."""
     return _optional("QtQuickWidgets")
 
@@ -105,16 +105,16 @@ def is_quick_window(obj: object) -> TypeIs[QuickWindowLike]:
 
 
 def is_quick_widget(obj: object) -> TypeIs[QuickWidgetLike]:
-    qw = quickwidgets_module()
+    qw = _quickwidgets_module()
     return qw is not None and isinstance(obj, qw.QQuickWidget)
 
 
 def is_window(obj: object) -> TypeIs[WindowLike]:
     """Any ``QWindow`` (QQuickWindow, QQuickView, plain QWindow)."""
-    return isinstance(obj, QWindow)
+    return isinstance(obj, _QWindow)
 
 
-def is_quick_target(obj: object) -> bool:
+def _is_quick_target(obj: object) -> bool:
     """An item, a QWindow or a QQuickWidget: anything QML-related rather than a plain widget."""
     return is_item(obj) or is_window(obj) or is_quick_widget(obj)
 
@@ -145,7 +145,7 @@ def reject_quick(obj: object, ref: str, wanted: str, hint: str) -> None:
         raise ValueError(f"Ref {ref} is a Qt Quick object, not {wanted}. {hint}")
 
 
-def resolve_item(registry: RefRegistry, ref: str) -> QuickItemLike:
+def _resolve_item(registry: RefRegistry, ref: str) -> QuickItemLike:
     """Ref -> ``QQuickItem`` (windows and QQuickWidgets resolve to their root item)."""
     obj = registry.resolve_or_raise(ref)
     item = root_item(obj)
@@ -154,7 +154,7 @@ def resolve_item(registry: RefRegistry, ref: str) -> QuickItemLike:
     return item
 
 
-def resolve_window(registry: RefRegistry, ref: str) -> WindowLike:
+def _resolve_window(registry: RefRegistry, ref: str) -> WindowLike:
     """Ref -> the ``QWindow`` that shows the target (item, window or widget)."""
     obj = registry.resolve_or_raise(ref)
     window = owning_window(obj)
@@ -183,7 +183,7 @@ def owning_window(obj: object) -> WindowLike | None:
         try:
             return obj.window()
         except RuntimeError:
-            log.debug(
+            _log.debug(
                 "owning_window: %s was deleted by QML while being inspected", type(obj).__name__
             )
             return None
@@ -196,7 +196,7 @@ def owning_window(obj: object) -> WindowLike | None:
 
 def quick_widget_for(obj: object) -> QuickWidgetLike | None:
     """The ``QQuickWidget`` hosting an item or its internal window, if any."""
-    qw = quickwidgets_module()
+    qw = _quickwidgets_module()
     if qw is None:
         return None
     if is_quick_widget(obj):
@@ -229,7 +229,7 @@ def text_of(value: object) -> str:
 def type_chain(obj: QtObjectLike) -> list[str]:
     """Class names from the QML type up to ``QObject``, with QQuick prefixes/QML suffixes cut."""
     names: list[str] = []
-    meta: QtCore.QMetaObject | None = meta_object(obj)
+    meta: QtCore.QMetaObject | None = _meta_object(obj)
     while meta is not None:
         raw = text_of(meta.className())
         name = raw.split("_QML")[0]
@@ -251,7 +251,7 @@ def qml_type(obj: QtObjectLike) -> str:
 
 def qml_eval(scope: QtObjectLike, expression: str) -> object:
     """Evaluate a JS ``expression`` with ``scope`` as the scope object (``itemAt(2)``)."""
-    qml_mod = qml_module()
+    qml_mod = _qml_module()
     if qml_mod is None:
         raise ValueError("QtQml is not available")
     ctx = None
@@ -282,7 +282,7 @@ def item_property(obj: QtObjectLike, name: str) -> QuickItemLike | None:
 
 
 def enum_value(obj: QtObjectLike, enum_name: str, key: str) -> int:
-    meta = meta_object(obj)
+    meta = _meta_object(obj)
     for i in range(meta.enumeratorCount()):
         enum = meta.enumerator(i)
         if text_of(enum.name()) == enum_name:
@@ -308,7 +308,7 @@ def parent_item(item: QuickItemLike) -> QuickItemLike | None:
     """
     parent = item.parentItem()
     if parent is not None and not is_alive(parent):
-        log.debug("parentItem() of %s was a stale wrapper; treating it as the top", type(item))
+        _log.debug("parentItem() of %s was a stale wrapper; treating it as the top", type(item))
         return None
     return parent
 
@@ -435,7 +435,7 @@ def effective_visible(item: QuickItemLike) -> bool:
 # ---------------------------------------------------------------- description
 def item_class_name(item: QuickItemLike) -> str:
     """The QML type name (``Rectangle``), without ``_QMLTYPE_n`` / ``_QML_n`` suffixes."""
-    meta = meta_object(item)
+    meta = _meta_object(item)
     name = text_of(meta.className())
     return name.split("_QMLTYPE_")[0].split("_QML_")[0]
 
@@ -443,7 +443,7 @@ def item_class_name(item: QuickItemLike) -> str:
 def class_chain(item: QuickItemLike) -> list[str]:
     """Class names from the item's type up to QObject (as reported by the meta-object)."""
     names: list[str] = []
-    meta: QtCore.QMetaObject | None = meta_object(item)
+    meta: QtCore.QMetaObject | None = _meta_object(item)
     while meta is not None:
         names.append(str(meta.className()).split("_QMLTYPE_")[0].split("_QML_")[0])
         meta = meta.superClass()
@@ -462,14 +462,14 @@ def class_matches(item: QuickItemLike, wanted: str) -> bool:
 
 def item_id(item: QuickItemLike) -> str:
     """The QML ``id`` the item was declared with in its context, or ``""``."""
-    qml = qml_module()
+    qml = _qml_module()
     if qml is None:
         return ""
     context = qml.QQmlEngine.contextForObject(item)
     if not isinstance(context, QmlContextLike):
         # Qt.py exposes this dynamically and PySide can occasionally hand back a different
         # wrapper (notably QMetaObject) after QML teardown.  Never assume its Qt API surface.
-        log.debug(
+        _log.debug(
             "QQmlEngine.contextForObject(%s) returned %s without nameForObject",
             type(item).__name__,
             type(context).__name__,
@@ -498,7 +498,7 @@ def plain(value: object) -> JSON:
         try:
             return str(value.name())
         except TypeError:
-            log.debug("name() of %s needs arguments", type(value).__name__)
+            _log.debug("name() of %s needs arguments", type(value).__name__)
     return str(value)
 
 
@@ -518,9 +518,9 @@ def plain_deep(value: object) -> JSON:
 _LIST_PROPERTY = "QQmlListProperty"
 
 
-def is_list_property(obj: QtObjectLike, name: str) -> bool:
+def _is_list_property(obj: QtObjectLike, name: str) -> bool:
     """True when the declared type of property ``name`` is a ``QQmlListProperty``."""
-    meta = meta_object(obj)
+    meta = _meta_object(obj)
     index = meta.indexOfProperty(name)
     return bool(index >= 0 and str(meta.property(index).typeName()).startswith(_LIST_PROPERTY))
 
@@ -531,19 +531,19 @@ def read_value(obj: QtObjectLike, name: str) -> object:
     List properties are summarised as ``"<list property: N items>"`` (``N`` read through the
     QML engine) because reading them directly can crash PyQt (see ``_LIST_PROPERTY``).
     """
-    if is_list_property(obj, name):
+    if _is_list_property(obj, name):
         try:
             count = qml_eval(obj, f"{name}.length")
         except ValueError as exc:
-            log.debug("cannot count list property %r of %s: %s", name, type(obj).__name__, exc)
+            _log.debug("cannot count list property %r of %s: %s", name, type(obj).__name__, exc)
             return "<list property>"
         return f"<list property: {count} items>"
     try:
         return obj.property(name)
     except TypeError as exc:  # PyQt cannot convert some value types (QQuickAnchorLine)
-        meta = meta_object(obj)
+        meta = _meta_object(obj)
         type_name = str(meta.property(meta.indexOfProperty(name)).typeName())
-        log.debug("property %r of %s is not convertible: %s", name, type(obj).__name__, exc)
+        _log.debug("property %r of %s is not convertible: %s", name, type(obj).__name__, exc)
         return f"<unreadable {type_name}>"
 
 
@@ -551,11 +551,11 @@ def _safe_property(obj: QtObjectLike, name: str) -> object:
     try:
         return read_value(obj, name)
     except RuntimeError:
-        log.debug("property %r of a deleted object", name)
+        _log.debug("property %r of a deleted object", name)
         return None
 
 
-def meta_object(obj: QtObjectLike) -> QtCore.QMetaObject:
+def _meta_object(obj: QtObjectLike) -> QtCore.QMetaObject:
     """``obj.metaObject()``, rebuilt once if PySide handed back a wrapper of a deleted object."""
     meta = obj.metaObject()
     if is_valid_wrapper(meta):
@@ -594,7 +594,7 @@ def _validity_fn() -> Callable[[object], bool] | None:
 
             return lambda obj: not sip.isdeleted(obj)
     except Exception:
-        log.debug("no native validity check for %s", QT_BINDING)
+        _log.debug("no native validity check for %s", QT_BINDING)
     return None
 
 
@@ -606,12 +606,12 @@ def is_alive(obj: QtObjectLike) -> bool:
     if _VALIDITY is not None:
         try:
             if not _VALIDITY(obj):
-                log.debug("skipping a deleted %s", type(obj).__name__)
+                _log.debug("skipping a deleted %s", type(obj).__name__)
                 return False
         except TypeError:
             pass  # not a binding-wrapped object; fall through to attribute checks
         except Exception:
-            log.debug("validity check failed for a %s", type(obj).__name__)
+            _log.debug("validity check failed for a %s", type(obj).__name__)
             return False
     try:
         # objectName() alone does not always raise for a half-destroyed QQuickItem wrapper;
@@ -622,7 +622,7 @@ def is_alive(obj: QtObjectLike) -> bool:
             obj.objectName()
     except (RuntimeError, AttributeError):
         # PySide6 can hand back a half-destroyed wrapper that is not even a QObject any more.
-        log.debug("skipping a deleted %s", type(obj).__name__)
+        _log.debug("skipping a deleted %s", type(obj).__name__)
         return False
     return True
 
@@ -635,12 +635,12 @@ def child_items_and_dead(item: QuickItemLike) -> tuple[list[QuickItemLike], int]
     no children instead of being enumerated.
     """
     if not is_alive(item):
-        log.debug("childItems(): skipping enumeration of a deleted %s", type(item).__name__)
+        _log.debug("childItems(): skipping enumeration of a deleted %s", type(item).__name__)
         return [], 0
     try:
         children = list(item.childItems())
     except RuntimeError:
-        log.debug("childItems(): %s was deleted by QML", type(item).__name__)
+        _log.debug("childItems(): %s was deleted by QML", type(item).__name__)
         return [], 0
     alive = [c for c in children if is_alive(c)]
     return alive, len(children) - len(alive)
@@ -713,7 +713,7 @@ def quick_windows() -> list[QuickWindowLike]:
 
 
 def quick_widgets() -> list[QuickWidgetLike]:
-    qw = quickwidgets_module()
+    qw = _quickwidgets_module()
     if qw is None:
         return []
     # Walk the live widget tree: ``allWidgets()`` also lists widgets that are being destroyed,
@@ -813,13 +813,13 @@ def popup_items(*, visible_only: bool = True) -> list[QuickItemLike]:
 
 # ----------------------------------------------------------------- properties
 def _meta_properties(obj: QtObjectLike) -> list[str]:
-    meta = meta_object(obj)
+    meta = _meta_object(obj)
     return [str(meta.property(i).name()) for i in range(meta.propertyCount())]
 
 
 def list_properties(obj: QtObjectLike, *, values: bool = True) -> list[PropertyInfo]:
     """Declared properties (C++ and QML ``property`` declarations) with values."""
-    meta = meta_object(obj)
+    meta = _meta_object(obj)
     out: list[PropertyInfo] = []
     for i in range(meta.propertyCount()):
         prop = meta.property(i)
@@ -846,7 +846,7 @@ def _method_info(meta: QtCore.QMetaObject, index: int) -> MethodInfo:
 
 def list_signals(obj: QtObjectLike, *, include_base: bool = False) -> list[MethodInfo]:
     """Signals; those inherited from ``QQuickItem``/``QObject`` only with ``include_base``."""
-    meta = meta_object(obj)
+    meta = _meta_object(obj)
     start = 0 if include_base else _base_method_count(obj)
     return [
         _method_info(meta, i)
@@ -863,7 +863,7 @@ def _base_method_count(obj: QtObjectLike) -> int:
     """
     quick = quick_module()
     stop = "QQuickItem" if quick is not None and isinstance(obj, quick.QQuickItem) else "QObject"
-    meta: QtCore.QMetaObject | None = meta_object(obj)
+    meta: QtCore.QMetaObject | None = _meta_object(obj)
     while meta is not None and text_of(meta.className()) != stop:
         meta = meta.superClass()
     return int(meta.methodCount()) if meta is not None else 0
@@ -874,7 +874,7 @@ def list_methods(obj: QtObjectLike, *, include_base: bool = False) -> list[Metho
 
     Methods inherited from ``QQuickItem``/``QObject`` are left out unless ``include_base``.
     """
-    meta = meta_object(obj)
+    meta = _meta_object(obj)
     kinds = (_MethodType.Method, _MethodType.Slot)
     start = 0 if include_base else _base_method_count(obj)
     return [
@@ -906,7 +906,7 @@ def read_property(obj: QtObjectLike, name: str) -> object:
 def write_property(obj: QtObjectLike, name: str, value: object) -> object:
     """Set a declared, writable property and return the value read back."""
     require_object_thread(as_qobject(obj), f"set property {name!r}")
-    meta = meta_object(obj)
+    meta = _meta_object(obj)
     index = meta.indexOfProperty(name)
     if index < 0:
         raise ValueError(f"{type(obj).__name__} has no property {name!r}")
@@ -945,7 +945,7 @@ def grab_window_image(window: QuickWindowLike, timeout_ms: int = 500) -> QtGui.Q
         QtCore.QThread.msleep(10)
         image = window.grabWindow()
     if image.isNull():
-        log.debug("grabWindow() returned a null image; falling back to QScreen.grabWindow")
+        _log.debug("grabWindow() returned a null image; falling back to QScreen.grabWindow")
         image = _screen_grab(window)
     return image
 
@@ -1013,7 +1013,7 @@ def grab_item(target: object) -> QtGui.QPixmap:
 def declared_properties(obj: QtObjectLike) -> JsonObject:
     """Properties declared in QML (``property string title``) above the nearest C++ class."""
     out: JsonObject = {}
-    meta: QtCore.QMetaObject | None = meta_object(obj)
+    meta: QtCore.QMetaObject | None = _meta_object(obj)
     while meta is not None and not text_of(meta.className()).startswith("Q"):
         for i in range(meta.propertyOffset(), meta.propertyCount()):
             name = str(meta.property(i).name())

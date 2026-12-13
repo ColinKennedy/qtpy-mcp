@@ -31,6 +31,7 @@ from qtpy_mcp.reply_types import (
 )
 
 __all__ = [
+    "ENV_TOKEN",
     "MIN_TOKEN_LENGTH",
     "InstanceInfo",
     "generate_token",
@@ -45,7 +46,7 @@ __all__ = [
     "unregister",
 ]
 
-ENV_DIR = "QTPY_MCP_REGISTRY_DIR"
+_ENV_DIR = "QTPY_MCP_REGISTRY_DIR"
 ENV_TOKEN = "QTPY_MCP_TOKEN"
 
 logger = logging.getLogger(__name__)
@@ -125,7 +126,7 @@ def _owned_by_current_user(path: Path) -> bool:
 
 def registry_dir() -> Path:
     """Directory holding one ``<id>.json`` per live probe (created on demand)."""
-    override = os.environ.get(ENV_DIR)
+    override = os.environ.get(_ENV_DIR)
     if override:
         base = Path(override)
     elif sys.platform == "win32":
@@ -243,7 +244,7 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-STALE_AFTER_SECONDS = 300.0
+_STALE_AFTER_SECONDS = 300.0
 
 
 def port_open(host: str, port: int, timeout: float = 1.0) -> bool:
@@ -275,7 +276,7 @@ def list_instances(*, prune: bool = True) -> list[InstanceInfo]:
                     path.unlink()
         elif port_open(info.host, info.port):
             found.append(info)
-        elif prune and time.time() - info.started_at > STALE_AFTER_SECONDS:
+        elif prune and time.time() - info.started_at > _STALE_AFTER_SECONDS:
             # Alive process but nothing listening for a long time: a recycled pid, or a probe
             # that shut down. A recent entry is only skipped, never deleted: a busy app (a
             # DCC in the middle of a long cook, say) may just be slow to accept this once.

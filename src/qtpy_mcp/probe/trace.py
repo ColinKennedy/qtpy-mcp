@@ -27,7 +27,7 @@ from qtpy_mcp.reply_types import (
 
 __all__ = ["TraceRecorder"]
 
-VALID_PHASES = ("before", "after", "manual")
+_VALID_PHASES = ("before", "after", "manual")
 
 
 class _Trace:
@@ -76,8 +76,8 @@ class TraceRecorder:
         trace = self._traces.get(trace_id)
         if trace is None:
             raise ValueError(f"Unknown trace_id {trace_id!r} (already stopped?)")
-        if phase not in VALID_PHASES:
-            raise ValueError(f"phase must be one of {VALID_PHASES}, got {phase!r}")
+        if phase not in _VALID_PHASES:
+            raise ValueError(f"phase must be one of {_VALID_PHASES}, got {phase!r}")
 
         seq = next(trace.seq)
         base_name = f"{seq:03d}-{slugify(label)}-{phase}"

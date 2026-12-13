@@ -55,7 +55,7 @@ def _request(method: str = "ping", request_id: int = 1, token: str = "") -> byte
 
 @pytest.fixture
 def isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
     return tmp_path
 
 
@@ -432,7 +432,7 @@ def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Pr
 def test_shutdown_under_qguiapplication(tmp_path: Path) -> None:
     env = dict(os.environ)
     env["QT_QPA_PLATFORM"] = "offscreen"
-    env[registry.ENV_DIR] = str(tmp_path)
+    env[registry._ENV_DIR] = str(tmp_path)
     env["PYTHONPATH"] = os.pathsep.join([str(SRC), env.get("PYTHONPATH", "")])
     done = subprocess.run(
         [sys.executable, str(FIXTURES / "qgui_shutdown_app.py")],
@@ -465,7 +465,7 @@ def test_install_after_shutdown_returns_a_fresh_listening_probe(
     """
     from qtpy_mcp.probe import install
 
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
     first = install(port=0, name="shutdown-first")
     assert first is not None
     first_id = first.instance_id

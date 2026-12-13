@@ -32,10 +32,10 @@ CLIENT_APP = ROOT / "tests" / "fixtures" / "client_app.py"
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     # config.apply() exports the output dir for child processes; undo that after the test.
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", "")
     monkeypatch.delenv("QTPY_MCP_EVIDENCE_DIR")
@@ -240,7 +240,7 @@ def test_missing_and_invalid_files_are_errors(tmp_path: Path) -> None:
 
 def test_port_selects_http_and_conflicts_with_stdio() -> None:
     assert config.resolve({"port": "9000"}, {}).transport == "http"
-    assert config.resolve({"transport": "http"}, {}).port == config.DEFAULT_HTTP_PORT
+    assert config.resolve({"transport": "http"}, {}).port == config._DEFAULT_HTTP_PORT
     with pytest.raises(config.ConfigError, match="transport is 'stdio'"):
         config.resolve({"transport": "stdio", "port": "9000"}, {})
 
@@ -253,9 +253,9 @@ def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.Mo
         async with Client(mcp_server.mcp) as client:
             seen.append({t.name for t in (await client.list_tools()).tools})
 
-    monkeypatch.setattr(main_module, "serve", fake_serve)
+    monkeypatch.setattr(main_module, "_serve", fake_serve)
     main(["--config", str(path)])
-    expected = {n for n, s in capabilities.specs().items() if s.group == "core" and s.read_only}
+    expected = {n for n, s in capabilities._specs().items() if s.group == "core" and s.read_only}
     assert seen == [expected]
 
 
@@ -425,7 +425,7 @@ def test_redaction_rules_scrub_results() -> None:
 
     text = run(body)
     assert "TREE-OF" not in text
-    assert config.REDACTED in text
+    assert config._REDACTED in text
 
 
 def _secrets_file(tmp_path: Path) -> Path:
@@ -493,14 +493,14 @@ def test_placeholder_without_secrets_file_says_how_to_load_one() -> None:
 
 
 def test_dotenv_parser() -> None:
-    assert config.parse_dotenv("A=1\n# x\n\nexport B=\"two words\"\nC='q'\nD=a=b") == {
+    assert config._parse_dotenv("A=1\n# x\n\nexport B=\"two words\"\nC='q'\nD=a=b") == {
         "A": "1",
         "B": "two words",
         "C": "q",
         "D": "a=b",
     }
     with pytest.raises(config.ConfigError, match="line 2"):
-        config.parse_dotenv("A=1\nnot a pair")
+        config._parse_dotenv("A=1\nnot a pair")
 
 
 # ------------------------------------------------------- idle timeout
@@ -598,7 +598,7 @@ async def with_http_server(
 ) -> None:
     config.apply(settings)
     async with anyio.create_task_group() as tasks:
-        tasks.start_soon(main_module.serve, settings)
+        tasks.start_soon(main_module._serve, settings)
         with anyio.fail_after(15):
             while True:
                 try:
@@ -623,8 +623,8 @@ def test_http_client_lists_tools_and_calls_one() -> None:
             names = {t.name for t in (await client.list_tools()).tools}
             assert names == {
                 name
-                for name, spec in capabilities.specs().items()
-                if spec.group in capabilities.DEFAULT_GROUPS
+                for name, spec in capabilities._specs().items()
+                if spec.group in capabilities._DEFAULT_GROUPS
             }
             result = await client.call_tool("qt_snapshot", {})
             assert "TREE-OF-houdini" in "".join(getattr(c, "text", "") for c in result.content)
@@ -673,8 +673,8 @@ def test_allowed_hosts_rejects_other_host_headers() -> None:
 
 
 def test_transport_security_is_default_without_allowed_hosts() -> None:
-    assert main_module.transport_security(config.Settings()) is None
-    limited = main_module.transport_security(replace(config.Settings(), allowed_hosts=("a.test",)))
+    assert main_module._transport_security(config.Settings()) is None
+    limited = main_module._transport_security(replace(config.Settings(), allowed_hosts=("a.test",)))
     assert limited is not None
     assert "a.test:*" in limited.allowed_hosts
 
@@ -701,7 +701,7 @@ def test_warning_when_binding_beyond_loopback(
     async def fake_serve(settings: config.Settings) -> None:
         return None
 
-    monkeypatch.setattr(main_module, "serve", fake_serve)
+    monkeypatch.setattr(main_module, "_serve", fake_serve)
     with caplog.at_level(logging.WARNING, logger="qtpy_mcp.server"):
         main(["--port", "9000"])
         assert "NO authentication" not in caplog.text
@@ -725,7 +725,7 @@ def test_warning_text_only_for_http_beyond_loopback() -> None:
 @pytest.mark.qt
 def test_http_client_drives_a_real_app_and_idle_timeout_stops_it(tmp_path: Path) -> None:
     result = launch_and_wait([sys.executable, str(CLIENT_APP)], name="http-app", timeout=60)
-    mcp_server._instances.adopt(result.instance.id, result.process)
+    mcp_server.instance_manager.adopt(result.instance.id, result.process)
     settings = replace(
         config.Settings(), transport="http", port=free_port(), output_dir=tmp_path / "shots"
     )
@@ -743,7 +743,7 @@ def test_http_client_drives_a_real_app_and_idle_timeout_stops_it(tmp_path: Path)
             assert "Count: 1" in "".join(getattr(c, "text", "") for c in got.content)
             shot = await client.call_tool("qt_screenshot", {"full_window": True})
             assert "Saved: screenshot-" in "".join(getattr(c, "text", "") for c in shot.content)
-        assert await mcp_server._instances.reap_idle(0.0) == [result.instance.id]
+        assert await mcp_server.instance_manager.reap_idle(0.0) == [result.instance.id]
 
     try:
         run(lambda: with_http_server(settings, body))

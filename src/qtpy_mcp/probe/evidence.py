@@ -34,12 +34,12 @@ DEFAULT_TOLERANCE = 0.01
 DEFAULT_PIXEL_THRESHOLD = 30
 """Summed RGB channel difference (0-765) above which a pixel counts as "different"."""
 
-DIFF_HIGHLIGHT_COLOR = (255, 0, 0)
-BASELINE_SUFFIX = ".png"
+_DIFF_HIGHLIGHT_COLOR = (255, 0, 0)
+_BASELINE_SUFFIX = ".png"
 
 
 def _baseline_path(name: str) -> Path:
-    return evidence_root() / "baselines" / f"{slugify(name)}{BASELINE_SUFFIX}"
+    return evidence_root() / "baselines" / f"{slugify(name)}{_BASELINE_SUFFIX}"
 
 
 def _apply_ignore_regions(image: Image.Image, regions: list[list[int]]) -> Image.Image:
@@ -105,7 +105,7 @@ def compute_diff(
     diff_pixels = int(ImageStat.Stat(mask).sum[0] / 255) if total_pixels else 0
     diff_ratio = diff_pixels / total_pixels if total_pixels else 0.0
 
-    overlay = PilImage.new("RGB", cur_rgb.size, DIFF_HIGHLIGHT_COLOR)
+    overlay = PilImage.new("RGB", cur_rgb.size, _DIFF_HIGHLIGHT_COLOR)
     diff_image = PilImage.composite(overlay, cur_rgb, mask)
     buf = io.BytesIO()
     diff_image.save(buf, format="PNG")

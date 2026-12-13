@@ -11,28 +11,28 @@ from qtpy_mcp.json_types import JSON, JsonObject
 from qtpy_mcp.probe._qt import QtCore, QtNetwork, is_valid_wrapper, optional, scoped
 
 QObject = QtCore.QObject
-QTimer = QtCore.QTimer
-Slot = QtCore.Slot
-QHostAddress = QtNetwork.QHostAddress
-QTcpServer = QtNetwork.QTcpServer
+_QTimer = QtCore.QTimer
+_Slot = QtCore.Slot
+_QHostAddress = QtNetwork.QHostAddress
+_QTcpServer = QtNetwork.QTcpServer
 
 logger = logging.getLogger(__name__)
 
-ERROR_INVALID_REQUEST = -32600
-ERROR_INVALID_PARAMS = -32602
-ERROR_INTERNAL = -32000
-ERROR_UNAUTHORIZED = -32001
-ERROR_REQUEST_TOO_LARGE = -32002
-ERROR_REPLY_UNSERIALISABLE = -32003
-ERROR_PARSE = -32700
+_ERROR_INVALID_REQUEST = -32600
+_ERROR_INVALID_PARAMS = -32602
+_ERROR_INTERNAL = -32000
+_ERROR_UNAUTHORIZED = -32001
+_ERROR_REQUEST_TOO_LARGE = -32002
+_ERROR_REPLY_UNSERIALISABLE = -32003
+_ERROR_PARSE = -32700
 
 # A request is one JSON line (method name and a few parameters), so this is generous. It
 # bounds memory used by a client that never sends a newline.
-MAX_REQUEST_BYTES = 4 * 1024 * 1024
+_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # The MCP server reads one reply per line with a 16 MiB limit; a longer line makes it drop the
 # whole connection ("Connection to probe lost") instead of failing the one call. Answer with
 # an error that says what happened before that point.
-MAX_REPLY_BYTES = 15 * 1024 * 1024
+_MAX_REPLY_BYTES = 15 * 1024 * 1024
 
 
 def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
@@ -73,11 +73,11 @@ class JsonRpcServer(QObject):
         super().__init__(parent)
         self._handler = handler
         self._token = token
-        self._server = QTcpServer(self)
+        self._server = _QTcpServer(self)
         self._server.newConnection.connect(self._on_connection)
         self._buffers: dict[QtNetwork.QTcpSocket, bytes] = {}
         self._closed = False
-        self._localhost = scoped(QHostAddress).SpecialAddress.LocalHost
+        self._localhost = scoped(_QHostAddress).SpecialAddress.LocalHost
 
     def start(self, port: int) -> bool:
         return bool(self._server.listen(self._localhost, port))
@@ -105,7 +105,7 @@ class JsonRpcServer(QObject):
         _abort(sock)
         _delete_later(sock)
 
-    @Slot()
+    @_Slot()
     def _on_connection(self) -> None:
         if self._closed:
             return
@@ -125,10 +125,10 @@ class JsonRpcServer(QObject):
         while True:
             line, self._buffers[sock] = _pop_line(self._buffers[sock])
             if line is None:
-                if len(self._buffers[sock]) > MAX_REQUEST_BYTES:
+                if len(self._buffers[sock]) > _MAX_REQUEST_BYTES:
                     self._reject_oversized(sock)
                 break
-            if len(line) > MAX_REQUEST_BYTES:
+            if len(line) > _MAX_REQUEST_BYTES:
                 self._reject_oversized(sock)
                 break
             line = line.strip()
@@ -141,7 +141,7 @@ class JsonRpcServer(QObject):
                     sock,
                     {
                         "jsonrpc": "2.0",
-                        "error": {"code": ERROR_PARSE, "message": f"Parse error: {problem[:200]}"},
+                        "error": {"code": _ERROR_PARSE, "message": f"Parse error: {problem[:200]}"},
                         "id": None,
                     },
                 )
@@ -150,7 +150,7 @@ class JsonRpcServer(QObject):
             # readyRead again while a slot for it is running, so a handler that spins a nested
             # event loop (a modal dialog opened by a click) would otherwise leave every other
             # request on this connection unanswered until the dialog closed.
-            QTimer.singleShot(0, lambda s=sock, r=req: self._dispatch_later(s, r))
+            _QTimer.singleShot(0, lambda s=sock, r=req: self._dispatch_later(s, r))
 
     def _dispatch_later(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
         if self._closed:
@@ -172,8 +172,8 @@ class JsonRpcServer(QObject):
             {
                 "jsonrpc": "2.0",
                 "error": {
-                    "code": ERROR_REQUEST_TOO_LARGE,
-                    "message": f"request exceeds {MAX_REQUEST_BYTES} bytes",
+                    "code": _ERROR_REQUEST_TOO_LARGE,
+                    "message": f"request exceeds {_MAX_REQUEST_BYTES} bytes",
                 },
                 "id": None,
             },
@@ -207,7 +207,7 @@ class JsonRpcServer(QObject):
                 {
                     "jsonrpc": "2.0",
                     "error": {
-                        "code": ERROR_INVALID_REQUEST,
+                        "code": _ERROR_INVALID_REQUEST,
                         "message": "Invalid Request: payload must be an object",
                     },
                     "id": None,
@@ -224,7 +224,7 @@ class JsonRpcServer(QObject):
                 {
                     "jsonrpc": "2.0",
                     "error": {
-                        "code": ERROR_INVALID_REQUEST,
+                        "code": _ERROR_INVALID_REQUEST,
                         "message": "Invalid Request: method must be a string",
                     },
                     "id": request_id,
@@ -237,7 +237,7 @@ class JsonRpcServer(QObject):
                 sock,
                 {
                     "jsonrpc": "2.0",
-                    "error": {"code": ERROR_UNAUTHORIZED, "message": "unauthorized"},
+                    "error": {"code": _ERROR_UNAUTHORIZED, "message": "unauthorized"},
                     "id": request_id,
                 },
             )
@@ -251,7 +251,7 @@ class JsonRpcServer(QObject):
                 {
                     "jsonrpc": "2.0",
                     "error": {
-                        "code": ERROR_INVALID_PARAMS,
+                        "code": _ERROR_INVALID_PARAMS,
                         "message": "Invalid params: params must be an object",
                     },
                     "id": request_id,
@@ -266,7 +266,7 @@ class JsonRpcServer(QObject):
             logger.debug("probe method %r failed", method, exc_info=True)
             resp = {
                 "jsonrpc": "2.0",
-                "error": {"code": ERROR_INTERNAL, "message": str(exc)},
+                "error": {"code": _ERROR_INTERNAL, "message": str(exc)},
                 "id": request_id,
             }
 
@@ -311,14 +311,14 @@ def _encode_reply(resp: Mapping[str, object]) -> bytes:
     except (TypeError, ValueError, RecursionError) as exc:
         logger.warning("reply for id %r is not JSON-serialisable: %s", request_id, exc)
         return _error_reply(
-            request_id, ERROR_REPLY_UNSERIALISABLE, f"result is not JSON-serialisable: {exc}"
+            request_id, _ERROR_REPLY_UNSERIALISABLE, f"result is not JSON-serialisable: {exc}"
         )
-    if len(payload) > MAX_REPLY_BYTES:
+    if len(payload) > _MAX_REPLY_BYTES:
         logger.warning("reply for id %r is %d bytes; over the limit", request_id, len(payload))
         return _error_reply(
             request_id,
-            ERROR_REQUEST_TOO_LARGE,
-            f"reply is {len(payload)} bytes, over the {MAX_REPLY_BYTES} byte limit; "
+            _ERROR_REQUEST_TOO_LARGE,
+            f"reply is {len(payload)} bytes, over the {_MAX_REPLY_BYTES} byte limit; "
             "narrow the request (a ref, a smaller max_depth or max_results)",
         )
     return payload

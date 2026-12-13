@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 
 from qtpy_mcp import registry
-from qtpy_mcp.attach import AttachError, AttachResult, _agent_source, attach, bootstrap_source
+from qtpy_mcp.attach import AttachError, AttachResult, _agent_source, _bootstrap_source, attach
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.probe_client import ProbeClient
 
 
 def test_bootstrap_adds_root_and_queues_install() -> None:
-    source = bootstrap_source(Path("C:/work/src"), "attached-app")
+    source = _bootstrap_source(Path("C:/work/src"), "attached-app")
     assert "sys.path.insert(0, _qtpy_mcp_root)" in source
     assert "QMetaObject.invokeMethod(" in source
     assert "QueuedConnection" in source
@@ -24,7 +24,7 @@ def test_bootstrap_adds_root_and_queues_install() -> None:
 
 
 def test_bootstrap_has_blender_main_thread_path() -> None:
-    source = bootstrap_source(Path("C:/work/src"))
+    source = _bootstrap_source(Path("C:/work/src"))
     assert "bpy.app.timers.register" in source
     assert "_qtpy_mcp_blender_app.processEvents()" in source
 
@@ -159,12 +159,12 @@ def test_attach_blender_when_configured(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_stage_qt_py_copies_only_qt_py(tmp_path: Path) -> None:
-    from qtpy_mcp.attach import _find_qt_py_file, stage_qt_py
+    from qtpy_mcp.attach import _find_qt_py_file, _stage_qt_py
 
     if _find_qt_py_file() is None:
         pytest.skip("Qt.py is not installed in the server's environment")
 
-    staged = stage_qt_py(tmp_path / "qt_py")
+    staged = _stage_qt_py(tmp_path / "qt_py")
 
     assert staged == tmp_path / "qt_py"
     assert [p.name for p in staged.iterdir()] == ["Qt.py"]
@@ -177,13 +177,13 @@ def test_stage_qt_py_without_qt_py_returns_none(
 
     monkeypatch.setattr(attach_module, "_find_qt_py_file", lambda: None)
 
-    assert attach_module.stage_qt_py(tmp_path / "qt_py") is None
+    assert attach_module._stage_qt_py(tmp_path / "qt_py") is None
     assert not (tmp_path / "qt_py").exists()
 
 
 def test_bootstrap_offers_qt_py_only_when_the_host_has_none(tmp_path: Path) -> None:
-    offered = bootstrap_source(Path("C:/work/src"), "app", None, tmp_path)
-    plain = bootstrap_source(Path("C:/work/src"), "app")
+    offered = _bootstrap_source(Path("C:/work/src"), "app", None, tmp_path)
+    plain = _bootstrap_source(Path("C:/work/src"), "app")
 
     assert tmp_path.resolve().as_posix() in offered.replace("\\\\", "/")
     assert "hutil.Qt" in offered  # a host's own Qt.py (Houdini's) is checked first

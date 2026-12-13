@@ -8,8 +8,8 @@ from qtpy_mcp.probe._qt import QtCore
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import SignalInfo, SignalsReply
 
-QObject = QtCore.QObject
-QMetaMethod = QtCore.QMetaMethod
+_QObject = QtCore.QObject
+_QMetaMethod = QtCore.QMetaMethod
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ class ApiInspector:
     def signals(self, ref: str) -> SignalsReply:
         """Enumerate all signals on a QObject and report connection state."""
         obj = self._registry.resolve_or_raise(ref)
-        if not isinstance(obj, QObject):
+        if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
 
         meta = obj.metaObject()
@@ -66,7 +66,7 @@ class ApiInspector:
 
         for i in range(meta.methodCount()):
             method = meta.method(i)
-            if method.methodType() != QMetaMethod.MethodType.Signal:
+            if method.methodType() != _QMetaMethod.MethodType.Signal:
                 continue
 
             signature = bytes(method.methodSignature().data()).decode()

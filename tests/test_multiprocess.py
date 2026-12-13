@@ -124,9 +124,9 @@ def _wait_registered(apps: list[App]) -> None:
 @pytest.fixture
 def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]]:
     reg_dir = tmp_path / "registry"
-    monkeypatch.setenv(registry.ENV_DIR, str(reg_dir))
+    monkeypatch.setenv(registry._ENV_DIR, str(reg_dir))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     global _portal
     apps = [App(a.name, a.title, a.color, a.alt) for a in APPS]
     portal_cm = anyio.from_thread.start_blocking_portal()
@@ -137,7 +137,7 @@ def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]
         _wait_registered(apps)
         yield apps
     finally:
-        _portal.call(mcp_server._instances.aclose)
+        _portal.call(mcp_server.instance_manager.aclose)
         portal_cm.__exit__(None, None, None)
         _portal = None
         for a in apps:
