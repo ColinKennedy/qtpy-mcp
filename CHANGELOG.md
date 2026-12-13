@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.24] - 2026-12-13
+
+### Added
+
+- Measure Quick wrapper retention during editor churn.
+
 ## [0.24.23] - 2026-12-13
 
 ### Fixed
