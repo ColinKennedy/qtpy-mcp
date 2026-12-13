@@ -52,6 +52,14 @@ automated grader such as Glama's TDQS) sees is the tool list, so write for that:
   `qt_batch` that can still change the app.
 - Run `python scripts/measure_tools.py` to see what the change costs in tool-list size.
 
+## Naming tools
+
+All tools start with `qt_`. A tool that does one thing is named `qt_<verb>_<noun>` (`qt_find_widget`,
+`qt_get_text`, `qt_set_property`). A tool that covers a family of operations through an `action`
+or `mode` argument is named after what it works on (`qt_menu`, `qt_dialog`, `qt_item_view`,
+`qt_container`). Checks end in `_check` (`qt_layout_check`). Give every new tool a description
+that says what it changes, which sibling tool to use instead, and which opt-in group it needs.
+
 ## Pull requests
 
 - Keep PRs focused. Update `README.md` for user-facing changes and `CHANGELOG.md` for notable ones.

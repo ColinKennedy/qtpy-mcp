@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.18] - 2026-12-13
+
+### Changed
+
+- Tool descriptions, following Glama's tool-quality (TDQS) feedback: `qt_check_visible`, `qt_dialog`, `qt_drag`, `qt_generate_locator`, `qt_graphics`, `qt_neighbors`, `qt_read_hint`, `qt_scroll`, `qt_select_instance`, `qt_set_value`, `qt_signals` and `qt_thread_check` now say when to use them and which sibling tool to use instead, and whether they change the app.
+- `CONTRIBUTING.md` documents the tool naming convention (`qt_<verb>_<noun>` for single actions, `qt_<noun>` for tools that take an `action`).
+
 ## [0.24.17] - 2026-12-12
 
 ### Changed

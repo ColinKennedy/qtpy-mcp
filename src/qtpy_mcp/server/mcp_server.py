@@ -734,6 +734,9 @@ def _wait_gone(
 async def qt_select_instance(instance: str | int) -> str:
     """Make one running Qt app the default target for later tool calls.
 
+    Use qt_list_instances first to see what is running. Only the default changes: no app is
+    started or stopped, and any tool can still target one app with its own `instance` argument.
+
     Args:
         instance: Instance id, pid, name, or words from a window title, e.g. "PIPE-1234".
     """
@@ -1806,7 +1809,9 @@ async def qt_thread_check(instance: str | int | None = None) -> str:
     """Check thread affinity of all QObjects to detect threading issues.
 
     Reports which threads own QObjects, flags QWidget subclasses on non-GUI
-    threads (the #1 cause of GUI freezes), and lists QThread instances.
+    threads (the #1 cause of GUI freezes), and lists QThread instances. Read-only. For Qt
+    warnings and errors from the app use qt_messages; for a single object's signals,
+    qt_signals.
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, ThreadCheckReply, "thread_check", {})
@@ -1837,7 +1842,8 @@ async def qt_signals(ref: str, instance: str | int | None = None) -> str:
 
     For a given widget/object, enumerates all signals and reports which are
     connected and how many receivers each has. Useful for debugging "nothing
-    happens when I click" problems.
+    happens when I click" problems. Read-only: it lists connections but does not record
+    emissions (use qt_signal_spy for that, opt-in group: app).
 
     Args:
         ref: Widget ref from qt_snapshot (e.g., 'w5').
@@ -1988,7 +1994,9 @@ async def qt_neighbors(
     """Closest widget above, below, left and right of `ref`, with the gap in pixels.
 
     Prefers widgets that line up with `ref` (marked "(offset)" when they do not). Panels and
-    other plain containers are skipped unless include_containers=True.
+    other plain containers are skipped unless include_containers=True. Read-only. To filter
+    by position across the whole window use qt_find_widget(relation=..., to=...); for the full
+    layout qt_describe_layout.
 
     Args:
         ref: Widget ref.
@@ -2047,6 +2055,8 @@ async def qt_check_visible(ref: str, instance: str | int | None = None) -> str:
 
     Samples a grid of points and reports the visible, covered and clipped fractions plus
     the widgets on top of it (z_index is the sibling stacking position; higher is on top).
+    Read-only. For geometry and the parent chain use qt_widget_details; for a picture,
+    qt_screenshot; for overlap and clipping across a whole window, qt_layout_check.
 
     Args:
         ref: Widget ref.
@@ -2164,6 +2174,9 @@ async def qt_scroll(
 ) -> str:
     """Scroll with the mouse wheel, jump to an end, or scroll something into view.
 
+    Use it to move a scroll area or bring a child into view. To act on a list, table or tree
+    row use qt_item_view; to set a slider or spin box value use qt_set_value.
+
     Args:
         ref: A scrollable widget (list, tree, text, scroll area) or a widget inside one.
         dy: Wheel notches vertically; positive scrolls down, negative up.
@@ -2210,6 +2223,10 @@ async def qt_drag(
     instance: str | int | None = None,
 ) -> str:
     """Drag between points: drop, reorder, rubber band, splitter, dock.
+
+    Use it for a pointer drag between two widgets or points. For a QGraphicsView item use
+    qt_graphics; to drop data from outside the app (a file, text) onto a widget, qt_drop; for
+    a single click or a context menu, qt_mouse.
 
     QML: a source that is a QQuickItem is dragged with real pointer events (Flickable flick,
     Slider handle, MouseArea/DragHandler); force=true skips the actionability check.
@@ -2677,6 +2694,9 @@ async def qt_set_value(
 ) -> str:
     """Set or step the value of a combo box, spin box, slider, dial, date/time edit or check box.
 
+    Use it for the standard value widgets. For any other property use qt_set_property; to type
+    text into an editor, qt_type; to read the value back, qt_expect or qt_get_text.
+
     Args:
         ref: Ref to the widget.
         value: Combo box: item text or index. Spin box/slider/dial: a number. Date/time
@@ -2795,7 +2815,8 @@ async def qt_read_hint(
 
     kind=status needs any widget in the window (default: the active window); kind=tooltip needs
     `ref`. The tooltip is read by sending the widget a tooltip event, so dynamic tooltips work
-    without hovering. Returns the text, or an empty one when there is none.
+    without hovering. Returns the text, or an empty one when there is none. Read-only. For a
+    widget's text content use qt_get_text; to find widgets by tooltip use qt_find_widget.
 
     Args:
         kind: status | tooltip.
@@ -2866,6 +2887,9 @@ async def qt_dialog(
 ) -> str:
     """Detect, fill, accept or reject standard dialogs (message, file, colour, font, input).
 
+    Changes the app: accepting or rejecting closes the dialog. To only see whether a dialog or
+    menu is open use qt_active_popup; to wait for one to appear, qt_wait_until.
+
     Args:
         action: detect describes the dialog; fill enters values; accept confirms (and applies
             any fill fields); reject cancels; open shows a QML dialog.
@@ -2907,6 +2931,9 @@ async def qt_graphics(
     instance: str | int | None = None,
 ) -> str:
     """Click or drag items in a QGraphicsView (real mouse events on the viewport).
+
+    Use it for items inside a scene. To list what the scene contains use qt_scene_snapshot; for
+    ordinary widgets use qt_mouse or qt_drag.
 
     Args:
         ref: Ref to the QGraphicsView.
@@ -3534,7 +3561,8 @@ async def qt_generate_locator(ref: str, instance: str | int | None = None) -> st
     Returns the first locator that matches only this widget right now, with its stability
     (high, medium, low) and why it was chosen. The locator is JSON you can keep or put in a
     test; `qtpy_mcp.client.codegen.locate(qt, locator)` turns it back into a ref. QML items
-    are not supported yet.
+    are not supported yet. Read-only. Use it after qt_find_widget when a test must find the widget
+    again in a later session; for a one-off call, the ref is enough.
 
     Args:
         ref: Widget ref to build a locator for.
