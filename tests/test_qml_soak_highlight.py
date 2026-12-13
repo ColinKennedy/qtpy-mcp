@@ -1,0 +1,91 @@
+"""Keep failed QML captures from leaving visible, unowned highlight overlays."""
+
+from pathlib import Path
+
+import pytest
+
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
+from qtpy_mcp.probe.highlight import Highlighter
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.reply_types import ScreenshotReply
+from tests.qml_core_support import has_quick
+
+pytestmark = [
+    pytest.mark.qt,
+    pytest.mark.skipif(QT_BINDING != "PySide6" or not has_quick(), reason="requires PySide6 Quick"),
+]
+
+
+@pytest.mark.parametrize("duration_ms", [0, 30_000])
+def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
+    qapp: QtWidgets.QApplication, duration_ms: int
+) -> None:
+    view = native("QtQuick").QQuickView()
+    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
+    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
+    view.show()
+    qapp.processEvents()
+    root = view.rootObject()
+    assert root is not None, view.errors()
+    refs = RefRegistry()
+    target = refs.register(root)
+    highlighter = Highlighter(refs, Screenshotter(refs))
+    try:
+        view.hide()
+        qapp.processEvents()
+        before = [widget for widget in qapp.topLevelWidgets() if widget.isVisible()]
+        for _ in range(3):
+            with pytest.raises(ValueError, match="window is not visible"):
+                highlighter.highlight(target, duration_ms=duration_ms, capture=True)
+        assert [widget for widget in qapp.topLevelWidgets() if widget.isVisible()] == before
+        assert not highlighter._overlays
+
+        view.show()
+        qapp.processEvents()
+        recovered = highlighter.highlight(target, duration_ms=0, capture=True)
+        assert recovered["image"]
+        assert highlighter.highlight_stop(recovered["highlight_id"])["ok"]
+    finally:
+        for overlay_id in list(highlighter._overlays):
+            highlighter.highlight_stop(overlay_id)
+        view.close()
+        view.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        refs.clear()
+
+
+def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
+    qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = native("QtQuick").QQuickView()
+    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
+    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
+    view.show()
+    qapp.processEvents()
+    root = view.rootObject()
+    assert root is not None, view.errors()
+    refs = RefRegistry()
+    target = refs.register(root)
+    screenshotter = Screenshotter(refs)
+    capture = screenshotter.screenshot
+    highlighter = Highlighter(refs, screenshotter)
+
+    def capture_then_unload(*, ref: str, **options: str) -> ScreenshotReply:
+        image = capture(ref=ref, format=options["format"])
+        view.setSource(QtCore.QUrl())
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        return image
+
+    monkeypatch.setattr(screenshotter, "screenshot", capture_then_unload)
+    try:
+        with pytest.raises(ValueError, match="no longer exists"):
+            highlighter.highlight(target, duration_ms=0, capture=True)
+        assert not highlighter._overlays
+    finally:
+        for overlay_id in list(highlighter._overlays):
+            highlighter.highlight_stop(overlay_id)
+        view.close()
+        view.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        refs.clear()
