@@ -34,6 +34,9 @@ def test_quick_registry_after_editor_replacement(mode: str) -> None:
         assert cycles[0]["held"] >= 100
     if mode in ("fixed", "idle", "full"):
         assert cycles[-1]["held"] == cycles[0]["held"]
+    if mode in ("find", "rooted"):
+        # Allow a few host wrappers while ruling out retention of even one old editor.
+        assert max(sample["held"] for sample in cycles) < cycles[0]["held"] + 100
     assert cleared["phase"] == "after_clear"
     assert cleared["generation"] == cycles[-1]["generation"] + 1
     assert cleared["held"] == 0
