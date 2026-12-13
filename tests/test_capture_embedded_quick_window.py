@@ -7,13 +7,14 @@ real-Nuke run of this lives in ``tests/nuke/test_qml_stress.py``.
 
 from __future__ import annotations
 
+import importlib
 import os
 from pathlib import Path
 
 import pytest
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
-from qtpy_mcp.probe._quick import grab_window_image, quick_module
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, native
+from qtpy_mcp.probe._quick import _grab_embedded_content, grab_window_image, quick_module
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -89,3 +90,35 @@ def test_top_level_view_still_uses_grab_window(qapp: QtWidgets.QApplication) -> 
     view.close()  # type: ignore[attr-defined]
     view.deleteLater()  # type: ignore[attr-defined]
     _pump(qapp)
+
+
+def test_pending_content_grab_stops_when_window_is_destroyed(
+    qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = _make_view([])
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURE)))
+    view.show()
+    _pump(qapp)
+
+    class PendingResult:
+        def image(self) -> QtGui.QImage:
+            return QtGui.QImage()
+
+    class PendingItem:
+        def grabToImage(self) -> PendingResult:
+            return PendingResult()
+
+    monkeypatch.setattr(view, "contentItem", lambda: PendingItem())
+    destroyed: list[bool] = []
+    view.destroyed.connect(lambda: destroyed.append(True))
+    deleters = {
+        "PySide6": "shiboken6",
+        "PySide2": "shiboken2",
+        "PyQt6": "PyQt6.sip",
+        "PyQt5": "PyQt5.sip",
+    }
+    module = importlib.import_module(deleters[QT_BINDING])
+    QtCore.QTimer.singleShot(0, lambda: module.delete(view))
+    image = _grab_embedded_content(view, 1000)
+    assert image.isNull()
+    assert destroyed == [True]
