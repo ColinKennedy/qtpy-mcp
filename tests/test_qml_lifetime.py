@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, native
+from qtpy_mcp.probe.interactor import Interactor
+from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from tests.qml_core_support import has_quick
 
@@ -56,3 +58,100 @@ def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
     assert root.property("lastActivated") == 0
     registry.clear()
     view.close()
+
+
+def test_late_engines_with_duplicate_names_keep_independent_refs(
+    qapp: QtWidgets.QApplication,
+) -> None:
+    registry = RefRegistry()
+    inspector = Introspector(registry)
+    source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
+    url = QtCore.QUrl.fromLocalFile(str(source.resolve()))
+    assert inspector.find_widget(object_name="loadedChild", visible_only=False)["count"] == 0
+    first_engine = native("QtQml").QQmlEngine()
+    first_view = native("QtQuick").QQuickView(first_engine, None)
+    first_view.setSource(url)
+    first = first_view.rootObject()
+    assert first is not None, first_view.errors()
+    first_view.show()
+    qapp.processEvents()
+    first_ref = registry.register(first)
+
+    second_engine = native("QtQml").QQmlEngine()
+    second_view = native("QtQuick").QQuickView(second_engine, None)
+    second_view.setSource(url)
+    second = second_view.rootObject()
+    assert second is not None, second_view.errors()
+    second_view.show()
+    qapp.processEvents()
+    second_ref = registry.register(second)
+    found = inspector.find_widget(object_name="loadedChild", visible_only=False)
+    assert found["count"] == 2
+    for root_ref in (first_ref, second_ref):
+        scoped = inspector.find_widget(
+            object_name="loadedChild", visible_only=False, root_ref=root_ref
+        )
+        assert scoped["count"] == 1
+    assert first.setProperty("generation", 0)
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    qapp.processEvents()
+    assert inspector.find_widget(object_name="loadedChild", visible_only=False)["count"] == 1
+    assert second.property("generation") == 1
+
+    first_view.close()
+    first_view.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    first_engine.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    with pytest.raises(ValueError, match="no longer exists"):
+        registry.resolve_or_raise(first_ref)
+    assert registry.resolve_or_raise(second_ref) is second
+    assert isinstance(second, QtCore.QObject)
+    assert second.setProperty("generation", 3)
+    child = second.findChild(QtCore.QObject, "loadedChild")
+    assert child is not None
+    assert child.property("modelKey") == 3
+    second_view.close()
+    second_view.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    second_engine.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    registry.clear()
+
+
+def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QApplication) -> None:
+    view = native("QtQuick").QQuickView()
+    source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
+    view.setSource(QtCore.QUrl.fromLocalFile(str(source.resolve())))
+    view.show()
+    qapp.processEvents()
+    root = view.rootObject()
+    assert root is not None, view.errors()
+    visual_list = root.findChild(QtCore.QObject, "identityList")
+    assert visual_list is not None
+    delegate = visual_list.property("currentItem")
+    assert delegate is not None
+    registry = RefRegistry()
+    actor = Interactor(registry)
+    ref = registry.register(delegate)
+    root_ref = registry.register(root)
+    assert delegate.property("modelKey") == 11
+    actor.invoke_slot(ref, "activate")
+    assert root.property("lastActivated") == 11
+    actor.invoke_slot(root_ref, "changeRowKey", [22])
+    qapp.processEvents()
+    assert registry.resolve_or_raise(ref) is delegate
+    assert isinstance(delegate, QtCore.QObject)
+    assert delegate.property("modelKey") == 22
+    assert root.property("lastActivated") == 11
+    # Resolve the current row by its key before issuing the next action.
+    current = visual_list.property("currentItem")
+    assert current is delegate
+    assert isinstance(current, QtCore.QObject)
+    assert current.property("modelKey") == 22
+    actor.invoke_slot(registry.register(current), "activate")
+    assert root.property("lastActivated") == 22
+    registry.clear()
+    view.close()
+    view.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
