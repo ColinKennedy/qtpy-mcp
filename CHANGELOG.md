@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.14] - 2026-12-12
+
+### Fixed
+
+- Allow the Nuke exit regression to finish its startup and shutdown deadlines, and avoid a save prompt for its disposable script.
+
 ## [0.24.13] - 2026-12-12
 
 ### Fixed
