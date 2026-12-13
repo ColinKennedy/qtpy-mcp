@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtCore
 from tests.native_crash_support import run_native_case
 from tests.qml_core_support import has_quick
 
@@ -24,6 +25,8 @@ pytestmark = [
 def test_animated_scene_survives_capture_and_normal_shutdown(
     monkeypatch: pytest.MonkeyPatch, backend: str, render_loop: str, mode: str, platform: str
 ) -> None:
+    if platform == "offscreen" and not backend and QtCore.qVersion().startswith("5."):
+        pytest.skip("Qt 5's default scene graph needs OpenGL, which the offscreen platform lacks")
     monkeypatch.setenv("QT_QPA_PLATFORM", platform)
     monkeypatch.setenv("QT_QUICK_BACKEND", backend)
     monkeypatch.setenv("QSG_RENDER_LOOP", render_loop)
