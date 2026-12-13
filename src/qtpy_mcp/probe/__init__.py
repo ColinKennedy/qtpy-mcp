@@ -493,6 +493,16 @@ class Probe(QObject):
         """
         check_durations(params)
         params = _bounded_waits(params)
+        for key in ("ref", "root_ref"):
+            ref = params.get(key)
+            if isinstance(ref, str) and ref:
+                self._registry.resolve_or_raise(ref)
+        if method in ("drag", "drop"):
+            for key in ("source", "target"):
+                target = params.get(key)
+                ref = target.get("ref") if isinstance(target, dict) else target
+                if isinstance(ref, str) and ref:
+                    self._registry.resolve_or_raise(ref)
         self._auto_waiter.ensure_ready(method, params)
         return self._dispatch(method, params)
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.11] - 2026-12-12
+
+### Fixed
+
+- Validate expired and destroyed refs before probe dispatch, including drag sources and destinations.
+
 ## [0.24.10] - 2026-12-12
 
 ### Added
