@@ -20,7 +20,7 @@ import sys
 import time
 
 
-class OsInputError(RuntimeError):
+class _OsInputError(RuntimeError):
     """Real OS input is unavailable here (no display, unsupported platform, no permission)."""
 
 
@@ -95,7 +95,7 @@ class _WindowsBackend(OsBackend):
 
         self._ct = ctypes
         if not hasattr(ctypes, "windll"):
-            raise OsInputError("ctypes.windll is unavailable")
+            raise _OsInputError("ctypes.windll is unavailable")
         windll = ctypes.windll
         self._user32 = windll.user32
         ulong_ptr = ctypes.c_size_t
@@ -135,11 +135,11 @@ class _WindowsBackend(OsBackend):
             setattr(target, name, value)
         sent = self._user32.SendInput(1, self._ct.byref(inp), self._ct.sizeof(inp))
         if sent != 1:
-            raise OsInputError("SendInput was blocked (is the target window elevated?)")
+            raise _OsInputError("SendInput was blocked (is the target window elevated?)")
 
     def move(self, x: int, y: int) -> None:
         if not self._user32.SetCursorPos(int(x), int(y)):
-            raise OsInputError("SetCursorPos failed")
+            raise _OsInputError("SetCursorPos failed")
 
     def cursor_pos(self) -> tuple[int, int] | None:
         point = self._ct.wintypes.POINT()
@@ -167,7 +167,7 @@ class _WindowsBackend(OsBackend):
             scan = int(self._user32.VkKeyScanW(ord(key)))
             if scan != -1:
                 return scan & 0xFF
-        raise OsInputError(f"Unsupported key for OS input: {key!r}")
+        raise _OsInputError(f"Unsupported key for OS input: {key!r}")
 
     def key(self, key: str, down: bool) -> None:
         self._send(1, wVk=self._vk(key), dwFlags=0 if down else 2)
@@ -204,7 +204,7 @@ class _X11Backend(OsBackend):
         x11_name = ctypes.util.find_library("X11")
         xtst_name = ctypes.util.find_library("Xtst")
         if not x11_name or not xtst_name:
-            raise OsInputError("libX11/libXtst not found; real input needs an X11 session")
+            raise _OsInputError("libX11/libXtst not found; real input needs an X11 session")
         self._x11 = ctypes.CDLL(x11_name)
         self._xtst = ctypes.CDLL(xtst_name)
         self._x11.XOpenDisplay.restype = ctypes.c_void_p
@@ -216,7 +216,9 @@ class _X11Backend(OsBackend):
         self._x11.XFlush.argtypes = [ctypes.c_void_p]
         self._display = self._x11.XOpenDisplay(None)
         if not self._display:
-            raise OsInputError("Cannot open the X display (is DISPLAY set? Wayland is unsupported)")
+            raise _OsInputError(
+                "Cannot open the X display (is DISPLAY set? Wayland is unsupported)"
+            )
         self._ct = ctypes
 
     def _flush(self) -> None:
@@ -247,10 +249,10 @@ class _X11Backend(OsBackend):
         elif len(key) == 1:
             sym = ord(key) if ord(key) < 0x100 else 0x01000000 + ord(key)
         else:
-            raise OsInputError(f"Unsupported key for OS input: {key!r}")
+            raise _OsInputError(f"Unsupported key for OS input: {key!r}")
         code = int(self._x11.XKeysymToKeycode(self._ct.c_void_p(self._display), sym))
         if code == 0:
-            raise OsInputError(f"Key {key!r} is not on the current keyboard layout")
+            raise _OsInputError(f"Key {key!r} is not on the current keyboard layout")
         return code
 
     def key(self, key: str, down: bool) -> None:
@@ -291,7 +293,7 @@ class _MacBackend(OsBackend):
 
         path = ctypes.util.find_library("ApplicationServices")
         if not path:
-            raise OsInputError("Quartz (ApplicationServices) not found")
+            raise _OsInputError("Quartz (ApplicationServices) not found")
         self._ct = ctypes
         self._cg = ctypes.CDLL(path)
 
@@ -316,7 +318,7 @@ class _MacBackend(OsBackend):
 
     def _post(self, event: ctypes.c_void_p | None) -> None:
         if not event:
-            raise OsInputError("CGEvent creation failed (grant Accessibility permission)")
+            raise _OsInputError("CGEvent creation failed (grant Accessibility permission)")
         self._cg.CGEventPost(0, event)
 
     def _mouse(self, kind: int, button: int) -> None:
@@ -350,7 +352,7 @@ class _MacBackend(OsBackend):
         if code is None and len(lower) == 1:
             code = self._LETTERS.get(lower)
         if code is None:
-            raise OsInputError(f"Unsupported key for OS input: {key!r}")
+            raise _OsInputError(f"Unsupported key for OS input: {key!r}")
         self._post(self._cg.CGEventCreateKeyboardEvent(None, code, down))
 
     def text(self, text: str) -> None:
@@ -377,7 +379,7 @@ def get_backend() -> OsBackend:
     except Exception:
         platform = ""
     if platform in ("offscreen", "minimal", "minimalegl", "vnc", "eglfs", "linuxfb"):
-        raise OsInputError(
+        raise _OsInputError(
             f"input_mode='os' needs a real desktop session; this app runs on the "
             f"{platform!r} Qt platform. Use input_mode='qt'."
         )
@@ -388,11 +390,11 @@ def get_backend() -> OsBackend:
     elif sys.platform.startswith("linux"):
         _backend = _X11Backend()
     else:
-        raise OsInputError(f"input_mode='os' is not supported on {sys.platform}")
+        raise _OsInputError(f"input_mode='os' is not supported on {sys.platform}")
     return _backend
 
 
-def set_backend(backend: OsBackend | None) -> None:
+def _set_backend(backend: OsBackend | None) -> None:
     """Install a backend (tests use this with a fake)."""
     global _backend
     _backend = backend

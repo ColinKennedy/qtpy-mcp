@@ -24,36 +24,36 @@ from qtpy_mcp.probe._qt import (
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.redaction import redact_text
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.spatial import SpatialInspector, _item_is_internal, window_rect
+from qtpy_mcp.probe.spatial import SpatialInspector, item_is_internal, window_rect
 from qtpy_mcp.reply_types import Issue, IssuesReply
 
 logger = logging.getLogger(__name__)
 
-Qt = scoped(QtCore.Qt)
-QPalette = scoped(QtGui.QPalette)
-QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
-QLabel = QtWidgets.QLabel
+_Qt = scoped(QtCore.Qt)
+_QPalette = scoped(QtGui.QPalette)
+_QApplication = QtWidgets.QApplication
+_QWidget = QtWidgets.QWidget
+_QLabel = QtWidgets.QLabel
 # Not individually stubbed (see stubs/Qt/QtWidgets.pyi) — resolved at runtime via Qt.py's
 # own module __getattr__, which isinstance() accepts just fine.
-QAbstractButton = QtWidgets.QAbstractButton
-QLineEdit = QtWidgets.QLineEdit
-QComboBox = QtWidgets.QComboBox
-QAbstractSpinBox = QtWidgets.QAbstractSpinBox
-QSlider = QtWidgets.QSlider
+_QAbstractButton = QtWidgets.QAbstractButton
+_QLineEdit = QtWidgets.QLineEdit
+_QComboBox = QtWidgets.QComboBox
+_QAbstractSpinBox = QtWidgets.QAbstractSpinBox
+_QSlider = QtWidgets.QSlider
 
-_INTERACTIVE_TYPES = (QAbstractButton, QLineEdit, QComboBox, QAbstractSpinBox, QSlider)
+_INTERACTIVE_TYPES = (_QAbstractButton, _QLineEdit, _QComboBox, _QAbstractSpinBox, _QSlider)
 
-WCAG_AA_RATIO = 4.5
+_WCAG_AA_RATIO = 4.5
 """WCAG 2.x "AA" minimum contrast ratio for normal-size text."""
-WCAG_FAIL_RATIO = 3.0
+_WCAG_FAIL_RATIO = 3.0
 """Below this, contrast fails even the more lenient "AA Large Text" threshold — an error."""
 
-MAX_TAB_CHAIN_STEPS = 500
+_MAX_TAB_CHAIN_STEPS = 500
 """Hard cap on focus-chain traversal so a broken chain can't loop forever."""
 
 
-def _is_visible_widget(widget: QWidget) -> bool:
+def _is_visible_widget(widget: _QWidget) -> bool:
     try:
         return widget.isVisible()
     except RuntimeError:
@@ -61,9 +61,9 @@ def _is_visible_widget(widget: QWidget) -> bool:
         return False
 
 
-def _is_focusable_widget(widget: QWidget) -> bool:
+def _is_focusable_widget(widget: _QWidget) -> bool:
     try:
-        return widget.isEnabled() and widget.focusPolicy() != Qt.FocusPolicy.NoFocus
+        return widget.isEnabled() and widget.focusPolicy() != _Qt.FocusPolicy.NoFocus
     except RuntimeError:
         logger.debug("Widget was deleted while checking its focus policy", exc_info=True)
         return False
@@ -91,7 +91,7 @@ def _relative_luminance(color: QtGui.QColor) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-def contrast_ratio(a: QtGui.QColor, b: QtGui.QColor) -> float:
+def _wcag_contrast_ratio(a: QtGui.QColor, b: QtGui.QColor) -> float:
     """WCAG 2.x contrast ratio between two ``QColor``s: 1.0 (none) to 21.0 (max)."""
     la, lb = _relative_luminance(a), _relative_luminance(b)
     lighter, darker = max(la, lb), min(la, lb)
@@ -132,10 +132,10 @@ class AccessibilityAuditor:
         return {"issues": issues, "scanned": scanned}
 
     @staticmethod
-    def _hosted_roots(windows: list[QWidget]) -> list[QuickItemLike]:
+    def _hosted_roots(windows: list[_QWidget]) -> list[QuickItemLike]:
         roots: list[QuickItemLike] = []
         for window in windows:
-            for widget in [window, *window.findChildren(QWidget)]:
+            for widget in [window, *window.findChildren(_QWidget)]:
                 if _quick.is_quick_widget(widget) and widget.isVisible():
                     content = _quick.content_item(widget)
                     if content is not None:
@@ -176,7 +176,7 @@ class AccessibilityAuditor:
             scanned += 1
             chain = _quick.class_chain(item)
             interactive = any(c in chain for c in ("QQuickControl", "QQuickTextInput"))
-            if interactive and _item_is_internal(item, top) and not item.objectName():
+            if interactive and item_is_internal(item, top) and not item.objectName():
                 continue
             ref = self._registry.register(item, prefix="q")
             cls = _quick.item_class_name(item)
@@ -196,17 +196,17 @@ class AccessibilityAuditor:
                 )
             if "QQuickText" in chain and item.property("text"):
                 ratio = self._item_contrast(item)
-                if ratio is not None and ratio < WCAG_AA_RATIO:
+                if ratio is not None and ratio < _WCAG_AA_RATIO:
                     issues.append(
                         {
                             "type": "low_contrast",
                             "ref": ref,
                             "widget_class": cls,
                             "object_name": item.objectName(),
-                            "severity": "error" if ratio < WCAG_FAIL_RATIO else "warning",
+                            "severity": "error" if ratio < _WCAG_FAIL_RATIO else "warning",
                             "detail": (
                                 f"Contrast ratio {ratio:.2f}:1 between text and "
-                                f"background (WCAG AA needs {WCAG_AA_RATIO}:1)"
+                                f"background (WCAG AA needs {_WCAG_AA_RATIO}:1)"
                             ),
                         }
                     )
@@ -223,7 +223,7 @@ class AccessibilityAuditor:
             if "QQuickRectangle" in _quick.class_chain(parent):
                 color = parent.property("color")
                 if isinstance(color, QtGui.QColor) and color.alpha() == 255:
-                    return contrast_ratio(foreground, color)
+                    return _wcag_contrast_ratio(foreground, color)
             parent = parent.parentItem()
         return None
 
@@ -249,8 +249,8 @@ class AccessibilityAuditor:
                 )
         return issues
 
-    def _collect_buddies(self, widget: QWidget, buddies: set[int]) -> None:
-        if isinstance(widget, QLabel):
+    def _collect_buddies(self, widget: _QWidget, buddies: set[int]) -> None:
+        if isinstance(widget, _QLabel):
             try:
                 buddy = widget.buddy()
             except RuntimeError:
@@ -258,10 +258,10 @@ class AccessibilityAuditor:
             if buddy is not None:
                 buddies.add(id(buddy))
         for child in widget.children():
-            if isinstance(child, QWidget):
+            if isinstance(child, _QWidget):
                 self._collect_buddies(child, buddies)
 
-    def _check_widget(self, widget: QWidget, issues: list[Issue], buddies: set[int]) -> int:
+    def _check_widget(self, widget: _QWidget, issues: list[Issue], buddies: set[int]) -> int:
         try:
             if not widget.isVisible():
                 return 0
@@ -297,29 +297,29 @@ class AccessibilityAuditor:
 
         if text and self._has_low_contrast(widget, ref):
             ratio = self._contrast_ratio(widget, ref)
-            if ratio is not None and ratio < WCAG_AA_RATIO:
+            if ratio is not None and ratio < _WCAG_AA_RATIO:
                 issues.append(
                     {
                         "type": "low_contrast",
                         "ref": ref,
                         "widget_class": cls,
                         "object_name": name,
-                        "severity": "error" if ratio < WCAG_FAIL_RATIO else "warning",
+                        "severity": "error" if ratio < _WCAG_FAIL_RATIO else "warning",
                         "detail": (
                             f"Contrast ratio {ratio:.2f}:1 between text and "
-                            f"background (WCAG AA needs {WCAG_AA_RATIO}:1)"
+                            f"background (WCAG AA needs {_WCAG_AA_RATIO}:1)"
                         ),
                     }
                 )
 
         for child in widget.children():
-            if isinstance(child, QWidget):
+            if isinstance(child, _QWidget):
                 scanned += self._check_widget(child, issues, buddies)
 
         return scanned
 
     @staticmethod
-    def _has_low_contrast(widget: QWidget, ref: str) -> bool:
+    def _has_low_contrast(widget: _QWidget, ref: str) -> bool:
         """Check enabled state separately so a deleted Qt object is observable."""
         try:
             return bool(widget.isEnabled())
@@ -328,7 +328,7 @@ class AccessibilityAuditor:
             return False
 
     @staticmethod
-    def _contrast_ratio(widget: QWidget, ref: str) -> float | None:
+    def _contrast_ratio(widget: _QWidget, ref: str) -> float | None:
         """Read each palette value in a narrowly-scoped, logged failure path."""
         try:
             palette = widget.palette()
@@ -336,14 +336,14 @@ class AccessibilityAuditor:
             logger.debug("Could not read palette for widget %s", ref, exc_info=True)
             return None
         try:
-            foreground = palette.color(QPalette.ColorRole.WindowText)
-            background = palette.color(QPalette.ColorRole.Window)
+            foreground = palette.color(_QPalette.ColorRole.WindowText)
+            background = palette.color(_QPalette.ColorRole.Window)
         except (RuntimeError, AttributeError):
             logger.debug("Could not read palette colors for widget %s", ref, exc_info=True)
             return None
-        return contrast_ratio(foreground, background)
+        return _wcag_contrast_ratio(foreground, background)
 
-    def _check_tab_order(self, window: QWidget) -> list[Issue]:
+    def _check_tab_order(self, window: _QWidget) -> list[Issue]:
         focusable = self._focusable_descendants(window)
         if len(focusable) < 2:
             return []
@@ -351,7 +351,7 @@ class AccessibilityAuditor:
 
         # Walk the whole chain (not step by step from a focusable widget): PySide2 5.15 leaks
         # and crashes at exit when nextInFocusChain() returns a Python-owned window.
-        chain = [w for w in focus_chain(window, MAX_TAB_CHAIN_STEPS) if id(w) in focusable_ids]
+        chain = [w for w in focus_chain(window, _MAX_TAB_CHAIN_STEPS) if id(w) in focusable_ids]
 
         issues: list[Issue] = []
         for a, b in itertools.pairwise(chain):
@@ -381,9 +381,9 @@ class AccessibilityAuditor:
                 )
         return issues
 
-    def _focusable_descendants(self, widget: QWidget) -> list[QWidget]:
+    def _focusable_descendants(self, widget: _QWidget) -> list[_QWidget]:
         """Visible, enabled, focusable widgets under ``widget``, parents before children."""
-        result: list[QWidget] = []
+        result: list[_QWidget] = []
         pending = [widget]
         while pending:
             w = pending.pop()
@@ -391,6 +391,6 @@ class AccessibilityAuditor:
                 continue
             if _is_focusable_widget(w):
                 result.append(w)
-            children = [c for c in w.children() if isinstance(c, QWidget)]
+            children = [c for c in w.children() if isinstance(c, _QWidget)]
             pending.extend(reversed(children))
         return result

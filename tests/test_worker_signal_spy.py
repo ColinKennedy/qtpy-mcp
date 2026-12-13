@@ -9,7 +9,7 @@ import pytest
 from qtpy_mcp.json_types import JSON
 from qtpy_mcp.probe import app_control
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
-from qtpy_mcp.probe.app_control import SPY_MAX_EVENTS, AppControl
+from qtpy_mcp.probe.app_control import _SPY_MAX_EVENTS, AppControl
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 pytestmark = pytest.mark.qt
@@ -21,7 +21,7 @@ class Emitter(QtCore.QObject):
 
     @QtCore.Slot()
     def emit_values(self) -> None:
-        for index in range(SPY_MAX_EVENTS + 100):
+        for index in range(_SPY_MAX_EVENTS + 100):
             self.value.emit(index)
         self.finished.emit()
 
@@ -61,16 +61,16 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
         emitter, "emit_values", QtCore.Qt.ConnectionType.QueuedConnection
     )
     deadline = time.monotonic() + 5
-    while len(callback_threads) < SPY_MAX_EVENTS + 100 and time.monotonic() < deadline:
+    while len(callback_threads) < _SPY_MAX_EVENTS + 100 and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.001)
-    assert len(callback_threads) == SPY_MAX_EVENTS + 100
+    assert len(callback_threads) == _SPY_MAX_EVENTS + 100
     assert all(callback_threads), "spy mutated its event buffer from a worker thread"
     captured = control.spy_read(spy_id)
     assert captured["dropped"] == 100
-    assert len(captured["events"]) == SPY_MAX_EVENTS
+    assert len(captured["events"]) == _SPY_MAX_EVENTS
     assert captured["events"][0]["args"] == [100]
-    assert captured["events"][-1]["args"] == [SPY_MAX_EVENTS + 99]
+    assert captured["events"][-1]["args"] == [_SPY_MAX_EVENTS + 99]
     assert control.spy_stop(spy_id) == captured
     before = len(callback_threads)
     completed.clear()

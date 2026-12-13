@@ -78,7 +78,7 @@ def json_int(value: JSON) -> int:
     return int(value)
 
 
-def json_float(value: JSON) -> float:
+def _json_float(value: JSON) -> float:
     """``value`` as a float; numbers and numeric strings are accepted, anything else raises."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise ValueError(f"Expected a number, got {value!r}")
@@ -137,7 +137,7 @@ def opt_float_list(mapping: Mapping[str, JSON], key: str) -> list[float] | None:
         return None
     if isinstance(value, (str, Mapping)) or not isinstance(value, Sequence):
         raise ValueError(f"Expected a list of numbers for {key!r}, got {value!r}")
-    return [json_float(item) for item in value]
+    return [_json_float(item) for item in value]
 
 
 def opt_tab(mapping: Mapping[str, JSON], key: str) -> int | str | None:

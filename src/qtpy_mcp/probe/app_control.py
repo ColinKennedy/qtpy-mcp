@@ -39,10 +39,10 @@ from qtpy_mcp.reply_types import (
 logger = logging.getLogger(__name__)
 
 
-QObject = QtCore.QObject
-QSettings = QtCore.QSettings
+_QObject = QtCore.QObject
+_QSettings = QtCore.QSettings
 
-SPY_MAX_EVENTS = 500
+_SPY_MAX_EVENTS = 500
 _NETWORK_VERBS = ("get", "post", "put", "deleteResource", "head", "sendCustomRequest")
 _DIALOG_METHODS = {
     "open": "getOpenFileName",
@@ -136,7 +136,7 @@ def _spy_factory() -> Callable[[QtCore.QObject, str], _SpyLike]:
                 self._record(*args)
 
         def _record(self, *args: object) -> None:
-            if len(self.events) >= SPY_MAX_EVENTS:
+            if len(self.events) >= _SPY_MAX_EVENTS:
                 self.events.pop(0)
                 self.dropped += 1
             self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
@@ -179,7 +179,7 @@ class _QmlSpy:
         while self._seen < self._spy.count():
             args = self._spy.at(self._seen)
             self._seen += 1
-            if len(self.events) >= SPY_MAX_EVENTS:
+            if len(self.events) >= _SPY_MAX_EVENTS:
                 self.events.pop(0)
                 self.dropped += 1
             self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
@@ -273,7 +273,7 @@ class AppControl:
 
     def _qobject(self, ref: str) -> QtCore.QObject:
         obj = self._registry.resolve_or_raise(ref)
-        if not isinstance(obj, QObject):
+        if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
         return obj
 
@@ -340,15 +340,15 @@ class AppControl:
         application already holds keep writing to the real location.
         """
         target = directory or tempfile.mkdtemp(prefix="qtpy-mcp-settings-")
-        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
-        for scope in (QSettings.Scope.UserScope, QSettings.Scope.SystemScope):
-            QSettings.setPath(QSettings.Format.IniFormat, scope, target)
+        _QSettings.setDefaultFormat(_QSettings.Format.IniFormat)
+        for scope in (_QSettings.Scope.UserScope, _QSettings.Scope.SystemScope):
+            _QSettings.setPath(_QSettings.Format.IniFormat, scope, target)
         return {"directory": target}
 
     def _settings(self, file: str | None) -> QtCore.QSettings:
         if file:
-            return QSettings(file, QSettings.Format.IniFormat)
-        return QSettings()
+            return _QSettings(file, _QSettings.Format.IniFormat)
+        return _QSettings()
 
     def settings_read(self, key: str | None = None, file: str | None = None) -> SettingsReadReply:
         """Read one key, or all keys when ``key`` is omitted."""

@@ -41,9 +41,9 @@ from qtpy_mcp.reply_types import (
     TriggerActionReply,
 )
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
-SCAN_LIMIT = 2000
+_SCAN_LIMIT = 2000
 
 
 # ----------------------------------------------------------------- flickables
@@ -96,8 +96,8 @@ def flick_into_view(
     flick: QuickItemLike, obj: QuickItemLike, row: int | None, text: str | None
 ) -> None:
     if row is not None or text is not None:
-        index = row if row is not None else row_for_text(flick, str(text))
-        position_at(flick, index)
+        index = row if row is not None else _row_for_text(flick, str(text))
+        _position_at(flick, index)
         return
     item = obj
     content = _quick.item_property(flick, "contentItem")
@@ -118,7 +118,7 @@ def flick_into_view(
 # ------------------------------------------------------------- views/delegates
 
 
-def view_of(item: QtObjectLike) -> QuickItemLike:
+def _view_of(item: QtObjectLike) -> QuickItemLike:
     """The ListView/GridView/TableView at or above ``item``."""
     current = item if _quick.is_item(item) else None
     while current is not None:
@@ -128,13 +128,13 @@ def view_of(item: QtObjectLike) -> QuickItemLike:
     raise ValueError(f"{_quick.qml_type(item)} is not (inside) a ListView/GridView/TableView")
 
 
-def row_count(view: QuickItemLike) -> int:
+def _row_count(view: QuickItemLike) -> int:
     if _quick.is_type(view, "TableView"):
         return as_int(view.property("rows"))
     return as_int(view.property("count"))
 
 
-def model_rows(view: QuickItemLike, limit: int = SCAN_LIMIT, column: int = 0) -> list[object]:
+def _model_rows(view: QuickItemLike, limit: int = _SCAN_LIMIT, column: int = 0) -> list[object]:
     """Display values of the model rows (strings or the role dict) for the view's model."""
     model = view.property("model")
     if isinstance(model, int):
@@ -161,23 +161,23 @@ def _row_text(entry: object) -> str:
     return str(entry)
 
 
-def row_for_text(view: QuickItemLike, text: str) -> int:
-    rows = [_row_text(e) for e in model_rows(view)]
+def _row_for_text(view: QuickItemLike, text: str) -> int:
+    rows = [_row_text(e) for e in _model_rows(view)]
     wanted = text.casefold()
     for match in (lambda r: r.casefold() == wanted, lambda r: wanted in r.casefold()):
         for i, row in enumerate(rows):
             if match(row):
                 return i
     # No model data matched (a delegate-built label): look at the instantiated delegates.
-    for i in range(min(row_count(view), SCAN_LIMIT)):
+    for i in range(min(_row_count(view), _SCAN_LIMIT)):
         item = delegate(view, i, None, 0)
         label = item.property("text")
         if isinstance(label, str) and wanted in label.casefold():
             return i
-    total = row_count(view)
-    if total > SCAN_LIMIT:
+    total = _row_count(view)
+    if total > _SCAN_LIMIT:
         raise ValueError(
-            f"No row with text {text!r} in the first {SCAN_LIMIT} of {total} rows (only that many "
+            f"No row with text {text!r} in the first {_SCAN_LIMIT} of {total} rows (only that many "
             f"are searched); pass row= to scroll to a row by index"
         )
     raise ValueError(f"No row with text {text!r}")
@@ -197,7 +197,7 @@ def _fully_visible(view: QuickItemLike, item: QuickItemLike) -> bool:
     )
 
 
-def position_at(view: QuickItemLike, index: int, column: int = 0) -> None:
+def _position_at(view: QuickItemLike, index: int, column: int = 0) -> None:
     if _quick.is_type(view, "TableView"):
         mode = _quick.enum_value(view, "PositionMode", "Contain")
         _quick.qml_eval(view, f"positionViewAtCell(Qt.point({int(column)}, {int(index)}), {mode})")
@@ -214,11 +214,11 @@ def delegate(
     view: QuickItemLike, row: int | None, text: str | None, column: int = 0
 ) -> QuickItemLike:
     """The instantiated delegate item for ``row`` / ``text`` (scrolled into view if needed)."""
-    view = view_of(view)
+    view = _view_of(view)
     if row is None:
-        row = row_for_text(view, str(text))
+        row = _row_for_text(view, str(text))
     row = int(row)
-    count = row_count(view)
+    count = _row_count(view)
     if not 0 <= row < count:
         raise ValueError(f"Row {row} out of range (view has {count} rows)")
     expr = (
@@ -233,7 +233,7 @@ def delegate(
     for _ in range(8):  # views create and place delegates asynchronously
         if item is not None and (not scrollable or _fully_visible(view, item)):
             break
-        position_at(view, row, column)
+        _position_at(view, row, column)
         item = _quick.qml_item(view, expr)
     if item is None:
         raise ValueError(f"Row {row} has no delegate (is the view's model populated and shown?)")
@@ -274,7 +274,7 @@ def _shown(window: QuickWindowLike) -> bool:
     return host is not None and host.isVisible()
 
 
-def overlay_items(window: QuickWindowLike) -> list[QuickItemLike]:
+def _overlay_items(window: QuickWindowLike) -> list[QuickItemLike]:
     """Popup items currently shown in ``window``'s overlay (topmost last)."""
     return [
         item
@@ -283,18 +283,18 @@ def overlay_items(window: QuickWindowLike) -> list[QuickItemLike]:
     ]
 
 
-def open_popups(window: QuickWindowLike | None = None) -> list[QtObjectLike]:
+def _open_popups(window: QuickWindowLike | None = None) -> list[QtObjectLike]:
     """Open ``Popup``/``Dialog``/``Menu`` objects (not items); the topmost is last."""
     popups: list[QtObjectLike] = []
     for win in [window] if window is not None else _windows():
-        for popup_item in overlay_items(win):
+        for popup_item in _overlay_items(win):
             popup = popup_item.parent()
             if popup is not None and popup.property("visible"):
                 popups.append(popup)
     return popups
 
 
-def popup_kind(popup: QtObjectLike) -> str:
+def _popup_kind(popup: QtObjectLike) -> str:
     chain = _quick.type_chain(popup)
     for kind in ("Dialog", "Menu", "ComboBox", "ToolTip", "Drawer"):
         if kind in chain:
@@ -306,7 +306,7 @@ def menu_items(window: QuickWindowLike, text: str) -> list[QuickItemLike]:
     """Visible ``MenuItem``/``Action`` items whose label matches ``text`` in open menus."""
     wanted = text.replace("&", "").strip().casefold()
     found: list[QuickItemLike] = []
-    for popup_item in overlay_items(window):
+    for popup_item in _overlay_items(window):
         stack = [popup_item]
         while stack:
             item = stack.pop()
@@ -338,15 +338,15 @@ def _popup_item(popup: QtObjectLike) -> QuickItemLike:
     if _quick.is_item(popup):
         return popup
     for window in _windows():
-        for item in overlay_items(window):
+        for item in _overlay_items(window):
             if item.parent() is popup:
                 return item
     raise ValueError(f"{_quick.qml_type(popup)} is not open (no popup item in any overlay)")
 
 
-def describe_popup(registry: RefRegistry, popup: QtObjectLike) -> PopupInfo:
+def _describe_popup(registry: RefRegistry, popup: QtObjectLike) -> PopupInfo:
     info: PopupInfo = {
-        "kind": popup_kind(popup),
+        "kind": _popup_kind(popup),
         "ref": registry.register(popup),
         "class": _quick.qml_type(popup),
         "object_name": popup.objectName(),
@@ -370,7 +370,7 @@ def _qobject(obj: object, ref: str) -> QtCore.QObject:
     return obj
 
 
-def find_popup(registry: RefRegistry, ref: str | None) -> QtObjectLike:
+def _find_popup(registry: RefRegistry, ref: str | None) -> QtObjectLike:
     if ref is not None:
         obj = _qobject(registry.resolve_or_raise(ref), ref)
         if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
@@ -381,7 +381,7 @@ def find_popup(registry: RefRegistry, ref: str | None) -> QtObjectLike:
         if "Popup" in _quick.type_chain(obj):
             return obj
         raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QML Popup/Dialog/Menu")
-    popups = open_popups()
+    popups = _open_popups()
     if not popups:
         raise ValueError("No QML popup or dialog is open")
     modal = [p for p in popups if p.property("modal")]
@@ -389,7 +389,7 @@ def find_popup(registry: RefRegistry, ref: str | None) -> QtObjectLike:
 
 
 def has_open_popup() -> bool:
-    return _quick.quick_module() is not None and bool(open_popups())
+    return _quick.quick_module() is not None and bool(_open_popups())
 
 
 def is_popup(obj: object) -> bool:
@@ -408,14 +408,14 @@ def popup_action(
     button: str | None,
     value: object,
 ) -> PopupInfo | PopupClickReply:
-    popup = find_popup(registry, ref)
+    popup = _find_popup(registry, ref)
     if action == "detect":
-        return describe_popup(registry, popup)
+        return _describe_popup(registry, popup)
     if action == "fill":
         if value is None:
             raise ValueError("fill needs value (text typed into the popup's text field)")
         _fill_popup(quick_input, popup, value)
-        return describe_popup(registry, popup)
+        return _describe_popup(registry, popup)
     if action in ("accept", "reject"):
         if popup.property("visible"):  # let the open transition finish before clicking inside
             qi.wait_until(lambda: bool(popup.property("opened")), 3000, "popup to finish opening")
@@ -449,14 +449,14 @@ def popup_action(
         qi.pump(50)
         return {
             "ok": True,
-            "kind": popup_kind(popup),
+            "kind": _popup_kind(popup),
             "clicked": clicked,
             "visible": bool(popup.property("visible")),
         }
     if action == "open":
         _quick.qml_eval(popup, "open()")
         qi.wait_until(lambda: bool(popup.property("opened")), 3000, "popup to open")
-        return describe_popup(registry, popup)
+        return _describe_popup(registry, popup)
     raise ValueError(f"Unknown action {action!r} (detect, fill, accept, reject, open)")
 
 
@@ -466,14 +466,14 @@ def _fill_popup(quick_input: qi.QuickInput, popup: QtObjectLike, value: object) 
         item = stack.pop()
         if _quick.is_type(item, "TextInput", "TextEdit") and item.isVisible():
             quick_input.keys(
-                registry_ref(quick_input, item), None, "press", str(value), "keys", True, 0
+                _registry_ref(quick_input, item), None, "press", str(value), "keys", True, 0
             )
             return
         stack.extend(item.childItems())
     raise ValueError("The popup has no text field to fill")
 
 
-def registry_ref(quick_input: qi.QuickInput, item: QuickItemLike) -> str:
+def _registry_ref(quick_input: qi.QuickInput, item: QuickItemLike) -> str:
     return str(quick_input._registry.register(item))
 
 
@@ -505,7 +505,9 @@ def set_value(
             _click(quick_input, obj)
         return {"ok": True, "checked": bool(obj.property("checked")), "qml": True}
     if "TextInput" in chain or "TextEdit" in chain or "TextField" in chain or "TextArea" in chain:
-        quick_input.keys(registry_ref(quick_input, obj), None, "press", str(value), "keys", True, 0)
+        quick_input.keys(
+            _registry_ref(quick_input, obj), None, "press", str(value), "keys", True, 0
+        )
         return {"ok": True, "text": redact_text(obj, str(obj.property("text"))), "qml": True}
     raise ValueError(f"set_value does not support {_quick.qml_type(obj)}")
 
@@ -606,14 +608,14 @@ def _set_slider(
         span = to_float(slider.property("availableHeight")) - handle.height()
         pad = to_float(slider.property("topPadding"))
         delta = QtCore.QPointF(0, pad + (1 - frac) * span - handle.y())
-    source: JsonObject = {"ref": registry_ref(quick_input, handle)}
+    source: JsonObject = {"ref": _registry_ref(quick_input, handle)}
     quick_input.drag(source, None, [round(delta.x()), round(delta.y())], "left", None, 6, 0)
     _settle_on_step(quick_input, slider, goal, horizontal)
     return {"ok": abs(to_float(slider.property("value")) - goal) < 1e-6 + (hi - lo) * 0.02,
             "value": _quick.plain(slider.property("value")), "qml": True}  # fmt: skip
 
 
-MAX_SETTLE_STEPS = 5
+_MAX_SETTLE_STEPS = 5
 
 
 def _settle_on_step(
@@ -628,11 +630,11 @@ def _settle_on_step(
     if step <= 0:
         return
     missing = round((goal - to_float(slider.property("value"))) / step)
-    if missing == 0 or abs(missing) > MAX_SETTLE_STEPS:
+    if missing == 0 or abs(missing) > _MAX_SETTLE_STEPS:
         return
     forward, backward = ("Right", "Left") if horizontal else ("Up", "Down")
     key = forward if missing > 0 else backward
-    ref = registry_ref(quick_input, slider)
+    ref = _registry_ref(quick_input, slider)
     for _ in range(abs(missing)):
         quick_input.keys(ref, key, "press", None, "keys", False, 0)
 
@@ -685,13 +687,17 @@ def item_view(
     value: object,
     limit: int,
 ) -> ItemViewReply:
-    view = view_of(obj)
+    view = _view_of(obj)
     if action == "count":
-        return {"rows": row_count(view), "class": _quick.qml_type(view), "qml": True,
+        return {"rows": _row_count(view), "class": _quick.qml_type(view), "qml": True,
                 "columns": as_int(view.property("columns")) or 1}  # fmt: skip
     if action == "read":
-        rows = model_rows(view, limit)
-        return {"rows": [_quick.plain_deep(r) for r in rows], "total": row_count(view), "qml": True}
+        rows = _model_rows(view, limit)
+        return {
+            "rows": [_quick.plain_deep(r) for r in rows],
+            "total": _row_count(view),
+            "qml": True,
+        }
     if action == "find":
         if text is None:
             raise ValueError("find needs text")
@@ -701,11 +707,11 @@ def item_view(
         def matches(label: str) -> bool:
             return label.casefold() == wanted if exact else wanted in label.casefold()
 
-        for i, entry in enumerate(model_rows(view)):
+        for i, entry in enumerate(_model_rows(view)):
             if matches(_row_text(entry)):
                 hits.append({"row": i, "text": _row_text(entry)})
         if not hits:  # the visible text comes from the delegate, not the model data
-            for i in range(min(row_count(view), SCAN_LIMIT)):
+            for i in range(min(_row_count(view), _SCAN_LIMIT)):
                 label = delegate(view, i, None, column or 0).property("text")
                 if isinstance(label, str) and matches(label):
                     hits.append({"row": i, "text": label})
@@ -720,7 +726,7 @@ def item_view(
                 "current_index": _quick.plain(view.property("currentIndex"))}  # fmt: skip
     if action == "edit":
         model = view.property("model")
-        index = row if row is not None else row_for_text(view, str(text))
+        index = row if row is not None else _row_for_text(view, str(text))
         if not isinstance(model, QtCore.QAbstractItemModel):
             raise ValueError("edit needs a C++/ListModel (QAbstractItemModel) model")
         names = {bytes(v).decode(): int(k) for k, v in model.roleNames().items()}
@@ -778,14 +784,14 @@ def expect_value(
 
 
 def model_data(obj: QtObjectLike, row: int, column: int) -> object:
-    view = view_of(obj)
-    entry = model_rows(view, row + 1, column)
+    view = _view_of(obj)
+    entry = _model_rows(view, row + 1, column)
     if row >= len(entry):
         raise ValueError(f"Row {row} out of range")
     return entry[row]
 
 
-def find_in_tree(root: QuickItemLike, object_name: str) -> QuickItemLike | None:
+def _find_in_tree(root: QuickItemLike, object_name: str) -> QuickItemLike | None:
     """Breadth-first search of an item tree by ``objectName`` (includes ``root``)."""
     return next((i for i in _quick.iter_items(root) if i.objectName() == object_name), None)
 
@@ -797,7 +803,7 @@ def find_item(object_name: str) -> QuickItemLike | None:
     for window in _windows():
         if not _shown(window):
             continue
-        item = find_in_tree(window.contentItem(), object_name)
+        item = _find_in_tree(window.contentItem(), object_name)
         if item is not None and item.isVisible():
             return item
     return None
@@ -811,7 +817,7 @@ def windows_matching(window_title: str, class_name: str, popups: bool) -> list[Q
     """Visible Qt Quick windows (``popups=False``) or open QML popups/dialogs (``True``)."""
     if _quick.quick_module() is None:
         return []
-    out: list[QtObjectLike] = open_popups() if popups else [w for w in _windows() if _shown(w)]
+    out: list[QtObjectLike] = _open_popups() if popups else [w for w in _windows() if _shown(w)]
     result: list[QtObjectLike] = []
     for w in out:
         title = str(w.property("title") or "")
@@ -882,7 +888,7 @@ def animations(action: str, ms: int) -> list[AnimationInfo]:
             _quick.qml_eval(anim, "complete()")
             running = bool(anim.property("running"))
         elif action == "advance" and ms:
-            log.debug("advance is not supported for QML animations; use finish")
+            _log.debug("advance is not supported for QML animations; use finish")
         out.append(
             {
                 "class": _quick.qml_type(anim),
@@ -914,7 +920,7 @@ def _qml_call(obj: QtObjectLike, expression: str) -> object:
     try:
         return _quick.qml_eval(obj, expression)
     except ValueError:
-        log.debug("QML expression %r failed on %s", expression, type(obj).__name__)
+        _log.debug("QML expression %r failed on %s", expression, type(obj).__name__)
         return None
 
 
@@ -934,14 +940,14 @@ def is_menu(obj: object) -> TypeGuard[QtObjectLike]:
     return "Menu" in _quick.type_chain(obj) and "MenuBar" not in _quick.type_chain(obj)
 
 
-def menu_items_of(menu: QtObjectLike) -> list[QtObjectLike]:
+def _menu_items_of(menu: QtObjectLike) -> list[QtObjectLike]:
     """The ``MenuItem`` / ``MenuSeparator`` items of a QML ``Menu``, in order."""
     count = as_int(_qml_call(menu, "count"))
     items = [_qml_object(menu, f"itemAt({i})") for i in range(count)]
     return [item for item in items if item is not None]
 
 
-def describe_menu_item(item: QtObjectLike) -> MenuEntry:
+def _describe_menu_item(item: QtObjectLike) -> MenuEntry:
     chain = _quick.type_chain(item)
     entry: MenuEntry = {
         "text": _clean(item.property("text") or item.property("title")),
@@ -956,7 +962,7 @@ def describe_menu_item(item: QtObjectLike) -> MenuEntry:
 
 def menu_entries(menu: QtObjectLike) -> list[MenuEntry]:
     """What ``qt_menu_items`` reports for a QML ``Menu``."""
-    return [describe_menu_item(item) for item in menu_items_of(menu)]
+    return [_describe_menu_item(item) for item in _menu_items_of(menu)]
 
 
 def _pick_item(
@@ -980,7 +986,7 @@ def _pick_item(
     raise ValueError(f"No action matching {action_text!r}. Available: {available}")
 
 
-def trigger_item(quick_input: qi.QuickInput, item: QtObjectLike) -> TriggerActionReply:
+def _trigger_item(quick_input: qi.QuickInput, item: QtObjectLike) -> TriggerActionReply:
     """Trigger a ``MenuItem`` / button: a real click when it is on screen, else its signal."""
     label = _clean(item.property("text"))
     if "MenuSeparator" in _quick.type_chain(item):
@@ -1010,7 +1016,9 @@ def trigger_action(
             obj = owner
     chain = _quick.type_chain(obj)
     if is_menu(obj):
-        return trigger_item(quick_input, _pick_item(menu_items_of(obj), action_text, action_index))
+        return _trigger_item(
+            quick_input, _pick_item(_menu_items_of(obj), action_text, action_index)
+        )
     if "Action" in chain:
         if not bool(obj.property("enabled")):
             raise ValueError(f"Action {_clean(obj.property('text'))!r} is disabled")
@@ -1029,7 +1037,7 @@ def _menu_bar_menus(bar: QtObjectLike) -> list[QtObjectLike]:
     return [m for m in (_qml_object(bar, f"menuAt({i})") for i in range(count)) if m is not None]
 
 
-def menu_root(registry: RefRegistry, ref: str | None) -> list[QtObjectLike]:
+def _menu_root(registry: RefRegistry, ref: str | None) -> list[QtObjectLike]:
     """The top-level menus for ``qt_menu``: a ``MenuBar``'s menus, or one ``Menu``."""
     if ref is not None:
         obj = registry.resolve_or_raise(ref)
@@ -1061,7 +1069,7 @@ def menu_path(
     if action not in ("trigger", "list", "check"):
         raise ValueError(f"Unknown action {action!r} (trigger, list, check)")
     segments = [s.strip() for s in path.split(">") if s.strip()]
-    menus = menu_root(registry, ref)
+    menus = _menu_root(registry, ref)
     walked: list[str] = []
     current: QtObjectLike | None = None  # the Menu whose items the next segment is looked up in
     found: QtObjectLike | None = None
@@ -1070,7 +1078,7 @@ def menu_path(
             candidates = menus  # a MenuBar's menus are matched on their title
             labels = [_clean(m.property("title")) for m in candidates]
         else:
-            candidates = menu_items_of(current if current is not None else menus[0])
+            candidates = _menu_items_of(current if current is not None else menus[0])
             labels = [_clean(i.property("text")) for i in candidates]
         wanted = _clean(segment).casefold()
         match = next(
@@ -1104,9 +1112,9 @@ def menu_path(
             "items": menu_entries(current if current is not None else menus[0]),
         }
     if action == "check":
-        return _entry_reply(walked, describe_menu_item(found))
-    trigger_item(quick_input, found)
-    return _entry_reply(walked, describe_menu_item(found))
+        return _entry_reply(walked, _describe_menu_item(found))
+    _trigger_item(quick_input, found)
+    return _entry_reply(walked, _describe_menu_item(found))
 
 
 def _entry_reply(walked: list[str], entry: MenuEntry) -> MenuPathReply:

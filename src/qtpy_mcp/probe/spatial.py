@@ -51,13 +51,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-QWidget = QtWidgets.QWidget
-QLabel = QtWidgets.QLabel
-QBuffer = QtCore.QBuffer
-QIODevice = scoped(QtCore.QIODevice)
-Qt = scoped(QtCore.Qt)
+_QWidget = QtWidgets.QWidget
+_QLabel = QtWidgets.QLabel
+_QBuffer = QtCore.QBuffer
+_QIODevice = scoped(QtCore.QIODevice)
+_Qt = scoped(QtCore.Qt)
 
-RELATIONS = (
+_RELATIONS = (
     "above",
     "below",
     "left_of",
@@ -67,11 +67,11 @@ RELATIONS = (
     "overlaps",
     "nearest",
 )
-DIRECTIONS = ("above", "below", "left_of", "right_of")
-MAX_LAYOUT_WIDGETS = 300
-MAX_ANNOTATIONS = 150
-ROW_OVERLAP = 0.5  # share of the shorter widget's height that must overlap a row
-ALIGN_TOLERANCE = 2  # px for "same left edge" columns
+_DIRECTIONS = ("above", "below", "left_of", "right_of")
+_MAX_LAYOUT_WIDGETS = 300
+_MAX_ANNOTATIONS = 150
+_ROW_OVERLAP = 0.5  # share of the shorter widget's height that must overlap a row
+_ALIGN_TOLERANCE = 2  # px for "same left edge" columns
 _REF = re.compile(r"^[A-Za-z]+\d+$")
 
 # A Rect is the tuple x, y, width, height.
@@ -93,7 +93,7 @@ def window_rect(widget: Scene) -> Rect:
     return (top.x(), top.y(), widget.width(), widget.height())
 
 
-def screen_rect(widget: Scene) -> Rect:
+def _screen_rect(widget: Scene) -> Rect:
     """Rect in screen (global) coordinates (widgets, QML items, QWindows)."""
     if _quick.is_item(widget):
         return _quick.item_screen_rect(widget)
@@ -103,12 +103,12 @@ def screen_rect(widget: Scene) -> Rect:
     return (top.x(), top.y(), widget.width(), widget.height())
 
 
-def rect_fields(widget: Scene) -> RectFields:
+def _rect_fields(widget: Scene) -> RectFields:
     """``window_rect`` and ``screen_rect`` entries for a widget summary."""
     try:
         return {
             "window_rect": _rect_dict(window_rect(widget)),
-            "screen_rect": _rect_dict(screen_rect(widget)),
+            "screen_rect": _rect_dict(_screen_rect(widget)),
         }
     except RuntimeError:
         return {}
@@ -116,7 +116,7 @@ def rect_fields(widget: Scene) -> RectFields:
 
 def add_rect_fields(widget: Scene, target: RectFields) -> None:
     """Add ``window_rect`` and ``screen_rect`` to ``target`` in place (none if the object died)."""
-    fields = rect_fields(widget)
+    fields = _rect_fields(widget)
     if "window_rect" in fields and "screen_rect" in fields:
         target["window_rect"] = fields["window_rect"]
         target["screen_rect"] = fields["screen_rect"]
@@ -183,7 +183,7 @@ def _safe_label_and_flags(widget: SceneObject) -> tuple[str, bool] | None:
 def _safe_screen_rect(widget: Scene) -> Rect | None:
     """``screen_rect`` with the same dead-wrapper guard as :func:`_safe_window_rect`."""
     try:
-        return screen_rect(widget)
+        return _screen_rect(widget)
     except RuntimeError:
         logger.debug("skipping a deleted %s: its C++ object is gone", type(widget).__name__)
         return None
@@ -275,7 +275,7 @@ _INTERNAL_PARENTS = (
 )
 
 
-def _is_internal(widget: QWidget, stop: object) -> bool:
+def _is_internal(widget: _QWidget, stop: object) -> bool:
     """True for parts of a compound control (scroll bars, viewport, line edit of a spin box)."""
     parent = widget.parentWidget()
     while parent is not None:
@@ -287,10 +287,10 @@ def _is_internal(widget: QWidget, stop: object) -> bool:
     return False
 
 
-def _is_container(widget: QWidget) -> bool:
+def _is_container(widget: _QWidget) -> bool:
     if isinstance(widget, QtWidgets.QAbstractScrollArea):
         return False
-    return widget.layout() is not None or type(widget) in (QWidget, QtWidgets.QFrame)
+    return widget.layout() is not None or type(widget) in (_QWidget, QtWidgets.QFrame)
 
 
 def _ancestors(widget: Scene) -> set[int]:
@@ -301,7 +301,7 @@ def _ancestors(widget: Scene) -> set[int]:
             out.add(id(item))
             item = item.parentItem()
         return out
-    if not isinstance(widget, QWidget):
+    if not isinstance(widget, _QWidget):
         return out  # a window has no ancestors to exclude
     parent = widget.parentWidget()
     while parent is not None:
@@ -322,7 +322,7 @@ _STYLE_INTERNALS = (
 _COMPOSITE = ("QQuickContainer", "QQuickPage", "QQuickPopupItem", "QQuickPanel")
 
 
-def _item_is_internal(item: QuickItemLike, stop: object) -> bool:
+def item_is_internal(item: QuickItemLike, stop: object) -> bool:
     """Parts of a compound control: style backgrounds, content labels, indicators.
 
     Unnamed items inside a leaf control (Button, TextField...) count as internal; items
@@ -385,7 +385,7 @@ def _item_candidates(
         if item.objectName():
             out.append(item)
             continue
-        if item is not start and _item_is_internal(item, start):
+        if item is not start and item_is_internal(item, start):
             continue
         if not include_containers and _item_is_container(item):
             continue
@@ -397,10 +397,10 @@ def _candidates(
     root: Scene, *, include_containers: bool, skip_self: bool = True
 ) -> list[SceneObject]:
     """Visible, non-empty widgets/items under ``root`` (and optionally ``root`` itself)."""
-    if not isinstance(root, QWidget) or _quick.is_quick_widget(root):
+    if not isinstance(root, _QWidget) or _quick.is_quick_widget(root):
         return [*_item_candidates(root, include_containers=include_containers, skip_self=skip_self)]
     out: list[SceneObject] = []
-    for widget in root.findChildren(QWidget):
+    for widget in root.findChildren(_QWidget):
         if not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
             continue
         if _is_internal(widget, root):
@@ -441,7 +441,7 @@ def _group_rows(items: list[tuple[SceneObject, Rect]]) -> list[list[tuple[SceneO
         top, bottom = item[1][1], item[1][1] + item[1][3]
         for i, (r_top, r_bottom) in enumerate(spans):
             overlap = min(bottom, r_bottom) - max(top, r_top)
-            if overlap > ROW_OVERLAP * min(bottom - top, r_bottom - r_top):
+            if overlap > _ROW_OVERLAP * min(bottom - top, r_bottom - r_top):
                 rows[i].append(item)
                 spans[i] = (min(top, r_top), max(bottom, r_bottom))
                 break
@@ -453,8 +453,8 @@ def _group_rows(items: list[tuple[SceneObject, Rect]]) -> list[list[tuple[SceneO
 
 
 def _encode(pixmap: QtGui.QPixmap, fmt: str, quality: int) -> str:
-    buf = QBuffer()
-    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    buf = _QBuffer()
+    buf.open(_QIODevice.OpenModeFlag.WriteOnly)
     if fmt == "jpeg":
         pixmap.save(buf, "JPEG", quality)
     else:
@@ -466,12 +466,12 @@ def _encode(pixmap: QtGui.QPixmap, fmt: str, quality: int) -> str:
 
 #: Samples per side of an occlusion probe; each of the ``n * n`` points costs a ``childAt`` on the
 #: GUI thread, so a huge value (it is a plain integer on the wire) would freeze the host.
-MAX_OCCLUSION_GRID = 64
+_MAX_OCCLUSION_GRID = 64
 
 
 def _grid_size(grid: int) -> int:
     """``grid`` limited to between 2 and ``MAX_OCCLUSION_GRID`` samples per side."""
-    return min(max(2, grid), MAX_OCCLUSION_GRID)
+    return min(max(2, grid), _MAX_OCCLUSION_GRID)
 
 
 class SpatialInspector:
@@ -484,7 +484,7 @@ class SpatialInspector:
     # --------------------------------------------------------------- helpers
     def _widget(self, ref: str) -> SceneObject:
         obj = self._registry.resolve_or_raise(ref)
-        if not isinstance(obj, QWidget) and not _quick.is_item(obj):
+        if not isinstance(obj, _QWidget) and not _quick.is_item(obj):
             if _quick.is_window(obj):
                 root = _quick.root_item(obj)
                 if root is not None:
@@ -505,7 +505,7 @@ class SpatialInspector:
     def _descendants(top: SceneObject) -> list[SceneObject]:
         if _quick.is_item(top):
             return list(_quick.iter_items(top, include_root=False))
-        return list(top.findChildren(QWidget))
+        return list(top.findChildren(_QWidget))
 
     def _resolve_to(self, to: str) -> SceneObject:
         """``to`` is a ref (w12) or a free-text description of the reference widget."""
@@ -528,9 +528,11 @@ class SpatialInspector:
         return hits[0][0]
 
     def _summary(self, widget: SceneObject) -> ScoredWidget:
-        from qtpy_mcp.probe.finder import _summary
+        from qtpy_mcp.probe.finder import summarize_match
 
-        return _summary(self._registry.register(widget, prefix=_quick.ref_prefix(widget)), widget)
+        return summarize_match(
+            self._registry.register(widget, prefix=_quick.ref_prefix(widget)), widget
+        )
 
     # ------------------------------------------------------------- relations
     def find_relative(
@@ -549,10 +551,10 @@ class SpatialInspector:
         root_ref: str | None = None,
     ) -> FindRelativeReply:
         """Widgets in ``relation`` to the reference ``to``, nearest first, with pixel gaps."""
-        if relation not in RELATIONS:
-            raise ValueError(f"relation must be one of {RELATIONS}")
+        if relation not in _RELATIONS:
+            raise ValueError(f"relation must be one of {_RELATIONS}")
         ref_widget = self._resolve_to(to)
-        ref_rect = screen_rect(ref_widget)
+        ref_rect = _screen_rect(ref_widget)
         window = self._top(ref_widget)
         filtered = bool(describe or window_title or class_name or object_name)
 
@@ -587,7 +589,7 @@ class SpatialInspector:
             is_ancestor = id(cand) in ref_ancestors
             is_descendant = id(ref_widget) in _ancestors(cand)
             info: RelationInfo = {"relation": relation}
-            if relation in DIRECTIONS:
+            if relation in _DIRECTIONS:
                 if is_ancestor or is_descendant:
                     continue
                 hit = _directional(relation, ref_rect, c_rect)
@@ -658,8 +660,8 @@ class SpatialInspector:
         """Text map of a window: rows, columns, tab order and label/buddy pairs."""
         window = self._pick_window(ref, window_title)
         widgets = _candidates(window, include_containers=False)
-        truncated = len(widgets) > MAX_LAYOUT_WIDGETS
-        widgets = widgets[:MAX_LAYOUT_WIDGETS]
+        truncated = len(widgets) > _MAX_LAYOUT_WIDGETS
+        widgets = widgets[:_MAX_LAYOUT_WIDGETS]
         reg = self._registry
         measured: list[tuple[SceneObject, Rect]] = []
         described: dict[int, tuple[str, bool]] = {}
@@ -671,7 +673,7 @@ class SpatialInspector:
                 described[id(w)] = info
         rows = _group_rows(measured)
 
-        if isinstance(window, QWidget) and not _quick.is_quick_widget(window):
+        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):
             title = window.windowTitle()
             lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
         else:
@@ -700,7 +702,7 @@ class SpatialInspector:
 
         tab: list[SceneObject]
         tab_refs: list[str] = []
-        if isinstance(window, QWidget):
+        if isinstance(window, _QWidget):
             tab = [*self._tab_order(window)]
         elif _quick.is_item(window):
             tab = [*self._item_tab_order(window)]
@@ -719,10 +721,10 @@ class SpatialInspector:
             for n, (tab_ref, tab_label) in enumerate(named, 1):
                 lines.append(f"  {n}. [{tab_ref}] {tab_label}")
 
-        buddies: list[tuple[QLabel, QWidget]] = []
+        buddies: list[tuple[_QLabel, _QWidget]] = []
         for w in (
-            window.findChildren(QLabel)
-            if isinstance(window, QWidget) and not _quick.is_quick_widget(window)
+            window.findChildren(_QLabel)
+            if isinstance(window, _QWidget) and not _quick.is_quick_widget(window)
             else []
         ):
             buddy = optional(w.buddy())
@@ -737,7 +739,7 @@ class SpatialInspector:
                     f"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}"
                 )
         if truncated:
-            lines.append(f"(only the first {MAX_LAYOUT_WIDGETS} widgets are listed)")
+            lines.append(f"(only the first {_MAX_LAYOUT_WIDGETS} widgets are listed)")
         return {
             "text": "\n".join(lines),
             "rows": len(rows),
@@ -786,7 +788,7 @@ class SpatialInspector:
         for row in rows:
             for w, r in row:
                 for entry in by_x:
-                    if abs(entry[0] - r[0]) <= ALIGN_TOLERANCE:
+                    if abs(entry[0] - r[0]) <= _ALIGN_TOLERANCE:
                         entry[1].append(w)
                         break
                 else:
@@ -807,9 +809,9 @@ class SpatialInspector:
         return order
 
     @staticmethod
-    def _tab_order(window: QWidget) -> list[QWidget]:
+    def _tab_order(window: _QWidget) -> list[_QWidget]:
         """Widgets reachable with Tab, in focus-chain order."""
-        policy = Qt.FocusPolicy
+        policy = _Qt.FocusPolicy
         tabbable = (policy.TabFocus, policy.StrongFocus, policy.WheelFocus)
         return [
             current
@@ -826,7 +828,7 @@ class SpatialInspector:
         info: OcclusionReply = {"ref": ref, "class": type(widget).__name__, "z_index": 0}
         parent = widget.parentWidget()
         info["z_index"] = (
-            [c for c in parent.children() if isinstance(c, QWidget)].index(widget)
+            [c for c in parent.children() if isinstance(c, _QWidget)].index(widget)
             if parent is not None
             else 0
         )
@@ -849,7 +851,7 @@ class SpatialInspector:
         shown = _intersection(shown, (0, 0, clip.width(), clip.height())) if shown else None
 
         total = hidden = clipped = 0
-        occluders: dict[int, QWidget] = {}
+        occluders: dict[int, _QWidget] = {}
         n = _grid_size(grid)
         for i in range(n):
             for j in range(n):
@@ -981,7 +983,7 @@ class SpatialInspector:
                 root = windows[0]
         root_w: float
         root_h: float
-        if isinstance(root, QWidget) and not _quick.is_quick_widget(root):
+        if isinstance(root, _QWidget) and not _quick.is_quick_widget(root):
             pixmap = root.grab()
             origin = root.mapTo(root.window(), QtCore.QPoint(0, 0))
             root_w, root_h = root.width(), root.height()
@@ -995,7 +997,7 @@ class SpatialInspector:
             raise ValueError("grab() returned null pixmap")
 
         found = _candidates(root, include_containers=include_containers)
-        widgets = _reading_order(found)[:MAX_ANNOTATIONS]
+        widgets = _reading_order(found)[:_MAX_ANNOTATIONS]
         sx = pixmap.width() / max(1, root_w)
         sy = pixmap.height() / max(1, root_h)
 
@@ -1043,8 +1045,8 @@ class SpatialInspector:
             pixmap = pixmap.scaled(
                 max_width,
                 max_height,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
+                _Qt.AspectRatioMode.KeepAspectRatio,
+                _Qt.TransformationMode.SmoothTransformation,
             )
         fmt = "jpeg" if format.lower() in ("jpeg", "jpg") else "png"
         return {
