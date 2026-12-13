@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, native
 from qtpy_mcp.probe._quick import _grab_embedded_content, grab_window_image, quick_module
 
@@ -101,7 +102,9 @@ def test_pending_content_grab_stops_when_window_is_destroyed(
     view.show()
     _pump(qapp)
 
-    class PendingResult:
+    class PendingResult(QtCore.QObject):
+        ready = QtCore.Signal()
+
         def image(self) -> QtGui.QImage:
             return QtGui.QImage()
 
@@ -123,3 +126,71 @@ def test_pending_content_grab_stops_when_window_is_destroyed(
     image = _grab_embedded_content(view, 1000)
     assert image.isNull()
     assert destroyed == [True]
+
+
+def test_content_grab_waits_for_ready_even_when_image_is_already_non_null(
+    qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = _make_view([])
+    assert isinstance(view, QtGui.QWindow)
+    view.show()
+    observed: list[bool] = []
+
+    class EarlyImage(QtCore.QObject):
+        ready = QtCore.Signal()
+
+        def image(self) -> QtGui.QImage:
+            image = QtGui.QImage(10, 10, QtGui.QImage.Format.Format_RGB32)
+            image.fill(QtGui.QColor("magenta"))
+            return image
+
+    result = EarlyImage()
+
+    class Item:
+        def grabToImage(self) -> EarlyImage:
+            return result
+
+    result.ready.connect(lambda: observed.append(True))
+    monkeypatch.setattr(view, "contentItem", lambda: Item())
+    QtCore.QTimer.singleShot(20, result.ready.emit)
+    image = _grab_embedded_content(view, 500)
+    assert observed == [True], "image became available before the completion event was delivered"
+    assert not image.isNull()
+    view.close()
+    view.deleteLater()
+    _pump(qapp)
+
+
+@pytest.mark.parametrize("completion", ["ready", "destroyed"])
+def test_timed_out_grab_is_retained_until_safe_release(
+    qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch, completion: str
+) -> None:
+    view = _make_view([])
+    assert isinstance(view, QtGui.QWindow)
+    view.show()
+
+    class Pending(QtCore.QObject):
+        ready = QtCore.Signal()
+
+        def image(self) -> QtGui.QImage:
+            return QtGui.QImage()
+
+    result = Pending()
+
+    class Item:
+        def grabToImage(self) -> Pending:
+            return result
+
+    monkeypatch.setattr(view, "contentItem", lambda: Item())
+    assert _grab_embedded_content(view, 0).isNull()
+    assert any(id(grab) == id(result) for grab in _quick._PENDING_ITEM_GRABS.values())
+    if completion == "ready":
+        result.ready.emit()
+    else:
+        view.deleteLater()
+    _pump(qapp)
+    assert all(id(grab) != id(result) for grab in _quick._PENDING_ITEM_GRABS.values())
+    if completion == "ready":
+        view.close()
+        view.deleteLater()
+        _pump(qapp)
