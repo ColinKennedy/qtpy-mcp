@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.17] - 2026-12-12
+
+### Changed
+
+- Tool descriptions, following Glama's tool-quality (TDQS) feedback:
+  - `qt_wait_for` and `qt_wait_until` say they block and fail with an error on timeout, and point at each other and at `qt_expect`.
+  - `qt_item_view` names its actions and says which ones change the view.
+  - `qt_widget_details` and `qt_get_text` say what they return and which sibling tool to use instead.
+  - A default-group description that names a tool from an opt-in group (`qt_window`, `qt_resize_sweep`, `qt_accessibility_audit`, `qt_emit_signal`) now says which group enables it, so the pointer is not a dead end in a default install.
+
 ## [0.24.16] - 2026-12-12
 
 ### Changed
