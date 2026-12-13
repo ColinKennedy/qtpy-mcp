@@ -22,6 +22,10 @@ Item {
         }
     }
 
+    function releaseReply() {
+        controller.releaseReply()
+    }
+
     function respond(accept: bool) {
         if (!controller.nested)
             validation.close()

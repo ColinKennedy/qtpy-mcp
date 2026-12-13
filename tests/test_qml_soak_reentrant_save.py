@@ -44,3 +44,26 @@ def test_second_save_during_validation(
         assert rows == [{"document": "project-a", "revision": 1, "op": "save-a"}]
     else:
         assert not journal.exists()
+
+
+def test_client_disconnect_after_durable_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("QTPY_MCP_PROBE", raising=False)
+    journal = tmp_path / "journal.jsonl"
+    proc = run_native_case(
+        SCRIPT, str(journal), "qml", "disconnect", require_return=True, timeout=30
+    )
+    phases = [json.loads(line)["phase"] for line in proc.stdout.splitlines()]
+    assert phases == [
+        "save_started",
+        "validation_open",
+        "response_entered",
+        "before_commit",
+        "committed",
+        "leave_after_commit",
+        "save_finished",
+    ]
+    assert "dropped a reply for id 'stopped-after-commit': client disconnected" in proc.stderr
+    rows = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+    assert rows == [{"document": "project-a", "revision": 1, "op": "save-a"}]
