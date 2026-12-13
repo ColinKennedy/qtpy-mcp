@@ -16,7 +16,7 @@ from typing import Protocol
 
 from qtpy_mcp.json_types import JSON, JsonList, JsonObject, opt_int
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtNetwork, QtWidgets, top_level_widgets
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtNetwork, QtWidgets, top_level_widgets
 from qtpy_mcp.probe._quick_protocols import SignalLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
@@ -102,8 +102,8 @@ class _SpyLike(Protocol):
 
 
 @functools.cache
-def _spy_factory() -> Callable[[QtCore.QObject, str], _SpyLike]:
-    """The Python-signal spy class, built on first use.
+def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
+    """The bounded callback spy class, built on first use.
 
     A ``QObject`` subclass with a ``Signal`` cannot be declared at import time: the probe is
     imported before (and sometimes without) a usable Qt binding.
@@ -112,7 +112,7 @@ def _spy_factory() -> Callable[[QtCore.QObject, str], _SpyLike]:
     class _Spy(QtCore.QObject):
         _forwarded = QtCore.Signal(object)
 
-        def __init__(self, obj: QtCore.QObject, name: str) -> None:
+        def __init__(self, obj: QtCore.QObject, name: str, signature: str | None) -> None:
             super().__init__()
             self.obj = obj
             self.name = name
@@ -121,6 +121,14 @@ def _spy_factory() -> Callable[[QtCore.QObject, str], _SpyLike]:
             self._active = True
             self._forwarded.connect(self._record_args)
             self.slot = self._forward
+            self._meta_connection: QtCore.QMetaObject.Connection | None = None
+            if signature is not None:
+                # PySide accepts the SIGNAL() signature prefix for meta-object connections.
+                connection = QtCore.QObject.connect(obj, f"2{signature}", self.slot)
+                if not connection:
+                    raise ValueError(f"Could not connect to {type(obj).__name__}.{signature}")
+                self._meta_connection = connection
+                return
             signal = _signal_of(obj, name)
             if signal is None:
                 raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
@@ -146,6 +154,11 @@ def _spy_factory() -> Callable[[QtCore.QObject, str], _SpyLike]:
 
         def stop(self) -> None:
             self._active = False
+            if self._meta_connection is not None:
+                if not QtCore.QObject.disconnect(self._meta_connection):
+                    logger.debug("QML spy %s already disconnected", self.name)
+                self.deleteLater()
+                return
             signal = _signal_of(self.obj, self.name)
             if signal is None:
                 self.deleteLater()
@@ -297,11 +310,16 @@ class AppControl:
         sig = _signal_of(obj, name)
         spy_id = f"spy{next(self._spy_ids)}"
         if sig is None and _quick.is_quick(obj):
-            self._spies[spy_id] = _QmlSpy(obj, name)
+            if QT_BINDING == "PySide6":
+                method = _quick_widgets.signal_method(obj, name)
+                signature = bytes(method.methodSignature()).decode()
+                self._spies[spy_id] = _spy_factory()(obj, name, signature)
+            else:
+                self._spies[spy_id] = _QmlSpy(obj, name)
             return {"spy_id": spy_id, "signal": name, "qml": True}
         if sig is None:
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
-        self._spies[spy_id] = _spy_factory()(obj, name)
+        self._spies[spy_id] = _spy_factory()(obj, name, None)
         return {"spy_id": spy_id, "signal": name}
 
     def spy_read(self, spy_id: str, clear: bool = False) -> SpyReadReply:

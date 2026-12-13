@@ -838,20 +838,26 @@ def animation_running(obj: QtObjectLike) -> bool:
     return bool(obj.property("running"))
 
 
-def signal_spy(obj: QtObjectLike, name: str) -> SignalSpyLike:
-    """A ``QSignalSpy`` on a QML/QObject signal by name (works for QML-declared signals)."""
-    test = qi.qtest()
-    if test is None:
-        raise ValueError("QtTest is not available; cannot watch QML signals")
+def signal_method(obj: QtObjectLike, name: str) -> QtCore.QMetaMethod:
+    """Find a signal even when a Python attribute shadows it."""
     meta = obj.metaObject()
     for i in range(meta.methodCount()):
         method = meta.method(i)
         if method.methodType() == QtCore.QMetaMethod.MethodType.Signal and (
             bytes(method.name()).decode() == name
         ):
-            spy: SignalSpyLike = test.QSignalSpy(obj, method)
-            return spy
+            return method
     raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+
+
+def signal_spy(obj: QtObjectLike, name: str) -> SignalSpyLike:
+    """A native spy for a caller waiting for a QML signal."""
+    test = qi.qtest()
+    if test is None:
+        raise ValueError("QtTest is not available; cannot watch QML signals")
+    method = signal_method(obj, name)
+    spy: SignalSpyLike = test.QSignalSpy(obj, method)
+    return spy
 
 
 def wait_signal(obj: QtObjectLike, name: str, timeout_ms: int) -> list[str] | None:
