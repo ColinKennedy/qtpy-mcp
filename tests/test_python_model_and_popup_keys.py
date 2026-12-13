@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe.inputs import InputController
 from qtpy_mcp.probe.itemviews import ItemViewActions
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -20,7 +20,7 @@ def _wrap(text: str) -> object:
     PySide has no such wrapper; its models return the plain value, so wrapping is a no-op there.
     """
     if QT_BINDING.startswith("PyQt"):
-        return QtCore.QVariant(text)  # type: ignore[attr-defined]
+        return native("QtCore").QVariant(text)
     return text
 
 
