@@ -1,0 +1,43 @@
+"""An ephemeral wrapper's recycled Python ID must not hide another item."""
+
+from collections.abc import Iterator
+
+import pytest
+
+from qtpy_mcp.locator_types import Locator
+from qtpy_mcp.probe import _quick, _quick_locators
+
+
+class EphemeralItem:
+    __slots__ = ("name",)
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def objectName(self) -> str:
+        return self.name
+
+
+def test_locator_walk_keeps_identity_stable_for_ephemeral_wrappers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = object()
+    created: list[int] = []
+
+    def items(_root: object) -> Iterator[object]:
+        for index in range(100):
+            item = EphemeralItem("target" if index == 99 else "other")
+            created.append(id(item))
+            yield item
+
+    monkeypatch.setattr(_quick, "content_roots", lambda: [root])
+    monkeypatch.setattr(_quick, "iter_items", items)
+    locator: Locator = {
+        "version": 1,
+        "kind": "quick",
+        "strategy": "object_name",
+        "object_name": "target",
+    }
+    found = _quick_locators.matching(locator, visible_only=False)
+    assert len(found) == 1, f"visited {len(set(created))} distinct IDs for {len(created)} items"
+    assert found[0].objectName() == "target"
