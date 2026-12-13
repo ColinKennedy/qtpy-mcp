@@ -16,6 +16,8 @@ import logging
 import math
 import time
 from collections.abc import Callable, Iterator, Mapping
+from itertools import count
+from threading import Event
 from types import ModuleType
 from typing import TYPE_CHECKING
 
@@ -37,6 +39,7 @@ from qtpy_mcp.probe._quick_protocols import (
     NamedLike,
     QmlContextLike,
     QtObjectLike,
+    QuickGrabResult,
     QuickItemLike,
     QuickWidgetLike,
     QuickWindowLike,
@@ -950,20 +953,53 @@ def grab_window_image(window: QuickWindowLike, timeout_ms: int = 500) -> QtGui.Q
     return image
 
 
+_PENDING_ITEM_GRABS: dict[int, QuickGrabResult] = {}
+_PENDING_GRAB_IDS = count()
+
+
+def _retain_pending_grab(grab: QuickGrabResult, window: QuickWindowLike) -> None:
+    """Keep an incomplete render result alive until completion or window destruction."""
+    key = next(_PENDING_GRAB_IDS)
+    _PENDING_ITEM_GRABS[key] = grab
+    owner = as_qobject(window)
+
+    def cleanup() -> None:
+        if is_alive(owner):
+            try:
+                owner.destroyed.disconnect(schedule_cleanup)
+            except RuntimeError as exc:
+                _log.debug("Pending grab %s window disconnect failed: %s", key, exc)
+        _PENDING_ITEM_GRABS.pop(key, None)
+
+    def schedule_cleanup(*_args: object) -> None:
+        # Deleting a result while its ready event is being dispatched is unsafe.
+        QtCore.QTimer.singleShot(0, cleanup)
+
+    grab.ready.connect(schedule_cleanup)
+    owner.destroyed.connect(schedule_cleanup)
+
+
 def _grab_embedded_content(window: QuickWindowLike, timeout_ms: int) -> QtGui.QImage:
     """Render the item tree without grabbing the native child window's surface."""
     grab = window.contentItem().grabToImage()
     if grab is None:
         return QtGui.QImage()
     deadline = time.monotonic() + timeout_ms / 1000.0
-    image = grab.image()
-    while image.isNull() and time.monotonic() < deadline:
+    # Qt fills the image on the render thread before posting the GUI completion event.
+    # Keep the result alive until that event has delivered ready().
+    completed = Event()
+    grab.ready.connect(completed.set)
+    while not completed.is_set() and time.monotonic() < deadline:
         QtCore.QCoreApplication.processEvents()
         if not is_alive(window) or not window.isVisible():
-            return image
+            if not completed.is_set() and is_alive(window):
+                _retain_pending_grab(grab, window)
+            return QtGui.QImage()
         QtCore.QThread.msleep(5)
-        image = grab.image()
-    return image
+    if completed.is_set():
+        return grab.image()
+    _retain_pending_grab(grab, window)
+    return QtGui.QImage()
 
 
 def _is_embedded_window(window: QuickWindowLike) -> bool:
