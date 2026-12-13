@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.31] - 2026-12-13
+
+### Fixed
+
+- Reject stale Qt references after a probe restart in the same host instead of allowing edits to replacement objects.
+
 ## [0.24.30] - 2026-12-13
 
 ### Fixed

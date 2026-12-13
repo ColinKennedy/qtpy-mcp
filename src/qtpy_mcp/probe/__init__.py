@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import collections
+import itertools
 import logging
 import os
 import re
@@ -86,6 +87,8 @@ logger = logging.getLogger(__name__)
 _DEFAULT_PORT = 0  # 0 = pick a free port; instances are found through the registry
 _PROBE_OBJECT_NAME = "qtpy_mcp_probe"
 _MESSAGE_BUFFER_MAX = 500
+# Restarting a probe in the same host must not retarget previously issued refs.
+_REF_SEQUENCE = itertools.count(1)
 
 _MsgType = scoped(QtCore).QtMsgType
 
@@ -187,7 +190,7 @@ class Probe(QObject):
         self._name = name
         self._info: registry.InstanceInfo | None = None
 
-        self._registry = RefRegistry()
+        self._registry = RefRegistry(_REF_SEQUENCE)
         self._introspector = Introspector(self._registry)
         self._interactor = Interactor(self._registry)
         self._screenshotter = Screenshotter(self._registry)

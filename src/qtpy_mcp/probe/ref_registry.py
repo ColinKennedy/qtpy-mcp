@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Iterator
+from itertools import count
 
 
 class RefRegistry:
     """Ephemeral ref<->object mapping, rebuilt on each snapshot."""
 
-    def __init__(self) -> None:
-        self._counter = 0
+    def __init__(self, sequence: Iterator[int] | None = None) -> None:
+        self._sequence = sequence if sequence is not None else count(1)
         self._generation = 0
         self._refs: dict[str, object] = {}
         self._reverse: dict[int, str] = {}
@@ -53,8 +55,7 @@ class RefRegistry:
         existing = self._reverse.get(obj_id)
         if existing is not None:
             return existing
-        self._counter += 1
-        ref = f"{prefix}{self._counter}"
+        ref = f"{prefix}{next(self._sequence)}"
         self._refs[ref] = obj
         self._reverse[obj_id] = ref
         return ref
