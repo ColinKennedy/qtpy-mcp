@@ -92,6 +92,8 @@ class QuickWindowLike(WindowLike, Protocol):
 
 
 class QuickGrabResult(Protocol):
+    ready: SignalLike
+
     def image(self) -> QtGui.QImage: ...
 
 

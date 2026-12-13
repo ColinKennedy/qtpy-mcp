@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.15] - 2026-12-12
+
+### Fixed
+
+- Wait for Qt Quick grab completion before releasing the result, and retain pending results safely across timeouts.
+
 ## [0.24.14] - 2026-12-12
 
 ### Fixed
