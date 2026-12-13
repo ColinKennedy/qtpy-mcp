@@ -299,13 +299,12 @@ class Probe(QObject):
         except OSError:
             logger.debug("could not register probe %s; use its port", self._info.id)
             return  # the probe still works when addressed by port
-        atexit.register(registry.unregister, self._info.id)
 
     def _shutdown_at_exit(self) -> None:
         if self._down:
             return
         try:
-            self.shutdown()
+            self._shutdown(at_exit=True)
         except RuntimeError as exc:  # Qt already deleted the probe's C++ objects
             logger.debug("probe %s shutdown at exit: %s", self.instance_id, exc)
 
@@ -324,16 +323,27 @@ class Probe(QObject):
         Stop the RPC server, recordings, highlights and signal spies, then restore Qt's previous
         message handler and leave the registry.
         """
+        self._shutdown(at_exit=False)
+
+    def _shutdown(self, *, at_exit: bool) -> None:
         if self._down:
             return
         self._down = True
+        if not at_exit:
+            atexit.unregister(self._shutdown_at_exit)
+        try:
+            self._stop_services()
+        finally:
+            self._registry.clear()
+            if self._info is not None:
+                registry.unregister(self._info.id)
+
+    def _stop_services(self) -> None:
         self._rpc.close()
         self._recorder.stop_all()
         self._highlighter.close()
         self._app_control.stop_spies()
         self._restore_message_handler()
-        if self._info is not None:
-            registry.unregister(self._info.id)
 
     def _restore_message_handler(self) -> None:
         if self._handler_installed:

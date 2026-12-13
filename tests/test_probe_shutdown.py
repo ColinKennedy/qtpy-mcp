@@ -298,24 +298,26 @@ def test_atexit_backstop_registered_once_and_safe_after_shutdown(
     qapp: QtWidgets.QApplication, isolated_registry: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registered: list[tuple[Callable[..., object], tuple[object, ...]]] = []
+    unregistered: list[Callable[..., object]] = []
 
     def spy(func: Callable[..., object], *args: object) -> Callable[..., object]:
         registered.append((func, args))
         return func
 
     monkeypatch.setattr("qtpy_mcp.probe.atexit.register", spy)
+    monkeypatch.setattr("qtpy_mcp.probe.atexit.unregister", unregistered.append)
     p = Probe(qapp, port=0, name="atexit-test")
     try:
         assert p.start()
         backstops = [f for f, _ in registered if f == p._shutdown_at_exit]
         assert len(backstops) == 1
-        assert (registry.unregister, (p.instance_id,)) in registered
+        assert len(registered) == 1
 
         p.shutdown()
         assert p._down
+        assert unregistered == backstops
         backstops[0]()  # safe after shutdown
-        for func, args in registered:
-            func(*args)  # including the registry unregister, which is idempotent
+        assert unregistered == backstops
         assert p._down
         assert p.instance_id not in _registered_ids()
     finally:
@@ -330,6 +332,26 @@ def test_atexit_backstop_performs_shutdown_when_quit_never_fired(probe: Probe) -
     probe._shutdown_at_exit()
     assert _is_down(probe)
     assert probe.instance_id not in _registered_ids()
+
+
+def test_atexit_unregisters_even_when_qt_has_deleted_a_service(
+    probe: Probe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probe._registry.register(object())
+    close = probe._rpc.close
+
+    def deleted() -> None:
+        raise RuntimeError("RPC server C++ object already deleted")
+
+    monkeypatch.setattr(probe._rpc, "close", deleted)
+    try:
+        probe._shutdown_at_exit()
+        assert probe.is_down
+        assert probe.instance_id not in _registered_ids()
+        assert len(probe._registry) == 0
+    finally:
+        close()
+        probe._restore_message_handler()
 
 
 # (4) recordings are stopped ----------------------------------------
@@ -642,3 +664,34 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.requires_socket
+def test_repeated_shutdown_releases_stopped_probes_and_their_refs(
+    qapp: QtWidgets.QApplication, isolated_registry: Path
+) -> None:
+    import gc
+    import weakref
+
+    class Retained:
+        pass
+
+    stopped: list[weakref.ReferenceType[Probe]] = []
+    objects: list[weakref.ReferenceType[Retained]] = []
+    for _ in range(10):
+        probe = Probe(qapp, port=0, name="retired-probe")
+        assert probe.start()
+        retained = Retained()
+        probe._registry.hold(retained)
+        stopped.append(weakref.ref(probe))
+        objects.append(weakref.ref(retained))
+
+        probe.shutdown()
+        probe.setParent(None)
+        probe.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        del probe, retained
+
+    gc.collect()
+    counts = (sum(ref() is not None for ref in stopped), sum(ref() is not None for ref in objects))
+    assert counts == (0, 0), f"Stopped probes and registry objects still alive: {counts}"
