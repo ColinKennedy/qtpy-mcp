@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.8] - 2026-12-12
+
+### Added
+
+- Concurrent TCP client regression coverage for QML property writes and repeated reconnections.
+
 ## [0.24.7] - 2026-12-12
 
 ### Fixed
