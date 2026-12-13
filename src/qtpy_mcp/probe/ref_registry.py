@@ -13,7 +13,7 @@ class RefRegistry:
         self._generation = 0
         self._refs: dict[str, object] = {}
         self._reverse: dict[int, str] = {}
-        self._held: list[object] = []
+        self._held: dict[int, object] = {}
 
     def hold(self, *objects: object) -> None:
         """Keep Python wrappers alive until the next :meth:`clear`.
@@ -23,7 +23,8 @@ class RefRegistry:
         the wrapper of a registered item into "C++ object already deleted" (seen in Houdini's
         PySide2 5.15). Holding the temporaries for as long as refs live avoids that.
         """
-        self._held.extend(objects)
+        for obj in objects:
+            self._held[builtins.id(obj)] = obj
 
     @property
     def generation(self) -> int:
