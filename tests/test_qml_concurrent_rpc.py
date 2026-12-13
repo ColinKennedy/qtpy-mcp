@@ -2,13 +2,14 @@
 
 import json
 import socket
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
-from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.json_types import JsonObject, as_json_object
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, native
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -79,6 +80,78 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
         expected = [value for future in futures for value in future.result()]
     assert sorted(observed) == sorted(expected)
     assert len(set(observed)) == 60
+    server._server.close()
+    server.deleteLater()
+    registry.clear()
+    view.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def test_second_client_destroys_target_during_a_property_wait(
+    qapp: QtWidgets.QApplication,
+) -> None:
+    view = native("QtQuick").QQuickView()
+    path = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
+    view.setSource(QtCore.QUrl.fromLocalFile(str(path.resolve())))
+    root = view.rootObject()
+    assert root is not None, view.errors()
+    target = root.findChild(QtCore.QObject, "loadedChild")
+    assert target is not None
+    registry = RefRegistry()
+    ref = registry.register(target)
+    actor = Interactor(registry)
+    waiting = threading.Event()
+    destroyed: list[bool] = []
+    target.destroyed.connect(lambda: destroyed.append(True))
+
+    def handler(method: str, params: JsonObject) -> object:
+        if method == "wait":
+            waiting.set()
+            return actor.wait_for(
+                "property_equals", ref=ref, property_name="modelKey", value=999, timeout_ms=3000
+            )
+        if method == "destroy":
+            assert root.setProperty("generation", 0)
+            QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            assert destroyed == [True]
+            return "destroyed"
+        assert method == "ping"
+        return "alive"
+
+    server = JsonRpcServer(handler)
+    assert server.start(0)
+    port = server.port()
+
+    def request(method: str) -> JsonObject:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            payload = {"jsonrpc": "2.0", "method": method, "id": method}
+            conn.sendall(json.dumps(payload).encode() + b"\n")
+            with conn.makefile("rb") as reader:
+                return as_json_object(json.loads(reader.readline()))
+
+    def destroy_after_wait_started() -> JsonObject:
+        assert waiting.wait(3), "property wait never started"
+        return request("destroy")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        wait_reply = pool.submit(request, "wait")
+        destroy_reply = pool.submit(destroy_after_wait_started)
+        deadline = time.monotonic() + 8
+        while not (wait_reply.done() and destroy_reply.done()) and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.001)
+        assert wait_reply.done() and destroy_reply.done(), "nested RPC wait stalled"
+        assert destroy_reply.result()["result"] == "destroyed"
+        failure = wait_reply.result()
+        assert "no longer exists" in str(failure), failure
+        ping = pool.submit(request, "ping")
+        deadline = time.monotonic() + 5
+        while not ping.done() and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.001)
+        assert ping.done()
+        assert ping.result()["result"] == "alive"
+    assert registry.generation == 0
     server._server.close()
     server.deleteLater()
     registry.clear()
