@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.32] - 2026-12-13
+
+### Added
+
+- Supervised two-project PySide6 workflow tests for editor churn, save isolation and capture across four probe activity levels.
+
 ## [0.24.31] - 2026-12-13
 
 ### Fixed
