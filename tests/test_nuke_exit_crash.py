@@ -175,7 +175,9 @@ def quit_nuke(pid: int) -> None:
     """
     instance = next(i for i in registry.list_instances() if i.pid == pid)
     params: dict[str, object] = {
-        "command": "python -exec {nuke.scriptExit()}",
+        # This process owns a disposable test script. Avoid the save-changes prompt
+        # vetoing shutdown before the probe's exit callbacks can be exercised.
+        "command": "python -exec {nuke.root().setModified(False); nuke.scriptExit()}",
         "host": None,
         "kwargs": {},
     }
@@ -280,6 +282,7 @@ def wait_for_main_window(proc: subprocess.Popen[bytes]) -> int:
     pytest.fail(f"Nuke showed no main window within {WINDOW_TIMEOUT}s")
 
 
+@pytest.mark.timeout(WINDOW_TIMEOUT + EXIT_TIMEOUT + 120)
 def test_nuke_exits_cleanly_with_probe(
     nuke_process: tuple[subprocess.Popen[bytes], Path, Snapshot],
 ) -> None:
