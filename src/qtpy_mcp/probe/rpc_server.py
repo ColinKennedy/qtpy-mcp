@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+from collections import deque
 from collections.abc import Callable, Mapping
 
 from qtpy_mcp.json_types import JSON, JsonObject
@@ -61,6 +62,18 @@ def _token_matches(supplied: object, expected: str) -> bool:
     return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
+class _SocketServer(_QTcpServer):
+    """Create accepted sockets with a native wrapper owned by the Python binding."""
+
+    def incomingConnection(self, socketDescriptor: int) -> None:
+        sock = QtNetwork.QTcpSocket(self)
+        if not sock.setSocketDescriptor(socketDescriptor):
+            logger.warning("Unable to adopt an accepted RPC socket: %s", sock.errorString())
+            sock.deleteLater()
+            return
+        self.addPendingConnection(sock)
+
+
 class JsonRpcServer(QObject):
     """JSON-RPC 2.0 server integrated with the Qt event loop via QTcpServer."""
 
@@ -73,9 +86,13 @@ class JsonRpcServer(QObject):
         super().__init__(parent)
         self._handler = handler
         self._token = token
-        self._server = _QTcpServer(self)
+        self._server = _SocketServer(self)
         self._server.newConnection.connect(self._on_connection)
         self._buffers: dict[QtNetwork.QTcpSocket, bytes] = {}
+        self._pending: deque[tuple[QtNetwork.QTcpSocket, JSON] | QtNetwork.QTcpSocket] = deque()
+        self._deferred_timer = _QTimer(self)
+        self._deferred_timer.setSingleShot(True)
+        self._deferred_timer.timeout.connect(self._run_next)
         self._closed = False
         self._localhost = scoped(_QHostAddress).SpecialAddress.LocalHost
 
@@ -92,18 +109,24 @@ class JsonRpcServer(QObject):
         ``aboutToQuit``; a socket or timer callback that Qt delivers after that calls into Python
         without a thread state and crashes the host.
         """
+        if self._closed:
+            return
         self._closed = True
         self._server.close()
         _disconnect(self._server.newConnection.disconnect, "server newConnection")
         for sock in list(self._buffers):
             self._drop_socket(sock)
         self._buffers.clear()
+        self._deferred_timer.stop()
+        while self._pending:
+            work = self._pending.popleft()
+            if isinstance(work, QtNetwork.QTcpSocket):
+                _release_socket(work)
 
     def _drop_socket(self, sock: QtNetwork.QTcpSocket) -> None:
-        _disconnect(sock.readyRead.disconnect, "client readyRead")
-        _disconnect(sock.disconnected.disconnect, "client disconnected")
+        _disconnect_socket(sock)
         _abort(sock)
-        _delete_later(sock)
+        _detach_socket(sock)
 
     @_Slot()
     def _on_connection(self) -> None:
@@ -150,7 +173,28 @@ class JsonRpcServer(QObject):
             # readyRead again while a slot for it is running, so a handler that spins a nested
             # event loop (a modal dialog opened by a click) would otherwise leave every other
             # request on this connection unanswered until the dialog closed.
-            _QTimer.singleShot(0, lambda s=sock, r=req: self._dispatch_later(s, r))
+            self._defer((sock, req))
+
+    def _defer(self, work: tuple[QtNetwork.QTcpSocket, JSON] | QtNetwork.QTcpSocket) -> None:
+        # Keep socket and request references in a Python queue. PySide 6.5 can
+        # retain singleShot callables and their arguments even after they run.
+        self._pending.append(work)
+        if not self._deferred_timer.isActive():
+            self._deferred_timer.start(0)
+
+    @_Slot()
+    def _run_next(self) -> None:
+        if self._closed or not self._pending:
+            return
+        work = self._pending.popleft()
+        # Arrange the next dispatch before running a handler so a nested dialog
+        # can still process a second request from any client.
+        if self._pending:
+            self._deferred_timer.start(0)
+        if isinstance(work, QtNetwork.QTcpSocket):
+            _release_socket(work)
+        else:
+            self._dispatch_later(*work)
 
     def _dispatch_later(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
         if self._closed:
@@ -273,10 +317,33 @@ class JsonRpcServer(QObject):
         self._write_response(sock, resp)
 
     def _cleanup(self, sock: QtNetwork.QTcpSocket) -> None:
-        if self._closed:
+        if self._closed or sock not in self._buffers:
             return
         self._buffers.pop(sock, None)
-        _delete_later(sock)
+        # Detach after the signal returns. Shiboken can otherwise retain a
+        # deleted socket under its QTcpServer parent for the server's lifetime.
+        self._defer(sock)
+
+
+def _disconnect_socket(sock: QtNetwork.QTcpSocket) -> None:
+    _disconnect(sock.readyRead.disconnect, "client readyRead")
+    _disconnect(sock.disconnected.disconnect, "client disconnected")
+
+
+def _release_socket(sock: QtNetwork.QTcpSocket) -> None:
+    if not is_valid_wrapper(sock):
+        return
+    _disconnect_socket(sock)
+    _detach_socket(sock)
+
+
+def _detach_socket(sock: QtNetwork.QTcpSocket) -> None:
+    try:
+        sock.setParent(None)
+    except RuntimeError as exc:
+        logger.debug("client socket already deleted before detaching from its server: %s", exc)
+        return
+    _delete_later(sock)
 
 
 def _disconnect(disconnect: Callable[[], object], what: str) -> None:

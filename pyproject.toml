@@ -221,6 +221,7 @@ ignore-definitions-if-decorated-with = ["@qt_tool*"]
 ignore-names = [
     "*Event",        # QWidget/QObject virtual overrides
     "eventFilter",
+    "incomingConnection",  # QTcpServer virtual override
     "isSequential",  # QIODevice virtual overrides
     "readData",
     "writable",      # io.TextIOBase override
