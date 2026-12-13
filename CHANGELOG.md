@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.10] - 2026-12-12
+
+### Added
+
+- Retained native-regression manifests, output and timeout stacks with CI artifacts and required normal-return checks.
+- Regression coverage for one hundred QML view creation and destruction cycles.
+
 ## [0.24.9] - 2026-12-12
 
 ### Fixed

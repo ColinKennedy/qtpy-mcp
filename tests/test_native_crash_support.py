@@ -1,5 +1,6 @@
 """Verify the process supervisor's failure reporting without crashing Qt."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -24,4 +25,31 @@ def test_native_case_preserves_last_phase_on_timeout(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     with pytest.raises(pytest.fail.Exception, match="waiting for first frame"):
-        run_native_case(script, timeout=2)
+        run_native_case(script, timeout=2, artifact_root=tmp_path / "artifacts")
+    directory = next((tmp_path / "artifacts").iterdir())
+    assert "waiting for first frame" in (directory / "stdout.txt").read_text(encoding="utf-8")
+    stderr = (directory / "stderr.txt").read_text(encoding="utf-8")
+    assert "script_started" in stderr
+    assert "Timeout" in stderr
+    assert json.loads((directory / "result.json").read_text())["status"] == "timeout"
+
+
+def test_native_case_retains_manifest_and_normal_return(tmp_path: Path) -> None:
+    script = tmp_path / "normal.py"
+    script.write_text('print("done", flush=True)\n', encoding="utf-8")
+    proc = run_native_case(script, artifact_root=tmp_path / "artifacts", require_return=True)
+    assert proc.stdout.strip() == "done"
+    directory = next((tmp_path / "artifacts").iterdir())
+    manifest = json.loads((directory / "manifest.json").read_text())
+    assert manifest["script"] == str(script.resolve())
+    assert manifest["python"]
+    assert "QT_QPA_PLATFORM" in manifest["environment"]
+    assert "script_returned" in (directory / "stderr.txt").read_text()
+    assert json.loads((directory / "result.json").read_text())["returncode"] == 0
+
+
+def test_required_normal_return_rejects_immediate_exit(tmp_path: Path) -> None:
+    script = tmp_path / "immediate.py"
+    script.write_text("import os\nos._exit(0)\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="script_started"):
+        run_native_case(script, require_return=True)

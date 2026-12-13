@@ -27,7 +27,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 @pytest.mark.parametrize("scenario", ["describe_layout", "accessibility_audit", "diff_images"])
 def test_interpreter_exits_cleanly_after_the_call(scenario: str) -> None:
-    proc = run_native_case(FIXTURES / "exit_clean.py", scenario)
+    proc = run_native_case(FIXTURES / "exit_clean.py", scenario, require_return=True)
     assert proc.stdout.strip().endswith("done")
 
 
@@ -53,7 +53,9 @@ QML_WAITS = [
 
 
 def _assert_wait_survives(scenario: str, exit_mode: str = "immediate") -> None:
-    proc = run_native_case(FIXTURES / "wait_stress.py", scenario, exit_mode)
+    proc = run_native_case(
+        FIXTURES / "wait_stress.py", scenario, exit_mode, require_return=exit_mode == "normal"
+    )
     reply = json.loads(proc.stdout.strip().splitlines()[-1])
     assert reply["scenario"] == scenario
 
