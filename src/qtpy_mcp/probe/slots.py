@@ -17,8 +17,8 @@ from qtpy_mcp.probe._json import ArgumentError, JsonValue, coerce_arg, to_json
 from qtpy_mcp.probe._qt import Q_ARG, QT_BINDING, QtCore, native, require_object_thread, scoped
 from qtpy_mcp.reply_types import InvokeResult
 
-QMetaMethod = QtCore.QMetaMethod
-QMetaObject = QtCore.QMetaObject
+_QMetaMethod = QtCore.QMetaMethod
+_QMetaObject = QtCore.QMetaObject
 QObject = QtCore.QObject
 
 
@@ -29,7 +29,7 @@ class _Candidate(TypedDict):
     is_signal: bool
 
 
-_MethodType = scoped(QMetaMethod).MethodType
+_MethodType = scoped(_QMetaMethod).MethodType
 
 
 def _candidates(obj: object, method_name: str) -> tuple[list[_Candidate], list[int]]:
@@ -111,7 +111,7 @@ def _call(
         direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
         qt_args = [Q_ARG(type(v), v) for v in converted]
         # The stubs only declare fixed-arity overloads; Q_ARG pairs are forwarded variadically.
-        invoked = QMetaObject.invokeMethod(  # type: ignore[call-overload]
+        invoked = _QMetaObject.invokeMethod(  # type: ignore[call-overload]
             obj, method_name, direct, *qt_args
         )
         if invoked is False:

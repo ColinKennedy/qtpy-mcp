@@ -23,15 +23,24 @@ from qtpy_mcp.reply_types import (
     WindowInfo,
 )
 
-QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
-QMainWindow = QtWidgets.QMainWindow
-QDockWidget = QtWidgets.QDockWidget
-QToolBar = QtWidgets.QToolBar
-Qt = scoped(QtCore.Qt)
+_QApplication = QtWidgets.QApplication
+_QWidget = QtWidgets.QWidget
+_QMainWindow = QtWidgets.QMainWindow
+_QDockWidget = QtWidgets.QDockWidget
+_QToolBar = QtWidgets.QToolBar
+_Qt = scoped(QtCore.Qt)
 
-WINDOW_ACTIONS = ("get", "resize", "move", "maximize", "minimize", "restore", "fullscreen", "close")
-DOCK_ACTIONS = (
+_WINDOW_ACTIONS = (
+    "get",
+    "resize",
+    "move",
+    "maximize",
+    "minimize",
+    "restore",
+    "fullscreen",
+    "close",
+)
+_DOCK_ACTIONS = (
     "list",
     "float",
     "dock",
@@ -41,21 +50,21 @@ DOCK_ACTIONS = (
     "save_state",
     "restore_state",
 )
-MAX_SWEEP_SIZES = 20
+_MAX_SWEEP_SIZES = 20
 # Beyond the largest GPU texture a window cannot be rendered: resizing to 10**9 made the
 # GUI thread spin for over a minute allocating the surface (Qt's own limit is 16777215).
-MAX_WINDOW_DIMENSION = 16384
+_MAX_WINDOW_DIMENSION = 16384
 _AREAS = {
-    "left": Qt.DockWidgetArea.LeftDockWidgetArea,
-    "right": Qt.DockWidgetArea.RightDockWidgetArea,
-    "top": Qt.DockWidgetArea.TopDockWidgetArea,
-    "bottom": Qt.DockWidgetArea.BottomDockWidgetArea,
+    "left": _Qt.DockWidgetArea.LeftDockWidgetArea,
+    "right": _Qt.DockWidgetArea.RightDockWidgetArea,
+    "top": _Qt.DockWidgetArea.TopDockWidgetArea,
+    "bottom": _Qt.DockWidgetArea.BottomDockWidgetArea,
 }
 _TOOLBAR_AREAS = {
-    "left": Qt.ToolBarArea.LeftToolBarArea,
-    "right": Qt.ToolBarArea.RightToolBarArea,
-    "top": Qt.ToolBarArea.TopToolBarArea,
-    "bottom": Qt.ToolBarArea.BottomToolBarArea,
+    "left": _Qt.ToolBarArea.LeftToolBarArea,
+    "right": _Qt.ToolBarArea.RightToolBarArea,
+    "top": _Qt.ToolBarArea.TopToolBarArea,
+    "bottom": _Qt.ToolBarArea.BottomToolBarArea,
 }
 
 
@@ -69,13 +78,13 @@ def _pump(app: QtWidgets.QApplication | None, rounds: int = 3) -> None:
 def _check_dimensions(width: int, height: int) -> None:
     if width < 1 or height < 1:
         raise ValueError("width and height must be positive")
-    if width > MAX_WINDOW_DIMENSION or height > MAX_WINDOW_DIMENSION:
+    if width > _MAX_WINDOW_DIMENSION or height > _MAX_WINDOW_DIMENSION:
         raise ValueError(
-            f"width and height must be at most {MAX_WINDOW_DIMENSION} pixels, got {width}x{height}"
+            f"width and height must be at most {_MAX_WINDOW_DIMENSION} pixels, got {width}x{height}"
         )
 
 
-def _states(window: TopLevel) -> list[str]:
+def _states(window: _TopLevel) -> list[str]:
     out: list[str] = []
     if window.isMinimized():
         out.append("minimized")
@@ -93,7 +102,7 @@ def _visibility(name: str) -> QtGui.QWindow.Visibility:
     return visibility
 
 
-class TopLevel(Protocol):
+class _TopLevel(Protocol):
     """The window calls this module makes; a ``QWidget`` window or :class:`_QuickWindow`."""
 
     def geometry(self) -> QtCore.QRect: ...
@@ -173,7 +182,7 @@ class _QuickWindow:
         return bool(self.raw.visibility() == _visibility("FullScreen"))
 
 
-def _raw(window: TopLevel) -> object:
+def _raw(window: _TopLevel) -> object:
     """The object behind ``window`` (the wrapped ``QWindow`` for a Quick window)."""
     return window.raw if isinstance(window, _QuickWindow) else window
 
@@ -194,10 +203,10 @@ class WindowControl:
 
     # --- helpers -----------------------------------------------------------------
 
-    def _window(self, ref: str | None) -> TopLevel:
+    def _window(self, ref: str | None) -> _TopLevel:
         if ref:
             obj = self._registry.resolve_or_raise(ref)
-            if isinstance(obj, QWidget):
+            if isinstance(obj, _QWidget):
                 return obj.window()
             if _quick.is_quick(obj):
                 window = _quick.owning_window(obj)
@@ -205,7 +214,7 @@ class WindowControl:
                     raise ValueError(f"Ref {ref} is not shown in a window")
                 return _QuickWindow(_quick.as_qwindow(window))
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget or Quick item")
-        app = QApplication.instance()
+        app = _QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
         active = active_window(app)
@@ -219,16 +228,16 @@ class WindowControl:
                 return _QuickWindow(_quick.as_qwindow(quick_window))
         raise ValueError("No visible top-level window")
 
-    def _issues(self, window: TopLevel) -> list[Issue]:
+    def _issues(self, window: _TopLevel) -> list[Issue]:
         if isinstance(window, _QuickWindow):
             issues: list[Issue] = []
             self._layout.check_quick_window(window.raw, issues)
             return issues
-        if not isinstance(window, QWidget):
+        if not isinstance(window, _QWidget):
             raise TypeError(f"{type(window).__name__} is not a widget window")
         return self._layout.check_window(window)
 
-    def _describe(self, window: TopLevel) -> WindowInfo:
+    def _describe(self, window: _TopLevel) -> WindowInfo:
         g = window.geometry()
         hint = window.minimumSizeHint()
         return {
@@ -243,8 +252,8 @@ class WindowControl:
             "min_size_hint": [hint.width(), hint.height()],
         }
 
-    def _set_size(self, window: TopLevel, width: int, height: int) -> tuple[int, int]:
-        app = QApplication.instance()
+    def _set_size(self, window: _TopLevel, width: int, height: int) -> tuple[int, int]:
+        app = _QApplication.instance()
         if window.isMaximized() or window.isFullScreen() or window.isMinimized():
             window.showNormal()
         window.resize(width, height)
@@ -266,10 +275,10 @@ class WindowControl:
         x: int | None = None,
         y: int | None = None,
     ) -> WindowInfo | WindowClosedReply:
-        if action not in WINDOW_ACTIONS:
-            raise ValueError(f"Unknown action {action!r}; use one of {', '.join(WINDOW_ACTIONS)}")
+        if action not in _WINDOW_ACTIONS:
+            raise ValueError(f"Unknown action {action!r}; use one of {', '.join(_WINDOW_ACTIONS)}")
         window = self._window(ref)
-        app = QApplication.instance()
+        app = _QApplication.instance()
         if action == "resize":
             if width is None or height is None:
                 raise ValueError("resize needs width and height")
@@ -297,7 +306,7 @@ class WindowControl:
 
     # --- responsive layout -------------------------------------------------------
 
-    def _sweep_point(self, window: TopLevel, w: int, h: int, screenshot: bool) -> SweepPoint:
+    def _sweep_point(self, window: _TopLevel, w: int, h: int, screenshot: bool) -> SweepPoint:
         actual_w, actual_h = self._set_size(window, w, h)
         issues = self._issues(window)
         point: SweepPoint = {
@@ -320,8 +329,8 @@ class WindowControl:
     ) -> ResizeSweepReply:
         if not sizes:
             raise ValueError("sizes must not be empty")
-        if len(sizes) > MAX_SWEEP_SIZES:
-            raise ValueError(f"At most {MAX_SWEEP_SIZES} sizes per sweep")
+        if len(sizes) > _MAX_SWEEP_SIZES:
+            raise ValueError(f"At most {_MAX_SWEEP_SIZES} sizes per sweep")
         for size in sizes:
             if len(size) != 2 or size[0] < 1 or size[1] < 1:
                 raise ValueError(f"Bad size {size!r}; expected [width, height]")
@@ -338,10 +347,10 @@ class WindowControl:
                 self._set_size(window, original.width(), original.height())
         return {"window": self._describe(window), "points": points}
 
-    def _clipping_keys(self, window: TopLevel) -> set[tuple[str, str]]:
+    def _clipping_keys(self, window: _TopLevel) -> set[tuple[str, str]]:
         return {(i["type"], i["ref"]) for i in self._issues(window) if i["type"] in CLIPPING_TYPES}
 
-    def _clean(self, window: TopLevel, w: int, h: int, baseline: set[tuple[str, str]]) -> bool:
+    def _clean(self, window: _TopLevel, w: int, h: int, baseline: set[tuple[str, str]]) -> bool:
         actual_w, actual_h = self._set_size(window, w, h)
         if (actual_w, actual_h) != (w, h):
             return False  # a minimum size constraint stopped the shrink
@@ -395,17 +404,17 @@ class WindowControl:
 
     # --- docks and toolbars ------------------------------------------------------
 
-    def _main_window(self, obj: object) -> QMainWindow:
-        if isinstance(obj, QMainWindow):
+    def _main_window(self, obj: object) -> _QMainWindow:
+        if isinstance(obj, _QMainWindow):
             return obj
-        node = obj.parentWidget() if isinstance(obj, QWidget) else None
+        node = obj.parentWidget() if isinstance(obj, _QWidget) else None
         while node is not None:
-            if isinstance(node, QMainWindow):
+            if isinstance(node, _QMainWindow):
                 return node
             node = node.parentWidget()
         raise ValueError("Widget is not inside a QMainWindow")
 
-    def _dock_info(self, mw: QMainWindow, dock: QDockWidget) -> DockInfo:
+    def _dock_info(self, mw: _QMainWindow, dock: _QDockWidget) -> DockInfo:
         area = mw.dockWidgetArea(dock)
         area_name = next((k for k, v in _AREAS.items() if v == area), "none")
         return {
@@ -421,7 +430,7 @@ class WindowControl:
             "height": dock.height(),
         }
 
-    def _toolbar_info(self, mw: QMainWindow, bar: QToolBar) -> ToolbarInfo:
+    def _toolbar_info(self, mw: _QMainWindow, bar: _QToolBar) -> ToolbarInfo:
         area = mw.toolBarArea(bar)
         area_name = next((k for k, v in _TOOLBAR_AREAS.items() if v == area), "none")
         return {
@@ -434,11 +443,11 @@ class WindowControl:
             "visible": bar.isVisible(),
         }
 
-    def _listing(self, mw: QMainWindow) -> DockListing:
+    def _listing(self, mw: _QMainWindow) -> DockListing:
         items: list[DockInfo | ToolbarInfo] = [
-            self._dock_info(mw, d) for d in mw.findChildren(QDockWidget)
+            self._dock_info(mw, d) for d in mw.findChildren(_QDockWidget)
         ]
-        items.extend(self._toolbar_info(mw, b) for b in mw.findChildren(QToolBar))
+        items.extend(self._toolbar_info(mw, b) for b in mw.findChildren(_QToolBar))
         return {"main_window": self._registry.register(mw, prefix="w"), "items": items}
 
     def dock(
@@ -454,8 +463,8 @@ class WindowControl:
         name: str = "default",
         state: str | None = None,
     ) -> DockListing | DockStateReply | DockInfo | ToolbarInfo:
-        if action not in DOCK_ACTIONS:
-            raise ValueError(f"Unknown action {action!r}; use one of {', '.join(DOCK_ACTIONS)}")
+        if action not in _DOCK_ACTIONS:
+            raise ValueError(f"Unknown action {action!r}; use one of {', '.join(_DOCK_ACTIONS)}")
         obj = self._registry.resolve_or_raise(ref)
         _quick.reject_quick(
             obj,
@@ -464,7 +473,7 @@ class WindowControl:
             "Quick has no QMainWindow docks; use qt_window or qt_qml.",
         )
         mw = self._main_window(obj)
-        app = QApplication.instance()
+        app = _QApplication.instance()
 
         if action == "list":
             return self._listing(mw)
@@ -483,11 +492,11 @@ class WindowControl:
                 raise ValueError("restoreState failed (object names must match the saved ones)")
             return self._listing(mw)
 
-        if isinstance(obj, QDockWidget):
+        if isinstance(obj, _QDockWidget):
             self._dock_action(mw, obj, action, area, other_ref, x, y, width, height)
             _pump(app)
             return self._dock_info(mw, obj)
-        if isinstance(obj, QToolBar):
+        if isinstance(obj, _QToolBar):
             self._toolbar_action(mw, obj, action, area, x, y)
             _pump(app)
             return self._toolbar_info(mw, obj)
@@ -495,8 +504,8 @@ class WindowControl:
 
     def _dock_action(
         self,
-        mw: QMainWindow,
-        dock: QDockWidget,
+        mw: _QMainWindow,
+        dock: _QDockWidget,
         action: str,
         area: str | None,
         other_ref: str | None,
@@ -518,7 +527,7 @@ class WindowControl:
             if not other_ref:
                 raise ValueError("tab needs other_ref (the dock to tab with)")
             other = self._registry.resolve_or_raise(other_ref)
-            if not isinstance(other, QDockWidget):
+            if not isinstance(other, _QDockWidget):
                 raise ValueError(f"Ref {other_ref} is not a QDockWidget")
             if dock.isFloating():
                 dock.setFloating(False)
@@ -538,16 +547,16 @@ class WindowControl:
                 dock.resize(width or dock.width(), height or dock.height())
             else:
                 if width is not None:
-                    mw.resizeDocks([dock], [width], Qt.Orientation.Horizontal)
+                    mw.resizeDocks([dock], [width], _Qt.Orientation.Horizontal)
                 if height is not None:
-                    mw.resizeDocks([dock], [height], Qt.Orientation.Vertical)
+                    mw.resizeDocks([dock], [height], _Qt.Orientation.Vertical)
         else:
             raise ValueError(f"Action {action!r} does not apply to a dock widget")
 
     def _toolbar_action(
         self,
-        mw: QMainWindow,
-        bar: QToolBar,
+        mw: _QMainWindow,
+        bar: _QToolBar,
         action: str,
         area: str | None,
         x: int | None,

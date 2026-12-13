@@ -17,20 +17,20 @@ from qtpy_mcp.probe._qt import (
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import ScreenshotReply
 
-QBuffer = QtCore.QBuffer
-QIODevice = scoped(QtCore.QIODevice)
-Qt = scoped(QtCore.Qt)
-QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
+_QBuffer = QtCore.QBuffer
+_QIODevice = scoped(QtCore.QIODevice)
+_Qt = scoped(QtCore.Qt)
+_QApplication = QtWidgets.QApplication
+_QWidget = QtWidgets.QWidget
 
 
 def _clamp_env(name: str, default: int, lo: int, hi: int) -> int:
     return max(lo, min(int(os.getenv(name, str(default))), hi))
 
 
-DEFAULT_SCREENSHOT_MAX_WIDTH = _clamp_env("QTPY_MCP_SCREENSHOT_MAX_WIDTH", 1920, 1, 7680)
-DEFAULT_SCREENSHOT_MAX_HEIGHT = _clamp_env("QTPY_MCP_SCREENSHOT_MAX_HEIGHT", 1080, 1, 4320)
-DEFAULT_JPEG_QUALITY = _clamp_env("QTPY_MCP_JPEG_QUALITY", 80, 1, 100)
+_DEFAULT_SCREENSHOT_MAX_WIDTH = _clamp_env("QTPY_MCP_SCREENSHOT_MAX_WIDTH", 1920, 1, 7680)
+_DEFAULT_SCREENSHOT_MAX_HEIGHT = _clamp_env("QTPY_MCP_SCREENSHOT_MAX_HEIGHT", 1080, 1, 4320)
+_DEFAULT_JPEG_QUALITY = _clamp_env("QTPY_MCP_JPEG_QUALITY", 80, 1, 100)
 
 
 class Screenshotter:
@@ -43,10 +43,10 @@ class Screenshotter:
         self,
         ref: str | None = None,
         full_window: bool = False,
-        max_width: int = DEFAULT_SCREENSHOT_MAX_WIDTH,
-        max_height: int = DEFAULT_SCREENSHOT_MAX_HEIGHT,
+        max_width: int = _DEFAULT_SCREENSHOT_MAX_WIDTH,
+        max_height: int = _DEFAULT_SCREENSHOT_MAX_HEIGHT,
         format: str = "png",
-        quality: int = DEFAULT_JPEG_QUALITY,
+        quality: int = _DEFAULT_JPEG_QUALITY,
     ) -> ScreenshotReply:
         """Grab a widget (or full window) as a base64 image."""
         widget: object
@@ -94,16 +94,16 @@ class Screenshotter:
             pixmap = pixmap.scaled(
                 max_width,
                 max_height,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
+                _Qt.AspectRatioMode.KeepAspectRatio,
+                _Qt.TransformationMode.SmoothTransformation,
             )
 
         fmt = format.upper()
         if fmt not in ("PNG", "JPEG"):
             fmt = "PNG"
 
-        buf = QBuffer()
-        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        buf = _QBuffer()
+        buf.open(_QIODevice.OpenModeFlag.WriteOnly)
         if fmt == "JPEG":
             pixmap.save(buf, "JPEG", quality)
         else:

@@ -63,17 +63,17 @@ class _Desktop:
 @pytest.fixture
 def recorder() -> Iterator[_Recorder]:
     backend = _Recorder()
-    os_input.set_backend(backend)
+    os_input._set_backend(backend)
     yield backend
-    os_input.set_backend(None)
+    os_input._set_backend(None)
 
 
 @pytest.fixture
 def desktop(monkeypatch: pytest.MonkeyPatch) -> _Desktop:
     sim = _Desktop()
-    monkeypatch.setattr(guard, "hit_test_supported", lambda: True)
-    monkeypatch.setattr(guard, "window_id_at", sim.window_id_at)
-    monkeypatch.setattr(guard, "window_title_at", sim.window_title_at)
+    monkeypatch.setattr(guard, "_hit_test_supported", lambda: True)
+    monkeypatch.setattr(guard, "_window_id_at", sim.window_id_at)
+    monkeypatch.setattr(guard, "_window_title_at", sim.window_title_at)
     return sim
 
 
@@ -240,7 +240,7 @@ def test_hit_test_skipped_on_platform_without_stacking_order(
 ) -> None:
     # Offscreen has no real desktop stacking order: behaviour is unchanged there.
     button, _ = widget_target
-    assert not guard.hit_test_supported()
+    assert not guard._hit_test_supported()
     reg = RefRegistry()
     MouseInput(reg).mouse(reg.register(button), "click", input_mode="os")
     assert ("button", "left", True) in recorder.calls

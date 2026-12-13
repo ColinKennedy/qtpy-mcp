@@ -28,7 +28,7 @@ from qtpy_mcp.untyped import BlenderObject
 _HOST_MODULES = {"houdini": "hou", "blender": "bpy", "maya": "maya.cmds", "nuke": "nuke"}
 
 
-def detect_host() -> str | None:
+def _detect_host() -> str | None:
     for host, module in _HOST_MODULES.items():
         if module.split(".")[0] in sys.modules:
             return host
@@ -36,7 +36,7 @@ def detect_host() -> str | None:
 
 
 def _resolve(host: str | None) -> str:
-    chosen = host or detect_host()
+    chosen = host or _detect_host()
     if chosen is None:
         raise ValueError("No supported host found (houdini, blender, maya, nuke)")
     if chosen not in _HOST_MODULES:
@@ -46,11 +46,11 @@ def _resolve(host: str | None) -> str:
     return chosen
 
 
-def host_info() -> HostInfoReply:
-    return {"host": detect_host()}
+def _host_info() -> HostInfoReply:
+    return {"host": _detect_host()}
 
 
-def run_command(
+def _run_command(
     command: str, host: str | None = None, kwargs: JsonObject | None = None
 ) -> HostCommandReply:
     chosen = _resolve(host)
@@ -77,7 +77,7 @@ def run_command(
     return {"host": chosen, "output": sorted(op(**(kwargs or {})))}
 
 
-def read_selection(host: str | None = None) -> HostSelectionReply:
+def _read_selection(host: str | None = None) -> HostSelectionReply:
     chosen = _resolve(host)
     if chosen == "houdini":
         import hou
@@ -98,7 +98,7 @@ def read_selection(host: str | None = None) -> HostSelectionReply:
     return {"host": chosen, "selection": items}
 
 
-def open_panel(name: str, host: str | None = None) -> HostOpenPanelReply:
+def _open_panel(name: str, host: str | None = None) -> HostOpenPanelReply:
     """Open or show a panel by name.
 
     houdini: a ``hou.paneTabType`` member (``NetworkEditor``) in a floating pane.

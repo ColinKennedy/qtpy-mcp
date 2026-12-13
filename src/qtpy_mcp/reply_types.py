@@ -55,6 +55,7 @@ __all__ = [
     "HostInfoReply",
     "HostOpenPanelReply",
     "HostSelectionReply",
+    "HostWindowInfo",
     "InputReply",
     "InstanceDescription",
     "InstanceInfoReply",

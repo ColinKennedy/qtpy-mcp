@@ -76,7 +76,7 @@ def clean_environment(
     env["PYTHONNOUSERSITE"] = "1"
     env["HOUDINI_USER_PREF_DIR"] = str(prefs)
     # Only the registry location is shared, so this test run never sees other apps.
-    env[registry.ENV_DIR] = str(registry_dir)
+    env[registry._ENV_DIR] = str(registry_dir)
     if pipeline is not None:
         env["HOUDINI_PATH"] = f"{pipeline};&"
     return env
@@ -139,18 +139,18 @@ class HoudiniApp:
 @pytest.fixture(scope="session")
 def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     reg = tmp_path_factory.mktemp("registry")
-    old = os.environ.get(registry.ENV_DIR)
-    os.environ[registry.ENV_DIR] = str(reg)
+    old = os.environ.get(registry._ENV_DIR)
+    os.environ[registry._ENV_DIR] = str(reg)
     yield reg
     if old is None:
-        os.environ.pop(registry.ENV_DIR, None)
+        os.environ.pop(registry._ENV_DIR, None)
     else:
-        os.environ[registry.ENV_DIR] = old
+        os.environ[registry._ENV_DIR] = old
 
 
 @pytest.fixture(scope="session")
 def harness(_registry_dir: Path) -> Iterator[Harness]:
-    mcp_server._instances = InstanceManager()
+    mcp_server.instance_manager = InstanceManager()
     h = Harness()
     yield h
     h.close()

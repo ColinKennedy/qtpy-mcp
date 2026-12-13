@@ -14,17 +14,17 @@ from qtpy_mcp.reply_types import (
     TargetInfo,
 )
 
-Qt = scoped(QtCore.Qt)
-QApplication = QtWidgets.QApplication
-QAbstractButton = QtWidgets.QAbstractButton
-QAbstractItemView = QtWidgets.QAbstractItemView
-QTabBar = QtWidgets.QTabBar
-QTabWidget = QtWidgets.QTabWidget
-QWidget = QtWidgets.QWidget
-QPoint = QtCore.QPoint
-QTimer = QtCore.QTimer
+_Qt = scoped(QtCore.Qt)
+_QApplication = QtWidgets.QApplication
+_QAbstractButton = QtWidgets.QAbstractButton
+_QAbstractItemView = QtWidgets.QAbstractItemView
+_QTabBar = QtWidgets.QTabBar
+_QTabWidget = QtWidgets.QTabWidget
+_QWidget = QtWidgets.QWidget
+_QPoint = QtCore.QPoint
+_QTimer = QtCore.QTimer
 
-INPUT_MODES = ("qt", "os")
+_INPUT_MODES = ("qt", "os")
 
 
 @dataclass
@@ -41,8 +41,8 @@ class Target:
 
 
 def check_mode(input_mode: str) -> None:
-    if input_mode not in INPUT_MODES:
-        raise ValueError(f"input_mode must be one of {INPUT_MODES}, got {input_mode!r}")
+    if input_mode not in _INPUT_MODES:
+        raise ValueError(f"input_mode must be one of {_INPUT_MODES}, got {input_mode!r}")
 
 
 def as_spec(value: object) -> JsonObject:
@@ -58,19 +58,19 @@ def resolve_widget(registry: RefRegistry, ref: str) -> QtWidgets.QWidget:
     obj = registry.resolve(ref)
     if obj is None:
         raise ValueError(f"Widget ref not found: {ref}")
-    if not isinstance(obj, QWidget):
+    if not isinstance(obj, _QWidget):
         raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget")
     return obj
 
 
 def view_of(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractItemView | None:
     """The item view for ``widget`` (the view itself, or the view owning this viewport)."""
-    if isinstance(widget, QAbstractItemView):
+    if isinstance(widget, _QAbstractItemView):
         return widget
     parent = widget.parentWidget()
-    if isinstance(parent, QAbstractItemView) and parent.viewport() is widget:
+    if isinstance(parent, _QAbstractItemView) and parent.viewport() is widget:
         return parent
-    return widget.findChild(QAbstractItemView)
+    return widget.findChild(_QAbstractItemView)
 
 
 def find_index(
@@ -86,10 +86,10 @@ def find_index(
             raise ValueError(f"Row {row} out of range (model has {model.rowCount()} rows)")
         return index
     start = model.index(0, column)
-    flags = Qt.MatchFlag
+    flags = _Qt.MatchFlag
     for match in (flags.MatchExactly, flags.MatchContains):
         hits = model.match(
-            start, Qt.ItemDataRole.DisplayRole, text, 1, match | flags.MatchRecursive
+            start, _Qt.ItemDataRole.DisplayRole, text, 1, match | flags.MatchRecursive
         )
         if hits:
             return hits[0]
@@ -97,11 +97,11 @@ def find_index(
 
 
 def _tab_bar(widget: QtWidgets.QWidget) -> QtWidgets.QTabBar:
-    if isinstance(widget, QTabBar):
+    if isinstance(widget, _QTabBar):
         return widget
-    if isinstance(widget, QTabWidget):
+    if isinstance(widget, _QTabWidget):
         return widget.tabBar()
-    bar = widget.findChild(QTabBar)
+    bar = widget.findChild(_QTabBar)
     if bar is None:
         raise ValueError(f"{type(widget).__name__} has no tab bar")
     return bar
@@ -115,13 +115,13 @@ def default_point(widget: QtWidgets.QWidget) -> QtCore.QPoint:
     label (``hitButton``), so the center of a wide one is a click that does nothing.
     """
     center = widget.rect().center()
-    if not isinstance(widget, QAbstractButton) or widget.hitButton(center):
+    if not isinstance(widget, _QAbstractButton) or widget.hitButton(center):
         return center
     middle = center.y()
-    hits = [x for x in range(widget.width()) if widget.hitButton(QPoint(x, middle))]
+    hits = [x for x in range(widget.width()) if widget.hitButton(_QPoint(x, middle))]
     if not hits:
         return center
-    return QPoint(hits[len(hits) // 2], middle)
+    return _QPoint(hits[len(hits) // 2], middle)
 
 
 def resolve_target(
@@ -157,15 +157,15 @@ def resolve_target(
             raise ValueError(f"{type(widget).__name__} is not an item view; row/text unsupported")
         index = find_index(view, row, text, column)
         view.scrollTo(index)
-        QApplication.processEvents()
+        _QApplication.processEvents()
         rect = view.visualRect(index)
         point = rect.center()
         if edge == "before":
-            point = QPoint(rect.center().x(), rect.top() + 1)
+            point = _QPoint(rect.center().x(), rect.top() + 1)
         elif edge == "after":
-            point = QPoint(rect.center().x(), rect.bottom() - 1)
+            point = _QPoint(rect.center().x(), rect.bottom() - 1)
         return Target(view.viewport(), point, rect)
-    point = QPoint(int(position[0]), int(position[1])) if position else default_point(widget)
+    point = _QPoint(int(position[0]), int(position[1])) if position else default_point(widget)
     child = widget.childAt(point)
     if child is not None:
         return Target(child, child.mapFrom(widget, point))
@@ -211,7 +211,7 @@ def pump(ms: float) -> None:
     """Run the Qt event loop for ``ms`` milliseconds."""
     end = time.monotonic() + ms / 1000.0
     while True:
-        QApplication.processEvents()
+        _QApplication.processEvents()
         if time.monotonic() >= end:
             return
         QtCore.QThread.msleep(1)
@@ -243,7 +243,7 @@ def run_steps(
         step = steps[state.next]
         state.next += 1
         if state.next < total:
-            QTimer.singleShot(int(interval_ms), tick)
+            _QTimer.singleShot(int(interval_ms), tick)
         try:
             step()
         except Exception as exc:
@@ -255,7 +255,7 @@ def run_steps(
     while state.done < total and state.error is None:
         if time.monotonic() > deadline:
             raise TimeoutError(f"Input gesture did not finish within {int(timeout_ms)}ms")
-        QApplication.processEvents()
+        _QApplication.processEvents()
         QtCore.QThread.msleep(1)
     if state.error is not None:
         raise state.error

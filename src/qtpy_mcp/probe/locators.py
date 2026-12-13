@@ -37,12 +37,12 @@ from qtpy_mcp.probe import _quick, _quick_locators
 from qtpy_mcp.probe._qt import QtWidgets, running_app, top_level_widgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
-QWidget = QtWidgets.QWidget
-QLabel = QtWidgets.QLabel
-QAbstractButton = QtWidgets.QAbstractButton
-QGroupBox = QtWidgets.QGroupBox
+_QWidget = QtWidgets.QWidget
+_QLabel = QtWidgets.QLabel
+_QAbstractButton = QtWidgets.QAbstractButton
+_QGroupBox = QtWidgets.QGroupBox
 
-STABILITY: dict[Strategy, Stability] = {
+_STABILITY: dict[Strategy, Stability] = {
     "object_name": "high",
     "accessible": "high",
     "text": "medium",
@@ -59,37 +59,37 @@ _STRATEGIES: tuple[Strategy, ...] = (
 _SIMPLE: tuple[Strategy, ...] = ("object_name", "accessible", "text")
 _DIGIT = re.compile(r"\d")
 _QT_INTERNAL_PREFIX = "qt_"
-MAX_NEIGHBOUR_DISTANCE = 3
+_MAX_NEIGHBOUR_DISTANCE = 3
 
 
-def _class_of(widget: QWidget) -> str:
+def _class_of(widget: _QWidget) -> str:
     return type(widget).__name__
 
 
-def _static_text(widget: QWidget) -> str:
+def _static_text(widget: _QWidget) -> str:
     """Text a developer set on a button, label or group box (not user-editable content)."""
-    if isinstance(widget, QAbstractButton | QLabel):
+    if isinstance(widget, _QAbstractButton | _QLabel):
         value = widget.text()
-    elif isinstance(widget, QGroupBox):
+    elif isinstance(widget, _QGroupBox):
         value = widget.title()
     else:
         return ""
     return value
 
 
-def _top_levels() -> list[QWidget]:
+def _top_levels() -> list[_QWidget]:
     app = running_app()
     if app is None:
         return []
     return [w for w in top_level_widgets(app) if w.parent() is None]
 
 
-def _child_widgets(widget: QWidget) -> list[QWidget]:
-    return [c for c in widget.children() if isinstance(c, QWidget)]
+def _child_widgets(widget: _QWidget) -> list[_QWidget]:
+    return [c for c in widget.children() if isinstance(c, _QWidget)]
 
 
-def _walk(visible_only: bool) -> Iterator[QWidget]:
-    def visit(widget: QWidget) -> Iterator[QWidget]:
+def _walk(visible_only: bool) -> Iterator[_QWidget]:
+    def visit(widget: _QWidget) -> Iterator[_QWidget]:
         if visible_only and not widget.isVisible():
             return
         yield widget
@@ -100,11 +100,11 @@ def _walk(visible_only: bool) -> Iterator[QWidget]:
         yield from visit(top)
 
 
-def _step_matches(widget: QWidget, step: PathStep) -> bool:
+def _step_matches(widget: _QWidget, step: PathStep) -> bool:
     return _class_of(widget) == step["class_name"] and widget.objectName() == step["object_name"]
 
 
-def _follow_path(path: list[PathStep], visible_only: bool) -> list[QWidget]:
+def _follow_path(path: list[PathStep], visible_only: bool) -> list[_QWidget]:
     if not path:
         return []
     level = [w for w in _top_levels() if _step_matches(w, path[0])]
@@ -119,7 +119,7 @@ def _follow_path(path: list[PathStep], visible_only: bool) -> list[QWidget]:
     return [current]
 
 
-def _matching(locator: Locator, visible_only: bool) -> list[QWidget]:
+def _matching(locator: Locator, visible_only: bool) -> list[_QWidget]:
     """Every widget ``locator`` matches right now, in tree order."""
     if locator.get("version", LOCATOR_VERSION) != LOCATOR_VERSION:
         raise ValueError(f"Unsupported locator version {locator.get('version')!r}")
@@ -153,7 +153,7 @@ def _matching(locator: Locator, visible_only: bool) -> list[QWidget]:
         if len(anchors) != 1:
             return []
         parent = anchors[0].parent()
-        if not isinstance(parent, QWidget):
+        if not isinstance(parent, _QWidget):
             return []
         siblings = _child_widgets(parent)
         index = _index_of(siblings, anchors[0]) + locator.get("offset", 0)
@@ -169,20 +169,20 @@ def _matching(locator: Locator, visible_only: bool) -> list[QWidget]:
     raise ValueError(f"Unknown locator strategy {strategy!r}")
 
 
-def _index_of(widgets: list[QWidget], target: QWidget) -> int:
+def _index_of(widgets: list[_QWidget], target: _QWidget) -> int:
     for i, w in enumerate(widgets):
         if w is target:
             return i
     return -1
 
 
-def _path_to(widget: QWidget) -> list[PathStep]:
-    chain: list[QWidget] = []
-    node: QWidget | None = widget
+def _path_to(widget: _QWidget) -> list[PathStep]:
+    chain: list[_QWidget] = []
+    node: _QWidget | None = widget
     while node is not None:
         chain.append(node)
         parent = node.parent()
-        node = parent if isinstance(parent, QWidget) else None
+        node = parent if isinstance(parent, _QWidget) else None
     chain.reverse()
     steps: list[PathStep] = []
     for depth, node in enumerate(chain):
@@ -198,7 +198,7 @@ def _path_to(widget: QWidget) -> list[PathStep]:
     return steps
 
 
-def _simple_candidate(widget: QWidget, strategy: Strategy) -> tuple[Locator | None, str]:
+def _simple_candidate(widget: _QWidget, strategy: Strategy) -> tuple[Locator | None, str]:
     """A locator for ``widget`` by one of the simple strategies, or why it is not possible."""
     base: Locator = {"version": LOCATOR_VERSION, "kind": "widget", "strategy": strategy}
     if strategy == "object_name":
@@ -226,7 +226,7 @@ def _simple_candidate(widget: QWidget, strategy: Strategy) -> tuple[Locator | No
     return base, ""
 
 
-def _unique_simple(widget: QWidget) -> Locator | None:
+def _unique_simple(widget: _QWidget) -> Locator | None:
     for strategy in _SIMPLE:
         locator, _ = _simple_candidate(widget, strategy)
         if locator is not None and len(_matching(locator, visible_only=False)) == 1:
@@ -234,13 +234,13 @@ def _unique_simple(widget: QWidget) -> Locator | None:
     return None
 
 
-def _neighbour_candidate(widget: QWidget) -> tuple[Locator | None, str]:
+def _neighbour_candidate(widget: _QWidget) -> tuple[Locator | None, str]:
     parent = widget.parent()
-    if not isinstance(parent, QWidget):
+    if not isinstance(parent, _QWidget):
         return None, "top-level widget has no siblings"
     siblings = _child_widgets(parent)
     mine = _index_of(siblings, widget)
-    for distance in range(1, MAX_NEIGHBOUR_DISTANCE + 1):
+    for distance in range(1, _MAX_NEIGHBOUR_DISTANCE + 1):
         for index in (mine - distance, mine + distance):
             if not 0 <= index < len(siblings):
                 continue
@@ -256,7 +256,7 @@ def _neighbour_candidate(widget: QWidget) -> tuple[Locator | None, str]:
                     "offset": mine - index,
                 }
                 return locator, ""
-    return None, f"no sibling within {MAX_NEIGHBOUR_DISTANCE} places has a unique name or text"
+    return None, f"no sibling within {_MAX_NEIGHBOUR_DISTANCE} places has a unique name or text"
 
 
 def _describe(locator: Locator) -> str:
@@ -294,9 +294,9 @@ class LocatorService:
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
 
-    def _widget(self, ref: str) -> QWidget:
+    def _widget(self, ref: str) -> _QWidget:
         obj = self._registry.resolve_or_raise(ref)
-        if not isinstance(obj, QWidget):
+        if not isinstance(obj, _QWidget):
             raise ValueError(f"Ref {ref} is a {type(obj).__name__}, not a QWidget or Quick item.")
         return obj
 
@@ -337,7 +337,7 @@ class LocatorService:
         if chosen is None:
             raise ValueError(f"Could not build a unique locator for {ref} (widget may be gone)")
         strategy, locator, count = chosen
-        stability = STABILITY[strategy]
+        stability = _STABILITY[strategy]
         explanation = (
             f"Chose {strategy} ({stability} stability): {_describe(locator)}. "
             f"Unique right now ({count} match). {_WHY[strategy]}"

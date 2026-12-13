@@ -21,11 +21,11 @@ from qtpy_mcp.reply_types import (
     StatsReply,
 )
 
-QEvent = scoped(QtCore.QEvent)
-QObject = QtCore.QObject
-QTimer = QtCore.QTimer
-QApplication = QtWidgets.QApplication
-QWidget = QtWidgets.QWidget
+_QEvent = scoped(QtCore.QEvent)
+_QObject = QtCore.QObject
+_QTimer = QtCore.QTimer
+_QApplication = QtWidgets.QApplication
+_QWidget = QtWidgets.QWidget
 
 __all__ = ["DEFAULT_ITERATIONS", "DEFAULT_TIMEOUT_MS", "MAX_SAMPLES", "TimingProbe"]
 
@@ -53,7 +53,7 @@ def _frame_swapped(window: object, name: str = "frameSwapped") -> SignalLike:
     return signal
 
 
-class _SwapWatcher(QObject):
+class _SwapWatcher(_QObject):
     """Records when a Quick window swaps a rendered frame (its equivalent of a paint)."""
 
     def __init__(self) -> None:
@@ -64,7 +64,7 @@ class _SwapWatcher(QObject):
         self.swapped = True
 
 
-class _PaintWatcher(QObject):
+class _PaintWatcher(_QObject):
     """Event filter: records when a ``QEvent.Paint`` reaches the watched widget."""
 
     def __init__(self) -> None:
@@ -72,7 +72,7 @@ class _PaintWatcher(QObject):
         self.painted = False
 
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        if event.type() == QEvent.Type.Paint:
+        if event.type() == _QEvent.Type.Paint:
             self.painted = True
         return False
 
@@ -101,7 +101,7 @@ class TimingProbe:
                 _fired["value"] = True
 
             start = time.perf_counter()
-            QTimer.singleShot(0, _mark)
+            _QTimer.singleShot(0, _mark)
             deadline = start + timeout_ms / 1000.0
             while not fired["value"] and time.perf_counter() < deadline:
                 app.processEvents()
@@ -131,7 +131,7 @@ class TimingProbe:
             raise ValueError(f"repaints must be between 1 and {MAX_SAMPLES}")
         if _quick.is_quick(widget):
             return self._quick_paint_time(ref, _quick.as_qobject(widget), repaints, timeout_ms)
-        if not isinstance(widget, QWidget):
+        if not isinstance(widget, _QWidget):
             raise ValueError(f"Ref {ref} is not a QWidget")
 
         samples_ms: list[float] = []

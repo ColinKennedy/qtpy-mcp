@@ -227,7 +227,7 @@ def launch_nuke(
 
     Sets the registry directory in this process too, so the test can find the probe.
     """
-    qt_py_dir = attach.stage_qt_py(tmp_path / "qt_py")
+    qt_py_dir = attach._stage_qt_py(tmp_path / "qt_py")
     if qt_py_dir is None:
         pytest.skip("Qt.py is not installed here; the probe cannot start inside Nuke without it")
     plugin_dir = tmp_path / "nuke_path"
@@ -238,7 +238,7 @@ def launch_nuke(
     )
     registry_dir = tmp_path / "registry"
     registry_dir.mkdir()
-    os.environ[registry.ENV_DIR] = str(registry_dir)
+    os.environ[registry._ENV_DIR] = str(registry_dir)
     env = clean_environment(registry_dir, plugin_dir)
     args = shlex.split(os.environ.get("QTPY_MCP_NUKE_ARGS", "--nukex --nc"), posix=False)
     before = crash_evidence()  # taken before Nuke exists
@@ -258,7 +258,7 @@ def launch_nuke(
 def nuke_process(
     tmp_path: Path, nuke_exe: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[subprocess.Popen[bytes], Path, Snapshot]]:
-    monkeypatch.setenv(registry.ENV_DIR, "")  # restored afterwards; launch_nuke sets the real one
+    monkeypatch.setenv(registry._ENV_DIR, "")  # restored afterwards; launch_nuke sets the real one
     proc, marker, before = launch_nuke(tmp_path, nuke_exe)
     try:
         yield proc, marker, before

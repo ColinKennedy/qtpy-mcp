@@ -28,18 +28,20 @@ from qtpy_mcp.client.errors import QtClientError
 __all__ = [
     "CapturedOutput",
     "LaunchResult",
+    "headless_default",
+    "headless_env",
     "launch_and_wait",
     "launch_qml_and_wait",
     "qml_command",
     "terminate",
 ]
 
-DEFAULT_TIMEOUT_SECONDS = 30.0
-POLL_INTERVAL_SECONDS = 0.2
+_DEFAULT_TIMEOUT_SECONDS = 30.0
+_POLL_INTERVAL_SECONDS = 0.2
 
 
-OUTPUT_MAX_LINES = 500
-OUTPUT_TAIL_LINES = 40
+_OUTPUT_MAX_LINES = 500
+_OUTPUT_TAIL_LINES = 40
 
 
 class CapturedOutput:
@@ -49,7 +51,7 @@ class CapturedOutput:
     """
 
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
-        self._lines: collections.deque[str] = collections.deque(maxlen=OUTPUT_MAX_LINES)
+        self._lines: collections.deque[str] = collections.deque(maxlen=_OUTPUT_MAX_LINES)
         self._thread = threading.Thread(
             target=self._drain, args=(process,), name="qtpy-mcp-output", daemon=True
         )
@@ -62,7 +64,7 @@ class CapturedOutput:
         for raw in stream:
             self._lines.append(raw.decode(errors="replace").rstrip("\r\n"))
 
-    def tail(self, lines: int = OUTPUT_TAIL_LINES, settle: float = 1.0) -> str:
+    def tail(self, lines: int = _OUTPUT_TAIL_LINES, settle: float = 1.0) -> str:
         """The last ``lines`` lines; waits up to ``settle`` s for a finished child's pipe."""
         self._thread.join(timeout=settle)
         return "\n".join(list(self._lines)[-lines:])
@@ -80,8 +82,8 @@ class LaunchResult:
     """Captured stdout and stderr of the process."""
 
 
-HEADLESS_ENV = "QTPY_MCP_HEADLESS"
-OFFSCREEN_PLATFORM = "offscreen"
+_HEADLESS_ENV = "QTPY_MCP_HEADLESS"
+_OFFSCREEN_PLATFORM = "offscreen"
 _FALSE = {"0", "false", "no", "off", ""}
 
 
@@ -90,7 +92,7 @@ def headless_default(fallback: bool) -> bool:
 
     ``1/true/yes/on`` force headless, ``0/false/no/off`` force a real window.
     """
-    raw = os.environ.get(HEADLESS_ENV)
+    raw = os.environ.get(_HEADLESS_ENV)
     if raw is None:
         return fallback
     return raw.strip().lower() not in _FALSE
@@ -105,7 +107,7 @@ def headless_env(headless: bool, env: dict[str, str] | None = None) -> dict[str,
     """
     merged = dict(env or {})
     if headless and "QT_QPA_PLATFORM" not in merged and "QT_QPA_PLATFORM" not in os.environ:
-        merged["QT_QPA_PLATFORM"] = OFFSCREEN_PLATFORM
+        merged["QT_QPA_PLATFORM"] = _OFFSCREEN_PLATFORM
     return merged
 
 
@@ -114,7 +116,7 @@ def launch_and_wait(
     name: str | None = None,
     cwd: str | None = None,
     env: dict[str, str] | None = None,
-    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    timeout: float = _DEFAULT_TIMEOUT_SECONDS,
     shell: bool = False,
 ) -> LaunchResult:
     """Start ``command`` with ``QTPY_MCP_PROBE=1`` set and block until its probe registers.
@@ -163,7 +165,7 @@ def launch_and_wait(
         for info in registry.list_instances():
             if info.id not in before and info.name == watch_name and registry.pid_alive(info.pid):
                 return LaunchResult(instance=info, process=proc, output=output)
-        time.sleep(POLL_INTERVAL_SECONDS)
+        time.sleep(_POLL_INTERVAL_SECONDS)
 
     terminate(proc)
     raise QtClientError(
@@ -174,7 +176,7 @@ def launch_and_wait(
     )
 
 
-QML_MODES = ("engine", "view")
+_QML_MODES = ("engine", "view")
 
 
 def qml_command(
@@ -195,7 +197,7 @@ def qml_command(
     resolved against ``cwd``. Raises :class:`QtClientError` for a bad argument or a missing
     file, before anything is started.
     """
-    if mode not in QML_MODES:
+    if mode not in _QML_MODES:
         raise QtClientError(f"mode must be 'engine' or 'view', got {mode!r}")
     path = os.path.join(cwd, qml) if cwd else qml
     path = os.path.abspath(path)
@@ -240,7 +242,7 @@ def launch_qml_and_wait(
     name: str | None = None,
     cwd: str | None = None,
     env: dict[str, str] | None = None,
-    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    timeout: float = _DEFAULT_TIMEOUT_SECONDS,
 ) -> LaunchResult:
     """Run a bare ``.qml`` file (see :func:`qml_command`) and wait for its probe to register.
 

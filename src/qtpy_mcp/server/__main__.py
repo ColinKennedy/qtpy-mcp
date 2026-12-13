@@ -66,7 +66,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def transport_security(settings: config.Settings) -> TransportSecuritySettings | None:
+def _transport_security(settings: config.Settings) -> TransportSecuritySettings | None:
     """DNS-rebinding rules for ``--allowed-hosts``; ``None`` keeps the SDK default."""
     if not settings.allowed_hosts:
         return None
@@ -80,19 +80,19 @@ def transport_security(settings: config.Settings) -> TransportSecuritySettings |
     )
 
 
-async def serve(settings: config.Settings) -> None:
+async def _serve(settings: config.Settings) -> None:
     """Run the MCP server on the configured transport until it ends."""
     from qtpy_mcp.server import mcp_server
 
     async with anyio.create_task_group() as tasks:
         if settings.idle_timeout > 0:
-            tasks.start_soon(mcp_server._instances.run_idle_reaper, settings.idle_timeout)
+            tasks.start_soon(mcp_server.instance_manager.run_idle_reaper, settings.idle_timeout)
         try:
             if settings.transport == "http":
                 await mcp_server.mcp.run_streamable_http_async(
                     host=settings.host,
                     port=settings.port,
-                    transport_security=transport_security(settings),
+                    transport_security=_transport_security(settings),
                 )
             else:
                 await mcp_server.mcp.run_stdio_async()
@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> None:
     warning = config.http_warning(settings)
     if warning:
         logger.warning(warning)
-    anyio.run(serve, settings)
+    anyio.run(_serve, settings)
 
 
 if __name__ == "__main__":

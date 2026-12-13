@@ -14,7 +14,7 @@ from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import config
 from qtpy_mcp.untyped import ProbeResult
 
-SCREENSHOT_STREAM_LIMIT_BYTES = 16 * 1024 * 1024
+_SCREENSHOT_STREAM_LIMIT_BYTES = 16 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ class ProbeClient:
                 self._reader, self._writer = await asyncio.open_connection(
                     self._host,
                     self._port,
-                    limit=SCREENSHOT_STREAM_LIMIT_BYTES,
+                    limit=_SCREENSHOT_STREAM_LIMIT_BYTES,
                 )
                 self._reader_task = asyncio.create_task(self._read_replies(self._reader))
                 return

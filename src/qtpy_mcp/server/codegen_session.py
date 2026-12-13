@@ -24,7 +24,7 @@ from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.locator_types import Locator, LocatorResult
 from qtpy_mcp.server.probe_client import ProbeClient
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
 __all__ = ["RECORDED_ACTIONS", "CodegenSession"]
 
@@ -46,7 +46,7 @@ RECORDED_ACTIONS = frozenset(
 """Probe methods that change the app. ``get_text`` is also recorded, as an assertion."""
 
 _ASSERTED_READS = frozenset({"get_text"})
-LOW_STABILITY_NOTE = (
+_LOW_STABILITY_NOTE = (
     "low-stability locator ({strategy}): give this widget an objectName to make it robust"
 )
 
@@ -91,12 +91,12 @@ class CodegenSession:
             result: LocatorResult = await client.call("generate_locator", {"ref": ref})
         except ToolError as exc:
             message = f"Not recorded: no locator for ref {ref}: {exc}"
-            log.warning(message)
+            _log.warning(message)
             self.warnings.append(message)
             return None
         note = ""
         if result["stability"] == "low":
-            note = LOW_STABILITY_NOTE.format(strategy=result["strategy"])
+            note = _LOW_STABILITY_NOTE.format(strategy=result["strategy"])
         return result["locator"], note
 
     async def _build(

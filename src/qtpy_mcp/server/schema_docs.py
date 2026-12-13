@@ -72,7 +72,7 @@ def split_args(doc: str) -> tuple[str, dict[str, str]]:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(rest)).strip(), _entries(block)
 
 
-def param_descriptions(doc: str) -> dict[str, str]:
+def _param_descriptions(doc: str) -> dict[str, str]:
     """``{parameter: description}`` for ``doc``, including the shared ones it does not cover."""
     _, described = split_args(doc)
     return {**SHARED_PARAM_DOCS, **described}

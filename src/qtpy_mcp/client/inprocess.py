@@ -109,8 +109,7 @@ class InProcessQtClient(QtClient):
         call has to create the ``QApplication``: it then uses the ``offscreen`` platform
         unless ``QT_QPA_PLATFORM`` is already set.
         """
-        from qtpy_mcp.probe import Probe
-        from qtpy_mcp.probe._qt import QtWidgets, running_app
+        from qtpy_mcp.probe import Probe, QtWidgets, running_app
 
         app = running_app()
         if app is None:

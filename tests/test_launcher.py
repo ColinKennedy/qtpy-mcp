@@ -17,7 +17,7 @@ pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
 
 @pytest.fixture(autouse=True)
 def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
 
 

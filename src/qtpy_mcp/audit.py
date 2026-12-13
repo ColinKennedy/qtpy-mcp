@@ -24,12 +24,12 @@ from pathlib import Path
 
 from qtpy_mcp.json_types import JSON
 
-__all__ = ["ENV_AUDIT_LOG", "REDACTED", "audit_path", "record", "redact_params"]
+__all__ = ["ENV_AUDIT_LOG", "REDACTED", "JsonValue", "audit_path", "record", "redact_params"]
 
 ENV_AUDIT_LOG = "QTPY_MCP_AUDIT_LOG"
 REDACTED = "[REDACTED]"
-MAX_STRING = 200
-MAX_DEPTH = 6
+_MAX_STRING = 200
+_MAX_DEPTH = 6
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +59,14 @@ def audit_path() -> Path | None:
 
 
 def _clean(value: object, depth: int = 0) -> JsonValue:
-    if depth > MAX_DEPTH:
+    if depth > _MAX_DEPTH:
         return "[...]"
     if value is None or isinstance(value, bool | int | float):
         return value
     if isinstance(value, str):
-        return value if len(value) <= MAX_STRING else f"{value[:MAX_STRING]}...[{len(value)} chars]"
+        return (
+            value if len(value) <= _MAX_STRING else f"{value[:_MAX_STRING]}...[{len(value)} chars]"
+        )
     if isinstance(value, dict):
         return {
             str(k): REDACTED if _SECRET_KEY.search(str(k)) else _clean(v, depth + 1)

@@ -247,10 +247,10 @@ def test_tool_works_with_its_window_in_the_background(
 
 def test_every_window_tool_is_in_the_matrix() -> None:
     import qtpy_mcp.server.mcp_server  # noqa: F401
-    from qtpy_mcp.server.capabilities import specs
+    from qtpy_mcp.server.capabilities import _specs
 
     covered = {c.tool for c in CASES} | {"qt_vtk_screenshot"}  # vtk: see module docstring
-    missing = {n for n, s in specs().items() if s.needs_window} - covered
+    missing = {n for n, s in _specs().items() if s.needs_window} - covered
     assert not missing, f"window tools with no background test: {sorted(missing)}"
 
 

@@ -30,6 +30,7 @@ from qtpy_mcp.locator_types import Locator, ResolveResult
 
 __all__ = [
     "PLACEHOLDER_COMMAND",
+    "JsonValue",
     "LocatorError",
     "RecordedCall",
     "Recorder",
@@ -44,8 +45,8 @@ JsonValue = JSON
 
 PLACEHOLDER_COMMAND = "REPLACE-WITH-THE-COMMAND-THAT-STARTS-YOUR-APP"
 
-DEFAULT_LOCATE_TIMEOUT_SECONDS = 5.0
-LOCATE_POLL_SECONDS = 0.1
+_DEFAULT_LOCATE_TIMEOUT_SECONDS = 5.0
+_LOCATE_POLL_SECONDS = 0.1
 
 
 class LocatorError(QtClientError):
@@ -56,7 +57,7 @@ def locate(
     qt: QtClient,
     locator: Locator,
     *,
-    timeout: float = DEFAULT_LOCATE_TIMEOUT_SECONDS,
+    timeout: float = _DEFAULT_LOCATE_TIMEOUT_SECONDS,
     visible_only: bool = True,
 ) -> str:
     """Resolve ``locator`` to a ref in the app ``qt`` is connected to.
@@ -73,7 +74,7 @@ def locate(
         )
         if result["count"] == 1 or time.monotonic() >= deadline:
             break
-        time.sleep(LOCATE_POLL_SECONDS)
+        time.sleep(_LOCATE_POLL_SECONDS)
     if result["count"] != 1:
         raise LocatorError(
             f"Locator {json.dumps(locator, sort_keys=True)} matched {result['count']} widgets, "

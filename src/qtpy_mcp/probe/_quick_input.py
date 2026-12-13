@@ -38,15 +38,15 @@ from qtpy_mcp.reply_types import (
     TargetInfo,
 )
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
-Qt = scoped(QtCore.Qt)
-QPointF = QtCore.QPointF
-QPoint = QtCore.QPoint
-QEvent = scoped(QtCore.QEvent)
+_Qt = scoped(QtCore.Qt)
+_QPointF = QtCore.QPointF
+_QPoint = QtCore.QPoint
+_QEvent = scoped(QtCore.QEvent)
 
 _MODULES: dict[str, ModuleType | None] = {}
-SETTLE_MS = 1000
+_SETTLE_MS = 1000
 
 
 def _module(package: str) -> ModuleType | None:
@@ -55,7 +55,7 @@ def _module(package: str) -> ModuleType | None:
         try:
             _MODULES[package] = native(package)
         except ImportError:
-            log.debug("%s is not available in this host", package)
+            _log.debug("%s is not available in this host", package)
             _MODULES[package] = None
     return _MODULES[package]
 
@@ -102,7 +102,7 @@ def _has_pointer_handler(item: QuickItemLike) -> bool:
     """True when an enabled ``TapHandler``/``PointerHandler`` is attached to ``item``."""
     if not _quick.is_alive(item):
         # children() on a destroyed item is a native access violation (QTMCP-010).
-        log.debug("pointer-handler scan skipped: %s was deleted", type(item).__name__)
+        _log.debug("pointer-handler scan skipped: %s was deleted", type(item).__name__)
         return False
     for child in item.children():
         if not _quick.is_alive(child):
@@ -114,13 +114,13 @@ def _has_pointer_handler(item: QuickItemLike) -> bool:
 
 def _takes_pointer_input(item: QuickItemLike) -> bool:
     """A MouseArea-style item (accepts buttons) or an item with a pointer handler."""
-    return item.acceptedMouseButtons() != Qt.MouseButton.NoButton or _has_pointer_handler(item)
+    return item.acceptedMouseButtons() != _Qt.MouseButton.NoButton or _has_pointer_handler(item)
 
 
 def _receivers(item: QuickItemLike, scene_pt: QtCore.QPointF, out: list[QuickItemLike]) -> None:
     """Items under ``scene_pt`` that accept mouse buttons, topmost first."""
     if not _quick.is_alive(item):
-        log.debug("hit scan skipped: a %s was deleted mid-walk", type(item).__name__)
+        _log.debug("hit scan skipped: a %s was deleted mid-walk", type(item).__name__)
         return
     if not item.isVisible() or item.opacity() <= 0:
         return
@@ -225,7 +225,7 @@ class QuickTarget:
 
     @property
     def qpoint(self) -> QtCore.QPoint:
-        return QPoint(_quick.finite_round(self.point.x()), _quick.finite_round(self.point.y()))
+        return _QPoint(_quick.finite_round(self.point.x()), _quick.finite_round(self.point.y()))
 
     @property
     def local(self) -> QtCore.QPointF:
@@ -269,11 +269,11 @@ class QuickInput:
             item = qw.delegate(item, row, text, column)
         if item is None:
             x, y = (position or [window.width() / 2, window.height() / 2])[:2]
-            point = QPointF(float(x), float(y))
+            point = _QPointF(float(x), float(y))
         elif position is not None and (tab is None and row is None and text is None):
-            point = item.mapToScene(QPointF(float(position[0]), float(position[1])))
+            point = item.mapToScene(_QPointF(float(position[0]), float(position[1])))
         else:
-            point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            point = item.mapToScene(_QPointF(item.width() / 2, item.height() / 2))
         centered = item is not None and (
             position is None or tab is not None or row is not None or text is not None
         )
@@ -285,7 +285,7 @@ class QuickInput:
         report = actionability(self._registry, target.item, target.point)
         # Popups and page transitions animate opacity/position: give those a moment to settle
         # (the same idea as the auto-wait before widget actions); a disabled item fails at once.
-        deadline = time.monotonic() + SETTLE_MS / 1000.0
+        deadline = time.monotonic() + _SETTLE_MS / 1000.0
         while (
             not report["actionable"]
             and not force
@@ -294,7 +294,7 @@ class QuickInput:
         ):
             pump(30)
             target.point = (
-                target.item.mapToScene(QPointF(target.item.width() / 2, target.item.height() / 2))
+                target.item.mapToScene(_QPointF(target.item.width() / 2, target.item.height() / 2))
                 if target.position_is_center
                 else target.point
             )
@@ -309,15 +309,15 @@ class QuickInput:
     # --------------------------------------------------------------- events
     @staticmethod
     def _qmods(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
-        from qtpy_mcp.probe.interactor import _parse_modifiers
+        from qtpy_mcp.probe.interactor import parse_modifiers
 
-        return _parse_modifiers(modifiers)
+        return parse_modifiers(modifiers)
 
     @staticmethod
     def _button(name: str) -> QtCore.Qt.MouseButton:
-        from qtpy_mcp.probe.interactor import _BUTTON_MAP
+        from qtpy_mcp.probe.interactor import BUTTON_MAP
 
-        return _BUTTON_MAP[name]
+        return BUTTON_MAP[name]
 
     def _activate(self, target: QuickTarget) -> None:
         window = target.window
@@ -336,17 +336,17 @@ class QuickInput:
         Qt Quick treats as hover: the item holding the press never sees the drag.
         """
         if buttons and isinstance(receiver, QtWidgets.QWidget):
-            held = Qt.MouseButton.NoButton
+            held = _Qt.MouseButton.NoButton
             for name in buttons:
                 held = held | self._button(name)
-            local = QPointF(point)
+            local = _QPointF(point)
             event = QtGui.QMouseEvent(
-                QEvent.Type.MouseMove,
+                _QEvent.Type.MouseMove,
                 local,
-                QPointF(receiver.mapToGlobal(point)),
-                Qt.MouseButton.NoButton,
+                _QPointF(receiver.mapToGlobal(point)),
+                _Qt.MouseButton.NoButton,
                 held,
-                Qt.KeyboardModifier.NoModifier,
+                _Qt.KeyboardModifier.NoModifier,
             )
             QtWidgets.QApplication.sendEvent(receiver, event)
             return
@@ -487,9 +487,9 @@ class QuickInput:
 
             wait_until(look, timeout_ms, f"menu entry {wanted!r}")
             item = found[0]
-            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            center = item.mapToScene(_QPointF(item.width() / 2, item.height() / 2))
             sub = QuickTarget(item, item, window, _quick.quick_widget_for(window), center)
-            self._mouse_call("mouseClick", sub, "left", Qt.KeyboardModifier.NoModifier)
+            self._mouse_call("mouseClick", sub, "left", _Qt.KeyboardModifier.NoModifier)
             pump(50)
             picked.append(str(item.property("text")))
         return picked
@@ -551,22 +551,22 @@ class QuickInput:
         }
 
     def _wheel(self, target: QuickTarget, dx: int, dy: int, modifiers: list[str] | None) -> None:
-        from qtpy_mcp.probe.mouse import WHEEL_NOTCH, _make_wheel_event
+        from qtpy_mcp.probe.mouse import WHEEL_NOTCH, make_wheel_event
 
         mods = self._qmods(modifiers)
         # Position the pointer first so Flickable's wheel handling sees a hovered item.
         qtest().QTest.mouseMove(target.receiver, target.qpoint)  # type: ignore[union-attr]
         sx = (1 if dx > 0 else -1) if dx else 0
         sy = (1 if dy > 0 else -1) if dy else 0
-        angle = QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
-        local = QPointF(target.point)
+        angle = _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
+        local = _QPointF(target.point)
         gpt = (
-            QPointF(target.host.mapToGlobal(target.qpoint))
+            _QPointF(target.host.mapToGlobal(target.qpoint))
             if target.host is not None
-            else QPointF(target.window.mapToGlobal(target.qpoint))
+            else _QPointF(target.window.mapToGlobal(target.qpoint))
         )
         for _ in range(max(abs(int(dx)), abs(int(dy)))):
-            event = _make_wheel_event(local, gpt, angle, mods)
+            event = make_wheel_event(local, gpt, angle, mods)
             QtWidgets.QApplication.sendEvent(_quick.as_qobject(target.receiver), event)
             pump(0)
         self._settle(target.item)
@@ -621,10 +621,10 @@ class QuickInput:
         panes) never gets a real focus-in, and its Qt Quick scene then ignores every key. Send
         the focus-in the widget would have received.
         """
-        focus_reason = Qt.FocusReason
+        focus_reason = _Qt.FocusReason
         host.setFocus(focus_reason.OtherFocusReason)
         if not host.hasFocus():
-            event = QtGui.QFocusEvent(QEvent.Type.FocusIn, focus_reason.ActiveWindowFocusReason)
+            event = QtGui.QFocusEvent(_QEvent.Type.FocusIn, focus_reason.ActiveWindowFocusReason)
             QtWidgets.QApplication.sendEvent(host, event)
         pump(0)
 
@@ -647,7 +647,7 @@ class QuickInput:
                 # The scene never got active focus (its host window is in the background, so
                 # Qt will not hand it one): deliver keys straight to the item, which is what
                 # the window would do for its active-focus item.
-                log.debug("no active-focus item in %r; sending keys to %r", window, obj)
+                _log.debug("no active-focus item in %r; sending keys to %r", window, obj)
                 window = obj
         result: InputReply = {"ok": True, "input_mode": "qt", "qml": True}
         if clear_first:
@@ -682,27 +682,29 @@ class QuickInput:
         )
 
     def _chord(self, window: QuickWindowLike | QuickItemLike, chord: str, action: str) -> None:
-        from qtpy_mcp.probe.interactor import _MODIFIER_MAP
-        from qtpy_mcp.probe.keyboard import _MODIFIER_KEYS, _flags, _qt_key, parse_chord
+        from qtpy_mcp.probe.interactor import MODIFIER_MAP
+        from qtpy_mcp.probe.keyboard import MODIFIER_KEYS, modifier_flags, parse_chord, qt_key
 
         mods, key = parse_chord(chord)
-        code, text = _qt_key(key)
-        flags = _flags(mods)
-        press, release = QEvent.Type.KeyPress, QEvent.Type.KeyRelease
-        held = Qt.KeyboardModifier.NoModifier
+        code, text = qt_key(key)
+        flags = modifier_flags(mods)
+        press, release = _QEvent.Type.KeyPress, _QEvent.Type.KeyRelease
+        held = _Qt.KeyboardModifier.NoModifier
         if action in ("press", "down"):
             for name in mods:
-                self._send_key(window, press, _MODIFIER_KEYS[name], held | _MODIFIER_MAP[name], "")
-                held = held | _MODIFIER_MAP[name]
+                self._send_key(window, press, MODIFIER_KEYS[name], held | MODIFIER_MAP[name], "")
+                held = held | MODIFIER_MAP[name]
             self._send_key(window, press, code, flags, text)
         if action in ("press", "up"):
             self._send_key(window, release, code, flags, text)
             for i in reversed(range(len(mods))):
-                self._send_key(window, release, _MODIFIER_KEYS[mods[i]], _flags(mods[:i]), "")
+                self._send_key(
+                    window, release, MODIFIER_KEYS[mods[i]], modifier_flags(mods[:i]), ""
+                )
         pump(0)
 
     def _text(self, window: QuickWindowLike | QuickItemLike, text: str, method: str) -> None:
-        from qtpy_mcp.probe.keyboard import _special_char
+        from qtpy_mcp.probe.keyboard import special_char
 
         if method == "paste":
             clipboard = QtWidgets.QApplication.clipboard()
@@ -720,11 +722,11 @@ class QuickInput:
             event.setCommitString(text)
             QtWidgets.QApplication.sendEvent(_quick.as_qobject(focus), event)
         else:
-            no_mod = Qt.KeyboardModifier.NoModifier
+            no_mod = _Qt.KeyboardModifier.NoModifier
             for char in text:
-                code, key_text = _special_char(char)
-                self._send_key(window, QEvent.Type.KeyPress, code, no_mod, key_text)
-                self._send_key(window, QEvent.Type.KeyRelease, code, no_mod, key_text)
+                code, key_text = special_char(char)
+                self._send_key(window, _QEvent.Type.KeyPress, code, no_mod, key_text)
+                self._send_key(window, _QEvent.Type.KeyRelease, code, no_mod, key_text)
         pump(0)
 
     def focus(self, action: str, ref: str | None, steps: int) -> InputReply:
@@ -793,7 +795,7 @@ class QuickInput:
             )
             end = dst.point
         elif delta is not None:
-            end = QPointF(src.point.x() + delta[0], src.point.y() + delta[1])
+            end = _QPointF(src.point.x() + delta[0], src.point.y() + delta[1])
         else:
             raise ValueError("Give a target (ref/row/tab/position) or delta=[dx, dy]")
         mods = self._qmods(modifiers)
@@ -812,10 +814,10 @@ class QuickInput:
             length = (dx * dx + dy * dy) ** 0.5
             path: list[QtCore.QPoint] = []
             if length > slop + 1:
-                path.append(QPoint(round(start.x() + dx / length * slop),
+                path.append(_QPoint(round(start.x() + dx / length * slop),
                                    round(start.y() + dy / length * slop)))  # fmt: skip
             path.extend(
-                QPoint(round(start.x() + dx * i / n), round(start.y() + dy * i / n))
+                _QPoint(round(start.x() + dx * i / n), round(start.y() + dy * i / n))
                 for i in range(1, n + 1)
             )
             for pt in path:
@@ -825,7 +827,7 @@ class QuickInput:
                 pump(hold_ms)
         finally:
             release = QuickTarget(
-                src_obj, None, src.window, src.host, QPointF(path[-1] if path else start)
+                src_obj, None, src.window, src.host, _QPointF(path[-1] if path else start)
             )
             self._mouse_call("mouseRelease", release, button, mods)
         pump(0)
@@ -852,5 +854,5 @@ class QuickInput:
         try:
             return describe_item(self._registry, item)
         except RuntimeError:
-            log.debug("the dragged %s was deleted by QML during the drag", type(item).__name__)
+            _log.debug("the dragged %s was deleted by QML during the drag", type(item).__name__)
             return None

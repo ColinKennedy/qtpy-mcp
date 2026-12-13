@@ -2,10 +2,10 @@
 
 import pytest
 
-from qtpy_mcp.probe.introspector import MAX_PROPERTY_LENGTH
+from qtpy_mcp.probe.introspector import _MAX_PROPERTY_LENGTH
 
-LONG_STYLE_CHARS = MAX_PROPERTY_LENGTH * 40
-MAX_TRUNCATED_STYLE_LEN = MAX_PROPERTY_LENGTH + 100
+LONG_STYLE_CHARS = _MAX_PROPERTY_LENGTH * 40
+MAX_TRUNCATED_STYLE_LEN = _MAX_PROPERTY_LENGTH + 100
 
 
 def test_snapshot_returns_tree(qapp, sample_window, introspector):

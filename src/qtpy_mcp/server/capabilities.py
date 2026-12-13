@@ -31,8 +31,8 @@ from typing import Protocol, TypeVar
 
 from mcp.types import ToolAnnotations
 
-ENV_CAPABILITIES = "QTPY_MCP_CAPABILITIES"
-ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
+_ENV_CAPABILITIES = "QTPY_MCP_CAPABILITIES"
+_ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
 
 #: Group name -> what it holds.
 GROUPS: Mapping[str, str] = {
@@ -53,13 +53,13 @@ GROUPS: Mapping[str, str] = {
 #: start or attach to one. The rest (window geometry, evidence, app control, VTK) is opt-in
 #: with ``--capabilities +window,+evidence,+app,+vtk``, so a client does not pay for about 20
 #: tools it may never call.
-DEFAULT_GROUPS: frozenset[str] = frozenset(
+_DEFAULT_GROUPS: frozenset[str] = frozenset(
     {"core", "input", "widgets", "assert", "lifecycle", "attach"}
 )
 #: Every group except ``eval``: what the default was before the set was reduced.
-ALL_BUT_EVAL: frozenset[str] = frozenset(GROUPS) - {"eval"}
+_ALL_BUT_EVAL: frozenset[str] = frozenset(GROUPS) - {"eval"}
 #: Groups that cannot be switched off.
-ALWAYS_ON: frozenset[str] = frozenset({"core"})
+_ALWAYS_ON: frozenset[str] = frozenset({"core"})
 
 _F = TypeVar("_F", bound=Callable[..., object])
 
@@ -69,7 +69,7 @@ class CapabilitiesError(ValueError):
 
 
 @dataclass(frozen=True)
-class ToolSpec:
+class _ToolSpec:
     name: str
     group: str
     read_only: bool
@@ -81,7 +81,7 @@ class ToolSpec:
 
 @dataclass(frozen=True)
 class CapabilitiesConfig:
-    groups: frozenset[str] = DEFAULT_GROUPS
+    groups: frozenset[str] = _DEFAULT_GROUPS
     read_only: bool = False
 
     def allows(self, group: str, *, read_only: bool) -> bool:
@@ -90,10 +90,10 @@ class CapabilitiesConfig:
     @property
     def unrestricted(self) -> bool:
         """True when every group but ``eval`` is on and writes are allowed."""
-        return self.groups == ALL_BUT_EVAL and not self.read_only
+        return self.groups == _ALL_BUT_EVAL and not self.read_only
 
 
-def parse_capabilities(value: str | None, base: frozenset[str] = DEFAULT_GROUPS) -> frozenset[str]:
+def parse_capabilities(value: str | None, base: frozenset[str] = _DEFAULT_GROUPS) -> frozenset[str]:
     """Turn a ``--capabilities`` string into a set of group names (see the module docstring).
 
     ``base`` is the set that ``+name`` / ``-name`` change and that an empty value means.
@@ -104,7 +104,7 @@ def parse_capabilities(value: str | None, base: frozenset[str] = DEFAULT_GROUPS)
     relative = all(t[0] in "+-" for t in tokens)
     if not relative and any(t[0] in "+-" for t in tokens):
         raise CapabilitiesError("cannot mix plain group names with +name / -name in one list")
-    groups = set(base) if relative else set(ALWAYS_ON)
+    groups = set(base) if relative else set(_ALWAYS_ON)
     for token in tokens:
         sign = token[0] if token[0] in "+-" else "+"
         name = token.lstrip("+-").lower()
@@ -115,29 +115,29 @@ def parse_capabilities(value: str | None, base: frozenset[str] = DEFAULT_GROUPS)
                 f"unknown group {name!r}; choose from: {', '.join(GROUPS)}, all"
             )
         if sign == "-":
-            groups -= names - ALWAYS_ON
+            groups -= names - _ALWAYS_ON
         else:
             groups |= names
-    return frozenset(groups | ALWAYS_ON)
+    return frozenset(groups | _ALWAYS_ON)
 
 
 def _truthy(value: str | None) -> bool:
     return value is not None and value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def config_from_env(env: Mapping[str, str] | None = None) -> CapabilitiesConfig:
+def _config_from_env(env: Mapping[str, str] | None = None) -> CapabilitiesConfig:
     source = os.environ if env is None else env
     return CapabilitiesConfig(
-        groups=parse_capabilities(source.get(ENV_CAPABILITIES)),
-        read_only=_truthy(source.get(ENV_READ_ONLY)),
+        groups=parse_capabilities(source.get(_ENV_CAPABILITIES)),
+        read_only=_truthy(source.get(_ENV_READ_ONLY)),
     )
 
 
-def config_from_args(
+def _config_from_args(
     capabilities: str | None, read_only: bool, env: Mapping[str, str] | None = None
 ) -> CapabilitiesConfig:
     """CLI values beat the environment; ``None`` / ``False`` fall back to it."""
-    base = config_from_env(env)
+    base = _config_from_env(env)
     return CapabilitiesConfig(
         groups=parse_capabilities(capabilities) if capabilities else base.groups,
         read_only=read_only or base.read_only,
@@ -155,7 +155,7 @@ class _ToolServer(Protocol):
     def remove_tool(self, name: str) -> None: ...
 
 
-_SPECS: dict[str, ToolSpec] = {}
+_SPECS: dict[str, _ToolSpec] = {}
 _server: _ToolServer | None = None
 _config: CapabilitiesConfig = CapabilitiesConfig()
 _exposed: set[str] = set()
@@ -165,17 +165,17 @@ def current_config() -> CapabilitiesConfig:
     return _config
 
 
-def specs() -> Mapping[str, ToolSpec]:
+def _specs() -> Mapping[str, _ToolSpec]:
     """Every tool registered with :func:`qt_tool`, enabled or not."""
     return _SPECS
 
 
-def tool_group(name: str) -> str | None:
+def _tool_group(name: str) -> str | None:
     spec = _SPECS.get(name)
     return spec.group if spec else None
 
 
-def _sync_one(spec: ToolSpec) -> None:
+def _sync_one(spec: _ToolSpec) -> None:
     if _server is None:
         return
     wanted = _config.allows(spec.group, read_only=spec.read_only)
@@ -187,7 +187,7 @@ def _sync_one(spec: ToolSpec) -> None:
         _exposed.discard(spec.name)
 
 
-def tool_annotations(
+def _tool_annotations(
     *, read_only: bool, destructive: bool = False, idempotent: bool = False
 ) -> ToolAnnotations:
     """The MCP behaviour hints for a tool, so a client can tell what a call may do.
@@ -206,7 +206,7 @@ def tool_annotations(
     )
 
 
-HEADLESS_WINDOW_NOTE = "Needs a shown window (offscreen is fine; no desktop or focus needed)."
+_HEADLESS_WINDOW_NOTE = "Needs a shown window (offscreen is fine; no desktop or focus needed)."
 
 
 def qt_tool(
@@ -240,11 +240,11 @@ def qt_tool(
         raise CapabilitiesError(f"unknown group {group!r}; choose from: {', '.join(GROUPS)}")
 
     def decorator(fn: _F) -> _F:
-        hints = tool_annotations(
+        hints = _tool_annotations(
             read_only=read_only and not mutates, destructive=destructive, idempotent=idempotent
         )
         os_input = "input_mode" in inspect.signature(fn).parameters
-        spec = ToolSpec(fn.__name__, group, read_only, fn, hints, needs_window, os_input)
+        spec = _ToolSpec(fn.__name__, group, read_only, fn, hints, needs_window, os_input)
         _annotate_headless(fn, needs_window)
         if spec.name in _SPECS:
             raise CapabilitiesError(f"tool {spec.name!r} registered twice")
@@ -267,10 +267,10 @@ def _annotate_headless(fn: Callable[..., object], needs_window: bool) -> None:
     # "Word: text" line reads as a parameter.
     doc = fn.__doc__ or ""
     summary, separator, rest = doc.partition("\n\n")
-    fn.__doc__ = f"{summary.rstrip()} {HEADLESS_WINDOW_NOTE}{separator}{rest}"
+    fn.__doc__ = f"{summary.rstrip()} {_HEADLESS_WINDOW_NOTE}{separator}{rest}"
 
 
-def unregister(name: str) -> None:
+def _unregister(name: str) -> None:
     """Remove a tool again (for tests and plugins that add tools temporarily)."""
     spec = _SPECS.pop(name)
     if _server is not None and spec.name in _exposed:
@@ -283,13 +283,13 @@ def bind(server: _ToolServer, config: CapabilitiesConfig | None = None) -> None:
     global _server, _exposed
     _server = server
     _exposed = set()
-    apply(config if config is not None else config_from_env())
+    apply(config if config is not None else _config_from_env())
 
 
 def apply(config: CapabilitiesConfig) -> None:
     """Switch to ``config``: add newly allowed tools and remove disabled ones."""
     global _config
-    _config = CapabilitiesConfig(groups=config.groups | ALWAYS_ON, read_only=config.read_only)
+    _config = CapabilitiesConfig(groups=config.groups | _ALWAYS_ON, read_only=config.read_only)
     for spec in _SPECS.values():
         _sync_one(spec)
 
@@ -297,7 +297,7 @@ def apply(config: CapabilitiesConfig) -> None:
 #: Probe RPC method -> (group, read_only), for tools that run other tools' methods
 #: (``qt_batch``). A method missing from this table is refused unless the configuration
 #: is the unrestricted default.
-BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
+_BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
     "click": ("input", False),
     "type_text": ("input", False),
     "key_press": ("input", False),
@@ -316,7 +316,7 @@ BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
 
 def batch_step_error(method: str) -> str | None:
     """Why ``method`` may not run in ``qt_batch`` under the current capabilities, or ``None``."""
-    entry = BATCH_METHODS.get(method)
+    entry = _BATCH_METHODS.get(method)
     if entry is None:
         if _config.unrestricted:
             return None

@@ -8,11 +8,11 @@ from qtpy_mcp.probe._quick_protocols import WindowLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import Issue, IssuesReply
 
-QApplication = QtWidgets.QApplication
+_QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
-QLabel = QtWidgets.QLabel
-QAbstractButton = QtWidgets.QAbstractButton
-QTabBar = QtWidgets.QTabBar
+_QLabel = QtWidgets.QLabel
+_QAbstractButton = QtWidgets.QAbstractButton
+_QTabBar = QtWidgets.QTabBar
 
 # Issue types that mean content is cut off (used by the minimum-size finder).
 CLIPPING_TYPES = frozenset(
@@ -25,8 +25,8 @@ CLIPPING_TYPES = frozenset(
         "clipped_by_window",
     }
 )
-BUTTON_TEXT_PADDING = 8  # horizontal px a button needs around its text
-TAB_TEXT_PADDING = 12  # horizontal px a tab needs around its text
+_BUTTON_TEXT_PADDING = 8  # horizontal px a button needs around its text
+_TAB_TEXT_PADDING = 12  # horizontal px a tab needs around its text
 
 
 _TEXT_WRAP_FLAGS = scoped(QtCore.Qt).TextFlag.TextWordWrap
@@ -203,7 +203,7 @@ class LayoutInspector:
             try:
                 fm = widget.fontMetrics()
                 text_width = fm.horizontalAdvance(text)
-                if text_width > w and not (isinstance(widget, QLabel) and widget.wordWrap()):
+                if text_width > w and not (isinstance(widget, _QLabel) and widget.wordWrap()):
                     truncated = True
                     issues.append(
                         {
@@ -270,7 +270,7 @@ class LayoutInspector:
                 }
             )
 
-        if isinstance(widget, QLabel):
+        if isinstance(widget, _QLabel):
             try:
                 text = widget.text()
             except RuntimeError:
@@ -297,21 +297,21 @@ class LayoutInspector:
                         f"Text needs {needed}px but only {rect.width()}px is available "
                         "inside the margins",
                     )
-        elif isinstance(widget, QAbstractButton):
+        elif isinstance(widget, _QAbstractButton):
             try:
                 text = widget.text()
             except RuntimeError:
                 return  # The underlying Qt object was deleted while walking the widget tree.
             text = text.replace("&", "")
             if text:
-                needed = widget.fontMetrics().horizontalAdvance(text) + BUTTON_TEXT_PADDING
+                needed = widget.fontMetrics().horizontalAdvance(text) + _BUTTON_TEXT_PADDING
                 if needed > widget.width():
                     report(
                         "text_overflow",
                         f"Button text needs {needed}px (with padding) but widget is "
                         f"{widget.width()}px wide",
                     )
-        elif isinstance(widget, QTabBar):
+        elif isinstance(widget, _QTabBar):
             try:
                 elide_mode = widget.elideMode()
             except RuntimeError:
@@ -321,7 +321,7 @@ class LayoutInspector:
             fm = widget.fontMetrics()
             for i in range(widget.count()):
                 label = widget.tabText(i)
-                avail = widget.tabRect(i).width() - TAB_TEXT_PADDING
+                avail = widget.tabRect(i).width() - _TAB_TEXT_PADDING
                 if label and fm.horizontalAdvance(label) > avail:
                     report(
                         "text_elided",

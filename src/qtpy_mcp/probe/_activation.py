@@ -20,7 +20,7 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe._quick_protocols import QuickWindowLike
 from qtpy_mcp.probe._targets import pump
 
-Qt = scoped(QtCore.Qt)
+_Qt = scoped(QtCore.Qt)
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,6 @@ def activate_quick_window(window: QuickWindowLike | None) -> None:
     """
     if window is None:
         return
-    event = QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn, Qt.FocusReason.ActiveWindowFocusReason)
+    event = QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn, _Qt.FocusReason.ActiveWindowFocusReason)
     QtWidgets.QApplication.sendEvent(_quick.as_qobject(window), event)
     pump(0)

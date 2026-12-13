@@ -20,7 +20,7 @@ from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.spatial import SpatialInspector, rect_fields
+from qtpy_mcp.probe.spatial import SpatialInspector, _rect_fields
 from tests import flaky
 from tests.qml_core_support import has_quick, load_quick_widget, load_view, pump
 
@@ -78,11 +78,11 @@ def test_helpers_resolve_items_and_windows(view: Any, registry: RefRegistry) -> 
     item = named(view, "saveButton")
     root = view.rootObject()
     ref = registry.register(item, "q")
-    assert _quick.resolve_item(registry, ref) is item
-    assert _quick.resolve_window(registry, ref) is view
+    assert _quick._resolve_item(registry, ref) is item
+    assert _quick._resolve_window(registry, ref) is view
     wref = registry.register(view, "q")
-    assert _quick.resolve_item(registry, wref) is root
-    assert _quick.is_quick_target(item) and _quick.is_quick_target(view)
+    assert _quick._resolve_item(registry, wref) is root
+    assert _quick._is_quick_target(item) and _quick._is_quick_target(view)
     assert _quick.item_class_name(item) == "Button"
     assert _quick.item_id(item) == "saveButton"
 
@@ -118,7 +118,7 @@ def test_item_geometry_matches_window_origin(view: Any) -> None:
     origin = view.mapToGlobal(QtCore.QPoint(int(root.x()), int(root.y())))
     assert (sw, sh) == (w, h) > (0, 0)
     assert (sx - x, sy - y) == (origin.x(), origin.y()) or sx >= x
-    assert rect_fields(item)["window_rect"] == {"x": x, "y": y, "width": w, "height": h}
+    assert _rect_fields(item)["window_rect"] == {"x": x, "y": y, "width": w, "height": h}
 
 
 def test_properties_signals_methods(view: Any) -> None:

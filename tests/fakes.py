@@ -187,7 +187,7 @@ async def probes(*specs: tuple[Any, ...]) -> AsyncIterator[list[FakeProbe]]:
     try:
         yield running
     finally:
-        await mcp_server._instances.aclose()
+        await mcp_server.instance_manager.aclose()
         for probe in running:
             await probe.stop()
 

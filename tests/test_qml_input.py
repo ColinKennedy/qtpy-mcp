@@ -27,7 +27,7 @@ from qtpy_mcp.probe._qt import QT_BINDING, QtCore, invalidate_wrapper
 from qtpy_mcp.probe.app_control import AppControl
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.dragdrop import DragDrop
-from qtpy_mcp.probe.expectations import AutoWaiter, ExpectationError, Expectations, Waiter
+from qtpy_mcp.probe.expectations import AutoWaiter, Expectations, Waiter, _ExpectationError
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.itemviews import ItemViewActions
 from qtpy_mcp.probe.keyboard import KeyboardInput
@@ -282,7 +282,7 @@ def test_expect_kinds_and_failure(scene: Scene) -> None:
     scene.expect(ref, "actionable")
     scene.expect(scene.ref("covered"), "actionable", False)
     scene.expect(ref, "geometry", {"x": 8, "y": 8}, tolerance=2)
-    with pytest.raises(ExpectationError, match="actual"):
+    with pytest.raises(_ExpectationError, match="actual"):
         scene.expect(ref, "text", "nope")
     scene.interactor.click(ref)
     scene.expect(scene.reg.register(scene.window), "property", 1, property_name="clicks")
@@ -312,11 +312,11 @@ def test_wait_until_window_and_signal(scene: Scene) -> None:
 
 @flaky.QML_FIND_RACE
 def test_auto_wait_times_out_on_invisible_item(scene: Scene) -> None:
-    from qtpy_mcp.probe.expectations import AutoWaitTimeout
+    from qtpy_mcp.probe.expectations import _AutoWaitTimeout
 
     ref = scene.ref("invisible")
     scene.auto_wait.ensure_ready("mouse", {"ref": scene.ref("button")})
-    with pytest.raises(AutoWaitTimeout):
+    with pytest.raises(_AutoWaitTimeout):
         scene.auto_wait.ensure_ready("mouse", {"ref": ref, "wait_timeout_ms": 120})
 
 

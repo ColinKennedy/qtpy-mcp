@@ -117,7 +117,7 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
 
 
 def main() -> None:
-    host = dcc.detect_host()
+    host = dcc._detect_host()
     if host not in ("houdini", "maya", "nuke"):
         print(f"This checklist is for Houdini, Maya or Nuke; detected host: {host!r}")
         return

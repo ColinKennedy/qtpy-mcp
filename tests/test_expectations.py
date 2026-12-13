@@ -10,11 +10,11 @@ import pytest
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.expectations import (
     AutoWaiter,
-    AutoWaitTimeout,
-    ExpectationError,
     Expectations,
     Waiter,
-    WaitTimeout,
+    _AutoWaitTimeout,
+    _ExpectationError,
+    _WaitTimeout,
 )
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -78,7 +78,7 @@ def test_auto_wait_times_out_with_screenshot_attached(
     qapp.processEvents()
     ref = registry.register(ui["button"])
     waiter = AutoWaiter(registry, screenshotter)
-    with pytest.raises(AutoWaitTimeout) as exc_info:
+    with pytest.raises(_AutoWaitTimeout) as exc_info:
         waiter.ensure_ready("click", {"ref": ref, "wait_timeout_ms": 150})
     message = str(exc_info.value)
     assert "not visible" in message
@@ -105,7 +105,7 @@ def test_auto_wait_times_out_when_disabled(
     ui["button"].setEnabled(False)
     ref = registry.register(ui["button"])
     waiter = AutoWaiter(registry, screenshotter)
-    with pytest.raises(AutoWaitTimeout) as exc_info:
+    with pytest.raises(_AutoWaitTimeout) as exc_info:
         waiter.ensure_ready("click", {"ref": ref, "wait_timeout_ms": 120})
     assert "disabled" in str(exc_info.value)
 
@@ -117,7 +117,7 @@ def test_auto_wait_checks_drag_source_dict(
     qapp.processEvents()
     ref = registry.register(ui["button"])
     waiter = AutoWaiter(registry, screenshotter)
-    with pytest.raises(AutoWaitTimeout):
+    with pytest.raises(_AutoWaitTimeout):
         waiter.ensure_ready("drag", {"source": {"ref": ref}, "wait_timeout_ms": 80})
 
 
@@ -147,7 +147,7 @@ def test_expect_text_contains(ui: dict[str, Any], registry: RefRegistry) -> None
 
 def test_expect_text_mismatch_has_readable_diff(ui: dict[str, Any], registry: RefRegistry) -> None:
     ref = registry.register(ui["line"])
-    with pytest.raises(ExpectationError) as exc_info:
+    with pytest.raises(_ExpectationError) as exc_info:
         Expectations(registry).expect(ref, "text", expected="goodbye")
     message = str(exc_info.value)
     assert "expected" in message
@@ -229,7 +229,7 @@ def test_expect_unknown_kind_rejected(ui: dict[str, Any], registry: RefRegistry)
 
 
 def test_expect_unresolvable_ref_fails(registry: RefRegistry) -> None:
-    with pytest.raises(ExpectationError):
+    with pytest.raises(_ExpectationError):
         Expectations(registry).expect("w999", "visible")
 
 
@@ -262,7 +262,7 @@ def test_wait_until_no_qapplication_rejected() -> None:
     from unittest.mock import patch
 
     with (
-        patch("qtpy_mcp.probe.expectations.QApplication.instance", return_value=None),
+        patch("qtpy_mcp.probe.expectations._QApplication.instance", return_value=None),
         pytest.raises(ValueError, match="No QApplication running"),
     ):
         Waiter(RefRegistry()).wait_until("event_loop_idle")
@@ -309,7 +309,7 @@ def test_wait_until_dialog_appears_ignores_plain_windows(
     win.show()
     qapp.processEvents()
     try:
-        with pytest.raises(WaitTimeout):
+        with pytest.raises(_WaitTimeout):
             Waiter(registry).wait_until(
                 "dialog_appears", timeout_ms=150, window_title="Plain Window"
             )
@@ -383,5 +383,5 @@ def test_wait_until_signal_emitted_unknown_signal(
 
 
 def test_wait_until_times_out(registry: RefRegistry) -> None:
-    with pytest.raises(WaitTimeout):
+    with pytest.raises(_WaitTimeout):
         Waiter(registry).wait_until("window_appears", timeout_ms=100, window_title="nope-nope-nope")

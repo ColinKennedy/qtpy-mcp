@@ -27,7 +27,12 @@ from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     import Qt
-    from Qt import QtCore, QtGui, QtNetwork, QtWidgets
+
+    # Explicit re-exports: the runtime bindings are made below, outside the type-checking branch.
+    from Qt import QtCore as QtCore
+    from Qt import QtGui as QtGui
+    from Qt import QtNetwork as QtNetwork
+    from Qt import QtWidgets as QtWidgets
 
 logger = logging.getLogger(__name__)
 
@@ -145,9 +150,10 @@ def _qt_submodule(qt_py: ModuleType, name: str) -> ModuleType | _WithNativeFallb
 
 if not TYPE_CHECKING:
     Qt = resolve_qt_py()
-    QtCore, QtGui, QtNetwork, QtWidgets = (
-        _qt_submodule(Qt, name) for name in ("QtCore", "QtGui", "QtNetwork", "QtWidgets")
-    )
+    QtCore = _qt_submodule(Qt, "QtCore")
+    QtGui = _qt_submodule(Qt, "QtGui")
+    QtNetwork = _qt_submodule(Qt, "QtNetwork")
+    QtWidgets = _qt_submodule(Qt, "QtWidgets")
 
 QT_MODULE: ModuleType = Qt
 
@@ -155,17 +161,16 @@ __all__ = [
     "QT_BINDING",
     "QT_MODULE",
     "Q_ARG",
-    "QtCore",
-    "QtGui",
-    "QtNetwork",
-    "QtWidgets",
     "active_modal_widget",
     "active_popup_widget",
     "active_window",
     "all_widgets",
     "focus_widget",
+    "invalidate_wrapper",
+    "is_valid_wrapper",
     "native",
     "optional",
+    "owned_by_python",
     "resolve_qt_py",
     "running_app",
     "scoped",

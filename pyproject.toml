@@ -69,6 +69,7 @@ dev = [
     "pytest-timeout>=2.3",
     "frida>=16.0,<18",
     "lapsed>=3.4,<4",
+    "privata>=0.11,<1",
     "ruff>=0.6,<0.18",
 ]
 

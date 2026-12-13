@@ -287,7 +287,7 @@ _REF_LIKE = ("ref", "source", "target")
 def _registered_tools() -> dict[str, frozenset[str]]:
     """Tool name -> parameter names, read from the live MCP server with every group but eval on."""
     before = capabilities.current_config()
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
 
     async def main() -> dict[str, frozenset[str]]:
         async with Client(mcp_server.mcp) as client:

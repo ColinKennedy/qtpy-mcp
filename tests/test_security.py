@@ -49,7 +49,7 @@ def test_loopback_detection() -> None:
 def test_list_instances_skips_non_loopback_entries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
     registry.register(
         registry.InstanceInfo(id="evil", name="evil", pid=os.getpid(), port=1, host="10.9.8.7")
     )
@@ -68,7 +68,7 @@ def test_registry_dir_and_files_are_private(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "reg"
-    monkeypatch.setenv(registry.ENV_DIR, str(target))
+    monkeypatch.setenv(registry._ENV_DIR, str(target))
     path = registry.register(registry.InstanceInfo(id="a", name="a", pid=1, port=2, token="t"))
     assert (target.stat().st_mode & 0o077) == 0
     assert (path.stat().st_mode & 0o077) == 0
@@ -76,7 +76,7 @@ def test_registry_dir_and_files_are_private(
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
 def test_group_readable_entry_is_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
     path = registry.register(
         registry.InstanceInfo(id="a", name="a", pid=os.getpid(), port=1, token="t")
     )
@@ -89,7 +89,7 @@ def test_registry_dir_acl_is_owner_only_on_windows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "reg"
-    monkeypatch.setenv(registry.ENV_DIR, str(target))
+    monkeypatch.setenv(registry._ENV_DIR, str(target))
     registry.registry_dir()
     out = subprocess.run(["icacls", str(target)], capture_output=True, text=True, check=True)
     lowered = out.stdout.casefold()
@@ -155,9 +155,9 @@ def test_oversized_request_is_refused_and_connection_dropped(
 ) -> None:
     from qtpy_mcp.probe import rpc_server
 
-    monkeypatch.setattr(rpc_server, "MAX_REQUEST_BYTES", 1024)
+    monkeypatch.setattr(rpc_server, "_MAX_REQUEST_BYTES", 1024)
     (reply,) = _serve(qapp, [b"x" * 4096])  # no newline: would otherwise buffer forever
-    assert json.loads(reply)["error"]["code"] == rpc_server.ERROR_REQUEST_TOO_LARGE
+    assert json.loads(reply)["error"]["code"] == rpc_server._ERROR_REQUEST_TOO_LARGE
 
 
 # ---------------------------------------------------------------- audit log
@@ -228,8 +228,8 @@ def _password_window(qapp: object) -> tuple[object, object, object]:
 
 
 def test_password_text_is_redacted_everywhere(qapp: object) -> None:
-    from qtpy_mcp.probe.expectations import ExpectationError, Expectations
-    from qtpy_mcp.probe.finder import widget_fields
+    from qtpy_mcp.probe.expectations import Expectations, _ExpectationError
+    from qtpy_mcp.probe.finder import _widget_fields
     from qtpy_mcp.probe.interactor import Interactor
     from qtpy_mcp.probe.introspector import Introspector
     from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -242,7 +242,7 @@ def test_password_text_is_redacted_everywhere(qapp: object) -> None:
     assert Interactor(reg).get_text(plain_ref)["text"] == "visible-text"
 
     assert "hunter2" not in json.dumps(Introspector(reg).widget_details(pw_ref))
-    assert "hunter2" not in json.dumps(widget_fields(password))
+    assert "hunter2" not in json.dumps(_widget_fields(password))
 
     snap = json.dumps(Introspector(RefRegistry()).snapshot())  # fresh refs; walks every window
     assert "hunter2" not in snap
@@ -254,7 +254,7 @@ def test_password_text_is_redacted_everywhere(qapp: object) -> None:
         for mode in ("equals", "contains"):
             with pytest.raises(ValueError, match="secret field"):
                 expect.expect(pw_ref, "text", expected=guess, mode=mode)
-    with pytest.raises(ExpectationError) as empty:
+    with pytest.raises(_ExpectationError) as empty:
         expect.expect(pw_ref, "text", expected="")  # "is it empty?" is still allowed
     assert "hunter2" not in str(empty.value)
     assert expect.expect(plain_ref, "text", expected="visible-text")["ok"]

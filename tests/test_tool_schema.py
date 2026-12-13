@@ -15,7 +15,7 @@ from mcp import Client
 from mcp.types import Tool
 
 from qtpy_mcp.server import capabilities, mcp_server
-from qtpy_mcp.server.schema_docs import SHARED_PARAM_DOCS, param_descriptions, split_args
+from qtpy_mcp.server.schema_docs import SHARED_PARAM_DOCS, _param_descriptions, split_args
 from tests.fakes import run
 
 #: Tools that ``--read-only`` keeps (``read_only=True``) but that can still change the app.
@@ -72,10 +72,10 @@ def test_descriptions_only_name_tools_that_exist() -> None:
 
 
 def test_documented_parameters_exist() -> None:
-    for name, spec in capabilities.specs().items():
+    for name, spec in capabilities._specs().items():
         parameters = set(inspect.signature(spec.fn).parameters)
         unknown = (
-            set(param_descriptions(spec.fn.__doc__ or "")) - parameters - set(SHARED_PARAM_DOCS)
+            set(_param_descriptions(spec.fn.__doc__ or "")) - parameters - set(SHARED_PARAM_DOCS)
         )
         assert not unknown, f"{name}: Args: documents {sorted(unknown)}, which are not parameters"
 
@@ -89,7 +89,7 @@ def test_every_tool_has_annotations() -> None:
 
 def test_read_only_hint_follows_the_read_only_flag() -> None:
     tools = _tools()
-    for name, spec in capabilities.specs().items():
+    for name, spec in capabilities._specs().items():
         expected = spec.read_only and name not in READ_ONLY_POLICY_BUT_MUTATES
         assert tools[name].annotations is not None
         assert tools[name].annotations.read_only_hint is expected, name
@@ -99,7 +99,7 @@ def test_qt_batch_is_not_hinted_read_only() -> None:
     annotations = _tools()["qt_batch"].annotations
     assert annotations is not None
     assert annotations.read_only_hint is False
-    assert capabilities.specs()["qt_batch"].read_only  # --read-only still keeps it
+    assert capabilities._specs()["qt_batch"].read_only  # --read-only still keeps it
 
 
 @pytest.mark.parametrize("name", ["qt_close", "qt_eval", "qt_host", "qt_window", "qt_settings"])

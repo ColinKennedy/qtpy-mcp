@@ -18,8 +18,8 @@ JsonValue: TypeAlias = JSON
 
 logger = logging.getLogger(__name__)
 
-MAX_DEPTH = 8
-MAX_ITEMS = 10_000
+_MAX_DEPTH = 8
+_MAX_ITEMS = 10_000
 
 _INT_TYPES = frozenset(
     {
@@ -124,21 +124,21 @@ def to_json(value: object, _depth: int = 0) -> tuple[JsonValue, bool]:
         if math.isfinite(value):
             return value, True
         return safe_repr(value), False
-    if _depth >= MAX_DEPTH:
+    if _depth >= _MAX_DEPTH:
         return safe_repr(value), False
     if isinstance(value, (list, tuple, set, frozenset)):
         items = list(value)
-        exact = len(items) <= MAX_ITEMS
+        exact = len(items) <= _MAX_ITEMS
         out: list[JsonValue] = []
-        for item in items[:MAX_ITEMS]:
+        for item in items[:_MAX_ITEMS]:
             converted, item_exact = to_json(item, _depth + 1)
             out.append(converted)
             exact = exact and item_exact
         return out, exact
     if isinstance(value, dict):
-        exact = len(value) <= MAX_ITEMS
+        exact = len(value) <= _MAX_ITEMS
         mapping: dict[str, JsonValue] = {}
-        for key, item in list(value.items())[:MAX_ITEMS]:
+        for key, item in list(value.items())[:_MAX_ITEMS]:
             converted, item_exact = to_json(item, _depth + 1)
             mapping[key if isinstance(key, str) else safe_repr(key)] = converted
             exact = exact and item_exact and isinstance(key, str)

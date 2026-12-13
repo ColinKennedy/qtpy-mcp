@@ -40,7 +40,7 @@ from qtpy_mcp.probe._targets import (
     run_steps,
     view_of,
 )
-from qtpy_mcp.probe.interactor import _BUTTON_MAP
+from qtpy_mcp.probe.interactor import BUTTON_MAP
 from qtpy_mcp.probe.mouse import OsPointer, make_pointer, modifier_names
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import (
@@ -51,21 +51,21 @@ from qtpy_mcp.reply_types import (
 
 _DropEventT = TypeVar("_DropEventT", bound=QtGui.QDropEvent)
 
-QEvent = scoped(QtCore.QEvent)
-Qt = scoped(QtCore.Qt)
-QApplication = QtWidgets.QApplication
+_QEvent = scoped(QtCore.QEvent)
+_Qt = scoped(QtCore.Qt)
+_QApplication = QtWidgets.QApplication
 
-log = logging.getLogger(__name__)
-QAbstractItemView = QtWidgets.QAbstractItemView
-QSplitter = QtWidgets.QSplitter
-QPoint = QtCore.QPoint
-QPointF = QtCore.QPointF
-QMimeData = QtCore.QMimeData
+_log = logging.getLogger(__name__)
+_QAbstractItemView = QtWidgets.QAbstractItemView
+_QSplitter = QtWidgets.QSplitter
+_QPoint = QtCore.QPoint
+_QPointF = QtCore.QPointF
+_QMimeData = QtCore.QMimeData
 
-DROP_ACTIONS = ("copy", "move", "link")
-DRAG_KINDS = ("drag", "rubber_band", "splitter")
-DRAG_MODES = ("auto", "mouse", "mime")
-MAX_LISTED_ITEMS = 50
+_DROP_ACTIONS = ("copy", "move", "link")
+_DRAG_KINDS = ("drag", "rubber_band", "splitter")
+_DRAG_MODES = ("auto", "mouse", "mime")
+_MAX_LISTED_ITEMS = 50
 
 
 class _DragWatch(QtCore.QObject):
@@ -92,11 +92,11 @@ class _DragWatch(QtCore.QObject):
 
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         kind = event.type()
-        if kind == QEvent.Type.ChildAdded and self._is_source(obj):
+        if kind == _QEvent.Type.ChildAdded and self._is_source(obj):
             view = view_of(obj) if isinstance(obj, QtWidgets.QWidget) else None
             if view is None or view.dragEnabled():
                 self.started = True
-        elif kind == QEvent.Type.Drop:
+        elif kind == _QEvent.Type.Drop:
             self.dropped = True
         return False
 
@@ -134,10 +134,10 @@ def _remove_watch(target: QtCore.QObject, watch: _DragWatch) -> None:
     try:
         target.removeEventFilter(watch)
     except RuntimeError as exc:  # the widget was deleted during the gesture
-        log.debug("could not remove the drag watch from a %s: %s", type(target).__name__, exc)
+        _log.debug("could not remove the drag watch from a %s: %s", type(target).__name__, exc)
 
 
-NATIVE_DRAG_WATCHDOG_MS = 3000
+_NATIVE_DRAG_WATCHDOG_MS = 3000
 
 
 def _arm_native_drag_watchdog() -> QtCore.QTimer:
@@ -161,10 +161,10 @@ def _arm_native_drag_watchdog() -> QtCore.QTimer:
             backend.key("escape", True)
             backend.key("escape", False)
         except (OSError, RuntimeError, ValueError) as exc:
-            log.debug("native drag watchdog could not send Escape: %s", exc)
+            _log.debug("native drag watchdog could not send Escape: %s", exc)
 
     timer.timeout.connect(_cancel)
-    timer.start(NATIVE_DRAG_WATCHDOG_MS)
+    timer.start(_NATIVE_DRAG_WATCHDOG_MS)
     return timer
 
 
@@ -172,8 +172,8 @@ def _item_texts(view: QtWidgets.QAbstractItemView) -> list[str]:
     model = optional(view.model())
     if model is None:
         return []
-    role = Qt.ItemDataRole.DisplayRole
-    count = min(model.rowCount(), MAX_LISTED_ITEMS)
+    role = _Qt.ItemDataRole.DisplayRole
+    count = min(model.rowCount(), _MAX_LISTED_ITEMS)
     return [str(model.index(r, 0).data(role)) for r in range(count)]
 
 
@@ -184,11 +184,11 @@ def _path(start: QtCore.QPoint, end: QtCore.QPoint, steps: int, nudge: int) -> l
     points: list[QtCore.QPoint] = []
     if length > nudge + 1:
         points.append(
-            QPoint(round(start.x() + dx / length * nudge), round(start.y() + dy / length * nudge))
+            _QPoint(round(start.x() + dx / length * nudge), round(start.y() + dy / length * nudge))
         )
     n = max(1, int(steps))
     points.extend(
-        QPoint(round(start.x() + dx * i / n), round(start.y() + dy * i / n))
+        _QPoint(round(start.x() + dx * i / n), round(start.y() + dy * i / n))
         for i in range(1, n + 1)
     )
     return points
@@ -203,7 +203,7 @@ def _drop_event(
     mods: QtCore.Qt.KeyboardModifier,
 ) -> _DropEventT:
     try:
-        return cls(QPointF(pos), actions, mime, buttons, mods)
+        return cls(_QPointF(pos), actions, mime, buttons, mods)
     except TypeError:
         return cls(pos, actions, mime, buttons, mods)
 
@@ -214,7 +214,7 @@ def _external_mime(
     """A ``QMimeData`` for data that comes from outside the app."""
     if not (files or text is not None or html is not None or mime):
         raise ValueError("Give files, text, html or mime to drop")
-    payload = QMimeData()
+    payload = _QMimeData()
     if files:
         missing = [f for f in files if not Path(f).exists()]
         if missing:
@@ -237,30 +237,30 @@ def _deliver_drop(
     qmods: QtCore.Qt.KeyboardModifier,
 ) -> tuple[bool, str]:
     """Send drag-enter, drag-move and drop events to ``receiver``; (accepted, final action)."""
-    actions = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction | Qt.DropAction.LinkAction
-    buttons = Qt.MouseButton.LeftButton
+    actions = _Qt.DropAction.CopyAction | _Qt.DropAction.MoveAction | _Qt.DropAction.LinkAction
+    buttons = _Qt.MouseButton.LeftButton
     enter = _drop_event(QtGui.QDragEnterEvent, local, actions, payload, buttons, qmods)
     enter.setDropAction(wanted)
-    QApplication.sendEvent(receiver, enter)
+    _QApplication.sendEvent(receiver, enter)
     move = _drop_event(QtGui.QDragMoveEvent, local, actions, payload, buttons, qmods)
     move.setDropAction(wanted)
-    QApplication.sendEvent(receiver, move)
+    _QApplication.sendEvent(receiver, move)
     drop = _drop_event(QtGui.QDropEvent, local, actions, payload, buttons, qmods)
     drop.setDropAction(wanted)
-    QApplication.sendEvent(receiver, drop)
+    _QApplication.sendEvent(receiver, drop)
     accepted = bool(drop.isAccepted())
     final = drop.dropAction()
     if not accepted:
-        QApplication.sendEvent(receiver, QtGui.QDragLeaveEvent())
+        _QApplication.sendEvent(receiver, QtGui.QDragLeaveEvent())
     names = {
-        Qt.DropAction.CopyAction: "copy",
-        Qt.DropAction.MoveAction: "move",
-        Qt.DropAction.LinkAction: "link",
+        _Qt.DropAction.CopyAction: "copy",
+        _Qt.DropAction.MoveAction: "move",
+        _Qt.DropAction.LinkAction: "link",
     }
     return accepted, names.get(final, "ignore")
 
 
-def describe_item(registry: RefRegistry, item: QtObjectLike) -> TargetInfo:
+def _describe_item(registry: RefRegistry, item: QtObjectLike) -> TargetInfo:
     """Small description of a Qt Quick item or window (also registers a ref)."""
     return {
         "ref": registry.register(item),
@@ -302,14 +302,14 @@ class DragDrop:
         actionability check.
         """
         check_mode(input_mode)
-        if kind not in DRAG_KINDS:
-            raise ValueError(f"kind must be one of {DRAG_KINDS}, got {kind!r}")
-        if mode not in DRAG_MODES:
-            raise ValueError(f"mode must be one of {DRAG_MODES}, got {mode!r}")
+        if kind not in _DRAG_KINDS:
+            raise ValueError(f"kind must be one of {_DRAG_KINDS}, got {kind!r}")
+        if mode not in _DRAG_MODES:
+            raise ValueError(f"mode must be one of {_DRAG_MODES}, got {mode!r}")
         if drop_position not in ("on", "before", "after"):
             raise ValueError("drop_position must be on, before or after")
-        if button not in _BUTTON_MAP:
-            raise ValueError(f"button must be one of {sorted(_BUTTON_MAP)}")
+        if button not in BUTTON_MAP:
+            raise ValueError(f"button must be one of {sorted(BUTTON_MAP)}")
         mods = modifier_names(modifiers)
 
         spec = as_spec(source)
@@ -329,7 +329,7 @@ class DragDrop:
                 "mode='mime' synthesizes events; it cannot be used with input_mode='os'"
             )
 
-        drag_distance = QApplication.startDragDistance()
+        drag_distance = _QApplication.startDragDistance()
         points = _path(start, end, steps, drag_distance + 2)
         source_view = view_of(src.widget)
         source_index: QtCore.QModelIndex | None = None
@@ -440,18 +440,18 @@ class DragDrop:
         under the point, or the nearest ancestor that accepts drops, receives them; a Qt Quick
         window delivers them to its ``DropArea`` items.
         """
-        if action not in DROP_ACTIONS:
-            raise ValueError(f"action must be one of {DROP_ACTIONS}, got {action!r}")
+        if action not in _DROP_ACTIONS:
+            raise ValueError(f"action must be one of {_DROP_ACTIONS}, got {action!r}")
         if drop_position not in ("on", "before", "after"):
             raise ValueError("drop_position must be on, before or after")
         payload = _external_mime(files, text, html, mime)
-        from qtpy_mcp.probe.interactor import _parse_modifiers
+        from qtpy_mcp.probe.interactor import parse_modifiers
 
-        qmods = _parse_modifiers(modifiers)
+        qmods = parse_modifiers(modifiers)
         wanted = {
-            "copy": Qt.DropAction.CopyAction,
-            "move": Qt.DropAction.MoveAction,
-            "link": Qt.DropAction.LinkAction,
+            "copy": _Qt.DropAction.CopyAction,
+            "move": _Qt.DropAction.MoveAction,
+            "link": _Qt.DropAction.LinkAction,
         }[action]
         spec = as_spec(target)
         if self._quick.wants(str(spec.get("ref"))):
@@ -494,19 +494,19 @@ class DragDrop:
             if position is None:
                 scene = _quick.item_center_in_window(item)
             else:
-                scene = item.mapToScene(QPointF(position[0], position[1]))
+                scene = item.mapToScene(_QPointF(position[0], position[1]))
             window = _quick.owning_window(item)
         else:
-            scene = QPointF(position[0], position[1]) if position else QPointF(0, 0)
+            scene = _QPointF(position[0], position[1]) if position else _QPointF(0, 0)
             window = item
         host = _quick.quick_widget_for(item) if _quick.is_item(item) else None
         receiver = host if host is not None else window
-        local = QPoint(round(scene.x()), round(scene.y()))
+        local = _QPoint(round(scene.x()), round(scene.y()))
         accepted, got = _deliver_drop(_quick.as_qobject(receiver), local, payload, wanted, qmods)
         pump(30)
         return {
             "ok": True,
-            "target": describe_item(self._registry, item),
+            "target": _describe_item(self._registry, item),
             "mime_formats": [*payload.formats()],
             "accepted": accepted,
             "dropped": accepted,
@@ -521,7 +521,7 @@ class DragDrop:
         if kind != "splitter":
             return resolve_spec(self._registry, spec), None
         widget = resolve_widget(self._registry, str(spec["ref"]))
-        splitter = widget if isinstance(widget, QSplitter) else widget.findChild(QSplitter)
+        splitter = widget if isinstance(widget, _QSplitter) else widget.findChild(_QSplitter)
         if splitter is None:
             raise ValueError("kind='splitter' needs a QSplitter ref")
         index = 1 if handle is None else int(handle)
@@ -538,7 +538,7 @@ class DragDrop:
             return dst.global_point
         if delta is None:
             raise ValueError("Give a target (ref/row/tab/position) or delta=[dx, dy]")
-        return start + QPoint(int(delta[0]), int(delta[1]))
+        return start + _QPoint(int(delta[0]), int(delta[1]))
 
     def _destination(
         self, target: object, delta: list[int] | None, start: QtCore.QPoint, drop_position: str
@@ -547,10 +547,10 @@ class DragDrop:
             return resolve_spec(self._registry, as_spec(target), edge=drop_position)
         if delta is None:
             raise ValueError("Give a target (ref/row/tab/position) or delta=[dx, dy]")
-        end = start + QPoint(int(delta[0]), int(delta[1]))
-        if not isinstance(running_app(), QApplication):
+        end = start + _QPoint(int(delta[0]), int(delta[1]))
+        if not isinstance(running_app(), _QApplication):
             raise ValueError("delta drag needs a QApplication; pass a target in a Qt Quick host")
-        widget = QApplication.widgetAt(end)
+        widget = _QApplication.widgetAt(end)
         if widget is None:
             return None
         return Target(widget, widget.mapFromGlobal(end))
@@ -599,45 +599,45 @@ class DragDrop:
         if dst is None:
             raise ValueError("No widget under the drop point")
         mime, persistent = self._build_mime(src, source_view, source_index, mime_spec)
-        move, copy = Qt.DropAction.MoveAction, Qt.DropAction.CopyAction
+        move, copy = _Qt.DropAction.MoveAction, _Qt.DropAction.CopyAction
         actions = move | copy
         intended = self._intended_action(source_view)
-        buttons = _BUTTON_MAP[button]
-        from qtpy_mcp.probe.interactor import _parse_modifiers
+        buttons = BUTTON_MAP[button]
+        from qtpy_mcp.probe.interactor import parse_modifiers
 
-        qmods = _parse_modifiers(modifiers)
+        qmods = parse_modifiers(modifiers)
         dest = dst.widget
         dest_view = view_of(dest)
 
         restore_mode: QtWidgets.QAbstractItemView.DragDropMode | None = None
         if (
             dest_view is not None
-            and dest_view.dragDropMode() == QAbstractItemView.DragDropMode.InternalMove
+            and dest_view.dragDropMode() == _QAbstractItemView.DragDropMode.InternalMove
         ):
             # InternalMove only accepts drops whose source() is the view; synthesized
             # events have none, so accept them as a normal move and remove the source below.
             restore_mode = dest_view.dragDropMode()
-            dest_view.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+            dest_view.setDragDropMode(_QAbstractItemView.DragDropMode.DragDrop)
         try:
             local = [dest.mapFromGlobal(p) for p in points]
             enter = _drop_event(QtGui.QDragEnterEvent, local[0], actions, mime, buttons, qmods)
-            QApplication.sendEvent(dest, enter)
+            _QApplication.sendEvent(dest, enter)
             enter.setDropAction(intended)
             for pos in local:
                 move_event = _drop_event(QtGui.QDragMoveEvent, pos, actions, mime, buttons, qmods)
                 move_event.setDropAction(intended)
-                QApplication.sendEvent(dest, move_event)
+                _QApplication.sendEvent(dest, move_event)
             drop = _drop_event(
                 QtGui.QDropEvent, dest.mapFromGlobal(end), actions, mime, buttons, qmods
             )
             drop.setDropAction(intended)
-            QApplication.sendEvent(dest, drop)
+            _QApplication.sendEvent(dest, drop)
             accepted = bool(drop.isAccepted())
             action = drop.dropAction()
             if intended != move and action == move:
                 intended = move
             if not accepted:
-                QApplication.sendEvent(dest, QtGui.QDragLeaveEvent())
+                _QApplication.sendEvent(dest, QtGui.QDragLeaveEvent())
         finally:
             if restore_mode is not None and dest_view is not None:
                 dest_view.setDragDropMode(restore_mode)
@@ -653,13 +653,13 @@ class DragDrop:
         source_view: QtWidgets.QAbstractItemView | None,
     ) -> QtCore.Qt.DropAction:
         """The action a real drag from this view would use (see QAbstractItemView::startDrag)."""
-        move, copy = Qt.DropAction.MoveAction, Qt.DropAction.CopyAction
+        move, copy = _Qt.DropAction.MoveAction, _Qt.DropAction.CopyAction
         if source_view is None:
             return copy
-        if source_view.dragDropMode() == QAbstractItemView.DragDropMode.InternalMove:
+        if source_view.dragDropMode() == _QAbstractItemView.DragDropMode.InternalMove:
             return move
         default = source_view.defaultDropAction()
-        return copy if default == Qt.DropAction.IgnoreAction else default
+        return copy if default == _Qt.DropAction.IgnoreAction else default
 
     def _build_mime(
         self,
@@ -669,7 +669,7 @@ class DragDrop:
         mime_spec: dict[str, str] | None,
     ) -> tuple[QtCore.QMimeData, list[QtCore.QPersistentModelIndex]]:
         persistent: list[QtCore.QPersistentModelIndex] = []
-        mime = QMimeData()
+        mime = _QMimeData()
         if mime_spec:
             for fmt, value in mime_spec.items():
                 if fmt == "text/plain":

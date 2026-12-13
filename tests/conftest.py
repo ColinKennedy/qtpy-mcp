@@ -38,7 +38,7 @@ def _every_tool_but_eval() -> None:
     """Tests call tools from every group; ``tests/test_capabilities.py`` covers the real default."""
     from qtpy_mcp.server import capabilities
 
-    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities.ALL_BUT_EVAL))
+    capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
 
 
 def pytest_configure(config) -> None:

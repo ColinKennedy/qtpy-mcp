@@ -37,22 +37,22 @@ from qtpy_mcp.probe._qt import QT_MODULE as Qt
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
-ENV_ALLOW_EVAL = "QTPY_MCP_ALLOW_EVAL"
-DEFAULT_TIMEOUT_MS = 10_000
-MAX_TIMEOUT_MS = 120_000
-DEFAULT_MAX_OUTPUT_CHARS = 20_000
-MAX_OUTPUT_CHARS = 200_000
-MAX_CODE_CHARS = 100_000
-FILENAME = "<qt_eval>"
+_ENV_ALLOW_EVAL = "QTPY_MCP_ALLOW_EVAL"
+_DEFAULT_TIMEOUT_MS = 10_000
+_MAX_TIMEOUT_MS = 120_000
+_DEFAULT_MAX_OUTPUT_CHARS = 20_000
+_MAX_OUTPUT_CHARS = 200_000
+_MAX_CODE_CHARS = 100_000
+_FILENAME = "<qt_eval>"
 
 
-class EvalDisabledError(PermissionError):
+class _EvalDisabledError(PermissionError):
     """Evaluation was requested but the probe has not been told to allow it."""
 
 
-class EvalTimeout(BaseException):
+class _EvalTimeout(BaseException):
     """Raised inside the evaluated code when it runs past its time limit."""
 
 
@@ -77,8 +77,8 @@ class EvalResult(TypedDict):
     elapsed_ms: int
 
 
-def eval_allowed() -> bool:
-    return os.environ.get(ENV_ALLOW_EVAL, "").strip() == "1"
+def _eval_allowed() -> bool:
+    return os.environ.get(_ENV_ALLOW_EVAL, "").strip() == "1"
 
 
 class _CappedBuffer(io.TextIOBase):
@@ -136,7 +136,7 @@ class _Deadline:
         with self._lock:
             if not self._done:
                 self.fired = True
-                _raise_in_thread(self._thread_id, EvalTimeout)
+                _raise_in_thread(self._thread_id, _EvalTimeout)
 
     def finish(self) -> None:
         self._timer.cancel()
@@ -150,10 +150,10 @@ class _Deadline:
 def _compile(code: str) -> tuple[CodeType, bool]:
     """``(code_object, is_expression)``: an expression if the text is one, else statements."""
     try:
-        return compile(code, FILENAME, "eval"), True
+        return compile(code, _FILENAME, "eval"), True
     except SyntaxError:
-        log.debug("qt_eval: not an expression, compiling as statements")
-    return compile(code, FILENAME, "exec"), False
+        _log.debug("qt_eval: not an expression, compiling as statements")
+    return compile(code, _FILENAME, "exec"), False
 
 
 class Evaluator:
@@ -166,8 +166,8 @@ class Evaluator:
         self,
         code: str,
         ref: str | None = None,
-        timeout_ms: int = DEFAULT_TIMEOUT_MS,
-        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+        timeout_ms: int = _DEFAULT_TIMEOUT_MS,
+        max_output_chars: int = _DEFAULT_MAX_OUTPUT_CHARS,
     ) -> EvalResult:
         """Evaluate ``code`` on the calling (GUI) thread.
 
@@ -177,15 +177,15 @@ class Evaluator:
         ``QtWidgets``. Raises :class:`EvalDisabledError` unless ``QTPY_MCP_ALLOW_EVAL=1``;
         errors in the code itself come back in ``error``, not as exceptions.
         """
-        if not eval_allowed():
-            raise EvalDisabledError(
-                f"qt_eval is disabled in this application: start it with {ENV_ALLOW_EVAL}=1 "
+        if not _eval_allowed():
+            raise _EvalDisabledError(
+                f"qt_eval is disabled in this application: start it with {_ENV_ALLOW_EVAL}=1 "
                 "(and enable the 'eval' capability group on the server)"
             )
-        if len(code) > MAX_CODE_CHARS:
-            raise ValueError(f"code is {len(code)} characters; the limit is {MAX_CODE_CHARS}")
-        timeout_ms = max(1, min(int(timeout_ms), MAX_TIMEOUT_MS))
-        limit = max(1, min(int(max_output_chars), MAX_OUTPUT_CHARS))
+        if len(code) > _MAX_CODE_CHARS:
+            raise ValueError(f"code is {len(code)} characters; the limit is {_MAX_CODE_CHARS}")
+        timeout_ms = max(1, min(int(timeout_ms), _MAX_TIMEOUT_MS))
+        limit = max(1, min(int(max_output_chars), _MAX_OUTPUT_CHARS))
 
         target = None
         if ref is not None:
@@ -199,7 +199,7 @@ class Evaluator:
             "QtGui": QtGui,
             "QtWidgets": QtWidgets,
         }
-        log.warning("qt_eval running %d characters of code (ref=%s)", len(code), ref)
+        _log.warning("qt_eval running %d characters of code (ref=%s)", len(code), ref)
 
         output = _CappedBuffer(limit)
         error: str | None = None
@@ -215,16 +215,16 @@ class Evaluator:
                     # eval() accepts a statement code object too and then returns None.
                     outcome = eval(compiled, namespace)
                 value = outcome if is_expression else namespace.get("result")
-            except EvalTimeout:
+            except _EvalTimeout:
                 deadline.finish()
                 error = f"TimeoutError: code did not finish within {timeout_ms} ms"
-                log.warning("qt_eval timed out after %d ms", timeout_ms)
+                _log.warning("qt_eval timed out after %d ms", timeout_ms)
             except (Exception, *_CODE_EXITS):
                 # Deliberate boundary: any failure of the evaluated code is the answer,
                 # including SystemExit and KeyboardInterrupt, which must not end the host.
                 deadline.finish()  # a deadline firing while the traceback is built would escape
                 error = traceback.format_exc()
-                log.warning("qt_eval code raised", exc_info=True)
+                _log.warning("qt_eval code raised", exc_info=True)
         finally:
             deadline.finish()
         QtWidgets.QApplication.processEvents()

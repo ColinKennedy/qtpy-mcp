@@ -37,9 +37,9 @@ class _Recorder(os_input.OsBackend):
 @pytest.fixture
 def recorder() -> Iterator[_Recorder]:
     backend = _Recorder()
-    os_input.set_backend(backend)
+    os_input._set_backend(backend)
     yield backend
-    os_input.set_backend(None)
+    os_input._set_backend(None)
 
 
 @pytest.fixture

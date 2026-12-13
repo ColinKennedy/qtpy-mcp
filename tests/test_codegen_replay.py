@@ -30,7 +30,7 @@ APP_COMMAND = [sys.executable, str(SAMPLE_APP), "--serve"]
 
 @pytest.fixture(autouse=True)
 def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
 
 
@@ -72,7 +72,7 @@ def _run_generated(test_file: Path, tmp_path: Path) -> subprocess.CompletedProce
 def test_generated_test_replays_unmodified_and_after_a_ui_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     launched = launch_and_wait(APP_COMMAND, name="codegen-sample", timeout=STARTUP_TIMEOUT)
     try:
         output = asyncio.run(_record_session(launched.instance.id))
@@ -127,7 +127,7 @@ async def _record_two_apps(first: str, second: str) -> str:
 def test_one_recording_spans_two_apps_and_replays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(mcp_server, "_instances", InstanceManager())
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     one = launch_and_wait(APP_COMMAND, name="codegen-one", timeout=STARTUP_TIMEOUT)
     two = launch_and_wait(APP_COMMAND, name="codegen-two", timeout=STARTUP_TIMEOUT)
     try:

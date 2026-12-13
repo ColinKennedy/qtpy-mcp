@@ -12,24 +12,24 @@ from qtpy_mcp.reply_types import (
     PopupInfo,
 )
 
-QApplication = QtWidgets.QApplication
-QDialog = QtWidgets.QDialog
-QMessageBox = QtWidgets.QMessageBox
-QFileDialog = QtWidgets.QFileDialog
-QColorDialog = QtWidgets.QColorDialog
-QFontDialog = QtWidgets.QFontDialog
-QInputDialog = QtWidgets.QInputDialog
-QColor = QtGui.QColor
-QFont = QtGui.QFont
+_QApplication = QtWidgets.QApplication
+_QDialog = QtWidgets.QDialog
+_QMessageBox = QtWidgets.QMessageBox
+_QFileDialog = QtWidgets.QFileDialog
+_QColorDialog = QtWidgets.QColorDialog
+_QFontDialog = QtWidgets.QFontDialog
+_QInputDialog = QtWidgets.QInputDialog
+_QColor = QtGui.QColor
+_QFont = QtGui.QFont
 
 
 def _kind(dialog: object) -> str:
     for name, cls in (
-        ("message", QMessageBox),
-        ("file", QFileDialog),
-        ("color", QColorDialog),
-        ("font", QFontDialog),
-        ("input", QInputDialog),
+        ("message", _QMessageBox),
+        ("file", _QFileDialog),
+        ("color", _QColorDialog),
+        ("font", _QFontDialog),
+        ("input", _QInputDialog),
     ):
         if isinstance(dialog, cls):
             return name
@@ -81,7 +81,7 @@ class DialogActions:
             return self._accept(dialog, button)
         if action == "reject":
             dialog.reject()
-            QApplication.processEvents()
+            _QApplication.processEvents()
             return {"ok": True, "kind": _kind(dialog), "visible": dialog.isVisible()}
         raise ValueError(f"Unknown action {action!r} (detect, fill, accept, reject)")
 
@@ -91,32 +91,32 @@ class DialogActions:
         """QML Popup/Dialog/Menu refs, or no ref while only a QML popup is open."""
         if ref is not None:
             return _quick_widgets.is_popup(self._registry.resolve(ref))
-        app = QApplication.instance()
-        widget_dialog = isinstance(active_modal_widget(app), QDialog) or any(
-            isinstance(w, QDialog) and w.isVisible() for w in top_level_widgets(app)
+        app = _QApplication.instance()
+        widget_dialog = isinstance(active_modal_widget(app), _QDialog) or any(
+            isinstance(w, _QDialog) and w.isVisible() for w in top_level_widgets(app)
         )
         return not widget_dialog and _quick_widgets.has_open_popup()
 
-    def _resolve(self, ref: str | None) -> QDialog:
+    def _resolve(self, ref: str | None) -> _QDialog:
         if ref is not None:
             obj = self._registry.resolve_or_raise(ref)
-            if not isinstance(obj, QDialog):
+            if not isinstance(obj, _QDialog):
                 raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a dialog")
             return obj
-        app = QApplication.instance()
+        app = _QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
         modal = active_modal_widget(app)
-        if isinstance(modal, QDialog):
+        if isinstance(modal, _QDialog):
             return modal
-        visible = [w for w in top_level_widgets(app) if isinstance(w, QDialog) and w.isVisible()]
+        visible = [w for w in top_level_widgets(app) if isinstance(w, _QDialog) and w.isVisible()]
         if not visible:
             raise ValueError("No dialog is open")
         return visible[-1]
 
     # --------------------------------------------------------------- describe
 
-    def _describe(self, dialog: QDialog) -> DialogInfo:
+    def _describe(self, dialog: _QDialog) -> DialogInfo:
         kind = _kind(dialog)
         info: DialogInfo = {
             "kind": kind,
@@ -126,22 +126,22 @@ class DialogActions:
             "modal": dialog.isModal(),
             "visible": dialog.isVisible(),
         }
-        if isinstance(dialog, QMessageBox):
+        if isinstance(dialog, _QMessageBox):
             info["text"] = dialog.text()
             info["informative_text"] = dialog.informativeText()
             info["detailed_text"] = dialog.detailedText()
             info["buttons"] = [_clean(b.text()) for b in dialog.buttons()]
-        elif isinstance(dialog, QFileDialog):
+        elif isinstance(dialog, _QFileDialog):
             info["directory"] = dialog.directory().absolutePath()
             info["selected"] = [str(p) for p in dialog.selectedFiles()]
             info["name_filters"] = [str(f) for f in dialog.nameFilters()]
-        elif isinstance(dialog, QColorDialog):
+        elif isinstance(dialog, _QColorDialog):
             info["color"] = dialog.currentColor().name()
-        elif isinstance(dialog, QFontDialog):
+        elif isinstance(dialog, _QFontDialog):
             font = dialog.currentFont()
             info["font_family"] = font.family()
             info["font_size"] = font.pointSizeF()
-        elif isinstance(dialog, QInputDialog):
+        elif isinstance(dialog, _QInputDialog):
             info["label"] = dialog.labelText()
             info["value"] = self._input_value(dialog)
         else:
@@ -151,11 +151,11 @@ class DialogActions:
         return info
 
     @staticmethod
-    def _input_value(dialog: QInputDialog) -> int | float | str:
+    def _input_value(dialog: _QInputDialog) -> int | float | str:
         mode = dialog.inputMode()
-        if mode == QInputDialog.InputMode.IntInput:
+        if mode == _QInputDialog.InputMode.IntInput:
             return dialog.intValue()
-        if mode == QInputDialog.InputMode.DoubleInput:
+        if mode == _QInputDialog.InputMode.DoubleInput:
             return dialog.doubleValue()
         return dialog.textValue()
 
@@ -163,7 +163,7 @@ class DialogActions:
 
     def _fill(
         self,
-        dialog: QDialog,
+        dialog: _QDialog,
         path: str | list[str] | None,
         color: str | None,
         font_family: str | None,
@@ -171,7 +171,7 @@ class DialogActions:
         value: object,
     ) -> None:
         if path is not None:
-            if not isinstance(dialog, QFileDialog):
+            if not isinstance(dialog, _QFileDialog):
                 raise ValueError("path only applies to file dialogs")
             paths = [path] if isinstance(path, str) else list(path)
             dialog.selectFile(paths[0])
@@ -184,40 +184,40 @@ class DialogActions:
             if edit is not None:
                 edit.setText(paths[0] if len(paths) == 1 else " ".join(f'"{p}"' for p in paths))
         if color is not None:
-            if not isinstance(dialog, QColorDialog):
+            if not isinstance(dialog, _QColorDialog):
                 raise ValueError("color only applies to colour dialogs")
-            qcolor = QColor(color)
+            qcolor = _QColor(color)
             if not qcolor.isValid():
                 raise ValueError(f"Invalid colour {color!r}")
             dialog.setCurrentColor(qcolor)
         if font_family is not None or font_size is not None:
-            if not isinstance(dialog, QFontDialog):
+            if not isinstance(dialog, _QFontDialog):
                 raise ValueError("font_family/font_size only apply to font dialogs")
-            font = QFont(dialog.currentFont())
+            font = _QFont(dialog.currentFont())
             if font_family is not None:
                 font.setFamily(font_family)
             if font_size is not None:
                 font.setPointSizeF(float(font_size))
             dialog.setCurrentFont(font)
         if value is not None:
-            if not isinstance(dialog, QInputDialog):
+            if not isinstance(dialog, _QInputDialog):
                 raise ValueError("value only applies to input dialogs")
             mode = dialog.inputMode()
-            if mode == QInputDialog.InputMode.IntInput:
+            if mode == _QInputDialog.InputMode.IntInput:
                 dialog.setIntValue(to_int(value))
-            elif mode == QInputDialog.InputMode.DoubleInput:
+            elif mode == _QInputDialog.InputMode.DoubleInput:
                 dialog.setDoubleValue(to_float(value))
             else:
                 dialog.setTextValue(str(value))
-        QApplication.processEvents()
+        _QApplication.processEvents()
 
     # ----------------------------------------------------------------- accept
 
-    def _accept(self, dialog: QDialog, button: str | None) -> PopupClickReply:
+    def _accept(self, dialog: _QDialog, button: str | None) -> PopupClickReply:
         kind = _kind(dialog)
         clicked: str | None = None
         if button is not None:
-            candidates = dialog.buttons() if isinstance(dialog, QMessageBox) else []
+            candidates = dialog.buttons() if isinstance(dialog, _QMessageBox) else []
             if not candidates:
                 candidates = dialog.findChildren(QtWidgets.QAbstractButton)
             wanted = _clean(button).casefold()
@@ -229,7 +229,7 @@ class DialogActions:
             clicked = _clean(match.text())
         else:
             dialog.accept()
-        QApplication.processEvents()
+        _QApplication.processEvents()
         result: PopupClickReply = {
             "ok": True,
             "kind": kind,
@@ -237,8 +237,8 @@ class DialogActions:
             "visible": dialog.isVisible(),
             "result": int(dialog.result()),
         }
-        if isinstance(dialog, QFileDialog):
+        if isinstance(dialog, _QFileDialog):
             result["selected"] = [str(p) for p in dialog.selectedFiles()]
-        elif isinstance(dialog, QColorDialog):
+        elif isinstance(dialog, _QColorDialog):
             result["color"] = dialog.currentColor().name()
         return result

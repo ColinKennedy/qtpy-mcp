@@ -61,14 +61,14 @@ def test_message_buffer_limit(qapp, probe):
 
     qWarning = _QtCore.qWarning
 
-    from qtpy_mcp.probe import MESSAGE_BUFFER_MAX
+    from qtpy_mcp.probe import _MESSAGE_BUFFER_MAX
 
-    for i in range(MESSAGE_BUFFER_MAX + 100):
+    for i in range(_MESSAGE_BUFFER_MAX + 100):
         qWarning(f"msg {i}")
     qapp.processEvents()
 
     # Buffer should be capped
-    assert len(probe._messages) <= MESSAGE_BUFFER_MAX
+    assert len(probe._messages) <= _MESSAGE_BUFFER_MAX
 
 
 def test_message_via_dispatch(qapp, probe):

@@ -20,20 +20,20 @@ from qtpy_mcp.reply_types import (
     RecordStopReply,
 )
 
-QApplication = QtWidgets.QApplication
-QBuffer = QtCore.QBuffer
-QIODevice = scoped(QtCore.QIODevice)
-QTimer = QtCore.QTimer
+_QApplication = QtWidgets.QApplication
+_QBuffer = QtCore.QBuffer
+_QIODevice = scoped(QtCore.QIODevice)
+_QTimer = QtCore.QTimer
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
-MAX_FPS = 30.0
-MAX_SECONDS = 60.0
-MAX_FRAME_BYTES = 10 * 1024 * 1024  # stays well under the RPC line limit once base64'd
-MAX_RECORDINGS = 8
+_MAX_FPS = 30.0
+_MAX_SECONDS = 60.0
+_MAX_FRAME_BYTES = 10 * 1024 * 1024  # stays well under the RPC line limit once base64'd
+_MAX_RECORDINGS = 8
 
 
-def grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, int]:
+def _grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, int]:
     """Render a widget, QML item or window to PNG bytes, downscaled to ``max_width`` if wider."""
     pixmap = grab_target(widget)
     if pixmap.isNull() or pixmap.width() == 0 or pixmap.height() == 0:
@@ -41,8 +41,8 @@ def grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, 
     if max_width and pixmap.width() > max_width:
         height = max(1, round(pixmap.height() * max_width / pixmap.width()))
         pixmap = pixmap.scaled(max_width, height)
-    buf = QBuffer()
-    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    buf = _QBuffer()
+    buf.open(_QIODevice.OpenModeFlag.WriteOnly)
     if not pixmap.save(buf, "PNG"):
         raise RuntimeError("Qt failed to encode a frame as PNG.")
     png = bytes(buf.data())
@@ -66,8 +66,8 @@ class _Recording:
         self.timer: QtCore.QTimer | None = None
 
     def capture(self) -> None:
-        png, w, h = grab_png(self.widget, self.max_width)
-        if self.bytes + len(png) > MAX_FRAME_BYTES:
+        png, w, h = _grab_png(self.widget, self.max_width)
+        if self.bytes + len(png) > _MAX_FRAME_BYTES:
             self.truncated = True
             self.halt()
             return
@@ -83,7 +83,7 @@ class _Recording:
         try:
             self.capture()
         except (ValueError, RuntimeError) as exc:
-            log.warning("recording %s stopped early: %s", self.ref, exc)
+            _log.warning("recording %s stopped early: %s", self.ref, exc)
             self.error = f"recording stopped early: {exc}"
             self.halt()
 
@@ -105,7 +105,7 @@ class RecordingManager:
         self._ids = itertools.count(1)
 
     def _default_window(self) -> object:
-        app = QApplication.instance()
+        app = _QApplication.instance()
         if app is None:
             raise ValueError("No QApplication running")
         active = active_window(app)
@@ -126,11 +126,11 @@ class RecordingManager:
         max_seconds: float = 10.0,
         max_width: int = 640,
     ) -> RecordStartReply:
-        if not 0 < fps <= MAX_FPS:
-            raise ValueError(f"fps must be in (0, {MAX_FPS:g}]")
-        if not 0 < max_seconds <= MAX_SECONDS:
-            raise ValueError(f"max_seconds must be in (0, {MAX_SECONDS:g}]")
-        if len(self._recordings) >= MAX_RECORDINGS:
+        if not 0 < fps <= _MAX_FPS:
+            raise ValueError(f"fps must be in (0, {_MAX_FPS:g}]")
+        if not 0 < max_seconds <= _MAX_SECONDS:
+            raise ValueError(f"max_seconds must be in (0, {_MAX_SECONDS:g}]")
+        if len(self._recordings) >= _MAX_RECORDINGS:
             raise ValueError(
                 "Too many recordings in progress; stop some with qt_record(action='stop')."
             )
@@ -145,7 +145,7 @@ class RecordingManager:
             ref = self._registry.register(widget, prefix="w")
         rec = _Recording(ref, widget, fps, max_seconds, max_width)
         rec.capture()
-        rec.timer = QTimer()
+        rec.timer = _QTimer()
         rec.timer.setInterval(max(1, int(1000 / fps)))
         rec.timer.timeout.connect(rec.tick)
         rec.timer.start()
@@ -169,7 +169,7 @@ class RecordingManager:
             try:
                 rec.capture()
             except (ValueError, RuntimeError) as exc:
-                log.warning("recording %s final frame failed: %s", rec.ref, exc)
+                _log.warning("recording %s final frame failed: %s", rec.ref, exc)
                 rec.error = rec.error or f"final frame failed: {exc}"
         return {
             "frames": [
