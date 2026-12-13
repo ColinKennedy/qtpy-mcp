@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+logger = logging.getLogger(__name__)
 
 
 def run_native_case(
@@ -24,6 +27,7 @@ def run_native_case(
             command, capture_output=True, text=True, timeout=timeout, env=env, check=False
         )
     except subprocess.TimeoutExpired as exc:
+        logger.error("Native regression %r timed out after %ss", command, timeout)
         pytest.fail(
             f"{command!r} timed out after {timeout}s\n"
             f"stdout:\n{exc.stdout!r}\nstderr:\n{exc.stderr!r}",
