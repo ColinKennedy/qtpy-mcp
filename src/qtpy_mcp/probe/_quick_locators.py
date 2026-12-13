@@ -41,12 +41,13 @@ _QT_INTERNAL_PREFIX = "qt_"
 
 
 def _walk(visible_only: bool) -> Iterator[QuickItemLike]:
-    seen: set[int] = set()
+    # Keep visited wrappers alive so their Python IDs cannot be recycled mid-walk.
+    seen: dict[int, QuickItemLike] = {}
     for root in _quick.content_roots():
         for item in _quick.iter_items(root):
             if id(item) in seen:
                 continue
-            seen.add(id(item))
+            seen[id(item)] = item
             if visible_only and not _quick.effective_visible(item):
                 continue
             yield item
