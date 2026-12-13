@@ -9,6 +9,7 @@ line ``{"scenario": ..., "outcome": ...}`` is printed. Not collected by pytest.
 from __future__ import annotations
 
 import faulthandler
+import gc
 import importlib
 import json
 import logging
@@ -33,6 +34,10 @@ logger = logging.getLogger(__name__)
 
 class QuickViewLike(Protocol):
     def rootObject(self) -> QtCore.QObject: ...
+
+    def close(self) -> bool: ...
+
+    def deleteLater(self) -> None: ...
 
 
 SCENARIOS: dict[str, Callable[[RefRegistry], str]] = {}
@@ -263,6 +268,24 @@ def main(scenario: str) -> None:
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(0)
+    _tear_down_view(registry)
+
+
+def _tear_down_view(registry: RefRegistry) -> None:
+    """Release refs and the Quick view while the application is alive, as an app does on quit.
+
+    Left to interpreter teardown, PySide2 5.15 collects the item wrappers after Qt has gone and
+    crashes; the probe's own refs must not be what keeps them alive that late.
+    """
+    registry.clear()
+    while _VIEW:
+        view = _VIEW.pop()
+        view.close()
+        view.deleteLater()
+        del view
+    gc.collect()
+    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    QtWidgets.QApplication.processEvents()
 
 
 if __name__ == "__main__":
