@@ -155,3 +155,30 @@ def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QAppli
     view.close()
     view.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def test_one_hundred_view_lifecycles_expire_their_refs(qapp: QtWidgets.QApplication) -> None:
+    source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
+    url = QtCore.QUrl.fromLocalFile(str(source.resolve()))
+    registry = RefRegistry()
+    destroyed: list[bool] = []
+    for cycle in range(100):
+        view = native("QtQuick").QQuickView()
+        view.setSource(url)
+        root = view.rootObject()
+        assert root is not None, (cycle, view.errors())
+        root.destroyed.connect(lambda: destroyed.append(True))
+        ref = registry.register(root)
+        assert root.setProperty("lastActivated", cycle)
+        assert root.property("lastActivated") == cycle
+        view.show()
+        qapp.processEvents()
+        view.close()
+        view.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        qapp.processEvents()
+        with pytest.raises(ValueError, match="no longer exists"):
+            registry.resolve_or_raise(ref)
+        registry.clear()
+        assert len(registry) == 0
+        assert len(destroyed) == cycle + 1

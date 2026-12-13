@@ -27,7 +27,7 @@ SNAPSHOTS = 30
 
 @pytest.mark.parametrize("exit_mode", ["immediate", "normal"])
 def test_snapshot_and_click_survive_a_churning_scene(exit_mode: str) -> None:
-    proc = run_native_case(SCRIPT, str(SNAPSHOTS), exit_mode)
+    proc = run_native_case(SCRIPT, str(SNAPSHOTS), exit_mode, require_return=exit_mode == "normal")
     counts = json.loads(proc.stdout.strip().splitlines()[-1])
     assert counts["snapshots"] == SNAPSHOTS
     # Four targets per iteration: each is either clicked or honestly refused, never lost.

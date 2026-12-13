@@ -132,6 +132,7 @@ jobs:
     env:
       # A missing QtQuick must fail the QML tests, not skip them.
       QTPY_MCP_REQUIRE_QUICK: "1"
+      QTPY_MCP_NATIVE_ARTIFACTS: .pytest_cache/native-artifacts
       QT_PREFERRED_BINDING: ${{ matrix.binding == 'pyside6' && 'PySide6' || matrix.binding == 'pyqt6' && 'PyQt6' || matrix.binding == 'pyqt5' && 'PyQt5' || 'PySide2' }}
     steps:
       - uses: actions/checkout@v7
@@ -153,6 +154,15 @@ jobs:
           status=${PIPESTATUS[0]}
           [ "$status" -eq 0 ] || python3 .github/scripts/annotate.py "pytest ${{ matrix.binding }} ${{ matrix.os }}" pytest.out
           exit "$status"
+
+      - name: Retain native crash diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-crash-${{ matrix.binding }}-${{ matrix.os }}-${{ matrix.python-version }}
+          path: .pytest_cache/native-artifacts
+          include-hidden-files: true
+          if-no-files-found: ignore
 
       - name: Coverage summary
         if: ${{ always() && matrix.cov_fail_under }}
