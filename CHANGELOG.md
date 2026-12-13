@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.23] - 2026-12-13
+
+### Fixed
+
+- Retain temporary Qt Quick control click targets until refs expire, preventing PySide6 6.5.3 SpinBox interactions from invalidating the window's wrappers.
+
 ## [0.24.22] - 2026-12-13
 
 ### Fixed
