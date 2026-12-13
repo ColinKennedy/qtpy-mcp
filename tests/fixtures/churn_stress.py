@@ -68,12 +68,15 @@ def main(iterations: int, *, normal_exit: bool = False) -> None:
         "destroyed": root.property("destroyedChildren"),
         "button_taps": root.property("buttonTaps"),
     }
-    # Tear down in order: refs first, then the view, then the app (exiting with live wrappers
-    # of QML-owned items crashes in interpreter shutdown, which is not a probe fault).
+    # Tear down in order: refs, then the probe's wrappers (collected while the view is still alive:
+    # PySide2 5.15 frees a wrapper of a QML-destroyed item twice if it is collected after the
+    # view is gone), then the view.
     registry.clear()
+    del inspector, actor
+    gc.collect()
     view.close()
     view.destroy()
-    del root, view, inspector, actor
+    del root, view
     gc.collect()
     app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     app.processEvents()
