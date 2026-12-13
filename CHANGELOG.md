@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.9] - 2026-12-12
+
+### Fixed
+
+- Property waits report destroyed targets immediately when another RPC client removes a QML object.
+
 ## [0.24.8] - 2026-12-12
 
 ### Added

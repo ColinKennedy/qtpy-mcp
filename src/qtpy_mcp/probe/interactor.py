@@ -370,14 +370,11 @@ class Interactor:
                 raise ValueError(f"Ref {ref} is not a QObject")
             while time.monotonic() < deadline:
                 app.processEvents()
-                try:
-                    current = _quick.read_value(obj, property_name)
-                    if current == value:
-                        elapsed = int((time.monotonic() - start) * 1000)
-                        return {"ok": True, "elapsed_ms": elapsed}
-                except (RuntimeError, TypeError):
-                    if not self._registry.resolve(ref):
-                        raise ValueError(f"Ref not found: {ref}") from None
+                self._registry.resolve_or_raise(ref)
+                current = _quick.read_value(obj, property_name)
+                if current == value:
+                    elapsed = int((time.monotonic() - start) * 1000)
+                    return {"ok": True, "elapsed_ms": elapsed}
                 QThread.msleep(WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
