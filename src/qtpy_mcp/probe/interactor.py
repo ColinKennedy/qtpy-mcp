@@ -10,7 +10,7 @@ from qtpy_mcp.probe._qt import (
     QtCore,
     QtGui,
     QtWidgets,
-    focus_widget,
+    key_target_widget,
     optional,
     require_object_thread,
     running_app,
@@ -268,7 +268,7 @@ class Interactor:
         if ref:
             widget = self._resolve_widget(ref)
         else:
-            focused = focus_widget(running_app())
+            focused = key_target_widget(running_app())
             if focused is None:
                 if _quick.quick_module() is not None:
                     return self._quick.keys(None, key, "press", None, "keys", False, 0)

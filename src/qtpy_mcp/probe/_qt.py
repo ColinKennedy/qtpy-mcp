@@ -169,6 +169,7 @@ __all__ = [
     "focus_widget",
     "invalidate_wrapper",
     "is_valid_wrapper",
+    "key_target_widget",
     "native",
     "optional",
     "owned_by_python",
@@ -260,6 +261,16 @@ def focus_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | Non
     if isinstance(app, QtWidgets.QApplication):
         return app.focusWidget()
     return None
+
+
+def key_target_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | None:
+    """Where Qt delivers a key press: the active popup (a menu, a combo list) if one is open,
+    otherwise the focused widget. A popup grabs the keyboard, so the focus widget behind it
+    does not get the key."""
+    popup = active_popup_widget(app)
+    if popup is not None:
+        return popup
+    return focus_widget(app)
 
 
 def _focus_domain_size(window: QtWidgets.QWidget) -> int:

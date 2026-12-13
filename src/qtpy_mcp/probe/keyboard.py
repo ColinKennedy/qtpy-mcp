@@ -18,6 +18,7 @@ from qtpy_mcp.probe._qt import (
     QtWidgets,
     active_window,
     focus_widget,
+    key_target_widget,
     optional,
     running_app,
     scoped,
@@ -249,7 +250,7 @@ class KeyboardInput:
     def _target(self, ref: str | None) -> QtWidgets.QWidget | None:
         if ref:
             return resolve_widget(self._registry, ref)
-        return focus_widget(running_app())
+        return key_target_widget(running_app())
 
     def _chord(
         self, widget: QtWidgets.QWidget | None, chord: str, action: str, input_mode: str
