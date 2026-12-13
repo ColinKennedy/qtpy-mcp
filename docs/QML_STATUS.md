@@ -51,7 +51,7 @@ Notes on the table:
 | Binding | Result (Windows, offscreen) |
 |---|---|
 | PySide6 6.12 | All QML suites pass. |
-| PySide6 6.5.3 | Popup wrapper lifetime and selected capture, lifetime and signal checks pass. Broader input testing still fails during SpinBox interaction; this build is not fully verified. |
+| PySide6 6.5.3 | Popup-owner and control-indicator lifetime regressions pass, alongside selected capture, lifetime and signal checks. Broader runtime and host combinations remain partly verified. |
 | PyQt6 6.12 | All QML suites pass, including `qt_widget_details`. The crash seen earlier on a Quick item (heap corruption on Windows, abort on Linux CI) did not reproduce with 6.12.1. |
 | PyQt5 5.15 | All QML suites pass except two skips: `TableView.itemAtCell` and live palette changes are Qt 6 only. |
 | PySide2 5.15 | Only `tests/test_qml_tool_gaps.py` runs and passes. The other QML suites are skipped on purpose (`tests/conftest.py`): offscreen Quick grabs abort the process there. |

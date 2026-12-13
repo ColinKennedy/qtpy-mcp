@@ -513,6 +513,9 @@ def set_value(
 
 
 def _click(quick_input: qi.QuickInput, item: QuickItemLike) -> None:
+    # Indicators and delegates may not have a registered ref. PySide can invalidate
+    # related wrappers when this temporary target is collected after the click.
+    quick_input._registry.hold(item)
     target = quick_input.target(item)
     quick_input.check(target, force=False)
     quick_input._mouse_call("mouseClick", target, "left", QtCore.Qt.KeyboardModifier.NoModifier)
