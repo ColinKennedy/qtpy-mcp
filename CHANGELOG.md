@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.16] - 2026-12-12
+
+### Fixed
+
+- Keep Quick locator wrappers alive during traversal so recycled Python IDs cannot hide existing items.
+
 ## [0.24.15] - 2026-12-12
 
 ### Fixed
