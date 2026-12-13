@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.20] - 2026-12-13
+
+### Fixed
+
+- Keep Qt Quick locator wrappers alive throughout traversal so recycled Python identities cannot hide an existing target.
+
 ## [0.24.19] - 2026-12-13
 
 ### Fixed
