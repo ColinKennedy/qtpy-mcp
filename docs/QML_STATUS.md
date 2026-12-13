@@ -32,6 +32,9 @@ Notes on the table:
 
 ## Known limits
 
+- Synchronous property writes and slot calls require the target QObject to belong to the
+  calling Qt thread. Worker-thread objects return an error directing the caller to the
+  object's owning thread. QML item and context-object calls share this check.
 - Embedded Quick views use a content-item grab. A grab that cannot render the content may fall
   back to the native child window's screen capture. That fallback depends on what the host and
   window system expose.

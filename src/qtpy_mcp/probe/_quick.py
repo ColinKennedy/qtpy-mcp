@@ -30,6 +30,7 @@ from qtpy_mcp.probe._qt import (
     is_valid_wrapper,
     optional,
     owned_by_python,
+    require_object_thread,
     scoped,
 )
 from qtpy_mcp.probe._quick_protocols import (
@@ -910,6 +911,7 @@ def read_property(obj: QtObjectLike, name: str) -> object:
 
 def write_property(obj: QtObjectLike, name: str, value: object) -> object:
     """Set a declared, writable property and return the value read back."""
+    require_object_thread(as_qobject(obj), f"set property {name!r}")
     meta = meta_object(obj)
     index = meta.indexOfProperty(name)
     if index < 0:
