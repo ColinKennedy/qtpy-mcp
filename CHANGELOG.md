@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.26] - 2026-12-13
+
+### Added
+
+- Cover logical record identity during ListView delegate reuse.
+
 ## [0.24.25] - 2026-12-13
 
 ### Fixed
