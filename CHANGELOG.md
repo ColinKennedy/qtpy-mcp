@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.34] - 2026-12-13
+
+### Added
+
+- Verify that PySide6 graph edits, undo, redo and rendered edge state stay scoped to the intended project through save or cancel and editor replacement.
+
 ## [0.24.33] - 2026-12-13
 
 ### Added

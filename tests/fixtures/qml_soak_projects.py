@@ -15,6 +15,8 @@ from pathlib import Path
 from queue import Queue
 from typing import TypeVar
 
+from soak_painted_graph_support import PORTS, register_painted_graph
+
 from qtpy_mcp import registry
 from qtpy_mcp.client import QtClient
 from qtpy_mcp.json_types import as_json_object
@@ -34,6 +36,7 @@ class _Project(QtCore.QObject):
         self._journal = journal
         self.revision = 0
         self._value = "baseline"
+        self._connected = False
 
     @QtCore.Property(str, constant=True)
     def documentId(self) -> str:
@@ -43,19 +46,25 @@ class _Project(QtCore.QObject):
     def value(self) -> str:
         return self._value
 
-    @QtCore.Slot(str, int, bool)
-    def decide(self, value: str, birth: int, accept: bool) -> None:
+    @QtCore.Property(bool)
+    def connected(self) -> bool:
+        return self._connected
+
+    @QtCore.Slot(str, int, bool, bool)
+    def decide(self, value: str, birth: int, accept: bool, connected: bool) -> None:
         event = {
             "document": self._name,
             "key": "record-1",
             "value": value,
             "birth": birth,
+            "edge": ["output-0", "input-1"] if connected else [],
         }
         with self._journal.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"kind": "attempt", "accept": accept, **event}) + "\n")
             if accept:
                 self.revision += 1
                 self._value = value
+                self._connected = connected
                 stream.write(
                     json.dumps(
                         {
@@ -131,12 +140,21 @@ class _Host:
         assert item is not None
         return item
 
-    def state(self, name: str) -> tuple[int, str]:
+    def state(self, name: str) -> tuple[int, str, bool]:
         model = self.projects[name]
-        return model.revision, model.value
+        return model.revision, model.value, model.connected
 
-    def grab_landmark(self, name: str) -> str:
-        return _landmark(self.views[name].grabWindow())
+    def drag_ports(self, name: str, source: list[int], target: list[int]) -> None:
+        view = self.views[name]
+        test = native("QtTest").QTest
+        button = QtCore.Qt.MouseButton.LeftButton
+        modifiers = QtCore.Qt.KeyboardModifier.NoModifier
+        test.mousePress(view, button, modifiers, QtCore.QPoint(*source))
+        test.mouseMove(view, QtCore.QPoint(*target))
+        test.mouseRelease(view, button, modifiers, QtCore.QPoint(*target))
+
+    def grab_landmarks(self, name: str) -> tuple[str, bool]:
+        return _landmarks(self.views[name].grabWindow())
 
     def close(self) -> None:
         for view in self.views.values():
@@ -145,9 +163,13 @@ class _Host:
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
-def _landmark(image: QtGui.QImage) -> str:
+def _landmarks(image: QtGui.QImage) -> tuple[str, bool]:
     assert not image.isNull(), "project capture returned a null image"
-    return image.pixelColor(round(image.width() * 0.88), round(image.height() * 0.78)).name()
+    project = image.pixelColor(round(image.width() * 0.88), round(image.height() * 0.78)).name()
+    # The midpoint of the graph edge is (90, 116) in the 340-by-200 fixture.
+    x, y = round(image.width() * 90 / 340), round(image.height() * 116 / 200)
+    colors = {image.pixelColor(x + dx, y + dy).name() for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    return project, "#f2dc82" in colors
 
 
 def _find(client: QtClient, object_name: str, root: str | None = None) -> str:
@@ -164,7 +186,7 @@ def _find(client: QtClient, object_name: str, root: str | None = None) -> str:
 class _Driver:
     def __init__(self, host: _Host, gui: _GuiQueue, client: QtClient | None, active: bool) -> None:
         self.host, self.gui, self.client, self.active = host, gui, client, active
-        self.expected = dict.fromkeys(_DOCS, (0, "baseline"))
+        self.expected = dict.fromkeys(_DOCS, (0, "baseline", False))
 
     def _property(self, doc: str, key: str) -> object:
         return self.gui.call(lambda: self.host.root(doc).property(key))
@@ -202,15 +224,37 @@ class _Driver:
         else:
             assert self.gui.call(lambda: self.host.draft(doc).setProperty("text", value))
 
-    def _capture(self, doc: str) -> str:
+    def _edit_graph(self, doc: str) -> bool:
+        previous = self.expected[doc][2]
+        assert self._property(doc, "draftEdge") is previous
+        source, target = ([20 + x, 72 + y] for x, y in PORTS)
+        if self.active:
+            assert self.client is not None
+            ref = _find(self.client, doc)
+            self.client.call(
+                "drag",
+                source={"ref": ref, "position": source},
+                target={"ref": ref, "position": target},
+            )
+        else:
+            self.gui.call(lambda: self.host.drag_ports(doc, source, target))
+        assert self._property(doc, "edgeGestures") == 1
+        assert self._property(doc, "draftEdge") is not previous
+        self._invoke(doc, "undoEdge")
+        assert self._property(doc, "draftEdge") is previous
+        self._invoke(doc, "redoEdge")
+        assert self._property(doc, "draftEdge") is not previous
+        return not previous
+
+    def _capture(self, doc: str) -> tuple[str, bool]:
         expected = "#59b6df" if doc == "projectA" else "#d68b56"
         if self.client is not None:
             image = QtGui.QImage.fromData(self.client.screenshot(ref=_find(self.client, doc)))
-            landmark = _landmark(image)
+            landmark, edge = _landmarks(image)
         else:
-            landmark = self.gui.call(lambda: self.host.grab_landmark(doc))
+            landmark, edge = self.gui.call(lambda: self.host.grab_landmarks(doc))
         assert landmark == expected, (doc, landmark, expected)
-        return landmark
+        return landmark, edge
 
     def cycle(self, doc: str, cycle: int, accept: bool) -> None:
         started = time.monotonic()
@@ -225,18 +269,24 @@ class _Driver:
         self._invoke(doc, "setEditorVisible", True)
         assert self._property(doc, "currentBirth") == previous_birth
         assert self.gui.call(lambda: self.host.draft(doc).property("text")) == value
+        proposed_edge = self._edit_graph(doc)
         self._invoke(doc, "beginSave")
         self._wait_for(doc, "popupOpen", lambda state: state is True)
-        landmark = self._capture(doc) if cycle <= 2 or cycle % 25 == 0 else None
+        capture = cycle <= 2 or cycle % 25 == 0
+        landmark = self._capture(doc)[0] if capture else None
         self._invoke(doc, "finishSave", accept)
         self._wait_for(doc, "popupOpen", lambda state: state is False)
         if accept:
-            self.expected[doc] = (self.expected[doc][0] + 1, value)
+            self.expected[doc] = (self.expected[doc][0] + 1, value, proposed_edge)
         self._invoke(doc, "replaceEditor")
         birth = self._wait_for(
             doc, "currentBirth", lambda state: bool(state) and state != previous_birth
         )
         assert self.gui.call(lambda: self.host.draft(doc).property("text")) == self.expected[doc][1]
+        assert self._property(doc, "draftEdge") is self.expected[doc][2]
+        if capture:
+            _, restored_edge = self._capture(doc)
+            assert restored_edge is self.expected[doc][2], (doc, birth, restored_edge)
         for name, expected in self.expected.items():
             assert self.gui.call(lambda name=name: self.host.state(name)) == expected, (
                 name,
@@ -288,6 +338,7 @@ def _drive(
 def _run(journal: Path, mode: str, cycles: int, seconds: float, seed: int) -> None:
     app = QtWidgets.QApplication([])
     app.setQuitOnLastWindowClosed(False)
+    register_painted_graph()
     host = _Host(journal)
     gui = _GuiQueue()
     probe = None if mode == "app" else install(port=0, name="qml-soak-projects")

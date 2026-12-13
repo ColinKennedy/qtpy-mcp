@@ -23,6 +23,9 @@ Rectangle {
         transformOrigin: Item.TopLeft
         scale: viewport.zoom
         onPortSelected: port => viewport.selectedPort = port
-        onPortsConnected: viewport.connections++
+        onPortsConnected: {
+            edgeVisible = true
+            viewport.connections++
+        }
     }
 }

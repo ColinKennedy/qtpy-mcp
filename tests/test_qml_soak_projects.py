@@ -1,6 +1,7 @@
 """Compare project isolation and persisted edits across probe activity levels.
 
-Set QTPY_MCP_PROJECT_SOAK_SECONDS=1800 for a 30-minute run per selected arm.
+Set QTPY_MCP_PROJECT_SOAK_SECONDS=1800 for a 30-minute run per selected arm,
+or QTPY_MCP_PROJECT_SOAK_CYCLES=100 for a fixed-size comparison.
 Use QTPY_MCP_NATIVE_ARTIFACTS and pytest --basetemp to retain logs and journals.
 """
 
@@ -21,10 +22,12 @@ pytestmark = [
 ]
 
 _DURATION = int(os.environ.get("QTPY_MCP_PROJECT_SOAK_SECONDS", "0"))
+_CYCLES = int(os.environ.get("QTPY_MCP_PROJECT_SOAK_CYCLES", "4"))
+_CHILD_TIMEOUT = max(_DURATION + 60, _CYCLES * 2)
 SCRIPT = Path(__file__).resolve().parent / "fixtures" / "qml_soak_projects.py"
 
 
-@pytest.mark.timeout(_DURATION + 120)
+@pytest.mark.timeout(_CHILD_TIMEOUT + 60)
 @pytest.mark.parametrize("mode", ["app", "idle", "read", "active"])
 def test_project_workflow(mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QTPY_MCP_PROBE", raising=False)
@@ -33,14 +36,16 @@ def test_project_workflow(mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyP
         SCRIPT,
         mode,
         str(journal),
+        "--cycles",
+        str(_CYCLES),
         "--seconds",
         str(_DURATION),
         require_return=True,
-        timeout=_DURATION + 60,
+        timeout=_CHILD_TIMEOUT,
     )
     *cycles, complete = [json.loads(line) for line in proc.stdout.splitlines()]
     assert complete["kind"] == "complete" and complete["cycles"] == len(cycles)
-    assert len(cycles) >= 4 and complete["seconds"] >= _DURATION
+    assert len(cycles) >= _CYCLES and complete["seconds"] >= _DURATION
     manifest, *journal_events = [
         json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()
     ]
@@ -48,6 +53,7 @@ def test_project_workflow(mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     expected = []
     revisions = {"projectA": 0, "projectB": 0}
+    connected = dict.fromkeys(revisions, False)
     births = {"projectA": 1, "projectB": 1}
     for index, event in enumerate(cycles, 1):
         doc = "projectA" if index % 2 else "projectB"
@@ -65,9 +71,11 @@ def test_project_workflow(mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyP
             "key": "record-1",
             "value": f"draft-{index}-{doc}",
             "birth": births[doc],
+            "edge": [] if connected[doc] else ["output-0", "input-1"],
         }
         expected.append({"kind": "attempt", "accept": accept, **payload})
         if accept:
+            connected[doc] = not connected[doc]
             revisions[doc] += 1
             expected.append({"kind": "commit", "revision": revisions[doc], **payload})
         births[doc] += 1
