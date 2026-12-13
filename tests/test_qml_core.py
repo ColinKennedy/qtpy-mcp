@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -84,6 +85,29 @@ def test_helpers_resolve_items_and_windows(view: Any, registry: RefRegistry) -> 
     assert _quick.is_quick_target(item) and _quick.is_quick_target(view)
     assert _quick.item_class_name(item) == "Button"
     assert _quick.item_id(item) == "saveButton"
+
+
+def test_item_id_falls_back_to_object_name_for_unexpected_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PySide can expose a stale QMetaObject instead of a QQmlContext after teardown."""
+
+    class Item:
+        def objectName(self) -> str:
+            return "fallbackName"
+
+    class Engine:
+        @staticmethod
+        def contextForObject(_item: object) -> object:
+            return QtCore.QMetaObject()
+
+    monkeypatch.setattr(
+        _quick,
+        "qml_module",
+        lambda: SimpleNamespace(QQmlEngine=Engine),
+    )
+
+    assert _quick.item_id(Item()) == "fallbackName"
 
 
 def test_item_geometry_matches_window_origin(view: Any) -> None:

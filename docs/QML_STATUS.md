@@ -32,6 +32,9 @@ Notes on the table:
 
 ## Known limits
 
+- Embedded Quick views use a content-item grab. A grab that cannot render the content may fall
+  back to the native child window's screen capture. That fallback depends on what the host and
+  window system expose.
 - `qt_drag` with `input_mode="os"` does not work on QML items (pointer events do).
 - `qt_qml_property(call)` needs `Q_ARG`, which PySide2 lacks.
 - `qt_attach` (Frida) into a QML-only app, and an engine created after attaching, are untried.
