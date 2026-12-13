@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.28] - 2026-12-13
+
+### Added
+
+- Verify reentrant QML save validation and durable outcomes.
+
 ## [0.24.27] - 2026-12-13
 
 ### Added
