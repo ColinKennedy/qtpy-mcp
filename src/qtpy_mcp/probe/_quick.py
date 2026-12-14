@@ -336,6 +336,20 @@ def quick_window_of(obj: object) -> QuickWindowLike:
     return window
 
 
+def is_shown(obj: object) -> bool:
+    """True while the window that shows ``obj`` is on screen.
+
+    ``QQuickItem.isVisible()`` stays true after the window is closed or hidden, so an event sent
+    to such an item is delivered into a scene nobody can see. A ``QQuickWidget``'s internal window
+    is never visible itself: the host widget is what counts.
+    """
+    window = quick_window_of(obj)
+    host = quick_widget_for(window)
+    if host is not None:
+        return bool(host.isVisible())
+    return bool(window.isVisible())
+
+
 def as_qobject(obj: object) -> QtCore.QObject:
     """``obj`` as a ``QObject`` (every Qt Quick window, item and widget is one)."""
     if not isinstance(obj, QtCore.QObject):

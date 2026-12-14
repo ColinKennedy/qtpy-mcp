@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.34] - 2026-12-13
+
+### Fixed
+
+- QML `mouse`, `scroll`, `keys` and `focus` aimed at an item whose window was closed or hidden now fail with a clear error instead of reporting `ok`. Minimized and background windows still work; `force=true` still sends the event.
+
 ## [0.24.33] - 2026-12-13
 
 ### Fixed

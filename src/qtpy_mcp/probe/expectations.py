@@ -150,6 +150,8 @@ class AutoWaiter:
                 if _quick.is_item(widget):
                     # Qt Quick: visible + enabled + effectively opaque, rect in scene coordinates.
                     visible = visible and _quick.effective_opacity(widget) > 0.0
+                    # isVisible() stays true after the window is closed or hidden.
+                    visible = visible and (widget.window() is None or _quick.is_shown(widget))
                     qx, qy, qw, qh = _quick.item_scene_rect(widget)
                     fr = _quick.finite_round
                     rect = (fr(qx), fr(qy), fr(qw), fr(qh))
