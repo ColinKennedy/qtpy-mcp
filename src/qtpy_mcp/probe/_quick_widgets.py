@@ -111,7 +111,7 @@ def stepper_of(obj: QtObjectLike) -> QuickItemLike | None:
     return None
 
 
-def stepper_value(control: QuickItemLike) -> float:
+def _stepper_value(control: QuickItemLike) -> float:
     """What ``qt_scroll`` moves: ``position`` of a ScrollBar, ``currentIndex`` of the others."""
     name = "position" if _quick.is_type(control, "ScrollBar") else "currentIndex"
     return to_float(control.property(name))
@@ -138,9 +138,9 @@ def step_scroll(
 ) -> tuple[float, float]:
     """Scroll ``control`` by ``notches`` (positive = forward), to an end, or to ``row``.
 
-    Returns the value before and after (see :func:`stepper_value`).
+    Returns the value before and after (see :func:`_stepper_value`).
     """
-    before = stepper_value(control)
+    before = _stepper_value(control)
     if _quick.is_type(control, "ScrollBar"):
         if row is not None:
             raise ValueError("A ScrollBar has no rows; give dx/dy or to=")
@@ -158,7 +158,7 @@ def step_scroll(
         index = _target_index(control, notches, to, row)
         control.setProperty("currentIndex", index)
     qi.pump(30)
-    return before, stepper_value(control)
+    return before, _stepper_value(control)
 
 
 def flick_values(flick: QuickItemLike | None) -> FlickValues | None:
