@@ -25,13 +25,65 @@ class EncodedGif:
     height: int
 
 
+_PALETTE_SAMPLE_FRAMES = 12
+
+
 def _fit_to_canvas(img: Image.Image, size: tuple[int, int]) -> Image.Image:
-    """Place ``img`` on a ``size`` canvas (frames can change size mid-recording)."""
+    """Scale ``img`` to fit a ``size`` canvas, keeping its aspect, and letterbox the rest.
+
+    Frames change size when the recorded window is resized. Scaling keeps everything visible
+    and consistent from frame to frame; the bars take the frame's corner colour (usually
+    the window background) rather than a black that was never on screen.
+    """
     if img.size == size:
         return img
-    canvas = Image.new("RGB", size, (0, 0, 0))
-    canvas.paste(img.crop((0, 0, min(img.width, size[0]), min(img.height, size[1]))))
+    scale = min(size[0] / img.width, size[1] / img.height)
+    width = max(1, min(size[0], round(img.width * scale)))
+    height = max(1, min(size[1], round(img.height * scale)))
+    resized = img.resize((width, height), Image.Resampling.LANCZOS)
+    corner = img.getpixel((0, 0))
+    canvas = Image.new("RGB", size, corner if isinstance(corner, tuple) else (0, 0, 0))
+    canvas.paste(resized, ((size[0] - width) // 2, (size[1] - height) // 2))
     return canvas
+
+
+def _exact_palette(images: Sequence[Image.Image]) -> Image.Image | None:
+    """A palette image holding every colour used by ``images``, or ``None`` above 256."""
+    colours: set[tuple[int, int, int]] = set()
+    for img in images:
+        found = img.getcolors(maxcolors=256)
+        if found is None:
+            return None
+        for _, colour in found:
+            if isinstance(colour, tuple) and len(colour) == 3:
+                colours.add((colour[0], colour[1], colour[2]))
+        if len(colours) > 256:
+            return None
+    flat = [channel for colour in sorted(colours) for channel in colour]
+    palette = Image.new("P", (1, 1))
+    palette.putpalette(flat + [0] * (768 - len(flat)))
+    return palette
+
+
+def _shared_palette(images: Sequence[Image.Image]) -> Image.Image:
+    """One 256-colour palette for the whole recording.
+
+    A palette per frame makes colours shimmer from frame to frame and bloats the file (each
+    frame then carries its own table). Recordings of flat UI usually fit 256 colours
+    exactly; otherwise the palette is fitted to a sample of frames spread over the recording.
+    """
+    exact = _exact_palette(images)
+    if exact is not None:
+        return exact
+    step = max(1, len(images) // _PALETTE_SAMPLE_FRAMES)
+    sample = list(images[::step])
+    width = max(img.width for img in sample)
+    montage = Image.new("RGB", (width, sum(img.height for img in sample)))
+    top = 0
+    for img in sample:
+        montage.paste(img, (0, top))
+        top += img.height
+    return montage.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 
 
 def encode_gif(
@@ -40,8 +92,14 @@ def encode_gif(
     last_frame_ms: int = 100,
     max_width: int | None = DEFAULT_MAX_WIDTH,
     min_frame_ms: int = 20,
+    dither: bool = True,
 ) -> EncodedGif:
-    """Encode ``(png_bytes, timestamp_seconds)`` frames into a looping GIF."""
+    """Encode ``(png_bytes, timestamp_seconds)`` frames into a looping GIF.
+
+    All frames share one palette. ``dither`` spreads the error of colours the palette could
+    not hold exactly (gradients, shadows) instead of leaving bands; colours it holds exactly,
+    such as flat fills and text in few colours, are never dithered.
+    """
     if not frames:
         raise ValueError("No frames to encode.")
     decoded = [Image.open(io.BytesIO(png)).convert("RGB") for png, _ in frames]
@@ -49,19 +107,20 @@ def encode_gif(
     out_size = base
     if max_width and base[0] > max_width:
         out_size = (max_width, max(1, round(base[1] * max_width / base[0])))
-    images: list[Image.Image] = []
+    rgb: list[Image.Image] = []
     for img in decoded:
         fitted = _fit_to_canvas(img, base)
         if out_size != base:
             fitted = fitted.resize(out_size, Image.Resampling.LANCZOS)
-        images.append(
-            fitted.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-        )
+        rgb.append(fitted)
+    palette = _shared_palette(rgb)
+    mode = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
+    images = [img.quantize(palette=palette, dither=mode) for img in rgb]
 
-    stamps = [t for _, t in frames]
-    durations = [
-        max(min_frame_ms, round((b - a) * 100) * 10) for a, b in itertools.pairwise(stamps)
-    ]
+    # Delays come from cumulative stamps rounded to GIF's 10 ms tick, so rounding errors
+    # cannot pile up over a long recording.
+    ticks = [round(t * 100) * 10 for _, t in frames]
+    durations = [max(min_frame_ms, b - a) for a, b in itertools.pairwise(ticks)]
     durations.append(max(min_frame_ms, last_frame_ms))
 
     buf = io.BytesIO()

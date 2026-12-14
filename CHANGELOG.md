@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.40] - 2026-12-13
+
+### Fixed
+
+- GIF recordings use one shared palette (exact when 256 colours suffice, otherwise fitted across the recording with Floyd-Steinberg dithering; `dither=False` disables it), scale mid-recording resizes into the first frame's canvas instead of padding with black, and compute delays from cumulative timestamps so they no longer drift.
+
 ## [0.24.39] - 2026-12-13
 
 ### Fixed
