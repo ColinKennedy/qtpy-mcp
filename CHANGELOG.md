@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.33] - 2026-12-13
+
+### Fixed
+
+- `qt_item_view` reads cell text from Python item models whose `data()` returns a `QVariant` (PyQt), so `read`, `find` and `select` by text work on views such as Anki's sidebar.
+- `qt_keys` and single key presses without a `ref` go to the open popup (menu, combo list) before the focused widget, so `Escape` no longer closes the window behind a context menu.
+
 ## [0.24.32] - 2026-12-13
 
 ### Fixed

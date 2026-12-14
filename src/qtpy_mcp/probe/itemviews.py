@@ -31,6 +31,13 @@ _MAX_SCAN = 20000
 
 
 def _plain(value: object) -> JSON:
+    # PyQt wraps a Python model's ``data()``/``headerData()`` result in ``QVariant`` when it is read
+    # without going through Qt (a QVariant is a PyQt-only compatibility type; PySide returns the
+    # value itself). Unwrap it so the text is readable.
+    if type(value).__name__ == "QVariant" and hasattr(value, "value"):
+        unwrap = getattr(value, "value", None)
+        if callable(unwrap):
+            value = unwrap()
     if isinstance(value, (bool, int, float, str)) or value is None:
         return value
     return str(value)
@@ -162,7 +169,7 @@ class ItemViewActions:
         parent = index.parent()
         columns = _column_count(model, parent)
         cells = [
-            _plain(model.data(model.index(index.row(), c, parent), _Qt.ItemDataRole.DisplayRole))
+            _plain(model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole))
             for c in range(columns)
         ]
         return {"path": self._row_path(index), "cells": cells, "text": cells[0] if cells else None}
@@ -183,7 +190,9 @@ class ItemViewActions:
             parent = index.parent()
             columns = [column] if column is not None else range(_column_count(model, parent))
             for c in columns:
-                cell = model.data(model.index(index.row(), c, parent), _Qt.ItemDataRole.DisplayRole)
+                cell = _plain(
+                    model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole)
+                )
                 label = "" if cell is None else str(cell).casefold()
                 if (label == wanted) if exact else (wanted in label):
                     hits.append(index)
@@ -332,7 +341,7 @@ class ItemViewActions:
         index = targets[0]
         if not (model.flags(index) & _Qt.ItemFlag.ItemIsEditable):
             raise ValueError("Cell is not editable")
-        old = model.data(index, _Qt.ItemDataRole.EditRole)
+        old = index.data(_Qt.ItemDataRole.EditRole)
         if not model.setData(index, value, _Qt.ItemDataRole.EditRole):
             raise ValueError("Model rejected the value")
         _QApplication.processEvents()
@@ -341,7 +350,7 @@ class ItemViewActions:
             "path": self._row_path(index),
             "column": index.column(),
             "old": _plain(old),
-            "new": _plain(model.data(index, _Qt.ItemDataRole.EditRole)),
+            "new": _plain(index.data(_Qt.ItemDataRole.EditRole)),
         }
 
     def _sort(
@@ -358,7 +367,7 @@ class ItemViewActions:
             model.sort(column, qt_order)
         _QApplication.processEvents()
         first = [
-            _plain(model.data(model.index(r, column), _Qt.ItemDataRole.DisplayRole))
+            _plain(model.index(r, column).data(_Qt.ItemDataRole.DisplayRole))
             for r in range(min(5, model.rowCount(_QModelIndex())))
         ]
         return {"ok": True, "column": column, "order": order, "first_values": first}
