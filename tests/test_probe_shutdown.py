@@ -22,7 +22,7 @@ import pytest
 
 from qtpy_mcp import registry
 from qtpy_mcp.probe import Probe
-from qtpy_mcp.probe._qt import QtCore, QtWidgets, native
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe.recording import RecordingManager
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -509,6 +509,56 @@ def test_shutdown_closes_live_quick_highlights(qapp: QtWidgets.QApplication, pro
     finally:
         for highlight_id in list(probe._highlighter._overlays):
             probe._highlighter.highlight_stop(highlight_id)
+        view.close()
+        view.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@needs_quick
+@pytest.mark.skipif(QT_BINDING != "PySide6", reason="requires PySide6 QML signal callbacks")
+@pytest.mark.requires_socket
+def test_shutdown_disconnects_qml_spies_before_probe_restart(
+    qapp: QtWidgets.QApplication, probe: Probe
+) -> None:
+    view = native("QtQuick").QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "soak_signal_spy.qml")))
+    view.show()
+    qapp.processEvents()
+    root = view.rootObject()
+    assert root is not None, view.errors()
+    emitter = root.findChild(QtCore.QObject, "emitter")
+    assert emitter is not None
+    method = "dumpObjectTree"
+
+    def emit_value(value: int) -> None:
+        core = native("QtCore")
+        assert core.QMetaObject.invokeMethod(
+            emitter, "emitBurst", core.Q_ARG(int, value), core.Q_ARG(int, 1)
+        )
+        qapp.processEvents()
+
+    control = probe._app_control
+    stored = control.spy_start(probe._registry.register(emitter), method)
+    assert stored["qml"] is True
+    old_spy = control._spies[stored["spy_id"]]
+    replacement = Probe(qapp, port=0, name="after-spy-shutdown")
+    try:
+        emit_value(1)
+        assert [event["args"][0] for event in old_spy.events] == [1]
+        probe.shutdown()
+        assert replacement.start()
+        current = replacement._app_control
+        next_spy = current.spy_start(replacement._registry.register(emitter), method)
+        emit_value(2)
+        assert [event["args"][0] for event in old_spy.events] == [1]
+        assert not control._spies
+        stopped = current.spy_stop(next_spy["spy_id"])
+        assert [event["args"][0] for event in stopped["events"]] == [2]
+    finally:
+        replacement.shutdown()
+        replacement.deleteLater()
+        if stored["spy_id"] in control._spies:
+            control.spy_stop(stored["spy_id"])
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

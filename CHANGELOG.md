@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.29] - 2026-12-13
+
+### Fixed
+
+- Disconnect signal spies on probe shutdown so the stopped probe no longer records events from a running QML application.
+
 ## [0.24.28] - 2026-12-13
 
 ### Fixed

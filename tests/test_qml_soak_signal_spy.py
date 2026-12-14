@@ -48,14 +48,16 @@ def test_qml_spy_bounds_storage_and_stops_after_sender_destruction(
         actor.invoke_slot(root_ref, "unload")
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         assert not is_valid_wrapper(emitter)
+        native_history = (
+            spy._spy.count() if isinstance(spy, _QmlSpy) and spy._spy is not None else 0
+        )
+        assert native_history <= _SPY_MAX_EVENTS, (
+            f"native capture still retained {native_history} emissions after three clears"
+        )
         stopped = control.spy_stop(spy_id)
         assert [event["args"] for event in stopped["events"]] == [
             [3 * burst, f"qml-payload-{3 * burst}"]
         ]
-        native_history = spy._spy.count() if isinstance(spy, _QmlSpy) else 0
-        assert native_history <= _SPY_MAX_EVENTS, (
-            f"native capture still retained {native_history} emissions after three clears"
-        )
     finally:
         view.close()
         view.deleteLater()
