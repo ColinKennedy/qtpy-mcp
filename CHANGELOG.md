@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.55] - 2026-12-14
+
+### Fixed
+
+- `qt_accessibility_audit` on PyQt6 no longer leaks about 2 KB per QML control: `Accessible.name` is read from the item's attached object instead of a `QQmlExpression`, which leaks inside Qt.
+
 ## [0.24.54] - 2026-12-14
 
 ### Fixed

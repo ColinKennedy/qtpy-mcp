@@ -82,6 +82,22 @@ def _safe_text(widget: QtCore.QObject) -> str:
     return ""
 
 
+_ACCESSIBLE_ATTACHED = "QQuickAccessibleAttached"
+
+
+def _attached_accessible_name(item: QuickItemLike) -> str:
+    """``Accessible.name`` of a QML item, read from its attached object (``""`` if none).
+
+    Evaluating ``Accessible.name`` through a ``QQmlExpression`` leaks about 2 KB inside Qt per
+    call, which adds up over an audit of a big scene. The attached object only exists when the
+    QML declared an ``Accessible.*`` property, and it is a plain child of the item.
+    """
+    for child in item.children():
+        if _quick.text_of(child.metaObject().className()) == _ACCESSIBLE_ATTACHED:
+            return str(child.property("name") or "")
+    return ""
+
+
 def _relative_luminance(color: QtGui.QColor) -> float:
     def channel(value: int) -> float:
         c = value / 255.0
@@ -155,15 +171,10 @@ class AccessibilityAuditor:
                 if name:
                     return str(name)
         else:
-            # PyQt6 does not wrap QAccessible: read the ``Accessible.name`` attached property
-            # through the QML engine instead.
-            try:
-                name = _quick.qml_eval(item, "Accessible.name")
-            except ValueError as exc:
-                logger.debug("cannot read Accessible.name of %s: %s", type(item).__name__, exc)
-            else:
-                if name:
-                    return str(name)
+            # PyQt6 does not wrap QAccessible: read the ``Accessible.name`` attached property.
+            name = _attached_accessible_name(item)
+            if name:
+                return name
         return _quick.item_text(item) or str(
             item.property("placeholderText") if _quick.has_property(item, "placeholderText") else ""
         )
