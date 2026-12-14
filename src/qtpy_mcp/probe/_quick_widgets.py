@@ -39,6 +39,7 @@ from qtpy_mcp.reply_types import (
     QmlViewCell,
     QmlViewFindReply,
     QmlViewMatch,
+    QmlViewReadReply,
     QmlViewSelectedReply,
     QmlViewSelectReply,
     SetValueReply,
@@ -49,6 +50,11 @@ from qtpy_mcp.reply_types import (
 _log = logging.getLogger(__name__)
 
 _SCAN_LIMIT = 2000
+_NUMBER_MODEL_NOTE = (
+    "The model is a number, so it has no row data: a model match is a row index, not the text "
+    "a delegate shows. find tries the model first and reads delegate text only when nothing "
+    "matched (source says which); read lists the indexes."
+)
 
 
 # ----------------------------------------------------------------- flickables
@@ -159,6 +165,8 @@ def _row_count(view: QuickItemLike) -> int:
 
 def _model_rows(view: QuickItemLike, limit: int = _SCAN_LIMIT, column: int = 0) -> list[object]:
     """Display values of the model rows (strings or the role dict) for the view's model."""
+    if _quick.is_type(view, "TreeView"):
+        return _tree_rows(view, limit, column)
     model = view.property("model")
     if isinstance(model, int):
         return [str(i) for i in range(min(model, limit))]
@@ -176,6 +184,21 @@ def _model_rows(view: QuickItemLike, limit: int = _SCAN_LIMIT, column: int = 0) 
                 rows.append(index.data(QtCore.Qt.ItemDataRole.DisplayRole))
         return rows
     raise ValueError(f"Cannot read the model of {_quick.qml_type(view)} ({type(model).__name__})")
+
+
+def _tree_index(view: QuickItemLike, row: int, column: int) -> QtCore.QModelIndex | None:
+    """The model index shown at flattened ``row`` of a TreeView (``None`` if there is none)."""
+    index = _quick.qml_eval(view, f"index({int(row)}, {int(column)})")
+    return index if isinstance(index, QtCore.QModelIndex) and index.isValid() else None
+
+
+def _tree_rows(view: QuickItemLike, limit: int, column: int) -> list[object]:
+    """Display text of the rows a TreeView shows now (expanded rows only), top to bottom."""
+    rows: list[object] = []
+    for row in range(min(as_int(view.property("rows")), limit)):
+        index = _tree_index(view, row, column)
+        rows.append(index.data(QtCore.Qt.ItemDataRole.DisplayRole) if index is not None else None)
+    return rows
 
 
 def _row_text(entry: object) -> str:
@@ -946,11 +969,14 @@ def item_view(
                 "columns": as_int(view.property("columns")) or 1}  # fmt: skip
     if action == "read":
         rows = _model_rows(view, limit)
-        return {
+        read: QmlViewReadReply = {
             "rows": [_quick.plain_deep(r) for r in rows],
             "total": _row_count(view),
             "qml": True,
         }
+        if isinstance(view.property("model"), int):
+            read["note"] = _NUMBER_MODEL_NOTE
+        return read
     if action == "find":
         if text is None:
             raise ValueError("find needs text")
@@ -960,15 +986,28 @@ def item_view(
         def matches(label: str) -> bool:
             return label.casefold() == wanted if exact else wanted in label.casefold()
 
+        source = "model"
         for i, entry in enumerate(_model_rows(view)):
             if matches(_row_text(entry)):
                 hits.append({"row": i, "text": _row_text(entry)})
         if not hits:  # the visible text comes from the delegate, not the model data
+            source = "delegate"
             for i in range(min(_row_count(view), _SCAN_LIMIT)):
                 label = delegate(view, i, None, column or 0).property("text")
                 if isinstance(label, str) and matches(label):
                     hits.append({"row": i, "text": label})
-        found: QmlViewFindReply = {"count": len(hits), "matches": hits[:limit], "qml": True}
+        found: QmlViewFindReply = {
+            "count": len(hits),
+            "matches": hits[:limit],
+            "qml": True,
+            "source": source,
+        }
+        if isinstance(view.property("model"), int):
+            found["note"] = _NUMBER_MODEL_NOTE
+        elif _quick.is_type(view, "TreeView") and not hits:
+            found["note"] = (
+                "Only rows under expanded parents are searched; expand a collapsed one first."
+            )
         total = _row_count(view)
         if total > _SCAN_LIMIT:
             found["searched"] = _SCAN_LIMIT
@@ -987,7 +1026,7 @@ def item_view(
             "delegate": qi.describe_item(registry, item),
             "current_index": _quick.plain(view.property("currentIndex")),
         }
-        if _quick.is_type(view, "TableView") and not _quick.is_type(view, "TreeView"):
+        if _quick.is_type(view, "TableView"):
             picked["selected"] = _select_cell(view, row, column or 0)
         return picked
     if action == "edit":
@@ -1019,11 +1058,29 @@ def _selected(view: QuickItemLike) -> QmlViewSelectedReply:
     }
     selection = _selection_model(view)
     if selection is not None:
-        cells: list[QmlViewCell] = [
-            {"row": index.row(), "column": index.column()} for index in selection.selectedIndexes()
-        ]
+        cells: list[QmlViewCell] = []
+        for index in selection.selectedIndexes():
+            row = _view_row(view, index)
+            if row >= 0:  # a cell under a collapsed parent has no row in the view
+                cells.append({"row": row, "column": index.column()})
         reply["selected"] = sorted(cells, key=lambda c: (c["row"], c["column"]))
     return reply
+
+
+def _view_row(view: QuickItemLike, index: QtCore.QModelIndex) -> int:
+    """The row ``index`` is shown at: its own row, or its flattened row in a TreeView (-1 if
+    a collapsed parent hides it)."""
+    if _quick.is_type(view, "TreeView"):
+        return _tree_row_of(view, index)
+    return index.row()
+
+
+def _tree_row_of(view: QuickItemLike, index: QtCore.QModelIndex) -> int:
+    for row in range(as_int(view.property("rows"))):
+        shown = _tree_index(view, row, index.column())
+        if shown is not None and shown == index:
+            return row
+    return -1
 
 
 def _select_cell(view: QuickItemLike, row: int, column: int) -> bool:
@@ -1037,8 +1094,11 @@ def _select_cell(view: QuickItemLike, row: int, column: int) -> bool:
     model = view.property("model")
     if selection is None or not isinstance(model, QtCore.QAbstractItemModel):
         return False
-    index = model.index(row, column)
-    if not index.isValid():
+    if _quick.is_type(view, "TreeView"):
+        index = _tree_index(view, row, column)  # ``row`` counts expanded rows, not siblings
+    else:
+        index = model.index(row, column)
+    if index is None or not index.isValid():
         return False
     if not selection.isSelected(index):
         flags = (

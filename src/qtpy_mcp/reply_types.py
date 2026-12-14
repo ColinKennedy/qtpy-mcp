@@ -1040,8 +1040,12 @@ class QmlViewCountReply(_QmlViewCountBase):
     """``item_view`` ``count`` on a QML view."""
 
 
-class QmlViewReadReply(TypedDict):
-    """``item_view`` ``read`` on a QML view."""
+class _QmlViewReadOptional(TypedDict, total=False):
+    note: str
+
+
+class QmlViewReadReply(_QmlViewReadOptional):
+    """``item_view`` ``read`` on a QML view; ``note`` explains an integer model."""
 
     rows: list[JSON]
     total: int
@@ -1063,6 +1067,8 @@ class QmlViewCell(TypedDict):
 
 
 class _QmlViewFindOptional(TypedDict, total=False):
+    source: str
+    note: str
     searched: int
     truncated: bool
 

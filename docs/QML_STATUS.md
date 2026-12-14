@@ -26,6 +26,13 @@ Notes on the table:
   `find` searches the first 2000 rows and says `truncated` when the view has more. On a
   `TableView`, `selected` lists the `selectionModel` cells and `select` adds the clicked cell to it
   when the delegate did not. `qt_set_value` takes `[first, second]` for a `RangeSlider`.
+- `TreeView` rows are the flattened, expanded rows: `read`, `find`, `select` and `selected` use
+  that numbering (a collapsed parent hides its children from `find`). A `ListView` with an
+  integer model has no row data; `read` and `find` say so in `note`, and `find` reports whether a
+  match came from the `model` or from `delegate` text.
+- Windows-style (native) controls: on the `offscreen` platform the style draws nothing, so a
+  `Slider` has zero size and `qt_set_value` rejects it as not actionable. On a real window the
+  Windows, Fusion and Universal styles all set correctly. Test native styles on a real window.
 - `qt_timing` for Quick measures `update()` to the next `frameSwapped`.
 - Items QML destroys while a tree is walked appear as `[N destroyed item(s) skipped]` in
   `qt_snapshot` and `qt_object_tree`. A `TapHandler`/`PointerHandler` counts as covering what is

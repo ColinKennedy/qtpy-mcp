@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.43] - 2026-12-13
+
+### Fixed
+
+- `qt_item_view` reads, finds, selects and lists selected rows of a TreeView using the flattened rows of expanded nodes, and notes when a ListView integer model carries no row data.
+
 ## [0.24.42] - 2026-12-13
 
 ### Fixed
