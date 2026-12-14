@@ -287,7 +287,10 @@ class AppControl:
             QtWidgets.QApplication.quit()
 
         QtCore.QTimer.singleShot(0, shut_down)
-        return {"quitting": True, "windows": len(top_level_widgets(app))}
+        open_windows = len(top_level_widgets(app)) + sum(
+            1 for window in _quick.quick_windows() if window.isVisible()
+        )
+        return {"quitting": True, "windows": open_windows}
 
     # -- signals --------------------------------------------------------------------
 
