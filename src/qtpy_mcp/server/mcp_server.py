@@ -453,7 +453,7 @@ async def _call_typed(
     return as_shape(shape, await client.call(method, params, timeout), method)
 
 
-def _format_widgets(result: FindReply, *, header: str = "") -> str:
+def _format_widgets(result: FindReply | FindRelativeReply, *, header: str = "") -> str:
     widgets = result.get("widgets", [])
     if not widgets:
         return "No widgets found matching criteria."

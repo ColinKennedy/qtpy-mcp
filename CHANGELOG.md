@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.49] - 2026-12-13
+
+### Fixed
+
+- Semantic search stops after 8 s and replies with `truncated: true` instead of stalling the GUI thread on very large scenes.
+
 ## [0.24.48] - 2026-12-13
 
 ### Fixed
