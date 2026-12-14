@@ -184,11 +184,12 @@ minversion = "8.0"
 timeout = 120
 timeout_method = "thread"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -m 'not real and not houdini and not nuke'"
+addopts = "-ra --strict-markers -m 'not real and not houdini and not nuke and not slow'"
 markers = [
     "requires_socket: requires socket creation support",
     "requires_frida: attaches to a real local Python process using Frida",
     "qt: needs a working Qt binding",
+    "slow: takes 10 s or more; left out of the default run (opt-in: -m slow, see .github/workflows/slow.yml)",
     "real: end-to-end against a real separate Qt process; skipped unless run with -m real",
     "houdini: drives a real Houdini Apprentice (opt-in: QTPY_MCP_HOUDINI=<install dir> and -m houdini)",
     "nuke: drives a real Nuke (opt-in: QTPY_MCP_NUKE=<install dir> and -m nuke)",

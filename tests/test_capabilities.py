@@ -116,6 +116,7 @@ def test_disabled_tool_is_rejected_when_called() -> None:
     assert "Unknown tool" in run(attempt)
 
 
+@pytest.mark.slow
 def test_enabled_tool_still_dispatched() -> None:
     """An enabled tool is found (whatever the app state makes it answer)."""
 

@@ -109,6 +109,7 @@ def test_reply_to_a_socket_deleted_without_a_disconnect_signal_is_dropped(
     assert any("dropped a reply" in rec.getMessage() for rec in caplog.records)
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(QT_BINDING != "PySide6", reason="checks Shiboken socket wrapper lifetime")
 @pytest.mark.requires_socket
 def test_disconnected_clients_release_their_socket_wrappers(qapp: QtWidgets.QApplication) -> None:

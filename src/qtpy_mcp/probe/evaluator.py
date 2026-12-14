@@ -48,7 +48,7 @@ _DEFAULT_MAX_OUTPUT_CHARS = 20_000
 _MAX_OUTPUT_CHARS = 200_000
 _MAX_CODE_CHARS = 100_000
 _FILENAME = "<qt_eval>"
-_REFIRE_S = 0.05
+_REFIRE_S = 0.005
 
 
 class _EvalDisabledError(PermissionError):

@@ -157,6 +157,7 @@ def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QAppli
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
+@pytest.mark.slow
 def test_one_hundred_view_lifecycles_expire_their_refs(qapp: QtWidgets.QApplication) -> None:
     source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     url = QtCore.QUrl.fromLocalFile(str(source.resolve()))
