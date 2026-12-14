@@ -173,6 +173,7 @@ __all__ = [
     "native",
     "optional",
     "owned_by_python",
+    "release_wrapper_parent",
     "require_object_thread",
     "resolve_qt_py",
     "running_app",
