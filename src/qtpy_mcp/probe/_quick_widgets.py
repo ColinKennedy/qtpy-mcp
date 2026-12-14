@@ -157,6 +157,16 @@ def _view_of(item: QtObjectLike) -> QuickItemLike:
     raise ValueError(f"{_quick.qml_type(item)} is not (inside) a ListView/GridView/TableView")
 
 
+def _columns(view: QuickItemLike) -> int:
+    """Columns of a TableView; of a GridView laid out left to right, the cells that fit a row."""
+    declared = as_int(view.property("columns"))
+    if declared or not _quick.is_type(view, "GridView"):
+        return declared or 1
+    cell = to_float(view.property("cellWidth"))
+    left_to_right = _quick.qml_eval(view, "flow === 0") is True  # GridView.FlowLeftToRight
+    return max(1, int(view.width() // cell)) if cell > 0 and left_to_right else 1
+
+
 def _row_count(view: QuickItemLike) -> int:
     if _quick.is_type(view, "TableView"):
         return as_int(view.property("rows"))
@@ -201,9 +211,16 @@ def _tree_rows(view: QuickItemLike, limit: int, column: int) -> list[object]:
     return rows
 
 
+_TEXT_ROLES = ("display", "text", "name", "title", "label", "fileName", "edit")
+
+
 def _row_text(entry: object) -> str:
     if isinstance(entry, dict):
-        return " ".join(str(v) for v in entry.values() if v is not None)
+        # Match what a delegate would show: the usual text roles, not every role of the row
+        # (a FolderListModel row also holds paths and dates that would match anything).
+        shown = [entry[r] for r in _TEXT_ROLES if r in entry]
+        values = shown or list(entry.values())
+        return " ".join(str(v) for v in values if v is not None)
     return str(entry)
 
 
@@ -966,7 +983,7 @@ def item_view(
     view = _view_of(obj)
     if action == "count":
         return {"rows": _row_count(view), "class": _quick.qml_type(view), "qml": True,
-                "columns": as_int(view.property("columns")) or 1}  # fmt: skip
+                "columns": _columns(view)}  # fmt: skip
     if action == "read":
         rows = _model_rows(view, limit)
         read: QmlViewReadReply = {
@@ -1051,11 +1068,13 @@ def _selection_model(view: QuickItemLike) -> QtCore.QItemSelectionModel | None:
 
 
 def _selected(view: QuickItemLike) -> QmlViewSelectedReply:
-    is_table = _quick.is_type(view, "TableView")
-    reply: QmlViewSelectedReply = {
-        "current_index": None if is_table else to_int(view.property("currentIndex")),
-        "qml": True,
-    }
+    if _quick.is_type(view, "TableView"):
+        current = None
+    elif _row_count(view) == 0:  # an empty PathView still reports currentIndex 0
+        current = -1
+    else:
+        current = to_int(view.property("currentIndex"))
+    reply: QmlViewSelectedReply = {"current_index": current, "qml": True}
     selection = _selection_model(view)
     if selection is not None:
         cells: list[QmlViewCell] = []
@@ -1312,13 +1331,23 @@ def is_menu(obj: object) -> TypeGuard[QtObjectLike]:
     """A QML ``Menu`` (a popup object, or the item inside its overlay)."""
     if not isinstance(obj, QtCore.QObject) or isinstance(obj, QtWidgets.QWidget):
         return False
-    return "Menu" in _quick.type_chain(obj) and "MenuBar" not in _quick.type_chain(obj)
+    chain = _quick.type_chain(obj)
+    return ("Menu" in chain and "MenuBar" not in chain) or "LabsPlatformMenu" in chain
+
+
+def _is_platform(obj: QtObjectLike) -> bool:
+    """A ``Qt.labs.platform`` menu object: native menus that are not items in any scene."""
+    return any(name.startswith("LabsPlatform") for name in _quick.type_chain(obj))
 
 
 def _menu_items_of(menu: QtObjectLike) -> list[QtObjectLike]:
     """The ``MenuItem`` / ``MenuSeparator`` items of a QML ``Menu``, in order."""
-    count = as_int(_qml_call(menu, "count"))
-    items = [_qml_object(menu, f"itemAt({i})") for i in range(count)]
+    if _is_platform(menu):
+        count = as_int(_qml_call(menu, "items.length"))
+        items = [_qml_object(menu, f"items[{i}]") for i in range(count)]
+    else:
+        count = as_int(_qml_call(menu, "count"))
+        items = [_qml_object(menu, f"itemAt({i})") for i in range(count)]
     return [item for item in items if item is not None]
 
 
@@ -1327,7 +1356,7 @@ def _describe_menu_item(item: QtObjectLike) -> MenuEntry:
     entry: MenuEntry = {
         "text": _clean(item.property("text") or item.property("title")),
         "enabled": bool(item.property("enabled")),
-        "separator": "MenuSeparator" in chain,
+        "separator": "MenuSeparator" in chain or item.property("separator") is True,
     }
     if bool(item.property("checkable")):
         entry["checked"] = bool(item.property("checked"))
@@ -1364,11 +1393,16 @@ def _pick_item(
 def _trigger_item(quick_input: qi.QuickInput, item: QtObjectLike) -> TriggerActionReply:
     """Trigger a ``MenuItem`` / button: a real click when it is on screen, else its signal."""
     label = _clean(item.property("text"))
-    if "MenuSeparator" in _quick.type_chain(item):
+    if "MenuSeparator" in _quick.type_chain(item) or item.property("separator") is True:
         raise ValueError("Cannot trigger a separator")
     if not bool(item.property("enabled")):
         raise ValueError(f"Action {label!r} is disabled")
-    if _quick.is_item(item) and _quick.effective_visible(item):
+    if _is_platform(item):
+        # A native menu item cannot be clicked: do what the platform does when it is chosen.
+        if bool(item.property("checkable")):
+            item.setProperty("checked", not bool(item.property("checked")))
+        _qml_call(item, "triggered()")
+    elif _quick.is_item(item) and _quick.effective_visible(item):
         _click(quick_input, item)
     else:
         if bool(item.property("checkable")):
@@ -1408,6 +1442,10 @@ def trigger_action(
 
 
 def _menu_bar_menus(bar: QtObjectLike) -> list[QtObjectLike]:
+    if _is_platform(bar):
+        total = as_int(_qml_call(bar, "menus.length"))
+        found = [_qml_object(bar, f"menus[{i}]") for i in range(total)]
+        return [m for m in found if m is not None]
     count = as_int(_qml_call(bar, "count"))
     return [m for m in (_qml_object(bar, f"menuAt({i})") for i in range(count)) if m is not None]
 
@@ -1422,19 +1460,29 @@ def _menu_root(registry: RefRegistry, ref: str | None) -> list[QtObjectLike]:
                 obj = owner
         if is_menu(obj):
             return [obj]
-        if _quick.is_item(obj) and "MenuBar" in _quick.type_chain(obj):
+        if isinstance(obj, QtCore.QObject) and (
+            "MenuBar" in _quick.type_chain(obj) or "LabsPlatformMenuBar" in _quick.type_chain(obj)
+        ):
             return _menu_bar_menus(obj)
         if _quick.is_quick_window(obj):
-            bar = _qml_object(obj, "menuBar")
+            bar = _qml_object(obj, "menuBar") or _platform_menu_bar(obj)
             if bar is not None:
                 return _menu_bar_menus(bar)
         raise ValueError(f"{type(obj).__name__} is not a QML window, MenuBar or Menu")
     for window in _quick.quick_windows():
         if window.isVisible():
-            bar = _qml_object(window, "menuBar")
+            bar = _qml_object(window, "menuBar") or _platform_menu_bar(window)
             if bar is not None:
                 return _menu_bar_menus(bar)
     raise ValueError("No visible QML window with a menu bar; pass ref")
+
+
+def _platform_menu_bar(window: QuickWindowLike) -> QtObjectLike | None:
+    """The ``Qt.labs.platform`` ``MenuBar`` declared under ``window``, if any."""
+    for child in window.findChildren(QtCore.QObject):
+        if "LabsPlatformMenuBar" in _quick.type_chain(child):
+            return child
+    return None
 
 
 def menu_path(
