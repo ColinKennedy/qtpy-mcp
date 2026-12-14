@@ -324,7 +324,7 @@ class DragDrop:
             )  # fmt: skip
         src, splitter = self._source(spec, kind, handle)
         start = src.global_point
-        dst = self._destination(target, delta, start, drop_position)
+        dst = self._destination(target, delta, start, drop_position, src.widget)
         end = self._end_point(dst, delta, start)
         if mode == "mime" and input_mode == "os":
             raise ValueError(
@@ -543,7 +543,12 @@ class DragDrop:
         return start + _QPoint(int(delta[0]), int(delta[1]))
 
     def _destination(
-        self, target: object, delta: list[int] | None, start: QtCore.QPoint, drop_position: str
+        self,
+        target: object,
+        delta: list[int] | None,
+        start: QtCore.QPoint,
+        drop_position: str,
+        source: QtWidgets.QWidget,
     ) -> Target | None:
         if target is not None:
             return resolve_spec(self._registry, as_spec(target), edge=drop_position)
@@ -553,9 +558,19 @@ class DragDrop:
         if not isinstance(running_app(), _QApplication):
             raise ValueError("delta drag needs a QApplication; pass a target in a Qt Quick host")
         widget = _QApplication.widgetAt(end)
-        if widget is None:
-            return None
-        return Target(widget, widget.mapFromGlobal(end))
+        if widget is not None and (
+            widget.window() is source.window() or widget.windowType() == _Qt.WindowType.Popup
+        ):
+            return Target(widget, widget.mapFromGlobal(end))
+        # Screen hit-testing names whatever is on top of the point: another window covering the
+        # source, or nothing at all when the source is minimized. Resolve inside the source's
+        # own window instead, so the drop lands on the widget the caller means.
+        window = source.window()
+        local = window.mapFromGlobal(end)
+        if not window.rect().contains(local):
+            return None if widget is None else Target(widget, widget.mapFromGlobal(end))
+        inner = window.childAt(local) or window
+        return Target(inner, inner.mapFromGlobal(end))
 
     def _gesture(
         self,

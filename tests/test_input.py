@@ -501,6 +501,26 @@ def test_rubber_band_selects_items(
     lw.close()
 
 
+def test_delta_drag_resolves_inside_the_source_window_not_the_one_on_top(
+    qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
+) -> None:
+    lw = QListWidget()
+    lw.addItems([f"row {i}" for i in range(30)])
+    lw.setGeometry(100, 100, 300, 300)
+    _show(qapp, lw)
+    cover = QPushButton("cover")
+    cover.setGeometry(50, 50, 500, 500)
+    _show(qapp, cover)
+    cover.raise_()
+    qapp.processEvents()
+
+    result = inputs.drag.drag(_ref(registry, lw), delta=[0, 20])
+
+    assert result["target"]["object_name"] == "qt_scrollarea_viewport"
+    cover.close()
+    lw.close()
+
+
 def test_splitter_handle_drag(
     qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
 ) -> None:
