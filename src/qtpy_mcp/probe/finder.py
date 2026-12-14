@@ -177,7 +177,7 @@ def _class_matches(widget: SceneObject, wanted: str) -> bool:
 
 
 def _item_summary(ref: str, item: QuickItemLike) -> ScoredWidget:
-    window = item.window()
+    window = _quick.window_of(item)
     summary: ScoredWidget = {
         "ref": ref,
         "kind": "item",
@@ -422,7 +422,8 @@ class SemanticFinder:
     @staticmethod
     def _expand_item(item: QuickItemLike, mode: str) -> tuple[SceneObject, str]:
         if mode == "window":
-            root = _quick.root_item(item.window()) if item.window() is not None else None
+            window = _quick.window_of(item)
+            root = _quick.root_item(window) if window is not None else None
             return (root if root is not None else item), ""
         if mode == "parent":
             parent = item.parentItem()

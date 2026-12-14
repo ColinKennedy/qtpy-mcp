@@ -181,7 +181,7 @@ def actionability(
 ) -> ActionabilityReport:
     """Why a click on ``item`` at ``scene_pt`` would (not) reach it."""
     problems: list[str] = []
-    window = item.window()
+    window = _quick.window_of(item)
     if window is None:
         problems.append("not attached to a window")
         return {"actionable": False, "problems": problems}

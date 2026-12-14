@@ -32,6 +32,7 @@ from qtpy_mcp.probe._qt import (
     is_valid_wrapper,
     optional,
     owned_by_python,
+    release_wrapper_parent,
     require_object_thread,
     scoped,
 )
@@ -179,13 +180,26 @@ def resolve_quick(registry: RefRegistry, ref: str) -> QuickItemLike | QuickWindo
     raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QQuickItem/QQuickWindow")
 
 
+def window_of(item: QuickItemLike) -> QuickWindowLike | None:
+    """``item.window()`` without PySide tying the window's wrapper to ``item``'s wrapper.
+
+    Plain ``item.window()`` makes the window wrapper a child of the item wrapper; when the item
+    wrapper is later freed the window wrapper turns into "C++ object already deleted" and every
+    ref registered for the window goes stale although the window is fine.
+    """
+    window = item.window()
+    if window is not None and isinstance(window, QtCore.QObject):
+        release_wrapper_parent(window)
+    return window
+
+
 def owning_window(obj: object) -> WindowLike | None:
     """The ``QWindow`` showing ``obj`` (for a QQuickWidget item: its internal QQuickWindow)."""
     if is_window(obj):
         return obj
     if is_item(obj):
         try:
-            return obj.window()
+            return window_of(obj)
         except RuntimeError:
             _log.debug(
                 "owning_window: %s was deleted by QML while being inspected", type(obj).__name__
@@ -262,6 +276,10 @@ def _qml_context(scope: QtObjectLike) -> QmlEngineContextLike:
     probe: QtObjectLike | None = scope
     while probe is not None and ctx is None:
         ctx = qml_mod.QQmlEngine.contextForObject(probe)
+        if ctx is not None:
+            # Do not ask for the parent first: on PySide 6.5 the wrapper that ``parent()``
+            # returns invalidates ``scope``'s wrapper when it is freed.
+            break
         parent = probe.parentItem() if is_item(probe) else probe.parent()
         probe = parent if parent is not probe else None
     if ctx is None:
@@ -370,7 +388,7 @@ def quick_window_of(obj: object) -> QuickWindowLike:
     """The ``QQuickWindow`` that owns ``obj`` (an item or the window itself)."""
     if is_quick_window(obj):
         return obj
-    window = obj.window() if is_item(obj) else None
+    window = window_of(obj) if is_item(obj) else None
     if window is None:
         raise ValueError(f"{type(obj).__name__} is not attached to a window")
     return window
@@ -463,7 +481,7 @@ def _screen_origin(item: QuickItemLike) -> tuple[int, int]:
     if hosting is not None:
         origin = hosting.mapToGlobal(QtCore.QPoint(0, 0))
         return (origin.x(), origin.y())
-    window = item.window()
+    window = window_of(item)
     if window is None:
         return (0, 0)
     origin = window.mapToGlobal(QtCore.QPoint(0, 0))
@@ -484,7 +502,7 @@ def item_screen_rect(item: QuickItemLike) -> Rect:
     if hosting is not None:
         origin = hosting.mapToGlobal(QtCore.QPoint(0, 0))
         return (origin.x() + x, origin.y() + y, w, h)
-    window = item.window()
+    window = window_of(item)
     if window is None:
         return (x, y, w, h)
     origin = window.mapToGlobal(QtCore.QPoint(0, 0))
@@ -523,7 +541,7 @@ def effective_visible(item: QuickItemLike) -> bool:
     hosting = quick_widget_for(item)
     if hosting is not None:  # the internal window of a QQuickWidget is never "visible"
         return bool(hosting.isVisible())
-    window = item.window()
+    window = window_of(item)
     return window is not None and bool(window.isVisible())
 
 

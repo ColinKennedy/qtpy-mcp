@@ -420,6 +420,20 @@ def invalidate_wrapper(obj: object) -> bool:
     return True
 
 
+def release_wrapper_parent(obj: QtCore.QObject) -> None:
+    """Undo the wrapper-level parent PySide gives a parentless ``obj`` returned by a getter.
+
+    PySide ties some returned objects (``QQuickItem.window()``) to the wrapper they came from,
+    and invalidates them when that wrapper is freed even though the C++ object lives on, so a
+    ref to the window silently went stale. A QObject with no Qt parent has nothing to lose by
+    ``setParent(None)``, which only clears that wrapper link. A no-op without shiboken.
+    """
+    if _shiboken() is None:
+        return
+    if QtCore.QObject.parent(obj) is None:
+        QtCore.QObject.setParent(obj, None)
+
+
 def is_valid_wrapper(obj: object) -> bool:
     """``False`` when PySide reports the C++ object behind ``obj`` as deleted.
 

@@ -339,7 +339,7 @@ class Introspector:
                     "opened": bool(popup.property("opened")),
                     "modal": bool(popup.property("modal")),
                 }
-            window = obj.window()
+            window = _quick.window_of(obj)
             if window is not None:
                 result["window"] = {
                     "ref": reg.register(window, prefix="q"),
