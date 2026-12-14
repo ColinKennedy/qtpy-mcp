@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.42] - 2026-12-13
+
+### Fixed
+
+- `qt_set_value` sets a Dial, and a SpinBox with `wrap: true` steps past either end instead of failing with "out of range".
+
 ## [0.24.41] - 2026-12-13
 
 ### Fixed

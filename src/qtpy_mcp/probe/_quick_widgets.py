@@ -11,6 +11,7 @@ NOTE: the item/popup lookups here are private stand-ins for the shared QML helpe
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import TypeGuard
 
@@ -522,7 +523,7 @@ def set_value(
     if "Slider" in chain:
         return _set_slider(quick_input, obj, value, step)
     if "Dial" in chain:
-        raise ValueError("Dial is not supported; set it with set_property('value')")
+        return _set_dial(quick_input, obj, value, step)
     if "AbstractButton" in chain and bool(obj.property("checkable")):
         return _set_checkable(quick_input, obj, value)
     if "TextInput" in chain or "TextEdit" in chain or "TextField" in chain or "TextArea" in chain:
@@ -652,10 +653,16 @@ def _set_spin(
     stepsize = as_float(spin.property("stepSize")) or 1.0
     lo, hi = to_float(spin.property("from")), to_float(spin.property("to"))
     current = to_float(spin.property("value"))
+    wrap = bool(spin.property("wrap"))
     goal = current + int(step) * stepsize if step is not None else to_float(value)
-    if not lo <= goal <= hi:
-        raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
     presses = round((goal - current) / stepsize)
+    if wrap and step is not None:
+        # Stepping past either end wraps round to the other: press the indicator ``step`` times
+        # and expect the value modulo the range.
+        span = hi - lo + stepsize
+        goal = lo + (goal - lo) % span
+    elif not lo <= goal <= hi:
+        raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
     which = "up" if presses > 0 else "down"
     indicator = _quick.qml_item(spin, f"{which}.indicator")
     if indicator is None:
@@ -667,6 +674,51 @@ def _set_spin(
         "value": _quick.plain(spin.property("value")),
         "qml": True,
     }
+
+
+_DIAL_MAX_ARC = 90.0  # degrees per click
+_DEFAULT_DIAL_START, _DEFAULT_DIAL_END = -140.0, 140.0  # Qt's own default sweep, in degrees
+
+
+def _set_dial(
+    quick_input: qi.QuickInput, dial: QuickItemLike, value: object, step: int | None
+) -> SetValueReply:
+    """Click the dial at the angle that stands for the wanted value (circular input mode)."""
+    mode = _quick.qml_eval(dial, "inputMode")
+    if mode is not None and to_int(mode.value if hasattr(mode, "value") else mode) != 0:
+        raise ValueError("Only a Dial with the default circular inputMode can be set")
+    lo, hi = to_float(dial.property("from")), to_float(dial.property("to"))
+    current = to_float(dial.property("value"))
+    if step is not None:
+        goal = current + int(step) * (as_float(dial.property("stepSize")) or 1.0)
+    else:
+        goal = to_float(value)
+    if not lo <= goal <= hi:
+        raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
+    start = dial.property("startAngle")
+    end = dial.property("endAngle")
+    first = _DEFAULT_DIAL_START if not isinstance(start, (int, float)) else float(start)
+    last = _DEFAULT_DIAL_END if not isinstance(end, (int, float)) else float(end)
+    frac = 0.0 if hi == lo else (goal - lo) / (hi - lo)
+    target = first + frac * (last - first)  # degrees; 0 is straight up, clockwise
+    now = dial.property("angle")
+    here = float(now) if isinstance(now, (int, float)) else target
+    radius = min(dial.width(), dial.height()) * 0.4
+    ref = _registry_ref(quick_input, dial)
+    # A press more than half a turn from the handle is read as going the short way round, through
+    # the gap, and lands on the nearest end. Walk there in steps well under that.
+    stops = max(1, math.ceil(abs(target - here) / _DIAL_MAX_ARC))
+    for i in range(1, stops + 1):
+        angle = math.radians(here + (target - here) * i / stops)
+        point = [
+            dial.width() / 2 + radius * math.sin(angle),
+            dial.height() / 2 - radius * math.cos(angle),
+        ]
+        quick_input.mouse(ref, "click", position=point)
+    _settle_on_step(quick_input, dial, goal, True)
+    tolerance = 1e-6 + (hi - lo) * 0.02
+    return {"ok": abs(to_float(dial.property("value")) - goal) < tolerance,
+            "value": _quick.plain(dial.property("value")), "qml": True}  # fmt: skip
 
 
 def _set_slider(
