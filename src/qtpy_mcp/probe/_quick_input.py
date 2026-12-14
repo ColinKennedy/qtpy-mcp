@@ -394,6 +394,32 @@ class QuickInput:
             raise ValueError(f"QTest has no {fn}() in this binding")
         getattr(test.QTest, fn)(target.receiver, self._button(button), mods, target.qpoint)
 
+    def _double_click(
+        self, target: QuickTarget, button: str, mods: QtCore.Qt.KeyboardModifier
+    ) -> None:
+        """Press, release, double-click, release: what a window gets from ``QTest.mouseDClick``.
+
+        For a ``QQuickWidget`` host ``QTest.mouseDClick`` sends only the double-click event, with
+        no release: the item stays pressed (a Button stays ``down``), the first ``clicked`` never
+        fires and the next click arrives on a stuck press. Send the whole sequence instead.
+        """
+        receiver = target.receiver
+        if not isinstance(receiver, QtWidgets.QWidget):
+            self._mouse_call("mouseDClick", target, button, mods)
+            return
+        self._mouse_call("mouseClick", target, button, mods)
+        pressed = self._button(button)
+        event = QtGui.QMouseEvent(
+            _QEvent.Type.MouseButtonDblClick,
+            _QPointF(target.qpoint),
+            _QPointF(receiver.mapToGlobal(target.qpoint)),
+            pressed,
+            pressed,
+            mods,
+        )
+        QtWidgets.QApplication.sendEvent(receiver, event)
+        self._mouse_call("mouseRelease", target, button, mods)
+
     def mouse(
         self,
         ref: str,
@@ -426,9 +452,9 @@ class QuickInput:
         if action == "click":
             self._mouse_call("mouseClick", target, button, mods)
         elif action == "double_click":
-            self._mouse_call("mouseDClick", target, button, mods)
+            self._double_click(target, button, mods)
         elif action == "triple_click":
-            self._mouse_call("mouseDClick", target, button, mods)
+            self._double_click(target, button, mods)
             self._mouse_call("mouseClick", target, button, mods)
         elif action == "press":
             self._mouse_call("mousePress", target, button, mods)

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.56] - 2026-12-14
+
+### Fixed
+
+- `qt_mouse` `double_click` and `triple_click` on a QML item inside a `QQuickWidget` now send press, release, double-click, release like they do for a `QQuickView`. Before, only the double-click event arrived: a Button stayed pressed, its `clicked` never fired and the next click landed on a stuck press.
+
 ## [0.24.55] - 2026-12-14
 
 ### Fixed
