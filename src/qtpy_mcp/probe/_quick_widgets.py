@@ -35,7 +35,11 @@ from qtpy_mcp.reply_types import (
     MenuPathReply,
     PopupClickReply,
     PopupInfo,
+    QmlViewCell,
+    QmlViewFindReply,
     QmlViewMatch,
+    QmlViewSelectedReply,
+    QmlViewSelectReply,
     SetValueReply,
     TooltipReply,
     TriggerActionReply,
@@ -59,6 +63,11 @@ def flickable_of(obj: QtObjectLike) -> QuickItemLike | None:
     while current is not None:
         if _quick.is_type(current, "Flickable"):
             return current
+        if _quick.is_type(current, "ScrollView"):
+            # A Controls ScrollView is a Pane; the Flickable it scrolls is its contentItem.
+            inner = _quick.item_property(current, "contentItem")
+            if inner is not None and _quick.is_type(inner, "Flickable"):
+                return inner
         current = current.parentItem()
     return None
 
@@ -90,6 +99,19 @@ def flick_to(flick: QuickItemLike, to: str) -> None:
     else:
         flick.setProperty(prop, origin if at_start else origin + max(0.0, extent - size))
     qi.pump(30)
+
+
+def flick_set(flick: QuickItemLike, x: float | None, y: float | None) -> None:
+    """Scroll to ``x``/``y``, clamped to the content: a Flickable accepts any ``contentY``
+    written to it and would then show an empty area past its end."""
+    for axis, wanted, size in (("X", x, flick.width()), ("Y", y, flick.height())):
+        if wanted is None:
+            continue
+        extent = to_float(flick.property("contentWidth" if axis == "X" else "contentHeight"))
+        origin = to_float(flick.property(f"origin{axis}"))
+        flick.setProperty(
+            f"content{axis}", min(max(wanted, origin), origin + max(0.0, extent - size))
+        )
 
 
 def flick_into_view(
@@ -756,17 +778,28 @@ def _settle_on_step(
 def container(
     quick_input: qi.QuickInput, obj: QtObjectLike, action: str, target: int | str | None
 ) -> ContainerReply:
+    if _quick.is_item(obj) and _quick.is_type(obj, "StackView"):
+        return _stack_view(obj, action)
     if not _quick.is_item(obj) or not _quick.is_type(
         obj, "TabBar", "Container", "SwipeView", "StackLayout"
     ):
-        raise ValueError(f"{_quick.qml_type(obj)} is not a TabBar/SwipeView/StackLayout")
+        raise ValueError(f"{_quick.qml_type(obj)} is not a TabBar/SwipeView/StackLayout/StackView")
     count = as_int(obj.property("count"))
     labels: list[str] = []
     if _quick.is_type(obj, "TabBar"):
         labels = [str(_quick.qml_eval(obj, f"itemAt({i}).text")) for i in range(count)]
+    pages = [] if labels else _page_labels(obj)
     if action == "info":
-        return {"class": _quick.qml_type(obj), "tabs": labels, "count": count,
-                "current": to_int(obj.property("currentIndex")), "qml": True}  # fmt: skip
+        info: ContainerReply = {
+            "class": _quick.qml_type(obj),
+            "tabs": labels,
+            "count": count,
+            "current": to_int(obj.property("currentIndex")),
+            "qml": True,
+        }
+        if pages:
+            info["pages"] = pages
+        return info
     if action != "select":
         raise ValueError(f"Unknown action {action!r} for QML containers (info, select)")
     if target is None:
@@ -775,12 +808,69 @@ def container(
         button = tab_button(obj, target)
         _click(quick_input, button)
     else:
-        index = int(target)
+        index = _page_index(obj, target, pages)
         if not 0 <= index < count:
             raise ValueError(f"Page {index} out of range (0..{count - 1})")
         obj.setProperty("currentIndex", index)
         qi.pump(30)
     return {"ok": True, "current": to_int(obj.property("currentIndex")), "qml": True}
+
+
+def _page_items(container_item: QuickItemLike) -> list[QuickItemLike]:
+    """The pages of a SwipeView (any Container) or StackLayout, in order."""
+    if _quick.is_type(container_item, "Container"):
+        count = as_int(container_item.property("count"))
+        found = [_quick.qml_item(container_item, f"itemAt({i})") for i in range(count)]
+        return [item for item in found if item is not None]
+    return list(container_item.childItems())
+
+
+def _page_labels(container_item: QuickItemLike) -> list[str]:
+    """A name for each page: its ``objectName``, else its ``title`` or ``text``, else its type."""
+    labels: list[str] = []
+    for item in _page_items(container_item):
+        label = item.objectName()
+        for prop in ("title", "text"):
+            value = item.property(prop)
+            if not label and isinstance(value, str):
+                label = value
+        labels.append(label or _quick.qml_type(item))
+    return labels
+
+
+def _page_index(container_item: QuickItemLike, target: int | str, labels: list[str]) -> int:
+    """A page index from an int, a numeric string, or a page label (see :func:`_page_labels`)."""
+    if isinstance(target, int):
+        return target
+    text = target.strip()
+    if text.lstrip("-").isdigit():
+        return int(text)
+    wanted = text.casefold()
+    for match in (
+        lambda label: label.casefold() == wanted,
+        lambda label: wanted in label.casefold(),
+    ):
+        for i, label in enumerate(labels):
+            if match(label):
+                return i
+    raise ValueError(f"No page {target!r} in {_quick.qml_type(container_item)}. Pages: {labels}")
+
+
+def _stack_view(stack: QuickItemLike, action: str) -> ContainerReply:
+    """A StackView: its pushed pages, bottom first. The application pushes and pops them."""
+    if action != "info":
+        raise ValueError(
+            "StackView pages are pushed and popped by the application; only action='info' is "
+            "supported (click its back button or the control that pushes with qt_click)"
+        )
+    depth = as_int(stack.property("depth"))
+    items = [_quick.qml_item(stack, f"get({i})") for i in range(depth)]
+    labels = []
+    for item in items:
+        label = item.objectName() if item is not None else ""
+        labels.append(label or (_quick.qml_type(item) if item is not None else ""))
+    return {"class": _quick.qml_type(stack), "pages": labels, "count": depth,
+            "current": depth - 1, "qml": True}  # fmt: skip
 
 
 # ----------------------------------------------------------------- item views
@@ -826,15 +916,28 @@ def item_view(
                 label = delegate(view, i, None, column or 0).property("text")
                 if isinstance(label, str) and matches(label):
                     hits.append({"row": i, "text": label})
-        return {"count": len(hits), "matches": hits[:limit], "qml": True}
+        found: QmlViewFindReply = {"count": len(hits), "matches": hits[:limit], "qml": True}
+        total = _row_count(view)
+        if total > _SCAN_LIMIT:
+            found["searched"] = _SCAN_LIMIT
+            found["truncated"] = True
+        return found
     if action == "selected":
-        return {"current_index": to_int(view.property("currentIndex")) if not
-                _quick.is_type(view, "TableView") else None, "qml": True}  # fmt: skip
+        return _selected(view)
     if action == "select":
-        item = delegate(view, row, text, column or 0)
+        if row is None:
+            row = _row_for_text(view, str(text))
+        item = delegate(view, row, None, column or 0)
         _click(quick_input, item)
-        return {"ok": True, "qml": True, "delegate": qi.describe_item(registry, item),
-                "current_index": _quick.plain(view.property("currentIndex"))}  # fmt: skip
+        picked: QmlViewSelectReply = {
+            "ok": True,
+            "qml": True,
+            "delegate": qi.describe_item(registry, item),
+            "current_index": _quick.plain(view.property("currentIndex")),
+        }
+        if _quick.is_type(view, "TableView") and not _quick.is_type(view, "TreeView"):
+            picked["selected"] = _select_cell(view, row, column or 0)
+        return picked
     if action == "edit":
         model = view.property("model")
         index = row if row is not None else _row_for_text(view, str(text))
@@ -849,6 +952,49 @@ def item_view(
         f"Action {action!r} is not supported on QML views "
         "(count, read, find, select, selected, edit)"
     )
+
+
+def _selection_model(view: QuickItemLike) -> QtCore.QItemSelectionModel | None:
+    model = view.property("selectionModel") if _quick.is_type(view, "TableView") else None
+    return model if isinstance(model, QtCore.QItemSelectionModel) else None
+
+
+def _selected(view: QuickItemLike) -> QmlViewSelectedReply:
+    is_table = _quick.is_type(view, "TableView")
+    reply: QmlViewSelectedReply = {
+        "current_index": None if is_table else to_int(view.property("currentIndex")),
+        "qml": True,
+    }
+    selection = _selection_model(view)
+    if selection is not None:
+        cells: list[QmlViewCell] = [
+            {"row": index.row(), "column": index.column()} for index in selection.selectedIndexes()
+        ]
+        reply["selected"] = sorted(cells, key=lambda c: (c["row"], c["column"]))
+    return reply
+
+
+def _select_cell(view: QuickItemLike, row: int, column: int) -> bool:
+    """Make sure the clicked cell is in the view's ``selectionModel``.
+
+    A ``TableView`` selects nothing by itself on a click: the delegate or a
+    ``SelectionRectangle`` has to do it. When the click left the cell unselected, select it
+    through the model, which is what the application's own handler would have done.
+    """
+    selection = _selection_model(view)
+    model = view.property("model")
+    if selection is None or not isinstance(model, QtCore.QAbstractItemModel):
+        return False
+    index = model.index(row, column)
+    if not index.isValid():
+        return False
+    if not selection.isSelected(index):
+        flags = (
+            QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect
+            | QtCore.QItemSelectionModel.SelectionFlag.Current
+        )
+        selection.select(index, flags)
+    return bool(selection.isSelected(index))
 
 
 # --------------------------------------------------------- expectations/waits

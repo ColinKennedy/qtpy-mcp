@@ -87,6 +87,7 @@ __all__ = [
     "QmlItem",
     "QmlItemsReply",
     "QmlPropertyReply",
+    "QmlViewCell",
     "QmlViewCountReply",
     "QmlViewEditReply",
     "QmlViewFindReply",
@@ -1054,23 +1055,54 @@ class QmlViewMatch(TypedDict):
     text: str
 
 
-class QmlViewFindReply(TypedDict):
-    """``item_view`` ``find`` on a QML view."""
+class QmlViewCell(TypedDict):
+    """One selected cell of a ``TableView``, in its model's row and column."""
+
+    row: int
+    column: int
+
+
+class _QmlViewFindOptional(TypedDict, total=False):
+    searched: int
+    truncated: bool
+
+
+class QmlViewFindReply(_QmlViewFindOptional):
+    """``item_view`` ``find`` on a QML view.
+
+    ``truncated`` is set (with ``searched``, the number of rows looked at) when the view has more
+    rows than the search covers, so zero matches does not prove the text is absent.
+    """
 
     count: int
     matches: list[QmlViewMatch]
     qml: bool
 
 
-class QmlViewSelectedReply(TypedDict):
-    """``item_view`` ``selected`` on a QML view (``None`` for a ``TableView``)."""
+class _QmlViewSelectedOptional(TypedDict, total=False):
+    selected: list[QmlViewCell]
+
+
+class QmlViewSelectedReply(_QmlViewSelectedOptional):
+    """``item_view`` ``selected`` on a QML view.
+
+    ``current_index`` is ``None`` for a ``TableView``; its ``selectionModel`` (when it has one)
+    is reported as ``selected``.
+    """
 
     current_index: int | None
     qml: bool
 
 
-class QmlViewSelectReply(TypedDict):
-    """``item_view`` ``select`` on a QML view."""
+class _QmlViewSelectOptional(TypedDict, total=False):
+    selected: bool
+
+
+class QmlViewSelectReply(_QmlViewSelectOptional):
+    """``item_view`` ``select`` on a QML view.
+
+    ``selected`` is whether the cell is in the ``TableView``'s ``selectionModel`` afterwards.
+    """
 
     ok: bool
     qml: bool

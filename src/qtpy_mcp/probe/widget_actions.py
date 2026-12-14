@@ -253,10 +253,9 @@ class WidgetActions:
                 if not _quick.is_item(child):
                     raise ValueError(f"{child_ref} is not a QML item")
                 _quick_widgets.flick_into_view(flick, child, None, None)
-            if x is not None:
-                flick.setProperty("contentX", float(x))
-            if y is not None:
-                flick.setProperty("contentY", float(y))
+            _quick_widgets.flick_set(
+                flick, None if x is None else float(x), None if y is None else float(y)
+            )
             _quick_input.pump(30)
             reply: ContainerReply = {"ok": True, "qml": True}
             values = _quick_widgets.flick_values(flick)

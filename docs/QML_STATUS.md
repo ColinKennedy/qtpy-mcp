@@ -21,6 +21,11 @@ Notes on the table:
 - QML menus: `qt_menu` walks `MenuBar`/`Menu`/`Action`, and `qt_trigger_action` fires an `Action` or
   the `action` of a control. `qt_generate_locator` for a Quick item offers `object_name`, `qml_id`,
   `text` and `tree_path` (there is no `delegate` strategy yet).
+- `qt_container` on a `SwipeView`/`StackLayout` lists page names (`pages`) and selects by name or
+  index; a `StackView` supports `info` only (the application pushes and pops). `qt_item_view`
+  `find` searches the first 2000 rows and says `truncated` when the view has more. On a
+  `TableView`, `selected` lists the `selectionModel` cells and `select` adds the clicked cell to it
+  when the delegate did not. `qt_set_value` takes `[first, second]` for a `RangeSlider`.
 - `qt_timing` for Quick measures `update()` to the next `frameSwapped`.
 - Items QML destroys while a tree is walked appear as `[N destroyed item(s) skipped]` in
   `qt_snapshot` and `qt_object_tree`. A `TapHandler`/`PointerHandler` counts as covering what is
