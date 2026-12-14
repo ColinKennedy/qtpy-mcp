@@ -6,6 +6,13 @@ import builtins
 from collections.abc import Iterator
 from itertools import count
 
+#: Registered refs that trigger the first sweep for destroyed objects. Each sweep sets the next
+#: trigger to twice the surviving size, so the cost stays amortised linear.
+_PRUNE_FLOOR = 2048
+#: Most refs kept between clears. Past this the oldest are evicted: a ``find_widget`` loop that
+#: never takes a snapshot would otherwise pin every item it ever touched.
+_MAX_REFS = 200_000
+
 
 class RefRegistry:
     """Ephemeral ref<->object mapping, rebuilt on each snapshot."""
@@ -16,6 +23,7 @@ class RefRegistry:
         self._refs: dict[str, object] = {}
         self._reverse: dict[int, str] = {}
         self._held: dict[int, object] = {}
+        self._prune_at = _PRUNE_FLOOR
 
     def hold(self, *objects: object) -> None:
         """Keep valid Python wrappers alive until the next :meth:`clear`.
@@ -49,6 +57,7 @@ class RefRegistry:
         self._refs.clear()
         self._reverse.clear()
         self._held.clear()
+        self._prune_at = _PRUNE_FLOOR
 
     def register(self, obj: object, prefix: str = "w") -> str:
         obj_id = builtins.id(obj)
@@ -58,7 +67,31 @@ class RefRegistry:
         ref = f"{prefix}{next(self._sequence)}"
         self._refs[ref] = obj
         self._reverse[obj_id] = ref
+        if len(self._refs) >= self._prune_at:
+            self._shrink()
         return ref
+
+    def _shrink(self) -> None:
+        """Bound growth between clears: drop refs to destroyed objects, then the oldest."""
+        from qtpy_mcp.probe._qt import QT_BINDING, QtCore, is_valid_wrapper
+
+        if QT_BINDING in ("PySide2", "PySide6"):
+            dead = [
+                ref
+                for ref, obj in self._refs.items()
+                if isinstance(obj, QtCore.QObject) and not is_valid_wrapper(obj)
+            ]
+            for ref in dead:
+                self._forget(ref)
+        if len(self._refs) > _MAX_REFS:
+            for ref in list(self._refs)[: len(self._refs) - _MAX_REFS + _MAX_REFS // 10]:
+                self._forget(ref)
+        self._prune_at = max(_PRUNE_FLOOR, 2 * len(self._refs))
+
+    def _forget(self, ref: str) -> None:
+        obj = self._refs.pop(ref)
+        self._reverse.pop(builtins.id(obj), None)
+        self._held.pop(builtins.id(obj), None)
 
     def resolve(self, ref: str) -> object | None:
         return self._refs.get(ref)
@@ -67,7 +100,7 @@ class RefRegistry:
         obj = self._refs.get(ref)
         if obj is None:
             raise ValueError(
-                f"Ref {ref} not found — it may have expired. "
+                f"Ref {ref} not found — it may have expired or been evicted. "
                 f"Call qt_snapshot to get fresh refs (current generation: {self._generation})"
             )
         # Imported here: _quick imports this module.

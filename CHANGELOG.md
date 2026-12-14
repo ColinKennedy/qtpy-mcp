@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.47] - 2026-12-13
+
+### Fixed
+
+- Refs from `find_widget`, `find_semantic`, `widget_details` and `layout_check` no longer grow the ref registry without bound: dead objects are swept and the oldest refs are evicted past 200k, with a message that says a ref expired or was evicted.
+
 ## [0.24.46] - 2026-12-13
 
 ### Fixed
