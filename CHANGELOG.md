@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.59] - 2026-12-14
+
+### Fixed
+
+- `qt_scroll` on a QML `PathView`, `SwipeView`, `Tumbler` or `ScrollBar` (or an item inside one) now moves it: notches step the current index or the bar position, `to=` jumps to an end and `row=` to an index. Before, the wheel event did nothing and the reply said `ok` with no scroll position. The reply carries `control`, `value_before`, `value_after` and `count`, and says when the control was already at that position.
+
 ## [0.24.58] - 2026-12-14
 
 ### Fixed

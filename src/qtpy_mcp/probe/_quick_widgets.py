@@ -80,6 +80,87 @@ def flickable_of(obj: QtObjectLike) -> QuickItemLike | None:
     return None
 
 
+# Controls that "scroll" by changing an index or a position instead of moving a Flickable: a
+# wheel event does nothing to them (PathView and ScrollBar ignore it, SwipeView and Tumbler
+# keep their own list internal), so ``qt_scroll`` steps them directly.
+_STEPPED = ("PathView", "SwipeView", "Tumbler", "ScrollBar")
+_SCROLLBAR_DEFAULT_STEP = 0.1
+
+
+def stepper_of(obj: QtObjectLike) -> QuickItemLike | None:
+    """The PathView, SwipeView, Tumbler or ScrollBar at/above ``obj``, unless a plain scrollable
+    (a Flickable that is not the inside of one of those) comes first."""
+    current: QuickItemLike | None = None
+    if _quick.is_item(obj):
+        current = obj
+    elif not _quick.is_quick_window(obj) and hasattr(obj, "parentItem"):
+        current = obj.parentItem()
+    while current is not None:
+        parent = current.parentItem()
+        # The list inside a Tumbler or SwipeView (a PathView or ListView) is theirs, not a scroller.
+        inside = parent is not None and _quick.is_type(
+            parent, "Tumbler", "TumblerView", "SwipeView"
+        )
+        if _quick.is_type(current, *_STEPPED) and not (
+            inside and _quick.is_type(current, "PathView")
+        ):
+            return current
+        if _quick.is_type(current, "Flickable", "ScrollView") and not inside:
+            return None  # a real scrollable: wheel / flick it as usual
+        current = parent
+    return None
+
+
+def stepper_value(control: QuickItemLike) -> float:
+    """What ``qt_scroll`` moves: ``position`` of a ScrollBar, ``currentIndex`` of the others."""
+    name = "position" if _quick.is_type(control, "ScrollBar") else "currentIndex"
+    return to_float(control.property(name))
+
+
+def _target_index(control: QuickItemLike, notches: int, to: str | None, row: int | None) -> int:
+    count = to_int(control.property("count"))
+    if count <= 0:
+        raise ValueError(f"{_quick.qml_type(control)} has no items to scroll through")
+    if to is not None:
+        if to not in ("top", "bottom", "left", "right", "start", "end"):
+            raise ValueError("to must be one of top, bottom, left, right, start, end")
+        return 0 if to in ("top", "left", "start") else count - 1
+    wanted = to_int(control.property("currentIndex")) + notches if row is None else int(row)
+    if row is not None and not 0 <= wanted < count:
+        raise ValueError(f"Row {row} out of range ({_quick.qml_type(control)} has {count} items)")
+    # A PathView is a loop; a Tumbler loops when ``wrap`` is set; a SwipeView stops at its ends.
+    loops = _quick.is_type(control, "PathView") or bool(control.property("wrap"))
+    return wanted % count if loops and row is None else max(0, min(count - 1, wanted))
+
+
+def step_scroll(
+    control: QuickItemLike, notches: int, to: str | None, row: int | None
+) -> tuple[float, float]:
+    """Scroll ``control`` by ``notches`` (positive = forward), to an end, or to ``row``.
+
+    Returns the value before and after (see :func:`stepper_value`).
+    """
+    before = stepper_value(control)
+    if _quick.is_type(control, "ScrollBar"):
+        if row is not None:
+            raise ValueError("A ScrollBar has no rows; give dx/dy or to=")
+        size = to_float(control.property("size"))
+        last = max(0.0, 1.0 - size)
+        if to is not None:
+            if to not in ("top", "bottom", "left", "right", "start", "end"):
+                raise ValueError("to must be one of top, bottom, left, right, start, end")
+            wanted = 0.0 if to in ("top", "left", "start") else last
+        else:
+            step = to_float(control.property("stepSize")) or _SCROLLBAR_DEFAULT_STEP
+            wanted = min(max(before + notches * step, 0.0), last)
+        control.setProperty("position", wanted)
+    else:
+        index = _target_index(control, notches, to, row)
+        control.setProperty("currentIndex", index)
+    qi.pump(30)
+    return before, stepper_value(control)
+
+
 def flick_values(flick: QuickItemLike | None) -> FlickValues | None:
     if flick is None:
         return None
