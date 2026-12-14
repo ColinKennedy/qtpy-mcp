@@ -92,6 +92,10 @@ class ProbeClient:
         return self._port
 
     @property
+    def endpoint(self) -> tuple[str, int]:
+        return self._host, self._port
+
+    @property
     def connected(self) -> bool:
         return (
             self._writer is not None

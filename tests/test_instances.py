@@ -8,6 +8,7 @@ import pytest
 from mcp import Client
 
 from qtpy_mcp import registry
+from qtpy_mcp.client import AsyncQtClient, QtClientError
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceError, InstanceManager
 from tests.fakes import call, probes, run
@@ -100,6 +101,25 @@ def test_connections_are_cached_per_instance_with_correct_token() -> None:
             return a["tree"], c["tree"], len(h.requests), len(b.requests)
 
     assert run(main) == ("TREE-OF-houdini", "TREE-OF-blender", 1, 1)
+
+
+def test_connected_client_keeps_working_when_discovery_cannot_open_another_socket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def main() -> None:
+        async with probes(("houdini", 111)) as (app,):
+            manager = InstanceManager()
+            async with await AsyncQtClient.connect("houdini", manager=manager) as client:
+                # The app still answers RPCs on the established connection. Only opening a
+                # new socket for the registry's port check fails.
+                monkeypatch.setattr(registry, "port_open", lambda host, port: False)
+                assert (await client.snapshot())["tree"] == "TREE-OF-houdini"
+                assert len(app.requests) == 1
+                await manager.drop(client.instance_id)
+                with pytest.raises(QtClientError, match="No running instance matches"):
+                    await client.snapshot()
+
+    run(main)
 
 
 def test_wrong_token_is_rejected() -> None:

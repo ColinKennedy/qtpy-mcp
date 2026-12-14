@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -256,8 +257,11 @@ def port_open(host: str, port: int, timeout: float = 1.0) -> bool:
         return False
 
 
-def list_instances(*, prune: bool = True) -> list[InstanceInfo]:
-    """Live instances, oldest first. Dead entries are deleted when ``prune`` is set."""
+def list_instances(
+    *, prune: bool = True, connected: Mapping[str, tuple[str, int]] | None = None
+) -> list[InstanceInfo]:
+    """Live instances, oldest first. Skip dialing endpoints with an open RPC connection."""
+    endpoints = connected if connected is not None else {}
     found: list[InstanceInfo] = []
     for path in sorted(registry_dir().glob("*.json")):
         if not _owned_by_current_user(path):
@@ -274,7 +278,7 @@ def list_instances(*, prune: bool = True) -> list[InstanceInfo]:
             if prune:
                 with contextlib.suppress(OSError):
                     path.unlink()
-        elif port_open(info.host, info.port):
+        elif endpoints.get(info.id) == (info.host, info.port) or port_open(info.host, info.port):
             found.append(info)
         elif prune and time.time() - info.started_at > _STALE_AFTER_SECONDS:
             # Alive process but nothing listening for a long time: a recycled pid, or a probe
