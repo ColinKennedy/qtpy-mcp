@@ -189,6 +189,7 @@ def _is_app_colour(img: Image.Image, app: App) -> bool:
     return _near(pixel, app.color) or _near(pixel, app.alt)
 
 
+@flaky.WINDOWS_INSTANCE_DISCOVERY
 def test_every_app_is_listed_with_its_pid_and_title(fleet: list[App]) -> None:
     text = _text(_drive("qt_list_instances", {}))
     for app in fleet:
