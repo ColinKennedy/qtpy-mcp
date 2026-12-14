@@ -1,5 +1,6 @@
 """Keep failed QML captures from leaving visible, unowned highlight overlays."""
 
+import time
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,29 @@ def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         refs.clear()
+
+
+def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> None:
+    view = native("QtQuick").QQuickView()
+    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
+    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
+    view.show()
+    qapp.processEvents()
+    root = view.rootObject()
+    assert root is not None, view.errors()
+    refs = RefRegistry()
+    highlighter = Highlighter(refs, Screenshotter(refs))
+    try:
+        shown = highlighter.highlight(refs.register(root), duration_ms=15, capture=False)
+        overlay = highlighter._overlays[shown["highlight_id"]]
+        assert overlay.isVisible()
+        deadline = time.monotonic() + 2
+        while highlighter._overlays:
+            assert time.monotonic() < deadline, "the highlight did not expire"
+            qapp.processEvents()
+            time.sleep(0.001)
+    finally:
+        highlighter.close()
+        view.close()
+        view.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
