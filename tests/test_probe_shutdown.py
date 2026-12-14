@@ -695,3 +695,35 @@ def test_repeated_shutdown_releases_stopped_probes_and_their_refs(
     gc.collect()
     counts = (sum(ref() is not None for ref in stopped), sum(ref() is not None for ref in objects))
     assert counts == (0, 0), f"Stopped probes and registry objects still alive: {counts}"
+
+
+@needs_quick
+@pytest.mark.skipif(
+    QT_BINDING != "PySide6", reason="exercises the PySide6 embedded Quick render loop"
+)
+def test_probe_shutdown_during_first_recording_frame_leaves_no_timer(
+    qapp: QtWidgets.QApplication, probe: Probe
+) -> None:
+    view = native("QtQuick").QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "embedded_popup.qml")))
+    dialog = QtWidgets.QDialog()
+    widget = QtWidgets.QWidget.createWindowContainer(view, dialog)
+    widget.setMinimumSize(300, 200)
+    QtWidgets.QVBoxLayout(dialog).addWidget(widget)
+    dialog.show()
+    _pump(qapp, 0.3)
+    assert view.isVisible() and view.parent() is not None
+    assert view.rootObject() is not None, view.errors()
+    recorder = probe._recorder
+    ref = probe._registry.register(view)
+    try:
+        QtCore.QTimer.singleShot(0, probe.shutdown)
+        with pytest.raises(ValueError, match="shut down during the first frame"):
+            recorder.record_start(ref=ref, fps=30, max_seconds=30)
+        assert probe.is_down
+        assert not recorder._recordings
+    finally:
+        recorder.stop_all()
+        dialog.close()
+        dialog.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

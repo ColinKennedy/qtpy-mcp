@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.53] - 2026-12-14
+
+### Fixed
+
+- Prevent a recording from starting a timer after probe shutdown during its first Qt Quick frame.
+
 ## [0.24.52] - 2026-12-14
 
 ### Fixed
