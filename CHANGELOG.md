@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.44] - 2026-12-13
+
+### Fixed
+
+- `qt_keys` and `qt_focus` on a widget no longer move the OS foreground to a minimized or occluded window, and `qt_window resize`, `qt_resize_sweep` and `qt_find_min_size` resize a minimized window in place instead of restoring it.
+
 ## [0.24.43] - 2026-12-13
 
 ### Fixed

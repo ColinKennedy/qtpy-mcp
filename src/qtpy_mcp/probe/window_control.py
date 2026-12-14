@@ -254,7 +254,10 @@ class WindowControl:
 
     def _set_size(self, window: _TopLevel, width: int, height: int) -> tuple[int, int]:
         app = _QApplication.instance()
-        if window.isMaximized() or window.isFullScreen() or window.isMinimized():
+        # A minimized window keeps its place on the taskbar: resizing it only changes the size
+        # it will have when the person restores it. Maximized and fullscreen windows must leave
+        # that state to take a size.
+        if (window.isMaximized() or window.isFullScreen()) and not window.isMinimized():
             window.showNormal()
         window.resize(width, height)
         _pump(app)
