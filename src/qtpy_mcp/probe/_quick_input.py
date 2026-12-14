@@ -172,6 +172,8 @@ def actionability(
         return {"actionable": False, "problems": problems}
     if not item.isVisible():
         problems.append("not visible")
+    if not _quick.is_shown(window):
+        problems.append("window is not visible (closed or hidden)")
     if not item.isEnabled():
         problems.append("disabled")
     if _quick.effective_opacity(item) <= 0.0:
@@ -279,7 +281,19 @@ class QuickInput:
         )
         return QuickTarget(obj, item, window, host, point, centered)
 
+    @staticmethod
+    def require_shown(obj: QtObjectLike, what: str) -> None:
+        """Refuse to send input into a window that is closed or hidden: nothing would happen."""
+        if not _quick.is_shown(obj):
+            window = _quick.quick_window_of(obj)
+            raise ValueError(
+                f"Cannot send {what}: the window {window.title()!r} is not visible (closed or "
+                "hidden). Show it first."
+            )
+
     def check(self, target: QuickTarget, force: bool) -> ActionabilityReport | None:
+        if not force:
+            self.require_shown(target.window, "input")
         if target.item is None:
             return None
         report = actionability(self._registry, target.item, target.point)
@@ -383,6 +397,8 @@ class QuickInput:
         obj = self.resolve(ref)
         target = self.target(obj, position, row, text, tab)
         report = self.check(target, force) if action != "move" else None
+        if action == "move" and not force:
+            self.require_shown(target.window, "a mouse move")
         if input_mode == "os":
             return self._os_mouse(ref, target, action, button, modifiers, report)
         mods = self._qmods(modifiers)
@@ -511,6 +527,7 @@ class QuickInput:
         from qtpy_mcp.probe import _quick_widgets as qw
 
         obj = self.resolve(ref)
+        self.require_shown(obj, "a scroll")
         flick = qw.flickable_of(obj)
         before = qw.flick_values(flick)
         if to is not None:
@@ -639,6 +656,8 @@ class QuickInput:
         delay_ms: int,
     ) -> InputReply:
         obj = self.resolve(ref) if ref else None
+        if obj is not None:
+            self.require_shown(obj, "keys")
         key_window = self.key_window(obj)
         window: QuickWindowLike | QuickItemLike = key_window
         if obj is not None:
@@ -731,6 +750,8 @@ class QuickInput:
 
     def focus(self, action: str, ref: str | None, steps: int) -> InputReply:
         obj = self.resolve(ref) if ref else None
+        if obj is not None:
+            self.require_shown(obj, "a focus change")
         window = self.key_window(obj)
         if action == "set":
             if obj is None:
