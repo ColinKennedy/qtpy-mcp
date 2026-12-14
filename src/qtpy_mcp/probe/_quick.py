@@ -399,6 +399,44 @@ def item_window_rect(item: QuickItemLike) -> Rect:
     return (_round(pos.x()), _round(pos.y()), _round(item.width()), _round(item.height()))
 
 
+def item_visual_window_rect(item: QuickItemLike) -> Rect:
+    """Bounding rect of ``item`` as drawn, in window coordinates.
+
+    ``item_window_rect`` ignores ``scale`` and ``rotation``: a 50x50 item with ``scale: 2``
+    covers 100x100 pixels and a rotated item sits elsewhere, so captures and highlights
+    use this bounding box of the item's transformed rectangle instead.
+    """
+    box = item.mapRectToScene(QtCore.QRectF(0.0, 0.0, item.width(), item.height()))
+    if abs(box.width() - item.width()) < 1e-6 and abs(box.height() - item.height()) < 1e-6:
+        # Only translated: keep the plain rounding, so a fractional position does not grow the
+        # crop by a pixel.
+        return item_window_rect(item)
+    left = math.floor(box.left() + 1e-6)
+    top = math.floor(box.top() + 1e-6)
+    right = math.ceil(box.right() - 1e-6)
+    bottom = math.ceil(box.bottom() - 1e-6)
+    return (_round(left), _round(top), _round(right - left), _round(bottom - top))
+
+
+def _screen_origin(item: QuickItemLike) -> tuple[int, int]:
+    hosting = quick_widget_for(item)
+    if hosting is not None:
+        origin = hosting.mapToGlobal(QtCore.QPoint(0, 0))
+        return (origin.x(), origin.y())
+    window = item.window()
+    if window is None:
+        return (0, 0)
+    origin = window.mapToGlobal(QtCore.QPoint(0, 0))
+    return (origin.x(), origin.y())
+
+
+def item_visual_screen_rect(item: QuickItemLike) -> Rect:
+    """:func:`item_visual_window_rect` in global (screen) coordinates."""
+    x, y, w, h = item_visual_window_rect(item)
+    ox, oy = _screen_origin(item)
+    return (ox + x, oy + y, w, h)
+
+
 def item_screen_rect(item: QuickItemLike) -> Rect:
     """Rect of ``item`` in global (screen) coordinates, QQuickWidget aware."""
     x, y, w, h = item_window_rect(item)
@@ -1047,13 +1085,15 @@ def grab_item(target: object) -> QtGui.QPixmap:
         raise ValueError("grab returned a null image")
     if not is_item(target):
         return pixmap
-    x, y, w, h = item_window_rect(target)
+    x, y, w, h = item_visual_window_rect(target)
     sx = pixmap.width() / max(1.0, window.width())
     sy = pixmap.height() / max(1.0, window.height())
     # Only what lies inside the grabbed window: ``QPixmap.copy`` of a rect that misses the pixmap
     # returned the whole window (an item at x=-5000) and a 0x0 item came back as one pixel of its
     # neighbour. No visible area is a null pixmap, which callers report as such.
-    wanted = QtCore.QRect(int(x * sx), int(y * sy), int(w * sx), int(h * sy))
+    left, top = math.floor(x * sx + 1e-6), math.floor(y * sy + 1e-6)
+    right, bottom = math.ceil((x + w) * sx - 1e-6), math.ceil((y + h) * sy - 1e-6)
+    wanted = QtCore.QRect(left, top, right - left, bottom - top)
     visible = wanted.intersected(pixmap.rect())
     if wanted.width() <= 0 or wanted.height() <= 0 or visible.isEmpty():
         return QtGui.QPixmap()

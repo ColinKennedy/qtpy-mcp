@@ -162,7 +162,7 @@ def _grab_non_widget(obj: object) -> tuple[QtGui.QPixmap, str]:
             # Only use the uniform-image fallback when the whole rendered window is uniform.
             whole_window = _quick.grab_item(window) if _is_uniform(pixmap.toImage()) else pixmap
             fallback = (
-                _window_screen_fallback(window, pixmap, _quick.item_window_rect(obj))
+                _window_screen_fallback(window, pixmap, _quick.item_visual_window_rect(obj))
                 if _is_uniform(whole_window.toImage())
                 else None
             )
@@ -186,7 +186,7 @@ def global_rect(obj: object) -> tuple[int, int, int, int]:
         p = obj.mapToGlobal(obj.rect().topLeft())
         return int(p.x()), int(p.y()), int(obj.width()), int(obj.height())
     if _quick.is_item(obj):
-        return _quick.item_screen_rect(obj)
+        return _quick.item_visual_screen_rect(obj)
     if _quick.is_window(obj):
         return _quick.window_screen_rect(obj)
     raise ValueError(f"{type(obj).__name__} is not a widget, QML item or window")
