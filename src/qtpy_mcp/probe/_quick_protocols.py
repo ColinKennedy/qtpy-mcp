@@ -43,6 +43,26 @@ class QmlContextLike(Protocol):
     def nameForObject(self, obj: object) -> object: ...
 
 
+class JsValueLike(Protocol):
+    """A ``QJSValue``: just enough to read a number out of a wrapped QObject."""
+
+    def property(self, name: str) -> JsValueLike: ...
+    def isNumber(self) -> bool: ...
+    def toInt(self) -> int: ...
+
+
+class JsEngineLike(Protocol):
+    """A ``QQmlEngine`` seen as a ``QJSEngine``."""
+
+    def newQObject(self, obj: object) -> JsValueLike: ...
+
+
+class QmlEngineContextLike(Protocol):
+    """A ``QQmlContext`` that can name its engine."""
+
+    def engine(self) -> JsEngineLike: ...
+
+
 class SignalSpyLike(Protocol):
     """A ``QSignalSpy`` (QtTest is imported lazily)."""
 

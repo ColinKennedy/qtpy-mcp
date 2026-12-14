@@ -37,14 +37,21 @@ def _quick_echo_is_hidden(item: object) -> bool:
             return False
     except RuntimeError:  # underlying C++ object already deleted
         return False
+    try:
+        # Read through the QML engine: PySide6 cannot convert the EchoMode enum directly.
+        return _quick_echo_mode(item) != 0
+    except (RuntimeError, TypeError, ValueError):
+        return True  # cannot tell: hide the text rather than risk leaking it
+
+
+def _quick_echo_mode(item: QtCore.QObject) -> int:
     from qtpy_mcp.probe import _quick  # local import: _quick itself uses this module
 
     try:
-        # Read through the QML engine: PySide6 cannot convert the EchoMode enum directly.
+        return _quick.qml_int_property(item, "echoMode")
+    except ValueError:  # an item without a parent: read it through an expression instead
         mode = _quick.qml_eval(item, "echoMode")
-        return to_int(mode.value if hasattr(mode, "value") else mode) != 0
-    except (RuntimeError, TypeError, ValueError):
-        return True  # cannot tell: hide the text rather than risk leaking it
+        return to_int(mode.value if hasattr(mode, "value") else mode)
 
 
 def is_secret(widget: object) -> bool:

@@ -38,6 +38,7 @@ from qtpy_mcp.probe._qt import (
 from qtpy_mcp.probe._quick_protocols import (
     NamedLike,
     QmlContextLike,
+    QmlEngineContextLike,
     QtObjectLike,
     QuickGrabResult,
     QuickItemLike,
@@ -252,8 +253,8 @@ def qml_type(obj: QtObjectLike) -> str:
     return type_chain(obj)[0]
 
 
-def qml_eval(scope: QtObjectLike, expression: str) -> object:
-    """Evaluate a JS ``expression`` with ``scope`` as the scope object (``itemAt(2)``)."""
+def _qml_context(scope: QtObjectLike) -> QmlEngineContextLike:
+    """The QML context ``scope`` (or its nearest ancestor with one) lives in."""
     qml_mod = _qml_module()
     if qml_mod is None:
         raise ValueError("QtQml is not available")
@@ -265,11 +266,50 @@ def qml_eval(scope: QtObjectLike, expression: str) -> object:
         probe = parent if parent is not probe else None
     if ctx is None:
         raise ValueError(f"{type(scope).__name__} does not belong to a QML engine")
+    return ctx  # type: ignore[no-any-return]
+
+
+def qml_eval(scope: QtObjectLike, expression: str) -> object:
+    """Evaluate a JS ``expression`` with ``scope`` as the scope object (``itemAt(2)``).
+
+    Every ``QQmlExpression.evaluate()`` leaks about 1.5 KB inside Qt (measured on Qt 6.5 and
+    6.12), so hot read-only paths use :func:`qml_int_property` instead.
+    """
+    qml_mod = _qml_module()
+    if qml_mod is None:
+        raise ValueError("QtQml is not available")
+    ctx = _qml_context(scope)
     expr = qml_mod.QQmlExpression(ctx, scope, expression)
     value = expr.evaluate()
     if expr.hasError():
         raise ValueError(f"QML expression {expression!r} failed: {expr.error().toString()}")
     return value[0]
+
+
+def qml_int_property(scope: QtObjectLike, *path: str) -> int:
+    """The integer at ``scope.<path>`` (an enum, ``children.length``) without ``QQmlExpression``.
+
+    Reads through a ``QJSValue`` wrapper of ``scope``, which does not leak and, unlike
+    ``QObject.property``, converts enum types PySide cannot. A wrapper for an object that has no
+    parent could make the JS engine its owner, so such objects raise ``ValueError`` and callers
+    fall back to :func:`qml_eval`.
+    """
+    if QT_BINDING == "PySide2":
+        # PySide2 lets the JS engine take ownership of (and later delete) a wrapped item
+        # that QML still uses, so it keeps the QQmlExpression path.
+        raise ValueError(f"not wrapping {type(scope).__name__} for JS on {QT_BINDING}")
+    if scope.parent() is None:
+        raise ValueError(f"{type(scope).__name__} has no parent; not wrapping it for JS")
+    # Keep the context wrapper alive while its engine is used: PySide invalidates the engine
+    # wrapper when a temporary context is collected.
+    context = _qml_context(scope)
+    engine = context.engine()
+    value = engine.newQObject(scope)
+    for name in path:
+        value = value.property(name)
+    if not value.isNumber():
+        raise ValueError(f"{'.'.join(path)} of {type(scope).__name__} is not a number")
+    return int(value.toInt())
 
 
 def qml_item(scope: QtObjectLike, expression: str) -> QuickItemLike | None:
@@ -584,6 +624,14 @@ def _is_list_property(obj: QtObjectLike, name: str) -> bool:
     return bool(index >= 0 and str(meta.property(index).typeName()).startswith(_LIST_PROPERTY))
 
 
+def _list_count(obj: QtObjectLike, name: str) -> object:
+    try:
+        return qml_int_property(obj, name, "length")
+    except ValueError as exc:
+        _log.debug("no leak-free count for list property %r of %s: %s", name, type(obj), exc)
+        return qml_eval(obj, f"{name}.length")
+
+
 def read_value(obj: QtObjectLike, name: str) -> object:
     """``obj.property(name)``, safe for every declared property type.
 
@@ -592,7 +640,7 @@ def read_value(obj: QtObjectLike, name: str) -> object:
     """
     if _is_list_property(obj, name):
         try:
-            count = qml_eval(obj, f"{name}.length")
+            count = _list_count(obj, name)
         except ValueError as exc:
             _log.debug("cannot count list property %r of %s: %s", name, type(obj).__name__, exc)
             return "<list property>"
