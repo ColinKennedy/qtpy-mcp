@@ -583,7 +583,7 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
         root = view.rootObject()
         assert root is not None, view.errors()
         field = root.findChild(QtCore.QObject, "permanentSentinel")
-        assert field is not None
+        assert isinstance(field, QtCore.QObject)
         return field
 
     def call(port: int, token: str, method: str, params: JsonObject) -> JsonObject:
