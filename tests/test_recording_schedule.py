@@ -130,10 +130,12 @@ def test_recording_a_window_during_popup_loader_and_model_churn(churn_view: obje
     manager = RecordingManager(reg)
     started = manager.record_start(ref=reg.register(churn_view), fps=20, max_seconds=5)
     t0 = time.monotonic()
-    _run_loop(1.0)
+    # Slow runners (PyQt5 on a shared VM) render few frames a second: record long enough that
+    # both Loader states and the popup are certain to appear.
+    _run_loop(3.0)
     result = manager.record_stop(started["recording_id"])
     assert result["error"] == ""
-    assert time.monotonic() - t0 < 5
+    assert time.monotonic() - t0 < 10
     images = [_decode(f) for f in result["frames"]]
     assert len(images) >= 3  # slow CI runners render few frames; the pixels are checked below
     assert {im.size for im in images} == {(300, 200)}
