@@ -10,8 +10,10 @@ from __future__ import annotations
 import base64
 import itertools
 import logging
+import math
 import time
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, active_window, scoped, top_level_widgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -27,6 +29,12 @@ _QTimer = QtCore.QTimer
 _Qt = scoped(QtCore.Qt)
 
 _log = logging.getLogger(__name__)
+
+
+def _quick_alive(obj: object) -> bool:
+    """False when ``obj`` is a QML item or QObject whose C++ side is gone."""
+    return not isinstance(obj, QtCore.QObject) or _quick.is_alive(obj)
+
 
 _MAX_FPS = 30.0
 _MAX_SECONDS = 60.0
@@ -69,21 +77,63 @@ class _Recording:
         self.error = ""
         self.truncated = False
         self.t0 = time.monotonic()
+        self.last_slot = 0  # the fps-grid slot of the latest scheduled frame (0 is ``t0``)
         self.timer: QtCore.QTimer | None = None
+        self.finished = False
+
+    def elapsed(self) -> float:
+        return time.monotonic() - self.t0
 
     def capture(self) -> None:
+        stamp = self.elapsed()  # when the frame was requested, not after the encode
         png, w, h = _grab_png(self.widget, self.max_width)
-        if self.bytes + len(png) > _MAX_FRAME_BYTES:
+        if self.frames and self.frames[-1][0] == png:
+            # Unchanged picture: a run of identical frames keeps only its first and latest
+            # entry, so a static window costs no memory yet the delays still add up.
+            if len(self.frames) >= 2 and self.frames[-2][0] == png:
+                self.frames[-1] = (png, stamp)
+                return
+        elif self.bytes + len(png) > _MAX_FRAME_BYTES:
             self.truncated = True
             self.halt()
             return
         if not self.frames:
             self.size = (w, h)
-        self.frames.append((png, time.monotonic() - self.t0))
+        self.frames.append((png, stamp))
         self.bytes += len(png)
 
+    def start(self) -> None:
+        """Create the timer and aim it at the first scheduled frame."""
+        timer = _QTimer()
+        timer.setSingleShot(True)
+        timer.setTimerType(_Qt.TimerType.PreciseTimer)
+        timer.timeout.connect(self.tick)
+        self.timer = timer
+        self._schedule()
+
+    def _next_deadline(self) -> float:
+        """Seconds since ``t0`` of the next frame: the next point on the fps grid.
+
+        Counting from ``t0`` (not from the end of the last grab) stops the per-frame cost
+        from adding to the interval, and a slow frame skips grid points instead of bursting.
+        """
+        now = self.elapsed()
+        # Never reuse a slot: a timer that fires a little early would otherwise find the same
+        # slot still "next" and capture a second frame a millisecond later.
+        slot = max(self.last_slot + 1, math.floor(now * self.fps + 1e-6) + 1)
+        self.last_slot = slot
+        return min(slot / self.fps, self.max_seconds)
+
+    def _schedule(self) -> None:
+        if self.timer is None:
+            return
+        wait = max(0.0, self._next_deadline() - self.elapsed())
+        self.timer.start(max(1, round(wait * 1000)))
+
     def tick(self) -> None:
-        if time.monotonic() - self.t0 >= self.max_seconds:
+        if not _quick_alive(self.widget):
+            self.error = "recording stopped early: the recorded item or window was destroyed"
+            _log.warning("recording %s: %s", self.ref, self.error)
             self.halt()
             return
         try:
@@ -92,14 +142,20 @@ class _Recording:
             _log.warning("recording %s stopped early: %s", self.ref, exc)
             self.error = f"recording stopped early: {exc}"
             self.halt()
+            return
+        if self.elapsed() >= self.max_seconds - 1e-3:
+            self.halt()
+        elif self.timer is not None and not self.truncated:
+            self._schedule()
 
     def halt(self) -> None:
+        self.finished = True
         if self.timer is not None:
             self.timer.stop()
 
     @property
     def running(self) -> bool:
-        return self.timer is not None and bool(self.timer.isActive())
+        return self.timer is not None and not self.finished
 
 
 class RecordingManager:
@@ -151,10 +207,7 @@ class RecordingManager:
             ref = self._registry.register(widget, prefix="w")
         rec = _Recording(ref, widget, fps, max_seconds, max_width)
         rec.capture()
-        rec.timer = _QTimer()
-        rec.timer.setInterval(max(1, int(1000 / fps)))
-        rec.timer.timeout.connect(rec.tick)
-        rec.timer.start()
+        rec.start()
         rid = f"r{next(self._ids)}"
         self._recordings[rid] = rec
         return {"recording_id": rid, "ref": ref, "fps": fps, "max_seconds": max_seconds}
@@ -169,7 +222,7 @@ class RecordingManager:
         rec = self._recordings.pop(recording_id, None)
         if rec is None:
             raise ValueError(f"Unknown recording {recording_id!r} (already stopped?)")
-        was_running = rec.running
+        was_running = rec.running and rec.elapsed() <= rec.max_seconds
         rec.halt()
         if was_running:
             try:

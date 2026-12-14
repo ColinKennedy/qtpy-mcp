@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.39] - 2026-12-13
+
+### Fixed
+
+- Recordings capture frames on a fixed `t0 + n/fps` schedule (30 fps for 2 s now gives about 62 frames, not 44), never add a frame past `max_seconds`, stop cleanly with a clear message when the recorded item is destroyed, and keep only the first and latest of a run of identical frames.
+
 ## [0.24.38] - 2026-12-13
 
 ### Fixed
