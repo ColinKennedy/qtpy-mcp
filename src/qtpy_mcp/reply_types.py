@@ -436,11 +436,19 @@ class ScoredWidget(FoundWidget, RelationInfo, total=False):
     matched_value: str
 
 
-class FindReply(TypedDict):
-    """``find``: ranked matches, best first."""
-
+class _FindReplyRequired(TypedDict):
     widgets: list[ScoredWidget]
     count: int
+
+
+class FindReply(_FindReplyRequired, total=False):
+    """``find``: ranked matches, best first.
+
+    ``truncated`` is ``True`` when the scan hit its time budget on a very large scene, so the
+    list covers only the part of the tree visited before the deadline.
+    """
+
+    truncated: bool
 
 
 class FindTargetReply(TypedDict):

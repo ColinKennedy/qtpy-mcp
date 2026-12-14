@@ -13,6 +13,7 @@ from __future__ import annotations
 import fnmatch
 import html
 import re
+import time
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, top_level_widgets
@@ -217,11 +218,18 @@ def _scored(summary: ScoredWidget, score: float) -> ScoredWidget:
     return summary
 
 
+#: Wall-clock budget of one search. A 70k-item scene took 15 s and froze the host's UI; past
+#: the budget the search stops and the reply says ``truncated``.
+_SEARCH_BUDGET_SECONDS = 8.0
+
+
 class SemanticFinder:
     """Finds widgets by description and registers them as refs."""
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
+        #: Whether the most recent :meth:`_search` stopped at its time budget.
+        self.truncated = False
 
     # ----------------------------------------------------------------- search
     def _windows(self, visible_only: bool) -> list[SceneObject]:
@@ -279,6 +287,8 @@ class SemanticFinder:
         self._registry.hold(*(root for root in roots if _quick.is_item(root)))
         hits: list[tuple[SceneObject, float, str, str]] = []
         seen: set[int] = set()
+        self.truncated = False
+        deadline = time.monotonic() + _SEARCH_BUDGET_SECONDS
         for win in roots:
             title = _window_title(win)
             title_score = score(window_title, title) if window_title else 1.0
@@ -302,6 +312,9 @@ class SemanticFinder:
             for widget in members:
                 if id(widget) in seen:
                     continue
+                if time.monotonic() > deadline:
+                    self.truncated = True
+                    break
                 if _quick.is_item(widget) and widget is not win and item_is_internal(widget, win):
                     continue
                 if visible_only and not (
@@ -373,7 +386,10 @@ class SemanticFinder:
                 item["matched_field"] = field
                 item["matched_value"] = value[:120]
             out.append(item)
-        return {"widgets": out, "count": len(out)}
+        reply: FindReply = {"widgets": out, "count": len(out)}
+        if self.truncated:
+            reply["truncated"] = True
+        return reply
 
     # ----------------------------------------------------------------- target
     def expand(self, widget: SceneObject, mode: str) -> tuple[SceneObject, str]:
