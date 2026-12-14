@@ -562,3 +562,83 @@ def test_shutdown_disconnects_qml_spies_before_probe_restart(
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@needs_quick
+@pytest.mark.requires_socket
+def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
+    qapp: QtWidgets.QApplication, probe: Probe
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from qtpy_mcp.json_types import JsonObject, as_json_object
+
+    view = native("QtQuick").QQuickView()
+    source = QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "soak_registry.qml"))
+
+    def open_editor() -> QtCore.QObject:
+        view.setSource(source)
+        view.show()
+        qapp.processEvents()
+        root = view.rootObject()
+        assert root is not None, view.errors()
+        field = root.findChild(QtCore.QObject, "permanentSentinel")
+        assert isinstance(field, QtCore.QObject)
+        return field
+
+    def call(port: int, token: str, method: str, params: JsonObject) -> JsonObject:
+        request = {"jsonrpc": "2.0", "id": 1, "token": token, "method": method, "params": params}
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
+            client.sendall(json.dumps(request).encode() + b"\n")
+            with client.makefile("rb") as stream:
+                return as_json_object(json.loads(stream.readline()))
+
+    def request(target: Probe, method: str, params: JsonObject) -> JsonObject:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reply = pool.submit(call, target.port(), target._token, method, params)
+            deadline = time.monotonic() + 5
+            while not reply.done():
+                assert time.monotonic() < deadline, "probe reply timed out"
+                qapp.processEvents()
+                time.sleep(0.001)
+            return reply.result()
+
+    def find_ref(target: Probe) -> str:
+        data = as_json_object(
+            request(target, "find_semantic", {"object_name": "permanentSentinel"})["result"]
+        )
+        matches = data["widgets"]
+        assert isinstance(matches, list) and len(matches) == 1, data
+        ref = as_json_object(matches[0])["ref"]
+        assert isinstance(ref, str)
+        return ref
+
+    replacement = Probe(qapp, port=0, name="shutdown-test")
+    try:
+        original = open_editor()
+        old_ref = find_ref(probe)
+        probe.shutdown()
+        view.setSource(QtCore.QUrl())
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        fresh = open_editor()
+        assert fresh is not original
+        assert replacement.start()
+        new_ref = find_ref(replacement)
+        stale = request(
+            replacement, "set_property", {"ref": old_ref, "property_name": "width", "value": 67}
+        )
+        assert "error" in stale, (old_ref, new_ref, stale, fresh.property("width"))
+        assert "may have expired" in str(stale["error"])
+        assert fresh.property("width") != 67
+
+        accepted = request(
+            replacement, "set_property", {"ref": new_ref, "property_name": "width", "value": 89}
+        )
+        assert as_json_object(accepted["result"])["ok"]
+        assert fresh.property("width") == 89
+    finally:
+        replacement.shutdown()
+        replacement.deleteLater()
+        view.close()
+        view.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
