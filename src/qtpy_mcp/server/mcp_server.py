@@ -2688,7 +2688,7 @@ def _json_text(data: object) -> str:
 @qt_tool(group="widgets", needs_window=True)
 async def qt_set_value(
     ref: str,
-    value: str | int | float | bool | None = None,
+    value: str | int | float | bool | list[int | float | None] | None = None,
     step: int | None = None,
     instance: str | int | None = None,
 ) -> str:
@@ -2701,6 +2701,8 @@ async def qt_set_value(
         ref: Ref to the widget.
         value: Combo box: item text or index. Spin box/slider/dial: a number. Date/time
             edits: ISO text ('2024-05-01', '13:45:00', '2024-05-01T13:45:00'). Check box: bool.
+            Qt Quick RangeSlider: [first, second] (null keeps that handle). Text field: the
+            text; the reply's ok is false if a validator or limit changed it.
         step: Move relative to the current value by this many steps (negative = down)
             instead of setting an absolute value.
     """

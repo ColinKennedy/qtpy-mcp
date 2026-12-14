@@ -655,6 +655,21 @@ class QuickInput:
             QtWidgets.QApplication.sendEvent(host, event)
         pump(0)
 
+    @staticmethod
+    def _require_key_target(item: QuickItemLike, edits: bool) -> None:
+        """Refuse keys for an item that cannot take them, instead of losing them silently.
+
+        A disabled or hidden item never gets active focus, so the key events would land on
+        whatever else holds focus (or nothing) while the reply still said ``ok``.
+        """
+        name = f"{_quick.qml_type(item)} {item.objectName()!r}"
+        if not item.isEnabled():
+            raise ValueError(f"{name} is disabled and cannot receive keys")
+        if not item.isVisible():
+            raise ValueError(f"{name} is not visible and cannot receive keys")
+        if edits and item.property("readOnly") is True:
+            raise ValueError(f"{name} is read-only; typing into it would change nothing")
+
     def keys(
         self,
         ref: str | None,
@@ -670,6 +685,8 @@ class QuickInput:
             self.require_shown(obj, "keys")
         key_window = self.key_window(obj)
         window: QuickWindowLike | QuickItemLike = key_window
+        if obj is not None and _quick.is_item(obj):
+            self._require_key_target(obj, edits=text is not None or clear_first)
         if obj is not None:
             self.focus_item(obj)
             if _quick.is_item(obj) and key_window.activeFocusItem() is None:

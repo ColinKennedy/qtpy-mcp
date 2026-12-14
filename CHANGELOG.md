@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.38] - 2026-12-13
+
+### Fixed
+
+- `qt_set_value` and `qt_type` on Qt Quick Controls: RangeSlider takes `[first, second]`, tristate CheckBox reaches the requested state, RadioButton false and empty ComboBox give clear errors, editable ComboBox accepts free text, and disabled, hidden, read-only or validator-altered fields no longer report `ok` when the input was lost.
+
 ## [0.24.37] - 2026-12-13
 
 ### Fixed
