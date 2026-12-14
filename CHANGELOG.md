@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.36] - 2026-12-13
+
+### Fixed
+
+- `mouse` on an item destroyed by its own handler replies `ok` with `target_deleted: true` instead of a raw error, and `focus action=set` confirms only when focus is on the item or inside it.
+
 ## [0.24.35] - 2026-12-13
 
 ### Fixed

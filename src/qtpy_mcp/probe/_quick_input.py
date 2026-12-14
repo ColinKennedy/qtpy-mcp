@@ -431,11 +431,17 @@ class QuickInput:
         else:
             raise ValueError(f"Unknown mouse action {action!r}")
         pump(0)
-        described: TargetInfo = (
-            describe_item(self._registry, target.item)
-            if target.item is not None
-            else {"ref": ref, "class": "QQuickWindow"}
-        )
+        described: TargetInfo
+        if target.item is None:
+            described = {"ref": ref, "class": "QQuickWindow"}
+        else:
+            live = self._describe_or_none(target.item)
+            if live is None:
+                # The handler destroyed the item it was clicked on: the event was delivered.
+                result["target_deleted"] = True
+                described = {"ref": ref, "class": "(deleted)"}
+            else:
+                described = live
         described["point"] = [target.point.x(), target.point.y()]
         result["target"] = described
         if report is not None and report["problems"]:
@@ -484,7 +490,11 @@ class QuickInput:
         pump(0)
         result: InputReply = {"ok": True, "action": action, "input_mode": "os", "qml": True}
         if target.item is not None:
-            result["target"] = describe_item(self._registry, target.item)
+            live = self._describe_or_none(target.item)
+            if live is None:
+                result["target_deleted"] = True
+            else:
+                result["target"] = live
         if report is not None and report["problems"]:
             result["forced_despite"] = report["problems"]
         return result
@@ -768,7 +778,7 @@ class QuickInput:
             "qml": True,
             "focus": describe_item(self._registry, current) if current is not None else None,
             "active_window": window.title(),
-            "focus_confirmed": current is not None,
+            "focus_confirmed": self._focus_landed(obj, current, action),
         }
         host = _quick.quick_widget_for(window)
         if host is not None:
@@ -778,9 +788,18 @@ class QuickInput:
             reply["render_surface"] = window.title()
             reply["active_window"] = top.windowTitle()
             reply["host_window"] = {"title": top.windowTitle(), "handle": int(top.winId())}
-        if current is None and action == "set" and _quick.is_item(obj):
+        if not reply["focus_confirmed"] and action == "set" and _quick.is_item(obj):
             reply["requested"] = describe_item(self._registry, obj)
         return reply
+
+    @staticmethod
+    def _focus_landed(obj: QtObjectLike | None, current: QuickItemLike | None, action: str) -> bool:
+        """Whether active focus is where ``action="set"`` asked (the item or a child of it)."""
+        if current is None:
+            return False
+        if action != "set" or not _quick.is_item(obj):
+            return True
+        return _is_ancestor(obj, current)
 
     # ----------------------------------------------------------------- drag
     def drag(
@@ -875,5 +894,5 @@ class QuickInput:
         try:
             return describe_item(self._registry, item)
         except RuntimeError:
-            _log.debug("the dragged %s was deleted by QML during the drag", type(item).__name__)
+            _log.debug("the %s was deleted by QML during the action", type(item).__name__)
             return None
