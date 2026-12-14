@@ -6,15 +6,17 @@ The reply must be dropped and logged, not written to the already-deleted socket
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import socket
 import sys
 import time
+import weakref
 
 import pytest
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtNetwork, QtWidgets, is_valid_wrapper
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
 
 pytestmark = pytest.mark.qt
@@ -105,3 +107,54 @@ def test_reply_to_a_socket_deleted_without_a_disconnect_signal_is_dropped(
     assert deleted
     assert not errors, errors
     assert any("dropped a reply" in rec.getMessage() for rec in caplog.records)
+
+
+@pytest.mark.skipif(QT_BINDING != "PySide6", reason="checks Shiboken socket wrapper lifetime")
+@pytest.mark.requires_socket
+def test_disconnected_clients_release_their_socket_wrappers(qapp: QtWidgets.QApplication) -> None:
+    handled: list[str] = []
+
+    def handle(method: str, params: dict[str, object]) -> dict[str, object]:
+        handled.append(method)
+        return {}
+
+    server = JsonRpcServer(handle)
+    assert server.start(0)
+    sockets: list[weakref.ReferenceType[QtNetwork.QTcpSocket]] = []
+
+    def wait_for_connections(count: int) -> None:
+        deadline = time.monotonic() + 2
+        while len(server._buffers) != count:
+            assert time.monotonic() < deadline, (count, len(server._buffers))
+            qapp.processEvents()
+            time.sleep(0.001)
+
+    try:
+        for index in range(80):
+            with socket.create_connection(("127.0.0.1", server.port()), timeout=2) as client:
+                wait_for_connections(1)
+                sockets.append(weakref.ref(next(iter(server._buffers))))
+                client.sendall(
+                    json.dumps({"jsonrpc": "2.0", "method": "ping", "id": index}).encode() + b"\n"
+                )
+                deadline = time.monotonic() + 2
+                while len(handled) <= index:
+                    assert time.monotonic() < deadline, "RPC request was not dispatched"
+                    qapp.processEvents()
+                    time.sleep(0.001)
+            wait_for_connections(0)
+            qapp.processEvents()
+            qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        _pump(qapp, 0.05)
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        gc.collect()
+        retained = [index for index, sock in enumerate(sockets) if sock() is not None]
+        # PySide6 6.5 can keep the latest wrapper until the next acceptance.
+        # The previous wrapper must be released instead of accumulating.
+        assert retained in ([], [len(sockets) - 1]), retained
+        latest = sockets[-1]()
+        assert latest is None or not is_valid_wrapper(latest)
+    finally:
+        server.close()
+        server.deleteLater()
+        qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

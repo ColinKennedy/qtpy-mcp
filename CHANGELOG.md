@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.27] - 2026-12-13
+
+### Fixed
+
+- Release disconnected RPC client wrappers and processed request callbacks during long-running PySide hosts.
+
 ## [0.24.26] - 2026-12-13
 
 ### Fixed
