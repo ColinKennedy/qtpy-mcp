@@ -547,6 +547,10 @@ def plain(value: object) -> JSON:
     """JSON-friendly rendering of a property value."""
     if isinstance(value, bool | int | float | str) or value is None:
         return value
+    if isinstance(value, QtCore.QUrl):
+        return value.toString()
+    if isinstance(value, QtCore.QDateTime | QtCore.QDate | QtCore.QTime):
+        return value.toString(QtCore.Qt.DateFormat.ISODate)
     if isinstance(value, RectLike):
         return [value.x(), value.y(), value.width(), value.height()]
     if isinstance(value, NamedLike):

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.45] - 2026-12-13
+
+### Fixed
+
+- `qt_menu` and `qt_trigger_action` handle `Qt.labs.platform` MenuBar/Menu/MenuItem, GridView reports its columns, an empty PathView selects -1, and `qt_item_view find` on a FolderListModel matches file names rather than every role.
+
 ## [0.24.44] - 2026-12-13
 
 ### Fixed
