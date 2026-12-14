@@ -26,10 +26,12 @@ import io
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import traceback
-from types import CodeType
+from collections.abc import Iterator
+from types import CodeType, TracebackType
 from typing import TypedDict
 
 from qtpy_mcp.probe._json import JsonValue, safe_repr, to_json
@@ -117,6 +119,33 @@ def _raise_in_thread(thread_id: int, exc_type: type[BaseException] | None) -> No
     """Schedule ``exc_type`` in another thread (``None`` cancels a pending one)."""
     payload = ctypes.py_object(exc_type) if exc_type is not None else None
     ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread_id), payload)
+
+
+@contextlib.contextmanager
+def _ignore_timeout_in_slots() -> Iterator[None]:
+    """Keep a timeout that lands inside a Qt-called slot from aborting the host.
+
+    PyQt5 and PyQt6 call ``qFatal`` when a slot raises and ``sys.excepthook`` is the default,
+    so the deadline's interrupt would kill the process. Route just that exception to the log
+    and leave every other one to the previous hook.
+    """
+    previous = sys.excepthook
+
+    def hook(
+        exc_type: type[BaseException],
+        exc: BaseException,
+        tb: TracebackType | None,
+    ) -> None:
+        if issubclass(exc_type, _EvalTimeout):
+            _log.debug("qt_eval timeout interrupted a Qt-called slot")
+            return
+        previous(exc_type, exc, tb)
+
+    sys.excepthook = hook
+    try:
+        yield
+    finally:
+        sys.excepthook = previous
 
 
 class _Deadline:
@@ -219,7 +248,11 @@ class Evaluator:
         try:
             try:
                 compiled, is_expression = _compile(code)
-                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                with (
+                    contextlib.redirect_stdout(output),
+                    contextlib.redirect_stderr(output),
+                    _ignore_timeout_in_slots(),
+                ):
                     # eval() accepts a statement code object too and then returns None.
                     outcome = eval(compiled, namespace)
                 value = outcome if is_expression else namespace.get("result")
