@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.32] - 2026-12-13
+
+### Fixed
+
+- Release stopped probes and their Qt object references instead of retaining them through Python exit callbacks.
+
 ## [0.24.31] - 2026-12-13
 
 ### Fixed
