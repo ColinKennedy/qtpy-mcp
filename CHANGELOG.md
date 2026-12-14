@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.30] - 2026-12-13
+
+### Fixed
+
+- Reduce retained PySide6 callable allocations when invoking methods on frequently replaced QML editors.
+
 ## [0.24.29] - 2026-12-13
 
 ### Fixed
