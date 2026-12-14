@@ -157,6 +157,14 @@ class Highlighter:
 
         rgb = _parse_color(color)
         qcolor = _QColor(*rgb)
+        annotated: tuple[str, int, int] | None = None
+        if capture:
+            # Capture can fail or deliver events that destroy the target. Publish an
+            # overlay only once the caller can receive its ID.
+            shot = self._screenshotter.screenshot(ref=ref, format="png")
+            annotate = _annotate_pillow if pillow_available() else _annotate_qt
+            annotated = annotate(shot["image"], rgb, line_width)
+            widget = self._registry.resolve_or_raise(ref)
 
         gx, gy, gw, gh = global_rect(widget)
         x, y, w, h = box_rect(gx, gy, gw, gh)
@@ -171,12 +179,8 @@ class Highlighter:
 
         result: HighlightReply = {"highlight_id": highlight_id, "ref": ref}
 
-        if capture:
-            shot = self._screenshotter.screenshot(ref=ref, format="png")
-            annotate = _annotate_pillow if pillow_available() else _annotate_qt
-            result["image"], result["width"], result["height"] = annotate(
-                shot["image"], rgb, line_width
-            )
+        if annotated is not None:
+            result["image"], result["width"], result["height"] = annotated
 
         return result
 
