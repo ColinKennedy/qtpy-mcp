@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.48] - 2026-12-13
+
+### Fixed
+
+- `qt_close` reports the visible Qt Quick windows of a QML-only app instead of `windows: 0`.
+
 ## [0.24.47] - 2026-12-13
 
 ### Fixed
