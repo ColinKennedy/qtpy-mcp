@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, scoped
 from qtpy_mcp.probe._quick_protocols import QuickWindowLike
 from qtpy_mcp.probe._targets import pump
 
@@ -28,15 +28,36 @@ __all__ = ["activate_quick_window", "keep_active_window", "qt_active_window"]
 
 
 def _set_active_window(window: QtWidgets.QWidget | None) -> bool:
-    """Set Qt's active window; False when this binding cannot (nothing was changed)."""
+    """Set Qt's active window; False when this binding cannot (nothing was changed).
+
+    On Windows ``QApplication.setActiveWindow`` also moves the OS foreground to the window
+    (and restores/flashes it). Marking the native window ``WindowDoesNotAcceptFocus`` for the
+    call makes Qt skip that request, so only Qt's own notion of "active" changes.
+    """
     setter = getattr(QtWidgets.QApplication, "setActiveWindow", None)
     if setter is None:
         logger.debug("QApplication.setActiveWindow is unavailable in this binding")
         return False
-    with warnings.catch_warnings():  # deprecated in Qt 6, still the only in-process switch
+    with _no_os_focus(window), warnings.catch_warnings():
+        # Deprecated in Qt 6, still the only in-process switch.
         warnings.simplefilter("ignore", DeprecationWarning)
         setter(window)
     return True
+
+
+@contextmanager
+def _no_os_focus(window: QtWidgets.QWidget | None) -> Iterator[None]:
+    """Make the OS ignore activation requests for ``window``'s native window for the block."""
+    handle = None if window is None else optional(window.windowHandle())
+    flag = getattr(_Qt.WindowType, "WindowDoesNotAcceptFocus", None)
+    if handle is None or flag is None or handle.flags() & flag:
+        yield
+        return
+    handle.setFlag(flag, True)
+    try:
+        yield
+    finally:
+        handle.setFlag(flag, False)
 
 
 @contextmanager
