@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.41] - 2026-12-13
+
+### Fixed
+
+- `qt_container scroll` scrolls a ScrollView's inner Flickable and clamps to the content, `qt_item_view find` reports `truncated`/`searched` on long lists, SwipeView pages can be selected by name, and TableView `selected`/`select` use the selection model.
+
 ## [0.24.40] - 2026-12-13
 
 ### Fixed
