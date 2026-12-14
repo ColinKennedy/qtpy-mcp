@@ -245,3 +245,45 @@ def test_annotated_default_falls_back_to_quick_window(
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated()
     assert {e["objectName"] for e in result["legend"]} == {"greenBox", "caption"}
+
+
+@pytest.fixture(params=["view", "widget"])
+def transformed(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) -> Any:
+    """``capture_transformed.qml`` in a QQuickView and in a QQuickWidget."""
+    url = QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_transformed.qml"))
+    if request.param == "view":
+        host = native("QtQuick").QQuickView()
+        host.setSource(url)
+    else:
+        host = native("QtQuickWidgets").QQuickWidget()
+        host.setSource(url)
+    host.show()
+    _pump(qapp, 150)
+    assert host.rootObject() is not None
+    yield host
+    host.close()
+    host.deleteLater()
+    _pump(qapp)
+
+
+def test_screenshot_scaled_quick_item_covers_its_drawn_area(
+    registry: RefRegistry, transformed: Any
+) -> None:
+    # A 50x50 item with ``scale: 2`` draws as 100x100; the crop used the unscaled 50x50.
+    ref = registry.register(_find(transformed.rootObject(), "scaledBox"), "q")
+    shot = Screenshotter(registry).screenshot(ref=ref)
+    assert (shot["width"], shot["height"]) == (100, 100)
+    img = _decode(shot)
+    assert img.getpixel((2, 2)) == (255, 0, 0)
+    assert img.getpixel((97, 97)) == (255, 0, 0)
+
+
+def test_screenshot_rotated_quick_item_follows_the_rotation(
+    registry: RefRegistry, transformed: Any
+) -> None:
+    # Rotated 90 degrees the 100x20 item draws as 20x100 elsewhere; the crop used to cover
+    # the unrotated rect, which was white background.
+    ref = registry.register(_find(transformed.rootObject(), "rotatedBox"), "q")
+    shot = Screenshotter(registry).screenshot(ref=ref)
+    assert (shot["width"], shot["height"]) == (20, 100)
+    assert _center(_decode(shot)) == (0, 255, 0)

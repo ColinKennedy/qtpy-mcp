@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.35] - 2026-12-13
+
+### Fixed
+
+- Screenshots, GIFs, annotated captures and highlights of a QML item with `scale` or `rotation` now cover its drawn (transformed) area instead of the unscaled rectangle at its origin.
+
 ## [0.24.34] - 2026-12-13
 
 ### Fixed
