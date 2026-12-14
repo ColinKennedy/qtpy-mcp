@@ -262,7 +262,7 @@ class QuickInput:
 
     def __init__(self, registry: RefRegistry) -> None:
         self._registry = registry
-        self._held: list[str] = []
+        self._held: dict[str, QuickTarget] = {}
 
     # -------------------------------------------------------------- resolve
     def resolve(self, ref: str) -> QuickItemLike | QuickWindowLike:
@@ -361,36 +361,27 @@ class QuickInput:
         if target.host is None and not window.isActive():
             activate_quick_window(window)
 
-    def _move_pointer(
-        self,
-        receiver: QuickWidgetLike | QuickWindowLike,
-        point: QtCore.QPointF | QtCore.QPoint,
-        buttons: Sequence[str],
-    ) -> None:
-        """Move the pointer; with buttons held, deliver the move *with* those buttons.
+    def _held_buttons(self) -> QtCore.Qt.MouseButton:
+        buttons = _Qt.MouseButton.NoButton
+        for name, target in tuple(self._held.items()):
+            if not _quick.is_alive(target.receiver) or not _quick.is_alive(target.window):
+                del self._held[name]
+                continue
+            if not _quick.is_shown(target.window):
+                del self._held[name]
+                continue
+            buttons |= self._button(name)
+        return buttons
 
-        ``QTest.mouseMove`` on a widget (a ``QQuickWidget`` host) sends a button-less move, which
-        Qt Quick treats as hover: the item holding the press never sees the drag.
-        """
-        if buttons and isinstance(receiver, QtWidgets.QWidget):
-            held = _Qt.MouseButton.NoButton
-            for name in buttons:
-                held = held | self._button(name)
-            local = _QPointF(point)
-            event = QtGui.QMouseEvent(
-                _QEvent.Type.MouseMove,
-                local,
-                _QPointF(receiver.mapToGlobal(point)),
-                _Qt.MouseButton.NoButton,
-                held,
-                _Qt.KeyboardModifier.NoModifier,
-            )
-            QtWidgets.QApplication.sendEvent(receiver, event)
-            return
-        test = qtest()
-        if test is None:
-            raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
-        test.QTest.mouseMove(receiver, point)
+    def cancel_presses(self) -> None:
+        held, self._held = self._held, {}
+        for target in held.values():
+            window = target.window
+            if not _quick.is_alive(window) or not hasattr(window, "mouseGrabberItem"):
+                continue
+            grabber = window.mouseGrabberItem()
+            if _quick.is_item(grabber) and hasattr(grabber, "ungrabMouse"):
+                grabber.ungrabMouse()
 
     def _mouse_call(
         self, fn: str, target: QuickTarget, button: str, mods: QtCore.Qt.KeyboardModifier
@@ -465,14 +456,27 @@ class QuickInput:
             self._double_click(target, button, mods)
             self._mouse_call("mouseClick", target, button, mods)
         elif action == "press":
-            self._mouse_call("mousePress", target, button, mods)
-            self._held.append(button)
+            pressed = self._button(button)
+            buttons = self._held_buttons() | pressed
+            self._held[button] = target
+            self._send_mouse_event(target, _QEvent.Type.MouseButtonPress, pressed, buttons, mods)
         elif action == "release":
-            self._mouse_call("mouseRelease", target, button, mods)
-            if button in self._held:
-                self._held.remove(button)
+            self._held.pop(button, None)
+            self._send_mouse_event(
+                target,
+                _QEvent.Type.MouseButtonRelease,
+                self._button(button),
+                self._held_buttons(),
+                mods,
+            )
         elif action in ("move", "hover"):
-            self._move_pointer(recv, target.qpoint, self._held)
+            buttons = self._held_buttons()
+            if buttons != _Qt.MouseButton.NoButton:
+                self._send_mouse_event(
+                    target, _QEvent.Type.MouseMove, _Qt.MouseButton.NoButton, buttons, mods
+                )
+            else:
+                test.QTest.mouseMove(recv, target.qpoint)
         elif action == "context_menu":
             self._mouse_call("mouseClick", target, "right", mods)
             if choose:
@@ -949,37 +953,39 @@ class QuickInput:
         else:
             raise ValueError("Give a target (ref/row/tab/position) or delta=[dx, dy]")
         mods = self._qmods(modifiers)
-        test = qtest()
-        if test is None:
-            raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
+        watch_visibility = _quick.is_shown(src.window)
         self._activate(src)
-        recv = src.receiver
+        self._check_drag_receiver(src, watch_visibility)
         start = src.point
         n = max(1, int(steps))
-        self._mouse_call("mousePress", src, button, mods)
+        # Qt Quick starts a drag only after the pointer left the start-drag distance.
+        slop = QtGui.QGuiApplication.styleHints().startDragDistance() + 2
+        dx, dy = end.x() - start.x(), end.y() - start.y()
+        length = (dx * dx + dy * dy) ** 0.5
+        path: list[QtCore.QPoint] = []
+        if length > slop + 1:
+            path.append(_QPoint(round(start.x() + dx / length * slop),
+                               round(start.y() + dy / length * slop)))  # fmt: skip
+        path.extend(
+            _QPoint(round(start.x() + dx * i / n), round(start.y() + dy * i / n))
+            for i in range(1, n + 1)
+        )
+        release = QuickTarget(src_obj, None, src.window, src.host, start)
+        pressed = self._button(button)
+        self._send_mouse_event(src, _QEvent.Type.MouseButtonPress, pressed, pressed, mods)
         try:
-            # Qt Quick starts a drag only after the pointer left the start-drag distance.
-            slop = QtGui.QGuiApplication.styleHints().startDragDistance() + 2
-            dx, dy = end.x() - start.x(), end.y() - start.y()
-            length = (dx * dx + dy * dy) ** 0.5
-            path: list[QtCore.QPoint] = []
-            if length > slop + 1:
-                path.append(_QPoint(round(start.x() + dx / length * slop),
-                                   round(start.y() + dy / length * slop)))  # fmt: skip
-            path.extend(
-                _QPoint(round(start.x() + dx * i / n), round(start.y() + dy * i / n))
-                for i in range(1, n + 1)
-            )
-            for pt in path:
-                self._move_pointer(recv, pt, [button])
-                pump(0)
-            if hold_ms:
-                pump(hold_ms)
+            self._move_drag(release, path, pressed, mods, hold_ms, watch_visibility)
         finally:
-            release = QuickTarget(
-                src_obj, None, src.window, src.host, _QPointF(path[-1] if path else start)
-            )
-            self._mouse_call("mouseRelease", release, button, mods)
+            if _quick.is_alive(release.receiver):
+                self._send_mouse_event(
+                    release,
+                    _QEvent.Type.MouseButtonRelease,
+                    pressed,
+                    _Qt.MouseButton.NoButton,
+                    mods,
+                )
+            else:
+                _log.debug("The QML drag receiver was destroyed before mouse release")
         pump(0)
         result: InputReply = {
             "ok": True,
@@ -998,6 +1004,56 @@ class QuickInput:
             else:
                 result["source"] = described
         return result
+
+    @staticmethod
+    def _check_drag_receiver(target: QuickTarget, watch_visibility: bool) -> None:
+        if not _quick.is_alive(target.receiver) or not _quick.is_alive(target.window):
+            raise ValueError("Cannot continue the QML drag: the receiver was destroyed")
+        if watch_visibility and not _quick.is_shown(target.window):
+            raise ValueError("Cannot continue the QML drag: the receiver was hidden")
+
+    @staticmethod
+    def _send_mouse_event(
+        target: QuickTarget,
+        kind: QtCore.QEvent.Type,
+        button: QtCore.Qt.MouseButton,
+        buttons: QtCore.Qt.MouseButton,
+        mods: QtCore.Qt.KeyboardModifier,
+    ) -> None:
+        # QtTest holds pressed buttons globally. A synthetic mouse sequence
+        # belongs to its probe even if the receiver is destroyed before release.
+        receiver = target.receiver
+        event = QtGui.QMouseEvent(
+            kind,
+            target.point,
+            _QPointF(receiver.mapToGlobal(target.qpoint)),
+            button,
+            buttons,
+            mods,
+        )
+        if hasattr(event, "setTimestamp"):
+            event.setTimestamp(int(time.monotonic() * 1000))
+        QtWidgets.QApplication.sendEvent(_quick.as_qobject(receiver), event)
+
+    def _move_drag(
+        self,
+        target: QuickTarget,
+        path: list[QtCore.QPoint],
+        pressed: QtCore.Qt.MouseButton,
+        mods: QtCore.Qt.KeyboardModifier,
+        hold_ms: int,
+        watch_visibility: bool,
+    ) -> None:
+        for point in path:
+            self._check_drag_receiver(target, watch_visibility)
+            target.point = _QPointF(point)
+            self._send_mouse_event(
+                target, _QEvent.Type.MouseMove, _Qt.MouseButton.NoButton, pressed, mods
+            )
+            pump(0)
+        if hold_ms:
+            pump(hold_ms)
+        self._check_drag_receiver(target, watch_visibility)
 
     def _describe_or_none(self, item: QuickItemLike) -> TargetInfo | None:
         """``describe_item``, or ``None`` when QML deleted ``item`` in the meantime."""
