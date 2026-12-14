@@ -85,7 +85,7 @@ def test_record_a_widget_and_encode_a_real_gif(qapp: QtWidgets.QApplication, ani
     assert gif.is_animated
     # Pillow merges identical neighbouring frames (summing their durations).
     assert 2 <= gif.n_frames <= len(frames)
-    assert sum(gif.durations) >= 50 * gif.n_frames
+    assert sum(gif.durations) >= 40 * gif.n_frames  # 20 fps is 50 ms a frame, minus jitter
     assert gif.size == (160, 90)
     assert gif.loop == 0
     assert len(set(gif.frames)) >= 2, "all frames identical: nothing was animating"

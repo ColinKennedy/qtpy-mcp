@@ -1,0 +1,143 @@
+"""Recording cadence, limits and lifetime handling, checked on decoded frames."""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
+from qtpy_mcp.probe._quick import quick_module
+from qtpy_mcp.probe.recording import RecordingManager
+from qtpy_mcp.probe.ref_registry import RefRegistry
+
+FIXTURES = Path(__file__).parent / "fixtures" / "qml"
+
+pytestmark = pytest.mark.qt
+
+
+def _run_loop(seconds: float) -> None:
+    """Run the real event loop (deferred deletes only happen there, not in processEvents)."""
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(int(seconds * 1000), loop.quit)
+    loop.exec() if hasattr(loop, "exec") else loop.exec_()
+
+
+@pytest.fixture
+def static_label(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
+    label = QtWidgets.QLabel("static")
+    label.resize(120, 60)
+    label.setStyleSheet("background-color: #336699;")
+    label.show()
+    qapp.processEvents()
+    yield label
+    label.close()
+    qapp.processEvents()
+
+
+def test_recording_keeps_to_the_requested_frame_rate(static_label: QtWidgets.QLabel) -> None:
+    # Each interval used to start after the previous grab finished, so 30 fps ran at ~22.
+    reg = RefRegistry()
+    manager = RecordingManager(reg)
+    started = manager.record_start(ref=reg.register(static_label), fps=30, max_seconds=5)
+    _run_loop(1.5)
+    result = manager.record_stop(started["recording_id"])
+    stamps = [float(f["t"]) for f in result["frames"]]
+    # Identical frames collapse to first and latest, so judge the stamps of the span.
+    assert stamps == sorted(stamps)
+    assert stamps[-1] >= 1.4
+
+
+def test_recording_does_not_add_a_frame_after_max_seconds(
+    static_label: QtWidgets.QLabel,
+) -> None:
+    reg = RefRegistry()
+    manager = RecordingManager(reg)
+    started = manager.record_start(ref=reg.register(static_label), fps=1, max_seconds=0.4)
+    _run_loop(0.9)
+    result = manager.record_stop(started["recording_id"])
+    assert result["frames"][-1]["t"] <= 0.4 + 0.1
+    # Stopping before the limit with a long gap between frames still gives a final frame.
+    started = manager.record_start(ref=reg.register(static_label), fps=1, max_seconds=5)
+    _run_loop(0.3)
+    result = manager.record_stop(started["recording_id"])
+    assert result["frames"][-1]["t"] >= 0.25
+
+
+def test_static_recording_keeps_only_first_and_latest_frame(
+    static_label: QtWidgets.QLabel,
+) -> None:
+    reg = RefRegistry()
+    manager = RecordingManager(reg)
+    started = manager.record_start(ref=reg.register(static_label), fps=20, max_seconds=5)
+    _run_loop(1.0)
+    result = manager.record_stop(started["recording_id"])
+    assert len(result["frames"]) == 2
+    assert result["frames"][-1]["t"] >= 0.9  # the delays still cover the whole recording
+
+
+needs_quick = pytest.mark.skipif(
+    quick_module() is None or QT_BINDING == "PySide2",
+    reason="needs QtQuick (and PySide2 offscreen Quick grabs abort)",
+)
+
+
+@pytest.fixture
+def churn_view(qapp: QtWidgets.QApplication) -> Iterator[object]:
+    view = native("QtQuick").QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "record_churn.qml")))
+    view.show()
+    _run_loop(0.3)
+    assert view.rootObject() is not None
+    yield view
+    view.close()
+    view.deleteLater()
+    _run_loop(0.05)
+
+
+def _decode(frame: dict[str, object]) -> Image.Image:
+    return Image.open(io.BytesIO(base64.b64decode(str(frame["png"])))).convert("RGB")
+
+
+@needs_quick
+def test_recording_survives_a_destroyed_qml_item(churn_view: object) -> None:
+    root = churn_view.rootObject()  # type: ignore[attr-defined]
+    doomed = root.findChild(QtCore.QObject, "doomed")
+    reg = RefRegistry()
+    manager = RecordingManager(reg)
+    started = manager.record_start(ref=reg.register(doomed), fps=20, max_seconds=5)
+    _run_loop(0.3)
+    QtCore.QMetaObject.invokeMethod(root, "destroyDoomed")
+    _run_loop(0.5)
+    result = manager.record_stop(started["recording_id"])
+    assert result["frames"], "frames from before the deletion are kept"
+    assert "destroyed" in str(result["error"])
+    assert "libshiboken" not in str(result["error"])
+    assert _decode(result["frames"][0]).getpixel((30, 30)) == (255, 0, 0)
+
+
+@needs_quick
+def test_recording_a_window_during_popup_loader_and_model_churn(churn_view: object) -> None:
+    reg = RefRegistry()
+    manager = RecordingManager(reg)
+    started = manager.record_start(ref=reg.register(churn_view), fps=20, max_seconds=5)
+    t0 = time.monotonic()
+    _run_loop(1.0)
+    result = manager.record_stop(started["recording_id"])
+    assert result["error"] == ""
+    assert time.monotonic() - t0 < 5
+    images = [_decode(f) for f in result["frames"]]
+    assert len(images) >= 3  # slow CI runners render few frames; the pixels are checked below
+    assert {im.size for im in images} == {(300, 200)}
+    # The Loader swaps green and blue; both must show up with exact colours.
+    centres = {im.getpixel((140, 50)) for im in images}
+    assert {(0, 255, 0), (0, 0, 255)} <= centres
+    assert any(im.getpixel((70, 145)) == (0, 0, 0) for im in images), "popup never captured"
