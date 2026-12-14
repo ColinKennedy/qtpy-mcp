@@ -495,21 +495,58 @@ def set_value(
         return _set_combo(quick_input, obj, value, step)
     if "SpinBox" in chain:
         return _set_spin(quick_input, obj, value, step)
-    if "Slider" in chain or "RangeSlider" in chain:
+    if "RangeSlider" in chain:
+        return _set_range_slider(quick_input, obj, value, step)
+    if "Slider" in chain:
         return _set_slider(quick_input, obj, value, step)
     if "Dial" in chain:
         raise ValueError("Dial is not supported; set it with set_property('value')")
     if "AbstractButton" in chain and bool(obj.property("checkable")):
-        want = bool(value) if value is not None else not bool(obj.property("checked"))
-        if bool(obj.property("checked")) != want:
-            _click(quick_input, obj)
-        return {"ok": True, "checked": bool(obj.property("checked")), "qml": True}
+        return _set_checkable(quick_input, obj, value)
     if "TextInput" in chain or "TextEdit" in chain or "TextField" in chain or "TextArea" in chain:
-        quick_input.keys(
-            _registry_ref(quick_input, obj), None, "press", str(value), "keys", True, 0
-        )
-        return {"ok": True, "text": redact_text(obj, str(obj.property("text"))), "qml": True}
+        wanted = str(value)
+        quick_input.keys(_registry_ref(quick_input, obj), None, "press", wanted, "keys", True, 0)
+        actual = str(obj.property("text"))
+        # A validator, inputMask or maxLength can change what was typed: ok says whether the
+        # field ended up holding exactly the requested text.
+        return {"ok": actual == wanted, "text": redact_text(obj, actual), "qml": True}
     raise ValueError(f"set_value does not support {_quick.qml_type(obj)}")
+
+
+_CHECKED, _UNCHECKED = 2, 0  # Qt.CheckState values; a tristate CheckBox also has 1 (partial)
+_MAX_CHECK_CLICKS = 3
+
+
+def _check_state(button: QuickItemLike) -> int:
+    state = button.property("checkState")
+    return to_int(state.value if hasattr(state, "value") else state)
+
+
+def _set_checkable(
+    quick_input: qi.QuickInput, button: QuickItemLike, value: object
+) -> SetValueReply:
+    """Switch, CheckBox (also tristate), RadioButton and checkable Buttons."""
+    want = bool(value) if value is not None else not bool(button.property("checked"))
+    if not want and bool(button.property("autoExclusive")) and bool(button.property("checked")):
+        raise ValueError(
+            f"{_quick.qml_type(button)} is exclusive: it cannot be unchecked directly. "
+            "Check another button of its group instead."
+        )
+    tristate = bool(button.property("tristate"))
+    for _ in range(_MAX_CHECK_CLICKS):
+        if tristate:
+            reached = _check_state(button) == (_CHECKED if want else _UNCHECKED)
+        else:
+            reached = bool(button.property("checked")) == want
+        if reached:
+            break
+        _click(quick_input, button)  # a tristate box cycles unchecked -> partial -> checked
+    checked = bool(button.property("checked"))
+    reply: SetValueReply = {"ok": checked == want, "checked": checked, "qml": True}
+    if tristate:
+        reply["ok"] = _check_state(button) == (_CHECKED if want else _UNCHECKED)
+        reply["value"] = _check_state(button)
+    return reply
 
 
 def _click(quick_input: qi.QuickInput, item: QuickItemLike) -> None:
@@ -527,6 +564,9 @@ def _set_combo(
 ) -> SetValueReply:
     count = to_int(combo.property("count"))
     current = to_int(combo.property("currentIndex"))
+    editable = bool(combo.property("editable"))
+    if count == 0 and not editable:
+        raise ValueError("ComboBox has no entries")
     if step is not None:
         index = current + int(step)
     elif isinstance(value, int) and not isinstance(value, bool):
@@ -536,13 +576,16 @@ def _set_combo(
         index = to_int(_quick.qml_eval(combo, f"find({_js_str(text)}, Qt.MatchFixedString)"))
         if index < 0:
             index = to_int(_quick.qml_eval(combo, f"find({_js_str(text)}, Qt.MatchContains)"))
+        if index < 0 and editable:
+            return _type_into_combo(quick_input, combo, text)
         if index < 0:
             names = [str(_quick.qml_eval(combo, f"textAt({i})")) for i in range(count)]
             raise ValueError(f"No combo entry {value!r}. Entries: {names}")
     if not 0 <= index < count:
         raise ValueError(f"Index {index} out of range (0..{count - 1})")
     if index != current:
-        _click(quick_input, combo)  # open the popup like a user would
+        opener = _quick.item_property(combo, "indicator") if editable else None
+        _click(quick_input, opener or combo)  # open the popup like a user would
         qi.wait_until(lambda: bool(_quick.qml_eval(combo, "popup.opened")), 3000, "combo popup")
         view = _quick.qml_item(combo, "popup.contentItem")
         if view is None:
@@ -554,6 +597,23 @@ def _set_combo(
         "ok": to_int(combo.property("currentIndex")) == index,
         "current": to_int(combo.property("currentIndex")),
         "text": str(combo.property("currentText")),
+        "qml": True,
+    }
+
+
+def _type_into_combo(quick_input: qi.QuickInput, combo: QuickItemLike, text: str) -> SetValueReply:
+    """An editable ComboBox with no matching entry: type the text and accept it with Enter."""
+    editor = _quick.item_property(combo, "contentItem")
+    if editor is None:
+        raise ValueError("The editable ComboBox has no contentItem to type into")
+    ref = _registry_ref(quick_input, editor)
+    quick_input.keys(ref, None, "press", text, "keys", True, 0)
+    quick_input.keys(ref, "Return", "press", None, "keys", False, 0)
+    edit_text = str(combo.property("editText"))
+    return {
+        "ok": edit_text == text,
+        "current": to_int(combo.property("currentIndex")),
+        "text": edit_text,
         "qml": True,
     }
 
@@ -598,10 +658,26 @@ def _set_slider(
         goal = to_float(value)
     if not lo <= goal <= hi:
         raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
-    handle = _quick.qml_item(slider, "handle")
-    if handle is None:
-        raise ValueError("The slider has no handle")
     horizontal = bool(_quick.qml_eval(slider, "horizontal"))
+    _move_handle(quick_input, slider, "handle", goal, lo, hi, horizontal)
+    _settle_on_step(quick_input, slider, goal, horizontal)
+    return {"ok": abs(to_float(slider.property("value")) - goal) < 1e-6 + (hi - lo) * 0.02,
+            "value": _quick.plain(slider.property("value")), "qml": True}  # fmt: skip
+
+
+def _move_handle(
+    quick_input: qi.QuickInput,
+    slider: QuickItemLike,
+    handle_path: str,
+    goal: float,
+    lo: float,
+    hi: float,
+    horizontal: bool,
+) -> None:
+    """Drag the handle at ``handle_path`` (``handle``, ``first.handle``...) to ``goal``."""
+    handle = _quick.qml_item(slider, handle_path)
+    if handle is None:
+        raise ValueError(f"The slider has no {handle_path}")
     frac = 0.0 if hi == lo else (goal - lo) / (hi - lo)
     if horizontal:
         span = to_float(slider.property("availableWidth")) - handle.width()
@@ -613,9 +689,41 @@ def _set_slider(
         delta = QtCore.QPointF(0, pad + (1 - frac) * span - handle.y())
     source: JsonObject = {"ref": _registry_ref(quick_input, handle)}
     quick_input.drag(source, None, [round(delta.x()), round(delta.y())], "left", None, 6, 0)
-    _settle_on_step(quick_input, slider, goal, horizontal)
-    return {"ok": abs(to_float(slider.property("value")) - goal) < 1e-6 + (hi - lo) * 0.02,
-            "value": _quick.plain(slider.property("value")), "qml": True}  # fmt: skip
+
+
+def _set_range_slider(
+    quick_input: qi.QuickInput, slider: QuickItemLike, value: object, step: int | None
+) -> SetValueReply:
+    """A RangeSlider takes ``[first, second]``; ``None`` leaves that handle where it is."""
+    if step is not None:
+        raise ValueError("step is not supported for a RangeSlider; pass value=[first, second]")
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError("A RangeSlider needs value=[first, second] (null keeps a handle)")
+    lo, hi = to_float(slider.property("from")), to_float(slider.property("to"))
+    first = to_float(_quick.qml_eval(slider, "first.value"))
+    second = to_float(_quick.qml_eval(slider, "second.value"))
+    want_first = first if value[0] is None else to_float(value[0])
+    want_second = second if value[1] is None else to_float(value[1])
+    for goal in (want_first, want_second):
+        if not lo <= goal <= hi:
+            raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
+    if want_first > want_second:
+        raise ValueError(f"first ({want_first:g}) must not exceed second ({want_second:g})")
+    horizontal = bool(_quick.qml_eval(slider, "horizontal"))
+    # Move the handle that frees the other one's way first, so neither is clamped by its partner.
+    moves = [("first", want_first), ("second", want_second)]
+    if want_first > second:
+        moves.reverse()
+    for name, goal in moves:
+        if goal != to_float(_quick.qml_eval(slider, f"{name}.value")):
+            _move_handle(quick_input, slider, f"{name}.handle", goal, lo, hi, horizontal)
+    got = [
+        to_float(_quick.qml_eval(slider, "first.value")),
+        to_float(_quick.qml_eval(slider, "second.value")),
+    ]
+    tolerance = 1e-6 + (hi - lo) * 0.02
+    ok = abs(got[0] - want_first) < tolerance and abs(got[1] - want_second) < tolerance
+    return {"ok": ok, "value": [got[0], got[1]], "qml": True}
 
 
 _MAX_SETTLE_STEPS = 5
