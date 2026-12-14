@@ -89,15 +89,14 @@ def _child_widgets(widget: _QWidget) -> list[_QWidget]:
 
 
 def _walk(visible_only: bool) -> Iterator[_QWidget]:
-    def visit(widget: _QWidget) -> Iterator[_QWidget]:
+    # A stack, not recursive generators: a deep tree would hit the recursion limit.
+    pending = list(reversed(_top_levels()))
+    while pending:
+        widget = pending.pop()
         if visible_only and not widget.isVisible():
-            return
+            continue
         yield widget
-        for child in _child_widgets(widget):
-            yield from visit(child)
-
-    for top in _top_levels():
-        yield from visit(top)
+        pending.extend(reversed(_child_widgets(widget)))
 
 
 def _step_matches(widget: _QWidget, step: PathStep) -> bool:
@@ -355,6 +354,8 @@ class LocatorService:
 
     def resolve_locator(self, locator: Locator, visible_only: bool = True) -> ResolveResult:
         """Refs of every widget ``locator`` matches now (registered for use with other tools)."""
+        if not isinstance(locator, dict):
+            raise ValueError(f"locator must be an object from generate_locator, got {locator!r}")
         if locator.get("kind") == "quick":
             items = _quick_locators.matching(locator, visible_only)
             quick_refs = [self._registry.register(i, prefix="q") for i in items]

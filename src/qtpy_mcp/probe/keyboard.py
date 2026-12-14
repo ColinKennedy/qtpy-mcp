@@ -11,6 +11,7 @@ import time
 
 from qtpy_mcp.probe import _quick, os_input
 from qtpy_mcp.probe._activation import qt_active_window
+from qtpy_mcp.probe._limits import check_steps
 from qtpy_mcp.probe._qt import (
     QT_MODULE,
     QtCore,
@@ -354,6 +355,7 @@ class KeyboardInput:
     ) -> InputReply:
         """Read or move keyboard focus: get, set (ref), next/prev (Tab / Shift+Tab walks)."""
         check_mode(input_mode)
+        check_steps(steps)
         if action not in _FOCUS_ACTIONS:
             raise ValueError(f"action must be one of {_FOCUS_ACTIONS}, got {action!r}")
         path: list[TargetInfo] = []

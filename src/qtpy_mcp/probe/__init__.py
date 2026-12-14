@@ -12,6 +12,7 @@ import atexit
 import collections
 import itertools
 import logging
+import math
 import os
 import re
 import sys
@@ -103,33 +104,6 @@ _MSG_TYPE_MAP = {
 
 _LEVEL_SEVERITY = {"debug": 0, "info": 1, "warning": 2, "critical": 3}
 
-#: Longest a single call may keep the GUI thread busy waiting (the client gives up well before:
-#: the default action timeout is 30 s). A larger ``timeout_ms`` (or an infinite one sent over the
-#: raw socket) would otherwise freeze the host until it elapsed.
-_MAX_WAIT_MS = 120_000
-_WAIT_KEYS = ("timeout_ms", "wait_timeout_ms", "wait_ms", "idle_ms")
-
-
-def _clamp_wait(value: JSON) -> JSON:
-    """``value`` limited to ``MAX_WAIT_MS`` when it is a number; anything else is unchanged."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return value
-    if value != value:  # NaN: no usable wait, treat it as none
-        return 0
-    return min(value, _MAX_WAIT_MS)
-
-
-def _bounded_waits(params: JsonObject) -> JsonObject:
-    """``params`` with every wait/timeout value limited to ``MAX_WAIT_MS``."""
-    if not any(key in params for key in _WAIT_KEYS):
-        return params
-    bounded = dict(params)
-    for key in _WAIT_KEYS:
-        if key in bounded:
-            bounded[key] = _clamp_wait(bounded[key])
-    return bounded
-
-
 _APP_CONTROL_METHODS = frozenset(
     {
         "app_quit",
@@ -148,10 +122,13 @@ _APP_CONTROL_METHODS = frozenset(
         "stub_calls",
     }
 )
-# Parameters that make the GUI thread spin or sleep for the stated time. Nothing legitimate
-# needs more than ten minutes, and ``timeout_ms=10**9`` otherwise pins the host's UI for days
-# (the MCP client gives up after its own timeout, but the probe keeps looping).
-_MAX_DURATION_MS = 600_000
+# Wait policy: one rule, rejection, never silent clamping. A parameter that makes the GUI thread
+# spin or sleep for the stated time may not exceed ``_MAX_WAIT_MS`` (two minutes; the MCP client
+# gives up after 30 s by default, so nothing legitimate needs more). Anything larger, negative,
+# NaN or infinite is refused up front with an error that names the parameter, because
+# ``timeout_ms=10**9`` otherwise pins the host's UI for days. ``highlight``'s ``duration_ms`` is
+# how long an overlay stays visible, not a wait, and has its own limit.
+_MAX_WAIT_MS = 120_000
 _DURATION_PARAMS = (
     "timeout_ms",
     "wait_timeout_ms",
@@ -159,17 +136,22 @@ _DURATION_PARAMS = (
     "step_delay_ms",
     "hold_ms",
     "idle_ms",
+    "wait_ms",
 )
 
 
+def _check_duration(name: str, value: JSON) -> None:
+    """Raise ``ValueError`` when a number ``value`` is not a usable wait (see ``_MAX_WAIT_MS``)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return
+    if not math.isfinite(value) or not 0 <= value <= _MAX_WAIT_MS:
+        raise ValueError(f"{name} must be between 0 and {_MAX_WAIT_MS} ms, got {value}")
+
+
 def _check_durations(params: JsonObject) -> None:
-    """Raise ``ValueError`` when a wait or delay parameter exceeds :data:`MAX_DURATION_MS`."""
+    """Apply the wait policy to every wait or delay parameter of a call."""
     for name in _DURATION_PARAMS:
-        value = params.get(name)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            continue
-        if value > _MAX_DURATION_MS:
-            raise ValueError(f"{name} must be at most {_MAX_DURATION_MS} ms, got {value}")
+        _check_duration(name, params.get(name))
 
 
 _DCC_METHODS = {
@@ -450,7 +432,7 @@ class Probe(QObject):
         if method == "screenshot_annotated":
             return call_with_params(self._spatial.screenshot_annotated, params)
         if method in self._input.methods:
-            return self._input.methods[method](**params)
+            return call_with_params(self._input.methods[method], params)
         if method == "set_value":
             return call_with_params(self._widget_actions.set_value, params)
         if method == "container":
@@ -510,7 +492,6 @@ class Probe(QObject):
         in one place instead of duplicated per method.
         """
         _check_durations(params)
-        params = _bounded_waits(params)
         for key in REF_PARAM_KEYS:
             ref = params.get(key)
             if isinstance(ref, str) and ref:
@@ -545,8 +526,11 @@ class Probe(QObject):
                 return {"results": results, "completed": i, "failed_at": i}
 
             try:
+                _check_duration("wait_ms", wait_ms)
                 if method == "wait":
-                    ms = json_int(_clamp_wait(params.get("ms", 0)))
+                    _check_duration("ms", params.get("ms", 0))
+                    ms = json_int(params.get("ms", 0))
+                    _check_duration("ms", ms)
                     _process_events_for(ms)
                     results.append({"ok": True, "result": {"waited_ms": ms}})
                 else:
@@ -556,8 +540,7 @@ class Probe(QObject):
                 results.append({"ok": False, "error": str(exc)})
                 return {"results": results, "completed": i, "failed_at": i}
 
-            wait_ms = _clamp_wait(wait_ms)
-            if isinstance(wait_ms, (int, float)) and wait_ms > 0:
+            if isinstance(wait_ms, (int, float)) and not isinstance(wait_ms, bool) and wait_ms > 0:
                 _process_events_for(int(wait_ms))
 
         return {"results": results, "completed": len(steps), "failed_at": None}

@@ -125,7 +125,7 @@ def test_record_start_validates_limits(
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
-    with pytest.raises(ValueError, match="must be in"):
+    with pytest.raises(ValueError, match=r"must be (in|between)"):
         RecordingManager(RefRegistry()).record_start(fps=fps, max_seconds=seconds)
 
 

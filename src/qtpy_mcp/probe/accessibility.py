@@ -250,25 +250,41 @@ class AccessibilityAuditor:
         return issues
 
     def _collect_buddies(self, widget: _QWidget, buddies: set[int]) -> None:
-        if isinstance(widget, _QLabel):
-            try:
-                buddy = widget.buddy()
-            except RuntimeError:
-                buddy = None
-            if buddy is not None:
-                buddies.add(id(buddy))
-        for child in widget.children():
-            if isinstance(child, _QWidget):
-                self._collect_buddies(child, buddies)
+        """Add the id of every label buddy under ``widget`` (iterative: trees may be deep)."""
+        pending = [widget]
+        while pending:
+            current = pending.pop()
+            if isinstance(current, _QLabel):
+                try:
+                    buddy = current.buddy()
+                except RuntimeError:
+                    buddy = None
+                if buddy is not None:
+                    buddies.add(id(buddy))
+            pending.extend(c for c in current.children() if isinstance(c, _QWidget))
 
     def _check_widget(self, widget: _QWidget, issues: list[Issue], buddies: set[int]) -> int:
+        """Check ``widget`` and every descendant, depth first. Returns the scanned count."""
+        scanned = 0
+        pending = [widget]
+        while pending:
+            children = self._check_one(pending.pop(), issues, buddies)
+            if children is None:
+                continue
+            scanned += 1
+            pending.extend(reversed(children))
+        return scanned
+
+    def _check_one(
+        self, widget: _QWidget, issues: list[Issue], buddies: set[int]
+    ) -> list[_QWidget] | None:
+        """Check one widget. Returns its child widgets, or None when it is not visible."""
         try:
             if not widget.isVisible():
-                return 0
+                return None
         except RuntimeError:
-            return 0
+            return None
 
-        scanned = 1
         ref = self._registry.register(widget, prefix="w")
         cls = type(widget).__name__
         name = widget.objectName()
@@ -312,11 +328,7 @@ class AccessibilityAuditor:
                     }
                 )
 
-        for child in widget.children():
-            if isinstance(child, _QWidget):
-                scanned += self._check_widget(child, issues, buddies)
-
-        return scanned
+        return [child for child in widget.children() if isinstance(child, _QWidget)]
 
     @staticmethod
     def _has_low_contrast(widget: _QWidget, ref: str) -> bool:

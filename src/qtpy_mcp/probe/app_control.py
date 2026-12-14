@@ -16,6 +16,7 @@ from typing import Protocol
 
 from qtpy_mcp.json_types import JSON, JsonList, JsonObject, opt_int
 from qtpy_mcp.probe import _quick, _quick_widgets
+from qtpy_mcp.probe._json import limit_text
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtNetwork, QtWidgets, top_level_widgets
 from qtpy_mcp.probe._quick_protocols import SignalLike, SignalSpyLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -406,7 +407,13 @@ class AppControl:
         cb = QtWidgets.QApplication.clipboard()
         if text is not None:
             cb.setText(text)
-        return {"text": cb.text()}
+        full_text = cb.text()
+        text_value, cut = limit_text(full_text)
+        reply: ClipboardReply = {"text": text_value}
+        if cut:
+            reply["length"] = len(full_text)
+            reply["truncated"] = True
+        return reply
 
     # -- animations (best-effort fake time) -----------------------------------------
 

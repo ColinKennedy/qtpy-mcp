@@ -371,6 +371,7 @@ class WindowControl:
         was_normal = _states(window) == ["normal"]
         start_w = start_width or max(original.width(), 800)
         start_h = start_height or max(original.height(), 600)
+        _check_dimensions(start_w, start_h)
         try:
             self._set_size(window, start_w, start_h)
             baseline = self._clipping_keys(window)

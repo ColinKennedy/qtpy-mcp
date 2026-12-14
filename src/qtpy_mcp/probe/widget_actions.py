@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import JSON, to_float, to_int
+from qtpy_mcp.json_types import JSON, to_qt_float, to_qt_int
 from qtpy_mcp.probe import _quick, _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import (
     QtCore,
@@ -126,9 +126,9 @@ class WidgetActions:
             old = widget.value()
             if value is not None:
                 if isinstance(widget, _QDoubleSpinBox):
-                    widget.setValue(to_float(value))
+                    widget.setValue(to_qt_float(value))
                 else:
-                    widget.setValue(to_int(value))
+                    widget.setValue(to_qt_int(value))
             else:
                 widget.stepBy(int(step or 0))
             new = widget.value()
@@ -136,7 +136,7 @@ class WidgetActions:
         elif isinstance(widget, _QAbstractSlider):
             old = widget.value()
             if value is not None:
-                widget.setValue(to_int(value))
+                widget.setValue(to_qt_int(value))
             else:
                 widget.setValue(widget.value() + int(step or 0) * widget.singleStep())
             new = widget.value()

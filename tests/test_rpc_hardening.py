@@ -14,7 +14,6 @@ from collections.abc import Iterator
 
 import pytest
 
-from qtpy_mcp.probe import _MAX_WAIT_MS, _bounded_waits, _clamp_wait
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.rpc_server import (
     _ERROR_PARSE,
@@ -123,42 +122,3 @@ def test_an_undecodable_line_gets_a_parse_error_and_the_connection_survives(
     follow_up = _read_line(qapp, conn)
     assert follow_up["result"] == "fine"
     assert follow_up["id"] == 9
-
-
-@pytest.mark.parametrize("value", [10**12, float("inf"), _MAX_WAIT_MS + 1])
-def test_a_wait_is_limited(value: float) -> None:
-    assert _clamp_wait(value) == _MAX_WAIT_MS
-
-
-@pytest.mark.parametrize("value", [0, 250, -5, _MAX_WAIT_MS])
-def test_a_reasonable_wait_is_kept(value: int) -> None:
-    assert _clamp_wait(value) == value
-
-
-def test_a_nan_wait_is_no_wait() -> None:
-    assert _clamp_wait(float("nan")) == 0
-
-
-def test_a_non_number_wait_is_left_for_the_method_to_reject() -> None:
-    assert _clamp_wait("5000") == "5000"
-    assert _clamp_wait(True) is True
-    assert _clamp_wait(None) is None
-
-
-def test_every_timeout_key_of_a_call_is_limited() -> None:
-    bounded = _bounded_waits(
-        {"ref": "w1", "timeout_ms": 10**12, "wait_timeout_ms": 10**12, "idle_ms": 10**12}
-    )
-
-    assert bounded == {
-        "ref": "w1",
-        "timeout_ms": _MAX_WAIT_MS,
-        "wait_timeout_ms": _MAX_WAIT_MS,
-        "idle_ms": _MAX_WAIT_MS,
-    }
-
-
-def test_params_without_a_wait_are_passed_through_untouched() -> None:
-    params = {"ref": "w1"}
-
-    assert _bounded_waits(params) is params

@@ -128,14 +128,28 @@ class LayoutInspector:
         return issues
 
     def _check_widget(self, widget: QWidget, issues: list[Issue]) -> int:
-        """Check a single widget and recurse into children. Returns count of scanned widgets."""
+        """Check ``widget`` and every descendant, depth first. Returns the scanned count.
+
+        Iterative: a window nested a thousand levels deep must not hit the recursion limit.
+        """
+        scanned = 0
+        pending = [widget]
+        while pending:
+            children = self._check_one(pending.pop(), issues)
+            if children is None:
+                continue
+            scanned += 1
+            pending.extend(reversed(children))
+        return scanned
+
+    def _check_one(self, widget: QWidget, issues: list[Issue]) -> list[QWidget] | None:
+        """Check a single widget. Returns its child widgets, or None when it is not visible."""
         try:
             if not widget.isVisible():
-                return 0
+                return None
         except RuntimeError:
-            return 0
+            return None
 
-        scanned = 1
         ref = self._registry.register(widget, prefix="w")
         cls = type(widget).__name__
         name = widget.objectName()
@@ -247,11 +261,7 @@ class LayoutInspector:
                     except RuntimeError:
                         continue
 
-        # Recurse
-        for child in child_widgets:
-            scanned += self._check_widget(child, issues)
-
-        return scanned
+        return child_widgets
 
     def _check_text_fit(self, widget: QWidget, ref: str, issues: list[Issue]) -> None:
         """Text that is wider or taller than the room the widget leaves for it."""

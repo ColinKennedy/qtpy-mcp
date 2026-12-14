@@ -24,6 +24,7 @@ from typing import TypeVar
 
 from qtpy_mcp.json_types import JsonObject, opt_float_list, opt_int, opt_str
 from qtpy_mcp.probe import _quick, os_input
+from qtpy_mcp.probe._limits import check_steps
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, optional, running_app, scoped
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe._quick_protocols import QtObjectLike
@@ -302,6 +303,7 @@ class DragDrop:
         actionability check.
         """
         check_mode(input_mode)
+        check_steps(steps)
         if kind not in _DRAG_KINDS:
             raise ValueError(f"kind must be one of {_DRAG_KINDS}, got {kind!r}")
         if mode not in _DRAG_MODES:

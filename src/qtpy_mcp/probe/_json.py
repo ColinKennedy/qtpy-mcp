@@ -20,6 +20,14 @@ logger = logging.getLogger(__name__)
 
 _MAX_DEPTH = 8
 _MAX_ITEMS = 10_000
+#: One ``to_json`` call stops after this many values (containers and leaves together), however
+#: the items nest: ten thousand items per level, eight levels deep, is otherwise 10**32 values.
+_MAX_NODES = 100_000
+#: ... and after this many characters of string content in total.
+_MAX_TOTAL_CHARS = 2_000_000
+#: One string longer than this is cut (``get_text`` and ``clipboard`` use the same limit).
+_MAX_TEXT_CHARS = 1_000_000
+_TRUNCATED = "<truncated: output budget exceeded>"
 
 _INT_TYPES = frozenset(
     {
@@ -112,13 +120,40 @@ def safe_repr(value: object) -> str:
         return f"<{type(value).__name__}: repr() raised {type(exc).__name__}: {exc}>"
 
 
-def to_json(value: object, _depth: int = 0) -> tuple[JsonValue, bool]:
+def limit_text(text: str, limit: int = _MAX_TEXT_CHARS) -> tuple[str, bool]:
+    """``(text, truncated)``: ``text`` cut to ``limit`` characters, with a marker when it was."""
+    if len(text) <= limit:
+        return text, False
+    return f"{text[:limit]}\n<truncated: {len(text) - limit} more characters>", True
+
+
+class _Budget:
+    """What one :func:`to_json` call may still produce."""
+
+    def __init__(self) -> None:
+        self.nodes = _MAX_NODES
+        self.chars = _MAX_TOTAL_CHARS
+
+
+def to_json(
+    value: object, _depth: int = 0, _budget: _Budget | None = None
+) -> tuple[JsonValue, bool]:
     """``(json_value, exact)``. ``exact`` is False when something was replaced by its ``repr``.
 
-    Non-finite floats, unknown objects, over-deep nesting and oversized containers are
-    replaced by a string; the rest converts one to one (tuples and sets become lists).
+    Non-finite floats, unknown objects, over-deep nesting, oversized containers and anything
+    past the call's total size budget are replaced by a string or cut short; the rest converts
+    one to one (tuples and sets become lists).
     """
-    if value is None or isinstance(value, (bool, int, str)):
+    budget = _budget or _Budget()
+    budget.nodes -= 1
+    if budget.nodes < 0 or budget.chars <= 0:
+        return _TRUNCATED, False
+    if isinstance(value, str):
+        budget.chars -= len(value)
+        if len(value) > _MAX_TEXT_CHARS:
+            return limit_text(value)[0], False
+        return value, True
+    if value is None or isinstance(value, (bool, int)):
         return value, True
     if isinstance(value, float):
         if math.isfinite(value):
@@ -131,7 +166,7 @@ def to_json(value: object, _depth: int = 0) -> tuple[JsonValue, bool]:
         exact = len(items) <= _MAX_ITEMS
         out: list[JsonValue] = []
         for item in items[:_MAX_ITEMS]:
-            converted, item_exact = to_json(item, _depth + 1)
+            converted, item_exact = to_json(item, _depth + 1, budget)
             out.append(converted)
             exact = exact and item_exact
         return out, exact
@@ -139,7 +174,7 @@ def to_json(value: object, _depth: int = 0) -> tuple[JsonValue, bool]:
         exact = len(value) <= _MAX_ITEMS
         mapping: dict[str, JsonValue] = {}
         for key, item in list(value.items())[:_MAX_ITEMS]:
-            converted, item_exact = to_json(item, _depth + 1)
+            converted, item_exact = to_json(item, _depth + 1, budget)
             mapping[key if isinstance(key, str) else safe_repr(key)] = converted
             exact = exact and item_exact and isinstance(key, str)
         return mapping, exact
