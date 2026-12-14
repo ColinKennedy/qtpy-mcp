@@ -24,6 +24,7 @@ _QApplication = QtWidgets.QApplication
 _QBuffer = QtCore.QBuffer
 _QIODevice = scoped(QtCore.QIODevice)
 _QTimer = QtCore.QTimer
+_Qt = scoped(QtCore.Qt)
 
 _log = logging.getLogger(__name__)
 
@@ -40,7 +41,12 @@ def _grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int,
         raise ValueError("The widget has no size yet (not shown or laid out).")
     if max_width and pixmap.width() > max_width:
         height = max(1, round(pixmap.height() * max_width / pixmap.width()))
-        pixmap = pixmap.scaled(max_width, height)
+        pixmap = pixmap.scaled(
+            max_width,
+            height,
+            _Qt.AspectRatioMode.IgnoreAspectRatio,
+            _Qt.TransformationMode.SmoothTransformation,
+        )
     buf = _QBuffer()
     buf.open(_QIODevice.OpenModeFlag.WriteOnly)
     if not pixmap.save(buf, "PNG"):
