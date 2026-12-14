@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.46] - 2026-12-13
+
+### Fixed
+
+- `qt_widget_details` and the redaction check no longer leak about 13 KB per call on QML items: list and enum properties are read through a `QJSValue` instead of `QQmlExpression.evaluate()`, which leaks inside Qt.
+
 ## [0.24.45] - 2026-12-13
 
 ### Fixed
