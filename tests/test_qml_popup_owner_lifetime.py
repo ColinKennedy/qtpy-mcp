@@ -34,6 +34,7 @@ def popup_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
     pump(20)
 
 
+@pytest.mark.slow
 def test_popup_lookup_survives_owner_wrapper_collection(popup_window: QuickWindowLike) -> None:
     registry = RefRegistry()
     finder = SemanticFinder(registry)

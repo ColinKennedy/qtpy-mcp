@@ -1,6 +1,6 @@
 name: Slow tests
 
-# Opt-in: the tests marked ``@pytest.mark.slow`` (10 s or more each). The default CI run leaves
+# Opt-in: the tests marked ``@pytest.mark.slow`` (2 s or more each). The default CI run leaves
 # them out (see ``addopts`` in pyproject.toml); this workflow runs only them, nightly and on demand.
 on:
   workflow_dispatch: {}

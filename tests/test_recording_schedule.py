@@ -124,6 +124,7 @@ def test_recording_survives_a_destroyed_qml_item(churn_view: object) -> None:
     assert _decode(result["frames"][0]).getpixel((30, 30)) == (255, 0, 0)
 
 
+@pytest.mark.slow
 @needs_quick
 def test_recording_a_window_during_popup_loader_and_model_churn(churn_view: object) -> None:
     reg = RefRegistry()
