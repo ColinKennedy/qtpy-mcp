@@ -37,6 +37,7 @@ def _quick_alive(obj: object) -> bool:
 
 
 _MAX_FPS = 30.0
+_MIN_FPS = 0.1  # one frame per ten seconds; slower would overflow the timer interval
 _MAX_SECONDS = 60.0
 _MAX_FRAME_BYTES = 10 * 1024 * 1024  # stays well under the RPC line limit once base64'd
 _MAX_RECORDINGS = 8
@@ -188,8 +189,8 @@ class RecordingManager:
         max_seconds: float = 10.0,
         max_width: int = 640,
     ) -> RecordStartReply:
-        if not 0 < fps <= _MAX_FPS:
-            raise ValueError(f"fps must be in (0, {_MAX_FPS:g}]")
+        if not _MIN_FPS <= fps <= _MAX_FPS:
+            raise ValueError(f"fps must be between {_MIN_FPS:g} and {_MAX_FPS:g}, got {fps:g}")
         if not 0 < max_seconds <= _MAX_SECONDS:
             raise ValueError(f"max_seconds must be in (0, {_MAX_SECONDS:g}]")
         if len(self._recordings) >= _MAX_RECORDINGS:

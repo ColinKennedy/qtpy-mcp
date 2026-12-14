@@ -219,8 +219,12 @@ class Highlighter:
         for highlight_id in list(self._overlays):
             self.highlight_stop(highlight_id)
 
-    def highlight_stop(self, highlight_id: str) -> HighlightStopReply:
+    def highlight_stop(self, highlight_id: str | None = None) -> HighlightStopReply:
         """Close an overlay early (it would otherwise auto-close after ``duration_ms``)."""
+        if not isinstance(highlight_id, str) or not highlight_id:
+            raise ValueError(
+                "highlight_stop needs the highlight_id that qt_highlight returned (e.g. 'h1')"
+            )
         overlay = self._overlays.pop(highlight_id, None)
         if overlay is None:
             return {"ok": False, "error": f"Unknown highlight_id {highlight_id!r}"}

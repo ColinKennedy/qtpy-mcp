@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 from qtpy_mcp.probe import _quick, _quick_widgets
-from qtpy_mcp.probe._json import JsonValue
+from qtpy_mcp.probe._json import JsonValue, limit_text
 from qtpy_mcp.probe._qt import (
     QtCore,
     QtGui,
@@ -392,13 +392,17 @@ class Interactor:
             raise ValueError(f"Ref not found: {ref}")
         if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and isinstance(obj, QtCore.QObject):
             qml_text = _quick_widgets.read_text(obj)
-            return {
-                "text": qml_text,
+            shown, cut = limit_text(qml_text)
+            qml_reply: GetTextReply = {
+                "text": shown,
                 "length": len(qml_text),
                 "line_count": qml_text.count(chr(10)) + 1,
                 "read_only": bool(obj.property("readOnly")),
                 "qml": True,
             }
+            if cut:
+                qml_reply["truncated"] = True
+            return qml_reply
 
         text = None
         document = None
@@ -416,8 +420,11 @@ class Interactor:
         if text is None:
             raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
 
-        text_value = redact_text(obj, str(text))
-        result: GetTextReply = {"text": text_value, "length": len(text_value), "line_count": 1}
+        full_text = redact_text(obj, str(text))
+        text_value, cut = limit_text(full_text)
+        result: GetTextReply = {"text": text_value, "length": len(full_text), "line_count": 1}
+        if cut:
+            result["truncated"] = True
 
         if document is None and hasattr(obj, "document"):
             document = obj.document()
@@ -427,7 +434,7 @@ class Interactor:
         elif document is not None and hasattr(document, "blockCount"):
             result["line_count"] = document.blockCount()
         else:
-            result["line_count"] = text_value.count("\n") + 1
+            result["line_count"] = full_text.count("\n") + 1
         if hasattr(obj, "isReadOnly"):
             result["read_only"] = obj.isReadOnly()
         return result

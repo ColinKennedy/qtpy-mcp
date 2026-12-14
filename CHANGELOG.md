@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.50] - 2026-12-13
+
+### Fixed
+
+- Probe methods reject NaN, infinite, huge and wrongly typed numeric arguments with a named error instead of crashing, hanging or leaking Python errors (a `find_min_size` access violation and `steps=1e9` hangs included). Wait and delay arguments are rejected, never clamped, outside 0 to 120000 ms. `qt_screenshot` validates `format`, `quality` and sizes, `get_text` and `clipboard` are bounded, and the layout, accessibility, thread and QML walks are iterative.
+
 ## [0.24.49] - 2026-12-13
 
 ### Fixed

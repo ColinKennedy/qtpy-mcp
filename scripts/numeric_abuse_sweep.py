@@ -1,0 +1,348 @@
+"""Feed NaN, inf, huge, negative, zero and wrong-type values to every probe method.
+
+Each probe method runs in a fresh subprocess (a widget app, then a QML app), so one crash or
+hang cannot hide the next. For every non-ref parameter the child sends each abusive value
+through ``Probe._dispatch_guarded`` (the entry point the RPC server uses) and reports the
+outcome. The parent flags:
+
+* a child that dies (crash, ``os._exit`` or a fatal signal),
+* a case that takes longer than ``--case-timeout`` seconds (hang),
+* an error reply that leaks a raw Python or shiboken message instead of an explanation,
+* a traceback or fatal-error banner on the child's stderr.
+
+Usage::
+
+    python scripts/numeric_abuse_sweep.py [--method NAME ...] [--kind widget|qml]
+
+Run with ``QT_QPA_PLATFORM=offscreen``. Exit status is 1 when anything is flagged.
+"""
+
+from __future__ import annotations
+
+import argparse
+import inspect
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+QML = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "qml" / "numeric_sweep.qml"
+
+#: Messages that mean a raw Python / binding error reached the caller.
+LEAK = re.compile(
+    r"Traceback|libshiboken|unsupported operand|not supported between|cannot convert|"
+    r"Overflow|got an unexpected|object cannot be interpreted|takes \d+ positional|"
+    r"missing \d+ required|'NoneType'|is not iterable|not subscriptable|bad operand|"
+    r"invalid literal|must be real number|an integer is required|argument \d+|"
+    r"object of type|has no attribute|Python int too large|arguments did not match",
+)
+#: Errors that are reported through the normal "bad argument" channel and read fine.
+FATAL_STDERR = re.compile(r"Traceback \(most recent|Fatal Python|access violation|Segmentation")
+
+NAN = float("nan")
+INF = float("inf")
+VALUES: list[object] = [
+    NAN,
+    INF,
+    -INF,
+    1e308,
+    -1e308,
+    10**30,
+    10**9,
+    10**6,
+    -(10**30),
+    2**63,
+    2**31,
+    -1,
+    -(2**31),
+    0,
+    0.0,
+    -0.0,
+    0.5,
+    1e-300,
+    "abc",
+    "1e999",
+    "",
+    None,
+    True,
+    {},
+    [],
+    [NAN, NAN],
+    [INF, -INF, 1, 1],
+    [1, 2, 3, 4, 5],
+    [-1, -1, -1, -1],
+    [0, 0, 0, 0],
+    ["a", "b"],
+    [[1], [2]],
+    {"x": NAN, "y": INF},
+]
+
+REF_NAMES = {
+    "ref",
+    "source",
+    "target",
+    "root_ref",
+    "from_ref",
+    "to_ref",
+    "anchor",
+    "ref_a",
+    "ref_b",
+    "parent_ref",
+    "container_ref",
+    "widget",
+    "item",
+}
+SKIP_METHODS = {"app_quit", "ping", "instance_info", "eval", "host_run", "host_open_panel"}
+
+_DISPATCH_PATTERN = re.compile(r'if method == "(\w+)":\s*return call_with_params\(([\w.]+), params')
+
+
+def build_widget_app() -> dict[str, object]:
+    """A QMainWindow holding one of each numeric-ish widget; returns objectName -> widget."""
+    from qtpy_mcp.probe._qt import QtWidgets
+
+    win = QtWidgets.QMainWindow()
+    win.setObjectName("SweepWindow")
+    central = QtWidgets.QWidget()
+    layout = QtWidgets.QVBoxLayout(central)
+    button = QtWidgets.QPushButton("Go")
+    button.setObjectName("sweepButton")
+    slider = QtWidgets.QSlider()
+    slider.setObjectName("sweepSlider")
+    slider.setRange(0, 100)
+    spin = QtWidgets.QSpinBox()
+    spin.setObjectName("sweepSpin")
+    spin.setRange(0, 100)
+    field = QtWidgets.QLineEdit()
+    field.setObjectName("sweepField")
+    scroll = QtWidgets.QScrollArea()
+    scroll.setObjectName("sweepFlick")
+    inner = QtWidgets.QWidget()
+    inner.resize(900, 900)
+    scroll.setWidget(inner)
+    lst = QtWidgets.QListWidget()
+    lst.setObjectName("sweepList")
+    lst.addItems([f"row {i}" for i in range(50)])
+    for widget in (button, slider, spin, field, scroll, lst):
+        layout.addWidget(widget)
+    win.setCentralWidget(central)
+    win.resize(480, 640)
+    win.show()
+    return {"win": win}
+
+
+def build_qml_app() -> dict[str, object]:
+    """The ``numeric_sweep.qml`` window."""
+    from qtpy_mcp.probe._qt import QtCore, native
+
+    engine = native("QtQml").QQmlApplicationEngine()
+    engine.load(QtCore.QUrl.fromLocalFile(str(QML)))
+    return {"engine": engine}
+
+
+def discover(probe: object) -> dict[str, Callable[..., object]]:
+    """Map every RPC method name to the bound function that serves it."""
+    from qtpy_mcp.probe import _APP_CONTROL_METHODS, Probe
+
+    found: dict[str, Callable[..., object]] = {}
+    for name, dotted in _DISPATCH_PATTERN.findall(inspect.getsource(Probe._dispatch)):
+        target: object = probe
+        for part in dotted.split(".")[1:]:
+            target = getattr(target, part)
+        if callable(target):
+            found[name] = target
+    found.update(probe._input.methods)  # type: ignore[attr-defined]
+    for name in _APP_CONTROL_METHODS:
+        if hasattr(probe._app_control, name):  # type: ignore[attr-defined]
+            found[name] = getattr(probe._app_control, name)  # type: ignore[attr-defined]
+    return found
+
+
+def pump(app: object, ms: int = 300) -> None:
+    import time
+
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        app.processEvents()  # type: ignore[attr-defined]
+        time.sleep(0.01)
+
+
+def child_main(kind: str, method: str | None) -> None:
+    """Run inside the subprocess: ``--list`` prints method names, else abuse ``method``."""
+    from qtpy_mcp.probe import install
+    from qtpy_mcp.probe._qt import QtWidgets
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+    keep = build_widget_app() if kind == "widget" else build_qml_app()
+    pump(app, 600)
+    probe = install(port=0)
+    assert probe is not None
+    methods = discover(probe)
+    if method is None:
+        print(json.dumps(sorted(methods)), flush=True)  # noqa: T201
+        return
+    func = methods[method]
+    refs: dict[str, str] = {}
+    for name in ("sweepButton", "sweepSlider", "sweepFlick", "sweepList", "sweepField"):
+        reply = probe._dispatch_guarded("find_widget", {"object_name": name, "visible_only": False})
+        assert isinstance(reply, dict)
+        widgets = reply["widgets"]
+        assert isinstance(widgets, list)
+        assert widgets, (name, reply)
+        first = widgets[0]
+        assert isinstance(first, dict)
+        refs[name] = str(first["ref"])
+    run_cases(probe, app, method, func, refs)
+    del keep
+
+
+def base_params(func: Callable[..., object], ref: str) -> dict[str, object]:
+    params: dict[str, object] = {}
+    for name, param in inspect.signature(func).parameters.items():
+        if name in REF_NAMES:
+            params[name] = ref
+        elif param.default is inspect.Parameter.empty:
+            params[name] = "x"
+    return params
+
+
+def run_cases(
+    probe: object, app: object, method: str, func: Callable[..., object], refs: dict[str, str]
+) -> None:
+    """Send every abusive value for every parameter of ``method``; print one line per case."""
+    names = [n for n in inspect.signature(func).parameters if n not in REF_NAMES]
+    cases: list[tuple[str, dict[str, object]]] = []
+    for ref_name in ("sweepButton", "sweepSlider", "sweepFlick"):
+        base = base_params(func, refs[ref_name])
+        cases.append((f"{ref_name} baseline", dict(base)))
+        for name in names:
+            for value in VALUES:
+                cases.append((f"{ref_name}:{name}", {**base, name: value}))
+    if method == "batch":
+        for value in VALUES:
+            cases.append(("batch", {"steps": [{"method": "wait", "params": {"ms": value}}]}))
+            cases.append(("batch", {"steps": [{"method": "ping", "wait_ms": value}]}))
+    for label, params in cases:
+        text = json.dumps({"label": label, "params": params}, default=repr)
+        print("CASE " + text, flush=True)  # noqa: T201
+        try:
+            reply = probe._dispatch_guarded(method, dict(params))  # type: ignore[attr-defined]
+        except Exception as exc:  # the sweep reports every failure to the parent
+            print("ERR " + f"{type(exc).__name__}: {exc}"[:400], flush=True)  # noqa: T201
+        else:
+            print("OK " + repr(reply)[:120], flush=True)  # noqa: T201
+        pump(app, 5)
+        app.processEvents()  # type: ignore[attr-defined]
+
+
+def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tuple[list[str], int]:
+    """Run one method in a fresh child; returns (problems, case count)."""
+    env = dict(
+        os.environ, QT_QPA_PLATFORM="offscreen", QTPY_MCP_TOKEN="sweep", PYTHONUNBUFFERED="1"
+    )
+    env.setdefault("QT_QUICK_BACKEND", "software")
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "--child", kind, "--method", method],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    lines: queue.Queue[str | None] = queue.Queue()
+    stderr_lines: list[str] = []
+
+    def read_out() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            lines.put(line.rstrip("\n"))
+        lines.put(None)
+
+    def read_err() -> None:
+        assert proc.stderr is not None
+        stderr_lines.extend(line.rstrip("\n") for line in proc.stderr)
+
+    threads = [threading.Thread(target=read_out, daemon=True)]
+    threads.append(threading.Thread(target=read_err, daemon=True))
+    for thread in threads:
+        thread.start()
+    problems: list[str] = []
+    current = "<startup>"
+    count = 0
+    seen: set[str] = set()
+    while True:
+        try:
+            line = lines.get(timeout=case_timeout if current != "<startup>" else 120)
+        except queue.Empty:
+            problems.append(f"HANG after {case_timeout}s on {current}")
+            proc.kill()
+            break
+        if line is None:
+            break
+        if line.startswith("CASE "):
+            current = line[5:]
+            count += 1
+        elif line.startswith("ERR ") and LEAK.search(line[4:]):
+            key = re.sub(r"\d+", "N", line[4:100]) + current.split('"params"')[0].split(":")[-1]
+            if key not in seen:
+                seen.add(key)
+                problems.append(f"LEAK {line[4:]!r} <- {current[:300]}")
+        elif verbose and line.startswith(("OK ", "ERR ")):
+            print(f"      {line[:200]}")  # noqa: T201
+    code = proc.wait()
+    for thread in threads:
+        thread.join(timeout=5)
+    if code not in (0,) and not any(p.startswith("HANG") for p in problems):
+        problems.append(f"CRASH exit={code} during {current[:300]}")
+    fatal = [ln for ln in stderr_lines if FATAL_STDERR.search(ln)]
+    if fatal:
+        problems.append(f"STDERR {fatal[0]!r} (+{len(fatal) - 1} more) near {current[:200]}")
+    return problems, count
+
+
+def list_methods(kind: str) -> list[str]:
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QTPY_MCP_TOKEN="sweep")
+    env.setdefault("QT_QUICK_BACKEND", "software")
+    out = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "--child", kind, "--list"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+        timeout=120,
+    )
+    names: list[str] = json.loads(out.stdout.strip().splitlines()[-1])
+    return names
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--child", choices=("widget", "qml"))
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--method", action="append")
+    parser.add_argument("--kind", choices=("widget", "qml"), action="append")
+    parser.add_argument("--case-timeout", type=float, default=20.0)
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+    if args.child:
+        child_main(args.child, None if args.list else args.method[0])
+        return 0
+    failed = 0
+    for kind in args.kind or ["widget", "qml"]:
+        for method in args.method or [m for m in list_methods(kind) if m not in SKIP_METHODS]:
+            problems, count = run_method(kind, method, args.case_timeout, args.verbose)
+            status = "FAIL" if problems else "ok"
+            print(f"[{kind}] {method}: {count} cases {status}", flush=True)  # noqa: T201
+            for problem in problems:
+                failed += 1
+                print(f"    {problem}", flush=True)  # noqa: T201
+    print(f"{failed} problem(s)")  # noqa: T201
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

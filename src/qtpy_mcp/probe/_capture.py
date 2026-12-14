@@ -206,20 +206,21 @@ def annotation_targets(
     """Visible descendants of a QML ``root`` item worth a numbered box, in reading order."""
     found: list[QuickItemLike] = []
 
-    def visit(item: QuickItemLike) -> None:
-        for child in item.childItems():
-            if not child.isVisible() or child.width() <= 0 or child.height() <= 0:
-                continue
-            if float(child.opacity()) <= 0.0:
-                continue
-            visible_kids = [
-                c for c in child.childItems() if c.isVisible() and c.width() > 0 and c.height() > 0
-            ]
-            if include_containers or not visible_kids or _interactive(child):
-                found.append(child)
-            visit(child)
-
-    visit(root)
+    # A stack, not recursion: a QML tree can nest thousands of levels. Popping a child and then
+    # pushing its own children (reversed) visits the tree in the same pre-order as recursion.
+    pending = list(reversed(root.childItems()))
+    while pending:
+        child = pending.pop()
+        if not child.isVisible() or child.width() <= 0 or child.height() <= 0:
+            continue
+        if float(child.opacity()) <= 0.0:
+            continue
+        visible_kids = [
+            c for c in child.childItems() if c.isVisible() and c.width() > 0 and c.height() > 0
+        ]
+        if include_containers or not visible_kids or _interactive(child):
+            found.append(child)
+        pending.extend(reversed(child.childItems()))
 
     def key(item: QuickItemLike) -> tuple[int, float]:
         p = item.mapToItem(root, QtCore.QPointF(0, 0))

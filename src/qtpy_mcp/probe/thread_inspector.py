@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, optional, running_app, top_level_widgets
 from qtpy_mcp.reply_types import ThreadCheckReply, ThreadInfo, ThreadWarning
+
+logger = logging.getLogger(__name__)
+
+
+def _children_of(obj: QtCore.QObject) -> list[QtCore.QObject]:
+    """``obj.children()``, or nothing when the C++ object was deleted meanwhile."""
+    try:
+        return list(obj.children())
+    except RuntimeError:
+        logger.debug("thread check: %s was deleted while listing its children", type(obj).__name__)
+        return []
+
 
 _QObject = QtCore.QObject
 _QThread = QtCore.QThread
@@ -113,10 +126,10 @@ class ThreadInspector:
         }
 
     def _collect_objects(self, obj: _QObject, result: list[_QObject]) -> None:
-        """Recursively collect all QObjects in the tree."""
-        try:
-            result.append(obj)
-            for child in obj.children():
-                self._collect_objects(child, result)
-        except RuntimeError:
-            pass  # C++ object deleted
+        """Collect ``obj`` and every descendant (iterative: trees may be thousands deep)."""
+        pending = [obj]
+        while pending:
+            current = pending.pop()
+            result.append(current)
+            children = _children_of(current)
+            pending.extend(reversed(children))

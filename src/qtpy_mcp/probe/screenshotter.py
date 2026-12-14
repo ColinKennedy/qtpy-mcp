@@ -33,6 +33,22 @@ _DEFAULT_SCREENSHOT_MAX_HEIGHT = _clamp_env("QTPY_MCP_SCREENSHOT_MAX_HEIGHT", 10
 _DEFAULT_JPEG_QUALITY = _clamp_env("QTPY_MCP_JPEG_QUALITY", 80, 1, 100)
 
 
+_FORMATS = {"PNG": "PNG", "JPEG": "JPEG", "JPG": "JPEG"}
+
+
+def _checked_format(format: str) -> str:
+    """The Qt image format name for ``format`` (png, jpeg or jpg); anything else is refused."""
+    if format.upper() not in _FORMATS:
+        raise ValueError(f"format must be 'png' or 'jpeg', got {format!r}")
+    return _FORMATS[format.upper()]
+
+
+def _check_quality(quality: int) -> None:
+    """Refuse a JPEG ``quality`` outside 1-100."""
+    if not 1 <= quality <= 100:
+        raise ValueError(f"quality must be an integer from 1 to 100, got {quality!r}")
+
+
 class Screenshotter:
     """Captures widget screenshots as base64-encoded images."""
 
@@ -49,6 +65,12 @@ class Screenshotter:
         quality: int = _DEFAULT_JPEG_QUALITY,
     ) -> ScreenshotReply:
         """Grab a widget (or full window) as a base64 image."""
+        fmt = _checked_format(format)
+        _check_quality(quality)
+        if max_width < 1 or max_height < 1:
+            raise ValueError(
+                f"max_width and max_height must be at least 1, got {max_width}x{max_height}"
+            )
         widget: object
         if ref:
             obj = self._registry.resolve_or_raise(ref)
@@ -97,10 +119,6 @@ class Screenshotter:
                 _Qt.AspectRatioMode.KeepAspectRatio,
                 _Qt.TransformationMode.SmoothTransformation,
             )
-
-        fmt = format.upper()
-        if fmt not in ("PNG", "JPEG"):
-            fmt = "PNG"
 
         buf = _QBuffer()
         buf.open(_QIODevice.OpenModeFlag.WriteOnly)

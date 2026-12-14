@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qtpy_mcp.json_types import to_float, to_int
+from qtpy_mcp.json_types import to_qt_float, to_qt_int
 from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtGui, QtWidgets, active_modal_widget, optional, top_level_widgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -204,9 +204,9 @@ class DialogActions:
                 raise ValueError("value only applies to input dialogs")
             mode = dialog.inputMode()
             if mode == _QInputDialog.InputMode.IntInput:
-                dialog.setIntValue(to_int(value))
+                dialog.setIntValue(to_qt_int(value))
             elif mode == _QInputDialog.InputMode.DoubleInput:
-                dialog.setDoubleValue(to_float(value))
+                dialog.setDoubleValue(to_qt_float(value))
             else:
                 dialog.setTextValue(str(value))
         _QApplication.processEvents()

@@ -18,6 +18,7 @@ from typing import TypeGuard
 from qtpy_mcp.json_types import JsonList, JsonObject, as_float, as_int, to_float, to_int
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe import _quick_input as qi
+from qtpy_mcp.probe._limits import MAX_STEPS
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe._quick_protocols import (
     QtObjectLike,
@@ -703,6 +704,11 @@ def _set_spin(
         goal = lo + (goal - lo) % span
     elif not lo <= goal <= hi:
         raise ValueError(f"Value {goal:g} out of range ({lo:g}..{hi:g})")
+    if abs(presses) > MAX_STEPS:
+        raise ValueError(
+            f"Reaching {goal:g} takes {abs(presses)} clicks (at most {MAX_STEPS}); "
+            "use set_property('value') for a far jump"
+        )
     which = "up" if presses > 0 else "down"
     indicator = _quick.qml_item(spin, f"{which}.indicator")
     if indicator is None:

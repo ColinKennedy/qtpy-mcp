@@ -118,21 +118,36 @@ def _takes_pointer_input(item: QuickItemLike) -> bool:
 
 
 def _receivers(item: QuickItemLike, scene_pt: QtCore.QPointF, out: list[QuickItemLike]) -> None:
-    """Items under ``scene_pt`` that accept mouse buttons, topmost first."""
-    if not _quick.is_alive(item):
-        _log.debug("hit scan skipped: a %s was deleted mid-walk", type(item).__name__)
-        return
-    if not item.isVisible() or item.opacity() <= 0:
-        return
-    local = item.mapFromScene(scene_pt)
-    if item.clip() and not item.contains(local):
-        return
-    for child in reversed(_sorted_children(item)):
-        _receivers(child, scene_pt, out)
-    if _takes_pointer_input(item) and item.contains(local):
-        if "Overlay" in _quick.type_chain(item) and not _overlay_blocks(item):
-            return  # the overlay only swallows clicks while a modal popup is open
-        out.append(item)
+    """Items under ``scene_pt`` that accept mouse buttons, topmost first.
+
+    Iterative (children topmost first, then the item itself), because a QML tree can nest
+    thousands of levels. A frame is ``(item, expanded)``: an item is expanded into its children
+    once, and emitted when it comes up again.
+    """
+    stack: list[tuple[QuickItemLike, bool]] = [(item, False)]
+    while stack:
+        current, expanded = stack.pop()
+        if expanded:
+            if _accepts_at(current, scene_pt):
+                out.append(current)
+            continue
+        if not _quick.is_alive(current):
+            _log.debug("hit scan skipped: a %s was deleted mid-walk", type(current).__name__)
+            continue
+        if not current.isVisible() or current.opacity() <= 0:
+            continue
+        if current.clip() and not current.contains(current.mapFromScene(scene_pt)):
+            continue
+        stack.append((current, True))
+        # Popped last-first, so push in ascending order to visit the topmost child first.
+        stack.extend((child, False) for child in _sorted_children(current))
+
+
+def _accepts_at(item: QuickItemLike, scene_pt: QtCore.QPointF) -> bool:
+    """True when ``item`` takes pointer input at ``scene_pt`` and no closed overlay hides it."""
+    if not _takes_pointer_input(item) or not item.contains(item.mapFromScene(scene_pt)):
+        return False
+    return "Overlay" not in _quick.type_chain(item) or _overlay_blocks(item)
 
 
 def _overlay_blocks(overlay: QuickItemLike) -> bool:

@@ -323,10 +323,15 @@ class SettingsWriteReply(TypedDict):
     file: str
 
 
-class ClipboardReply(TypedDict):
-    """``clipboard``."""
-
+class _ClipboardRequired(TypedDict):
     text: str
+
+
+class ClipboardReply(_ClipboardRequired, total=False):
+    """``clipboard``; ``truncated`` (with the full ``length``) is set when ``text`` was cut."""
+
+    length: int
+    truncated: bool
 
 
 class UnstubReply(TypedDict):
@@ -685,6 +690,7 @@ class GetTextReply(_GetTextRequired, total=False):
 
     read_only: bool
     qml: bool
+    truncated: bool
 
 
 # ------------------------------------------------------------------ windows

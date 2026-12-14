@@ -807,7 +807,9 @@ async def qt_find_widget(
     Args:
         pattern: Substring of class name, objectName or text (any).
         class_name: Exact class name, case-insensitive.
-        object_name: Substring of objectName.
+        object_name: Case-insensitive SUBSTRING of objectName (plain text, no wildcards; the
+            object_name of qt_screenshot and the other selector tools is a * and ? glob over the
+            whole name).
         text: Substring of the widget text.
         root_ref: Search only this widget's subtree.
         describe: Free text, e.g. 'Name goes here:' or 'save the profile'.
@@ -892,7 +894,8 @@ async def qt_screenshot(
         quality: JPEG quality 1-100.
         describe, window_title, search_fields, min_score: as in qt_find_widget.
         class_name: Qt class; subclasses match.
-        object_name: objectName; * and ? wildcards.
+        object_name: objectName as a * and ? glob over the whole name (qt_find_widget
+            matches a plain substring instead).
         expand: auto captures the field a matched label belongs to; the others pick the widget
             itself, its parent, its buddy or its window.
         index: Which ranked match to use (0 = best).
