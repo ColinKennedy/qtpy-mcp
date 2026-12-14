@@ -46,6 +46,7 @@ _DEFAULT_MAX_OUTPUT_CHARS = 20_000
 _MAX_OUTPUT_CHARS = 200_000
 _MAX_CODE_CHARS = 100_000
 _FILENAME = "<qt_eval>"
+_REFIRE_S = 0.05
 
 
 class _EvalDisabledError(PermissionError):
@@ -134,14 +135,21 @@ class _Deadline:
 
     def _fire(self) -> None:
         with self._lock:
-            if not self._done:
-                self.fired = True
-                _raise_in_thread(self._thread_id, _EvalTimeout)
+            if self._done:
+                return
+            self.fired = True
+            _raise_in_thread(self._thread_id, _EvalTimeout)
+            # The exception can land in a Python callback that Qt called from C++ (a timer slot
+            # run by ``processEvents``). PySide prints and swallows it there, so the evaluated
+            # code would run on past its limit. Inject again until the code has really stopped.
+            self._timer = threading.Timer(_REFIRE_S, self._fire)
+            self._timer.daemon = True
+            self._timer.start()
 
     def finish(self) -> None:
-        self._timer.cancel()
         with self._lock:
             self._done = True
+            self._timer.cancel()
             if self.fired:
                 # The interrupt may still be pending if the code finished just in time.
                 _raise_in_thread(self._thread_id, None)

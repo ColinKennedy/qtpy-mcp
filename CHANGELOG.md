@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.51] - 2026-12-14
+
+### Fixed
+
+- `qt_eval` timeout is no longer lost when the interrupt lands inside a Python slot that Qt called from `processEvents`: Qt swallowed the exception there and the code ran past its limit, indefinitely for an endless loop. The interrupt is now repeated until the code stops.
+
 ## [0.24.50] - 2026-12-13
 
 ### Fixed
