@@ -12,6 +12,8 @@ _PRUNE_FLOOR = 2048
 #: Most refs kept between clears. Past this the oldest are evicted: a ``find_widget`` loop that
 #: never takes a snapshot would otherwise pin every item it ever touched.
 _MAX_REFS = 200_000
+#: Most held wrappers kept between clears; past it the oldest holds are released.
+_MAX_HELD = 50_000
 
 
 class RefRegistry:
@@ -34,7 +36,15 @@ class RefRegistry:
         PySide2 5.15). Holding the temporaries for as long as refs live avoids that.
         """
         for obj in objects:
-            self._held[builtins.id(obj)] = obj
+            key = builtins.id(obj)
+            # Re-insert so a wrapper that is touched again counts as recent for eviction.
+            self._held.pop(key, None)
+            self._held[key] = obj
+        if len(self._held) > _MAX_HELD:
+            self.release_invalid_holds()
+        if len(self._held) > _MAX_HELD:
+            for key in list(self._held)[: len(self._held) - _MAX_HELD + _MAX_HELD // 10]:
+                del self._held[key]
 
     def release_invalid_holds(self) -> None:
         """Release holds for invalid wrappers while preserving registered ref diagnostics."""

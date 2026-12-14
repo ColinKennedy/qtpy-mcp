@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.63] - 2026-12-14
+
+### Fixed
+
+- The ref registry no longer grows its held-wrapper set on every QML click or drag: the actionability check held its throwaway hit list instead of the item wrappers in it, one new entry per call. Held wrappers are now also capped, oldest first.
+
 ## [0.24.62] - 2026-12-14
 
 ### Fixed
