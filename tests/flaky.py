@@ -35,11 +35,21 @@ passed unchanged when re-run, and PRs #48 and #49 (no related changes) were gree
   ``test_qml_core.py::test_active_popup_reports_qml_popup`` segfaulted once;
   it passed on re-run. Not marked, for the same reason.
 
+* PR #135 and #140 (Windows ``Qt . pyqt6 . py3.12`` and ``Qt . pyside6 . py3.12``), reruns
+  included: ``test_multiprocess.py::test_every_app_is_listed_with_its_pid_and_title`` listed
+  only the Blender and Houdini instances left on the runner and not the test's own apps, and
+  ``test_client.py::test_async_client_drives_the_same_app`` raised "No running instance matches
+  'client-test-app-async-...'". Both depend on instance discovery finding a just-launched app;
+  the same code passed on #134, #137 and #138. Skipped on Windows only
+  (``WINDOWS_INSTANCE_DISCOVERY``).
+
 The QML failures are all a first ``find`` that returns no widgets right after the window shows;
 the cause is not understood yet. Remove the markers once it is fixed.
 """
 
 from __future__ import annotations
+
+import sys
 
 import pytest
 
@@ -56,4 +66,9 @@ SLOW_APP_REGISTRATION_ON_WINDOWS = (
 QML_STALE_WRAPPER = pytest.mark.skip(
     reason="flaky on CI: PySide returns a stale QMetaObject wrapper for a QML item "
     "(see tests/flaky.py)"
+)
+WINDOWS_INSTANCE_DISCOVERY = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="flaky on Windows CI: instance discovery misses a just-launched app "
+    "(see tests/flaky.py)",
 )

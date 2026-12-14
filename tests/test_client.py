@@ -17,6 +17,7 @@ import pytest
 from qtpy_mcp import registry
 from qtpy_mcp.client import AsyncQtClient, QtClient, QtClientError
 from qtpy_mcp.client.launcher import launch_and_wait, terminate
+from tests import flaky
 
 pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
 
@@ -95,6 +96,7 @@ def test_unknown_instance_raises_qt_client_error() -> None:
         QtClient.connect("no-such-instance")
 
 
+@flaky.WINDOWS_INSTANCE_DISCOVERY
 def test_async_client_drives_the_same_app() -> None:
     import anyio
 
