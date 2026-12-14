@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.37] - 2026-12-13
+
+### Fixed
+
+- Recorded GIF frames wider than `max_width` are downscaled with smooth scaling, as screenshots are, so thin lines and text survive on HiDPI and large windows.
+
 ## [0.24.36] - 2026-12-13
 
 ### Fixed

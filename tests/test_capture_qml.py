@@ -287,3 +287,23 @@ def test_screenshot_rotated_quick_item_follows_the_rotation(
     shot = Screenshotter(registry).screenshot(ref=ref)
     assert (shot["width"], shot["height"]) == (20, 100)
     assert _center(_decode(shot)) == (0, 255, 0)
+
+
+def test_recording_downscale_averages_pixels_instead_of_dropping_them(
+    qapp: QtWidgets.QApplication,
+) -> None:
+    # Frames wider than ``max_width`` were shrunk with nearest-neighbour sampling, so thin
+    # lines and text came out jagged or vanished; a smooth shrink averages them to grey.
+    view = native("QtQuick").QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_stripes.qml")))
+    view.show()
+    _pump(qapp, 150)
+    try:
+        png, width, _ = _grab_png(view, max_width=100)
+    finally:
+        view.close()
+        view.deleteLater()
+    assert width == 100
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    greys = [img.getpixel((x, 5))[0] for x in range(10, 90)]
+    assert all(60 < g < 200 for g in greys), greys
