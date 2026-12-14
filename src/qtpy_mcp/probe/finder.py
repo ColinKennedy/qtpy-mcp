@@ -275,6 +275,7 @@ class SemanticFinder:
             roots = self._windows(visible_only)
 
         windows_only = bool(window_title) and not (describe or class_name or object_name)
+        self._registry.release_invalid_holds()
         self._registry.hold(*(root for root in roots if _quick.is_item(root)))
         hits: list[tuple[SceneObject, float, str, str]] = []
         seen: set[int] = set()

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.24] - 2026-12-13
+
+### Fixed
+
+- Release invalid Quick traversal wrapper holds so repeated discovery in a churning PySide6 app does not retain destroyed editors.
+
 ## [0.24.23] - 2026-12-13
 
 ### Fixed
