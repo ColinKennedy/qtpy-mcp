@@ -30,6 +30,9 @@ def test_widgets_under_a_window_created_by_cpp_stay_valid(
     combo = QtWidgets.QComboBox()
     combo.addItems(["a", "b"])
     combo.show()
+    # Qt 5 creates the popup window lazily: open it so a window C++ made exists on every binding.
+    combo.showPopup()
+    combo.hidePopup()
     qapp.processEvents()
     real_top_level_widgets = QtWidgets.QApplication.topLevelWidgets
 
