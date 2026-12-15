@@ -89,3 +89,72 @@ def test_legitimately_black_widget_stays_render(qapp, sample_window, monkeypatch
     monkeypatch.setattr(_capture, "_screen_pixmap", lambda w: _filled_pixmap(["black"]))
     _pixmap, method = _capture.grab_target_with_method(sample_window)
     assert method == "render"
+
+
+def _show_child_panel(qapp, sample_window):
+    from qtpy_mcp.probe._qt import QtWidgets
+
+    sample_window.show()
+    qapp.processEvents()
+    panel = QtWidgets.QWidget(sample_window)
+    panel.setGeometry(10, 20, 60, 40)
+    panel.show()
+    qapp.processEvents()
+    return panel
+
+
+def test_black_child_widget_falls_back_to_the_screen_rect(qapp, sample_window, monkeypatch):
+    """A GL child widget (Maya's 3D viewport) renders black: capture its rect from the screen."""
+    from qtpy_mcp.probe import _capture
+    from qtpy_mcp.probe._qt import QtCore
+
+    panel = _show_child_panel(qapp, sample_window)
+    asked = []
+
+    class FakeScreen:
+        def grabWindow(self, wid, *rect):
+            asked.append(rect)
+            return _filled_pixmap(["red", "blue"])
+
+    monkeypatch.setattr(panel, "grab", lambda *a: _filled_pixmap(["black"]))
+    monkeypatch.setattr(sample_window.windowHandle(), "screen", lambda: FakeScreen())
+    pixmap, method = _capture.grab_target_with_method(panel)
+
+    assert method == "screen"
+    assert not pixmap.isNull()
+    assert asked == [(10, 20, 60, 40)]
+    assert QtCore.QPoint(*asked[0][:2]) == panel.mapTo(sample_window, QtCore.QPoint(0, 0))
+
+
+def test_black_child_widget_over_black_screen_stays_render(qapp, sample_window, monkeypatch):
+    from qtpy_mcp.probe import _capture
+
+    panel = _show_child_panel(qapp, sample_window)
+
+    class FakeScreen:
+        def grabWindow(self, wid, *rect):
+            return _filled_pixmap(["black"])
+
+    monkeypatch.setattr(panel, "grab", lambda *a: _filled_pixmap(["black"]))
+    monkeypatch.setattr(sample_window.windowHandle(), "screen", lambda: FakeScreen())
+
+    assert _capture.grab_target_with_method(panel)[1] == "render"
+
+
+def test_flat_coloured_child_widget_is_not_replaced_by_the_screen(qapp, sample_window, monkeypatch):
+    """An ordinary one-colour panel must keep its render: the screen may show a window above it."""
+    from qtpy_mcp.probe import _capture
+    from qtpy_mcp.probe._qt import QtGui
+
+    panel = _show_child_panel(qapp, sample_window)
+    green = QtGui.QPixmap(60, 40)
+    green.fill(QtGui.QColor("green"))
+
+    class FakeScreen:
+        def grabWindow(self, wid, *rect):
+            return _filled_pixmap(["red", "blue"])
+
+    monkeypatch.setattr(panel, "grab", lambda *a: green)
+    monkeypatch.setattr(sample_window.windowHandle(), "screen", lambda: FakeScreen())
+
+    assert _capture.grab_target_with_method(panel)[1] == "render"
