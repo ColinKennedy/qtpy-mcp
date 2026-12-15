@@ -1,0 +1,107 @@
+"""``quick_widget_for`` must not list every widget of the application.
+
+``item_screen_rect`` asks for the hosting ``QQuickWidget`` once per item, so a lookup that wraps
+all widgets (``QApplication.allWidgets()``) made ``qt_neighbors`` and ``qt_find_widget relation=``
+take seconds in a host with thousands of widgets: 12 s on Maya 2027, where every call spent 0.1 s
+there. The lookup now walks only the top-level widgets' ``QQuickWidget`` children.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from qtpy_mcp.probe import _qt, _quick
+from qtpy_mcp.probe._qt import QtWidgets
+from tests.qml_core_support import FIXTURES, has_quick, load_quick_widget, pump
+
+REQUIRED = os.environ.get("QTPY_MCP_REQUIRE_QUICK") == "1"
+
+pytestmark = [
+    pytest.mark.qt,
+    pytest.mark.skipif(
+        not has_quick() and not REQUIRED, reason="binding has no QtQuick/QtQml/QtQuickWidgets"
+    ),
+]
+
+
+@pytest.fixture
+def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+    widget = load_quick_widget("hosted_widget.qml")
+    yield widget
+    widget.close()
+    widget.deleteLater()
+    pump(20)
+
+
+@pytest.fixture
+def no_all_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(_app: object) -> list[object]:
+        raise AssertionError("quick_widget_for listed every widget of the application")
+
+    monkeypatch.setattr(_qt, "all_widgets", refuse)
+    monkeypatch.setattr(_quick, "all_widgets", refuse, raising=False)
+
+
+def test_host_of_an_item_is_found_without_listing_every_widget(
+    host: Any, no_all_widgets: None
+) -> None:
+    item = _quick.content_item(host)
+
+    assert _quick.quick_widget_for(item) is host
+
+
+def test_screen_rect_of_an_item_does_not_list_every_widget(host: Any, no_all_widgets: None) -> None:
+    item = _quick.content_item(host)
+
+    x, y, width, height = _quick.item_screen_rect(item)
+
+    origin = host.mapToGlobal(host.rect().topLeft())
+    assert (x, y) == (origin.x(), origin.y())
+    assert width > 0 and height > 0
+
+
+def test_a_found_host_is_remembered_between_items(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searches: list[int] = []
+    real = _quick.quick_widgets
+
+    def counting() -> list[Any]:
+        searches.append(1)
+        return real()
+
+    monkeypatch.setattr(_quick, "quick_widgets", counting)
+    items = list(_quick.iter_items(_quick.content_item(host)))
+
+    for item in items:
+        assert _quick.quick_widget_for(item) is host
+
+    assert len(items) > 3
+    assert len(searches) == 1
+
+
+def test_a_standalone_window_needs_no_search_for_a_host(
+    qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qtpy_mcp.probe._qt import QtCore, native
+
+    quick = native("QtQuick")
+    view = quick.QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "hosted_widget.qml")))
+    view.show()
+    pump(100)
+
+    def refuse() -> list[Any]:
+        raise AssertionError("searched the widgets for the host of a standalone window")
+
+    monkeypatch.setattr(_quick, "quick_widgets", refuse)
+    try:
+        assert _quick.quick_widget_for(view.rootObject()) is None
+    finally:
+        view.close()
+        view.deleteLater()
+        pump(20)
