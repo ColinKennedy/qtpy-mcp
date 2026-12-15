@@ -36,6 +36,10 @@ def host(qapp: QtWidgets.QApplication) -> Any:
     widget.close()
     widget.deleteLater()
     pump(20)
+    # A wrapper of a destroyed item that outlives the test is handed back for a new item that
+    # reuses its address; that item then reads as deleted and drops out of the next test's walk.
+    del widget
+    gc.collect()
 
 
 @pytest.fixture
