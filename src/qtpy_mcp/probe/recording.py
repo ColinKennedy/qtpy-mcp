@@ -166,6 +166,7 @@ class RecordingManager:
         self._registry = registry
         self._recordings: dict[str, _Recording] = {}
         self._ids = itertools.count(1)
+        self._closed = False
 
     def _default_window(self) -> object:
         app = _QApplication.instance()
@@ -189,6 +190,8 @@ class RecordingManager:
         max_seconds: float = 10.0,
         max_width: int = 640,
     ) -> RecordStartReply:
+        if self._closed:
+            raise ValueError("The recording service has shut down")
         if not _MIN_FPS <= fps <= _MAX_FPS:
             raise ValueError(f"fps must be between {_MIN_FPS:g} and {_MAX_FPS:g}, got {fps:g}")
         if not 0 < max_seconds <= _MAX_SECONDS:
@@ -208,6 +211,10 @@ class RecordingManager:
             ref = self._registry.register(widget, prefix="w")
         rec = _Recording(ref, widget, fps, max_seconds, max_width)
         rec.capture()
+        # Embedded Quick capture pumps Qt events while waiting for the frame.
+        # Shutdown may have run before there was a recording to stop.
+        if self._closed:
+            raise ValueError("The recording service shut down during the first frame")
         rec.start()
         rid = f"r{next(self._ids)}"
         self._recordings[rid] = rec
@@ -215,6 +222,7 @@ class RecordingManager:
 
     def stop_all(self) -> None:
         """Stop every capture timer without collecting frames (the host is exiting)."""
+        self._closed = True
         for rec in self._recordings.values():
             rec.halt()
         self._recordings.clear()
