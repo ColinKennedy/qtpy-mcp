@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections.abc import Sequence
 from typing import TypeGuard
 
 from qtpy_mcp.json_types import JsonList, JsonObject, as_float, as_int, to_float, to_int
@@ -1354,12 +1355,33 @@ def signal_method(obj: QtObjectLike, name: str) -> QtCore.QMetaMethod:
     raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
 
 
+class _PythonSignalSpy:
+    """A ``QSignalSpy`` stand-in for bindings without QtTest (Maya's PySide6 ships none).
+
+    It connects to the signal by its meta-method signature, which works for signals declared in
+    QML, and records every emission's arguments.
+    """
+
+    def __init__(self, obj: QtObjectLike, signature: str) -> None:
+        self._records: list[tuple[object, ...]] = []
+        QtCore.QObject.connect(obj, "2" + signature, self._record)  # type: ignore[call-overload]
+
+    def _record(self, *args: object) -> None:
+        self._records.append(args)
+
+    def count(self) -> int:
+        return len(self._records)
+
+    def at(self, index: int) -> Sequence[object]:
+        return self._records[index]
+
+
 def signal_spy(obj: QtObjectLike, name: str) -> SignalSpyLike:
-    """A native spy for a caller waiting for a QML signal."""
+    """A native spy for a caller waiting for a QML signal (a Python one without QtTest)."""
+    method = signal_method(obj, name)
     test = qi.qtest()
     if test is None:
-        raise ValueError("QtTest is not available; cannot watch QML signals")
-    method = signal_method(obj, name)
+        return _PythonSignalSpy(obj, bytes(method.methodSignature()).decode())
     spy: SignalSpyLike = test.QSignalSpy(obj, method)
     return spy
 

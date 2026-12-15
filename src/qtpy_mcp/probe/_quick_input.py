@@ -69,7 +69,73 @@ def _module(package: str) -> ModuleType | None:
 
 
 def qtest() -> ModuleType | None:
+    """``QtTest`` or ``None``: Maya's PySide6 ships without it, so every use needs a fallback."""
     return _module("QtTest")
+
+
+def _send_mouse(
+    receiver: QuickWidgetLike | QuickWindowLike,
+    kind: QtCore.QEvent.Type,
+    point: QtCore.QPointF | QtCore.QPoint,
+    button: QtCore.Qt.MouseButton,
+    buttons: QtCore.Qt.MouseButton,
+    mods: QtCore.Qt.KeyboardModifier,
+) -> None:
+    """Send one ``QMouseEvent`` to a ``QQuickWidget`` or ``QQuickWindow`` (what QTest does)."""
+    event = QtGui.QMouseEvent(
+        kind,
+        _QPointF(point),
+        _QPointF(receiver.mapToGlobal(point.toPoint() if isinstance(point, _QPointF) else point)),
+        button,
+        buttons,
+        mods,
+    )
+    QtWidgets.QApplication.sendEvent(_quick.as_qobject(receiver), event)
+
+
+def move_pointer(
+    receiver: QuickWidgetLike | QuickWindowLike, point: QtCore.QPoint | QtCore.QPointF
+) -> None:
+    """Move the pointer with no button held (hover): ``QTest.mouseMove`` or a plain move event."""
+    test = qtest()
+    if test is None:
+        _send_mouse(
+            receiver,
+            _QEvent.Type.MouseMove,
+            point,
+            _Qt.MouseButton.NoButton,
+            _Qt.MouseButton.NoButton,
+            _Qt.KeyboardModifier.NoModifier,
+        )
+        return
+    test.QTest.mouseMove(receiver, point)
+
+
+def mouse_without_qtest(
+    fn: str,
+    receiver: QuickWidgetLike | QuickWindowLike,
+    button: QtCore.Qt.MouseButton,
+    mods: QtCore.Qt.KeyboardModifier,
+    point: QtCore.QPoint,
+) -> None:
+    """``QTest.mousePress/Release/Click/DClick`` rebuilt from plain events (no QtTest)."""
+    none = _Qt.MouseButton.NoButton
+    press, release = _QEvent.Type.MouseButtonPress, _QEvent.Type.MouseButtonRelease
+    if fn == "mousePress":
+        _send_mouse(receiver, press, point, button, button, mods)
+    elif fn == "mouseRelease":
+        _send_mouse(receiver, release, point, button, none, mods)
+    elif fn in ("mouseClick", "mouseDClick"):
+        _send_mouse(receiver, press, point, button, button, mods)
+        _send_mouse(receiver, release, point, button, none, mods)
+        if fn == "mouseDClick":
+            # Qt's own platform layer sends the second press followed by the double-click event
+            # (Qt Quick ignores a double-click event that no press precedes), then the release.
+            _send_mouse(receiver, press, point, button, button, mods)
+            _send_mouse(receiver, _QEvent.Type.MouseButtonDblClick, point, button, button, mods)
+            _send_mouse(receiver, release, point, button, none, mods)
+    else:
+        raise ValueError(f"Unknown mouse call {fn!r}")
 
 
 def pump(ms: int = 0) -> None:
@@ -389,7 +455,8 @@ class QuickInput:
     ) -> None:
         test = qtest()
         if test is None:
-            raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
+            mouse_without_qtest(fn, target.receiver, self._button(button), mods, target.qpoint)
+            return
         if not hasattr(test.QTest, fn):
             raise ValueError(f"QTest has no {fn}() in this binding")
         getattr(test.QTest, fn)(target.receiver, self._button(button), mods, target.qpoint)
@@ -443,9 +510,6 @@ class QuickInput:
         if input_mode == "os":
             return self._os_mouse(ref, target, action, button, modifiers, report)
         mods = self._qmods(modifiers)
-        test = qtest()
-        if test is None:
-            raise ValueError("QtTest is not available in this binding; cannot deliver QML events")
         self._activate(target)
         result: InputReply = {"ok": True, "action": action, "input_mode": "qt", "qml": True}
         recv = target.receiver
@@ -477,7 +541,7 @@ class QuickInput:
                     target, _QEvent.Type.MouseMove, _Qt.MouseButton.NoButton, buttons, mods
                 )
             else:
-                test.QTest.mouseMove(recv, target.qpoint)
+                move_pointer(recv, target.qpoint)
         elif action == "context_menu":
             self._mouse_call("mouseClick", target, "right", mods)
             if choose:
@@ -680,7 +744,7 @@ class QuickInput:
 
         mods = self._qmods(modifiers)
         # Position the pointer first so Flickable's wheel handling sees a hovered item.
-        qtest().QTest.mouseMove(target.receiver, target.qpoint)  # type: ignore[union-attr]
+        move_pointer(target.receiver, target.qpoint)
         sx = (1 if dx > 0 else -1) if dx else 0
         sy = (1 if dy > 0 else -1) if dy else 0
         angle = _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)

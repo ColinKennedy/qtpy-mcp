@@ -1,0 +1,82 @@
+"""Qt Quick input and signal spies in a binding that has no ``QtTest``.
+
+Maya 2027's PySide6 6.8.3 ships no ``QtTest`` module, so every QML click, hover, drag, wheel and
+signal spy used to fail there with "QtTest is not available in this binding". These tests hide
+``QtTest`` from the probe (the real module stays importable for the test's own set-up) and drive
+the same QML scene as ``test_qml_input.py``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+
+from qtpy_mcp.probe import _quick_input, _quick_widgets
+from qtpy_mcp.probe._qt import QtWidgets
+from tests.test_qml_input import QtQml, QtQuick, Scene, _destroy
+
+
+@pytest.fixture
+def scene(qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[Scene]:
+    s = Scene(qapp, "input_basic.qml")
+    monkeypatch.setitem(_quick_input._MODULES, "QtTest", None)
+    assert _quick_input.qtest() is None
+    yield s
+    _destroy(qapp, s.window, s.engine)
+
+
+def test_click_button(scene: Scene) -> None:
+    result = scene.mouse.mouse(scene.ref("button"))
+
+    assert result["ok"]
+    assert scene.prop("clicks") == 1
+    assert scene.prop("status") == "clicked"
+
+
+def test_double_click_and_hover(scene: Scene) -> None:
+    ref = scene.ref("mouseArea")
+
+    scene.mouse.mouse(ref, action="double_click")
+    assert scene.prop("doubleClicks") == 1
+    scene.mouse.mouse(ref, action="hover")
+    assert scene.prop("hovered") == "in"
+    scene.mouse.mouse(scene.ref("button"), action="hover")
+    assert scene.prop("hovered") == "out"
+
+
+def test_right_click_menu_choice(scene: Scene) -> None:
+    scene.mouse.mouse(scene.ref("menuArea"), action="context_menu", choose="Copy")
+
+    assert scene.prop("status") == "copied"
+
+
+def test_wheel_scrolls_a_flickable(scene: Scene) -> None:
+    lv = scene.ref("list")
+    scene.mouse.scroll(lv, to="top")
+
+    result = scene.mouse.scroll(lv, dy=3)
+
+    assert result["scrolled"]
+    assert result["after"]["y"] > result["before"]["y"]
+
+
+def test_drag_moves_the_slider_handle(scene: Scene) -> None:
+    slider_item = scene.window.findChild(QtQuick.QQuickItem, "slider")
+    handle = QtQml.QQmlExpression(
+        QtQml.QQmlEngine.contextForObject(slider_item), slider_item, "handle"
+    ).evaluate()[0]
+    before = slider_item.property("value")
+
+    scene.drag.drag({"ref": scene.reg.register(handle)}, delta=[80, 0])
+
+    assert slider_item.property("value") > before
+
+
+def test_signal_spy_counts_a_qml_signal(scene: Scene) -> None:
+    slider = scene.window.findChild(QtQuick.QQuickItem, "slider")
+    spy = _quick_widgets.signal_spy(slider, "valueChanged")
+
+    scene.actions.set_value(scene.ref("slider"), 60)
+
+    assert spy.count() >= 1
