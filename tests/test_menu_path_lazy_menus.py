@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtGui, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.widget_actions import WidgetActions
 
@@ -20,7 +20,10 @@ def lazy_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QMainWindow]
 
     def fill() -> None:
         edit.clear()
-        edit.addAction("Select All").triggered.connect(
+        # Parented, so C++ owns the action and PySide2 does not delete it with the wrapper.
+        select_all = QtGui.QAction("Select All", edit)
+        edit.addAction(select_all)
+        select_all.triggered.connect(
             lambda: window.triggered_names.append("select all")  # type: ignore[attr-defined]
         )
 
