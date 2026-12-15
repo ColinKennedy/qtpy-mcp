@@ -161,7 +161,7 @@ def test_row_grouping_keeps_items_that_share_a_row_together() -> None:
 @pytest.fixture
 def spent_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every whole-scene walk starts with its time already used up."""
-    monkeypatch.setattr(_limits, "SCAN_BUDGET_SECONDS", -1.0)
+    monkeypatch.setattr(_limits, "_SCAN_BUDGET_SECONDS", -1.0)
 
 
 def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
@@ -172,12 +172,12 @@ def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
     assert "truncated" not in complete
     assert complete["widget_count"] > CELLS
 
-    original = _limits.SCAN_BUDGET_SECONDS
-    _limits.SCAN_BUDGET_SECONDS = -1.0
+    original = _limits._SCAN_BUDGET_SECONDS
+    _limits._SCAN_BUDGET_SECONDS = -1.0
     try:
         partial = introspector.snapshot(max_depth=10)
     finally:
-        _limits.SCAN_BUDGET_SECONDS = original
+        _limits._SCAN_BUDGET_SECONDS = original
 
     assert partial["truncated"] is True
     assert partial["widget_count"] < complete["widget_count"]
@@ -189,12 +189,12 @@ def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> No
     introspector = Introspector(RefRegistry())
     assert "truncated" not in introspector.find_widget(object_name="nothing_has_this_name")
 
-    original = _limits.SCAN_BUDGET_SECONDS
-    _limits.SCAN_BUDGET_SECONDS = -1.0
+    original = _limits._SCAN_BUDGET_SECONDS
+    _limits._SCAN_BUDGET_SECONDS = -1.0
     try:
         partial = introspector.find_widget(object_name="cell399")
     finally:
-        _limits.SCAN_BUDGET_SECONDS = original
+        _limits._SCAN_BUDGET_SECONDS = original
 
     assert partial["truncated"] is True
     assert partial["count"] == 0
@@ -207,13 +207,13 @@ def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None
     ref = _ref_of(registry, "cell5")
     complete = inspector.find_relative("nearest", ref, max_results=500)
 
-    original = _limits.SCAN_BUDGET_SECONDS
-    _limits.SCAN_BUDGET_SECONDS = -1.0
+    original = _limits._SCAN_BUDGET_SECONDS
+    _limits._SCAN_BUDGET_SECONDS = -1.0
     try:
         partial = inspector.find_relative("nearest", ref, max_results=500)
         near = inspector.neighbors(ref)
     finally:
-        _limits.SCAN_BUDGET_SECONDS = original
+        _limits._SCAN_BUDGET_SECONDS = original
 
     assert partial["truncated"] is True
     assert partial["count"] < complete["count"]
@@ -226,12 +226,12 @@ def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLi
     complete = inspector.screenshot_annotated()
     assert "truncated" not in complete
 
-    original = _limits.SCAN_BUDGET_SECONDS
-    _limits.SCAN_BUDGET_SECONDS = -1.0
+    original = _limits._SCAN_BUDGET_SECONDS
+    _limits._SCAN_BUDGET_SECONDS = -1.0
     try:
         partial = inspector.screenshot_annotated()
     finally:
-        _limits.SCAN_BUDGET_SECONDS = original
+        _limits._SCAN_BUDGET_SECONDS = original
 
     assert partial["truncated"] is True
     assert len(partial["legend"]) < len(complete["legend"])

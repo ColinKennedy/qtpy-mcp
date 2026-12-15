@@ -19,7 +19,7 @@ def check_steps(steps: int, name: str = "steps") -> int:
 #: Wall-clock budget of one whole-scene walk (snapshot, find, relations, annotated screenshot,
 #: layout check). A 70k-item scene took 4 to 17 s per call and froze the host's UI; past the
 #: budget the walk stops and the reply says ``truncated``. Tests lower it to force the cut.
-SCAN_BUDGET_SECONDS = 8.0
+_SCAN_BUDGET_SECONDS = 8.0
 
 #: Most issues one ``layout_check`` reports. A scene of 70k clipped items made a 15 MB reply.
 MAX_ISSUES = 500
@@ -29,7 +29,7 @@ class Budget:
     """A deadline for one walk. ``spent()`` turns true once and stays true (``truncated``)."""
 
     def __init__(self, seconds: float | None = None) -> None:
-        wait = SCAN_BUDGET_SECONDS if seconds is None else seconds
+        wait = _SCAN_BUDGET_SECONDS if seconds is None else seconds
         self._deadline = time.monotonic() + wait
         self.truncated = False
 
