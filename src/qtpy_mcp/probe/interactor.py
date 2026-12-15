@@ -295,6 +295,10 @@ class Interactor:
         require_object_thread(obj, f"set property {property_name!r}")
         old_value = _quick.read_value(obj, property_name)
         ok = obj.setProperty(property_name, value)
+        if not ok and obj.metaObject().indexOfProperty(property_name) >= 0:
+            # Qt answers false for a declared property when the value has the wrong type.
+            cls = type(obj).__name__
+            raise ValueError(f"{cls} rejected {value!r} for property {property_name!r}: wrong type")
         _QApplication.processEvents()
         shown = repr(old_value)
         if is_secret(obj) and property_name in TEXT_PROPS and old_value:
