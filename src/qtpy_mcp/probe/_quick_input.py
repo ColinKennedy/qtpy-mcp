@@ -216,8 +216,9 @@ def actionability(
     covered_by: TargetInfo | None = None
     if not problems:
         hits: list[QuickItemLike] = []
-        touched.append(hits)
         _receivers(window.contentItem(), scene_pt, hits)
+        # The hit wrappers, not the throwaway list: holding the list pinned one per call.
+        touched.extend(hits)
         top = hits[0] if hits else None
         if top is not None and not (_is_ancestor(top, item) or _is_ancestor(item, top)):
             problems.append(f"covered by {_quick.qml_type(top)} {top.objectName()!r}")
