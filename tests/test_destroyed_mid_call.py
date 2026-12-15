@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe import Probe
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from tests.qml_core_support import has_quick, load_view
@@ -46,7 +47,7 @@ def _close(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     ],
 )
 def test_widget_deleted_during_a_wait_reports_a_stale_ref(
-    qapp: QtWidgets.QApplication, method: str, params: dict[str, object]
+    qapp: QtWidgets.QApplication, method: str, params: JsonObject
 ) -> None:
     probe = Probe(qapp)
     window = QtWidgets.QWidget()
@@ -74,7 +75,7 @@ def test_widget_deleted_during_a_wait_reports_a_stale_ref(
     ],
 )
 def test_quick_item_destroyed_during_a_wait_reports_a_stale_ref(
-    qapp: QtWidgets.QApplication, method: str, params: dict[str, object]
+    qapp: QtWidgets.QApplication, method: str, params: JsonObject
 ) -> None:
     probe = Probe(qapp)
     view = load_view("destroyed_target.qml")
