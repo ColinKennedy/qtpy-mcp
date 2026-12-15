@@ -1,0 +1,60 @@
+"""``Accessible.name`` of QML items read without ``QQmlExpression``, which leaks inside Qt
+(``tests/fixtures/qml/accessible_names.qml``, Basic style).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+
+from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe.accessibility import AccessibilityAuditor
+from tests.test_qml_input import QtQuick, Scene, _destroy  # noqa: F401 (skips without QtQuick)
+
+
+@pytest.fixture
+def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    s = Scene(qapp, "accessible_names.qml")
+    yield s
+    _destroy(qapp, s.window, s.engine)
+
+
+def _name(scene: Scene, name: str) -> str:
+    item = scene.window.findChild(QtCore.QObject, name)
+    assert item is not None, name
+    return AccessibilityAuditor._item_accessible_name(item)
+
+
+def test_declared_accessible_names_are_read(scene: Scene) -> None:
+    assert _name(scene, "named") == "Save file"
+    assert _name(scene, "namedField") == "Your name"
+
+
+def test_items_without_a_name_fall_back_to_their_text(scene: Scene) -> None:
+    assert _name(scene, "plain") == "Plain"
+    assert _name(scene, "bareField") == ""
+    assert _name(scene, "bare") == ""
+
+
+def test_reading_names_never_evaluates_a_qml_expression(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbidden(scope: object, expression: str) -> object:
+        raise AssertionError(f"qml_eval({expression!r}) leaks ~2 KB inside Qt per call")
+
+    monkeypatch.setattr(_quick, "qml_eval", forbidden)
+    for _ in range(50):
+        assert _name(scene, "named") == "Save file"
+        assert _name(scene, "namedField") == "Your name"
+        assert _name(scene, "bareField") == ""
+
+
+def test_audit_flags_only_the_control_with_no_name(scene: Scene) -> None:
+    for name in ("named", "plain", "namedField", "bareField"):
+        scene.ref(name)
+    issues = AccessibilityAuditor(scene.reg).audit()["issues"]
+    unnamed = {i["object_name"] for i in issues if i["type"] == "missing_accessible_name"}
+    assert "bareField" in unnamed
+    assert not unnamed & {"named", "plain", "namedField"}
