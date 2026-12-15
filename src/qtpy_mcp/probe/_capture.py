@@ -149,7 +149,7 @@ def _window_screen_fallback(
 
 def _grab_non_widget(obj: object) -> tuple[QtGui.QPixmap, str]:
     if _quick.is_item(obj):
-        window = obj.window()
+        window = _quick.window_of(obj)
         if window is None:
             raise ValueError("The QML item is not attached to a window (not shown yet).")
         if _quick.quick_widget_for(window) is None and not window.isVisible():

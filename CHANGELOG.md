@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.52] - 2026-12-14
+
+### Fixed
+
+- A ref to a Qt Quick window no longer goes stale (`C++ object already deleted`) after a find or locator walk on PySide6 6.8 and 6.5: reading an item's window no longer ties the window's wrapper to the item's, and `qml_eval` no longer asks the scope for its parent first, which deleted the menu wrapper on PySide6 6.5. Fixes the `tests/test_qml_parity.py` failures on those versions.
+
 ## [0.24.51] - 2026-12-14
 
 ### Fixed

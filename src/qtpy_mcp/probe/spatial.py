@@ -427,7 +427,7 @@ def _reading_order(widgets: list[SceneObject]) -> list[SceneObject]:
 def _window_title(window: Scene) -> str:
     """Return a title from either a QWidget or a Qt Quick window/item."""
     if _quick.is_item(window):
-        qwin = window.window()
+        qwin = _quick.window_of(window)
         return str(qwin.title()) if qwin is not None else ""
     if _quick.is_window(window):
         return str(window.title())
@@ -892,7 +892,7 @@ class SpatialInspector:
             info["visible_fraction"] = 0.0
             return info
 
-        window = item.window()
+        window = _quick.window_of(item)
         if window is None:
             raise ValueError(f"Ref {ref} is not attached to a window")
         w_rect = window_rect(item)
