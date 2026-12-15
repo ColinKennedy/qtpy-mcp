@@ -188,8 +188,7 @@ def window_of(item: QuickItemLike) -> QuickWindowLike | None:
     ref registered for the window goes stale although the window is fine.
     """
     window = item.window()
-    if window is not None and isinstance(window, QtCore.QObject):
-        release_wrapper_parent(window)
+    release_wrapper_parent(window)
     return window
 
 
