@@ -132,7 +132,7 @@ python_version = "3.10"
 strict = true
 files = ["src", "tests"]
 # Scripts that run inside Nuke (variables set by the test, Nuke-only modules): not test code.
-exclude = ["^tests/fixtures/nuke/scripts/"]
+exclude = ["^tests/fixtures/nuke/scripts/", "^tests/fixtures/maya/scripts/"]
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
@@ -193,6 +193,7 @@ markers = [
     "real: end-to-end against a real separate Qt process; skipped unless run with -m real",
     "houdini: drives a real Houdini Apprentice (opt-in: QTPY_MCP_HOUDINI=<install dir> and -m houdini)",
     "nuke: drives a real Nuke (opt-in: QTPY_MCP_NUKE=<install dir> and -m nuke)",
+    "maya: drives a real Maya (opt-in: QTPY_MCP_MAYA=<install dir> and -m maya)",
     "realapps: real FOSS QML apps fetched over the network (opt-in: QTPY_MCP_REALAPPS=1 or -m realapps)",
 ]
 
