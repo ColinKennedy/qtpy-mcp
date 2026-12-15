@@ -2,12 +2,34 @@
 
 from __future__ import annotations
 
+import logging
+
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets, optional
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import SceneItemDetails, SceneItemSummary, SceneSnapshotReply
 
 _QGraphicsView = QtWidgets.QGraphicsView
+_QGraphicsSimpleTextItem = QtWidgets.QGraphicsSimpleTextItem
+
+logger = logging.getLogger(__name__)
+
+
+def item_text(item: QtWidgets.QGraphicsItem) -> str | None:
+    """The text of a scene text item, or ``None`` for an item without text.
+
+    Covers ``QGraphicsTextItem`` (``toPlainText``) and ``QGraphicsSimpleTextItem`` (``text``),
+    which is what Maya's Node Editor uses for its node labels.
+    """
+    if isinstance(item, _QGraphicsSimpleTextItem):
+        return item.text()
+    if not hasattr(item, "toPlainText"):
+        return None
+    try:
+        return str(item.toPlainText())
+    except (RuntimeError, TypeError):
+        logger.debug("toPlainText failed on %s", type(item).__name__, exc_info=True)
+        return ""
 
 
 class SceneInspector:
@@ -40,11 +62,9 @@ class SceneInspector:
                 "visible": item.isVisible(),
             }
             # Try to get text for text items
-            if hasattr(item, "toPlainText"):
-                try:
-                    info["text"] = item.toPlainText()
-                except (RuntimeError, TypeError):
-                    info["text"] = ""
+            text = item_text(item)
+            if text is not None:
+                info["text"] = text
             # Custom data
             data = item.data(0)
             if data is not None:
@@ -90,11 +110,9 @@ class SceneInspector:
             "child_count": len(item.childItems()),
         }
 
-        if hasattr(item, "toPlainText"):
-            try:
-                result["text"] = item.toPlainText()
-            except (RuntimeError, TypeError):
-                result["text"] = ""
+        text = item_text(item)
+        if text is not None:
+            result["text"] = text
 
         if hasattr(item, "pen"):
             try:
