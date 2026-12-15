@@ -63,6 +63,13 @@ _PYSIDE2_QML_MODULES = {
     "test_qml_parity.py",
     "test_qml_typed_call.py",
     "test_qgui_application.py",
+    # Added with the QML stress and gap-fix tests; all drive an offscreen Quick window.
+    "test_qml_accessible_names.py",
+    "test_qml_big_scene_scaling.py",
+    "test_qml_controls_scroll.py",
+    "test_qml_double_click.py",
+    "test_qml_drag_interruption.py",
+    "test_qml_named_row_churn.py",
 }
 
 
