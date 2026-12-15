@@ -1060,9 +1060,11 @@ def grab_window_image(window: QuickWindowLike, timeout_ms: int = 500) -> QtGui.Q
     """
     if _is_embedded_window(window):
         image = _grab_embedded_content(window, timeout_ms)
-        if not image.isNull() or not is_alive(window) or not window.isVisible():
+        if not is_alive(window) or not window.isVisible():
             return image
-        return _screen_grab(window)
+        if image.isNull():
+            return _screen_grab(window)
+        return _fit_embedded_image(as_qwindow(window), image)
     app = QtGui.QGuiApplication.instance()
     deadline = time.monotonic() + timeout_ms / 1000.0
     image = window.grabWindow()
@@ -1127,6 +1129,30 @@ def _grab_embedded_content(window: QuickWindowLike, timeout_ms: int) -> QtGui.QI
     return QtGui.QImage()
 
 
+def _fit_embedded_image(window: QtGui.QWindow, image: QtGui.QImage) -> QtGui.QImage:
+    """Map a content-item grab to the embedded window's visible pixel area."""
+    logical_size = QtCore.QSizeF(window.size())
+    if logical_size.isEmpty():
+        return QtGui.QImage()
+
+    # After a screen change the scene root can still be larger than the window.
+    # The grab can also use a different DPR from the window (Qt 6.5 software).
+    source_size = (logical_size * image.devicePixelRatio()).toSize()
+    if image.size() != source_size:
+        image = image.copy(QtCore.QRect(QtCore.QPoint(), source_size))
+
+    dpr = window.devicePixelRatio()
+    window_size = (logical_size * dpr).toSize()
+    if image.size() != window_size:
+        image = image.scaled(
+            window_size,
+            QtCore.Qt.AspectRatioMode.IgnoreAspectRatio,
+            QtCore.Qt.TransformationMode.SmoothTransformation,
+        )
+    image.setDevicePixelRatio(dpr)
+    return image
+
+
 def _is_embedded_window(window: QuickWindowLike) -> bool:
     """Whether ``window`` is a child window, as ``QWidget.createWindowContainer`` makes it.
 
@@ -1159,8 +1185,14 @@ def grab_item(target: object) -> QtGui.QPixmap:
     if not is_item(target):
         return pixmap
     x, y, w, h = item_visual_window_rect(target)
-    sx = pixmap.width() / max(1.0, window.width())
-    sy = pixmap.height() / max(1.0, window.height())
+    dpr = pixmap.devicePixelRatio()
+    logical_size = QtCore.QSizeF(window.width(), window.height())
+    if pixmap.size() == (logical_size * dpr).toSize():
+        # Rounding the full buffer to pixels must not change the crop scale.
+        sx = sy = dpr
+    else:
+        sx = pixmap.width() / max(1.0, window.width())
+        sy = pixmap.height() / max(1.0, window.height())
     # Only what lies inside the grabbed window: ``QPixmap.copy`` of a rect that misses the pixmap
     # returned the whole window (an item at x=-5000) and a 0x0 item came back as one pixel of its
     # neighbour. No visible area is a null pixmap, which callers report as such.
