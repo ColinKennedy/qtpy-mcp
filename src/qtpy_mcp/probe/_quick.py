@@ -836,6 +836,28 @@ def quick_windows() -> list[QuickWindowLike]:
     return windows
 
 
+# PySide ties the wrapper that ``findChildren`` returns to the wrapper of the widget it was
+# called on, and invalidates it when that wrapper is freed even though the C++ object lives on.
+# A top-level widget that C++ created (Maya's Home window is a ``QWebEngineView`` whose
+# ``QQuickWidget`` child exists from the start) has no Python reference, so the search freed its
+# wrapper as soon as it moved on and every Quick widget found under it was "already deleted".
+# Holding the top-level wrappers keeps what was found under them valid. A kept wrapper goes as
+# soon as its widget is destroyed, for the reason given at ``_KEPT``.
+_KEPT_HOSTS: dict[int, QtWidgets.QWidget] = {}
+
+
+def _forget_host(host_id: int) -> None:
+    _KEPT_HOSTS.pop(host_id, None)
+
+
+def _keep_host(host: QtWidgets.QWidget) -> None:
+    host_id = id(host)
+    if host_id in _KEPT_HOSTS:
+        return
+    _KEPT_HOSTS[host_id] = host
+    host.destroyed.connect(lambda *_args, hid=host_id: _forget_host(hid))
+
+
 def quick_widgets() -> list[QuickWidgetLike]:
     qw = _quickwidgets_module()
     if qw is None:
@@ -846,10 +868,17 @@ def quick_widgets() -> list[QuickWidgetLike]:
     # a descendant of several top-level widgets; list each exactly once.
     found: list[QuickWidgetLike] = []
     seen: set[int] = set()
-    for top in QtWidgets.QApplication.topLevelWidgets():
+    tops = QtWidgets.QApplication.topLevelWidgets()
+    live_hosts = {id(top) for top in tops}
+    for stale in [hid for hid in _KEPT_HOSTS if hid not in live_hosts]:
+        _forget_host(stale)
+    for top in tops:
         candidates = [top] if is_quick_widget(top) else []
-        for widget in [*candidates, *top.findChildren(qw.QQuickWidget)]:
-            if id(widget) not in seen:
+        children = top.findChildren(qw.QQuickWidget)
+        if children and not owned_by_python(top):
+            _keep_host(top)
+        for widget in [*candidates, *children]:
+            if id(widget) not in seen and is_alive(widget):
                 seen.add(id(widget))
                 found.append(widget)
     return found
