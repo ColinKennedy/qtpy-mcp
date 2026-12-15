@@ -1185,8 +1185,14 @@ def grab_item(target: object) -> QtGui.QPixmap:
     if not is_item(target):
         return pixmap
     x, y, w, h = item_visual_window_rect(target)
-    sx = pixmap.width() / max(1.0, window.width())
-    sy = pixmap.height() / max(1.0, window.height())
+    dpr = pixmap.devicePixelRatio()
+    logical_size = QtCore.QSizeF(window.width(), window.height())
+    if pixmap.size() == (logical_size * dpr).toSize():
+        # Rounding the full buffer to pixels must not change the crop scale.
+        sx = sy = dpr
+    else:
+        sx = pixmap.width() / max(1.0, window.width())
+        sy = pixmap.height() / max(1.0, window.height())
     # Only what lies inside the grabbed window: ``QPixmap.copy`` of a rect that misses the pixmap
     # returned the whole window (an item at x=-5000) and a 0x0 item came back as one pixel of its
     # neighbour. No visible area is a null pixmap, which callers report as such.

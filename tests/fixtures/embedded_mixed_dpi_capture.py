@@ -23,7 +23,7 @@ def _pump(ms: int) -> None:
     loop.exec()
 
 
-def _check_screens(app: QApplication, owner: QWindow, view: QQuickView) -> None:
+def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuickView) -> None:
     root = view.rootObject()
     assert root is not None
     target = root.findChild(QQuickItem, "tapTarget")
@@ -32,15 +32,26 @@ def _check_screens(app: QApplication, owner: QWindow, view: QQuickView) -> None:
     refs = RefRegistry()
     root_ref = refs.register(root, "q")
     target_ref = refs.register(target, "q")
+    view_ref = refs.register(view, "q")
     actor = Interactor(refs)
     shooter = Screenshotter(refs)
     screens = {screen.name(): screen for screen in app.screens()}
     assert set(screens) == {"base", "fractional", "double"}
 
-    for index, name in enumerate(("base", "fractional", "double", "base"), start=1):
+    transitions = (
+        ("base", None),
+        ("fractional", None),
+        ("double", None),
+        ("base", None),
+        ("fractional", QSize(305, 215)),
+    )
+    for index, (name, size) in enumerate(transitions, start=1):
         screen = screens[name]
         owner.setScreen(screen)
         owner.setPosition(screen.geometry().topLeft() + QPoint(24, 32))
+        if size is not None:
+            view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+            host.resize(size)
         _pump(150)
         dpr = {"base": 1, "fractional": 1.5, "double": 2}[name]
         assert view.screen() is screen and view.devicePixelRatio() == dpr, name
@@ -50,6 +61,11 @@ def _check_screens(app: QApplication, owner: QWindow, view: QQuickView) -> None:
         actor.invoke_slot(root_ref, "dismissPopup")
         _pump(60)
         assert not root.property("popupOpen"), name
+
+        if size is not None:
+            assert view.size() == size
+            viewport = shooter.screenshot(view_ref)
+            assert (viewport["width"], viewport["height"]) == (458, 323)
 
         capture = shooter.screenshot(target_ref)
         image = QImage.fromData(base64.b64decode(capture["image"]))
@@ -83,7 +99,7 @@ def main(config: Path) -> None:
     owner = host.windowHandle()
     assert owner is not None
     try:
-        _check_screens(app, owner, view)
+        _check_screens(app, host, owner, view)
     finally:
         host.close()
         host.deleteLater()
