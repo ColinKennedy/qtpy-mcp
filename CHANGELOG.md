@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.54] - 2026-12-14
+
+### Fixed
+
+- `qt_drag` with `delta` resolves the drop target inside the source widget's own window. Before, it hit-tested the screen, so a window covering the source received the drop and a minimized source failed with "No widget under the drop point".
+
 ## [0.24.53] - 2026-12-14
 
 ### Fixed
