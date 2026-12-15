@@ -148,6 +148,11 @@ class WidgetActions:
                 widget.setCurrentIndex(self._combo_index(widget, value))
             new: JSON = widget.currentText()
             extra = {"index": widget.currentIndex()}
+            if new != old:
+                # A user's pick also emits ``activated``; apps (Maya's ``optionMenu``
+                # ``changeCommand``) listen to that and not to ``currentIndexChanged``.
+                widget.activated.emit(widget.currentIndex())
+                widget.textActivated.emit(widget.currentText())
         elif isinstance(widget, _QDateTimeEdit):
             old = widget.dateTime().toString(_Qt.DateFormat.ISODate)
             if value is not None:
