@@ -1379,7 +1379,13 @@ async def qt_set_property(
     result = await client.call(
         "set_property", {"ref": ref, "property_name": property_name, "value": value}
     )
-    return f"Set {property_name}. Old value: {result.get('old_value', '?')}"
+    old_value = result.get("old_value", "?")
+    if not result.get("ok", True):
+        return (
+            f"Set {property_name} as a dynamic property: the object declares no property of that "
+            f"name (a typo changes nothing visible; see qt_widget_details). Old value: {old_value}"
+        )
+    return f"Set {property_name}. Old value: {old_value}"
 
 
 @qt_tool(group="input")
