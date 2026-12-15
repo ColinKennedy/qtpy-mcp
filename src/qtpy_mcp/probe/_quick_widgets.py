@@ -1359,12 +1359,18 @@ class _PythonSignalSpy:
     """A ``QSignalSpy`` stand-in for bindings without QtTest (Maya's PySide6 ships none).
 
     It connects to the signal by its meta-method signature, which works for signals declared in
-    QML, and records every emission's arguments.
+    QML, and records every emission's arguments. PyQt has no string-based ``QObject.connect``;
+    it exposes a QML-declared signal as an attribute of the object instead.
     """
 
-    def __init__(self, obj: QtObjectLike, signature: str) -> None:
+    def __init__(self, obj: QtObjectLike, name: str, signature: str) -> None:
         self._records: list[tuple[object, ...]] = []
-        QtCore.QObject.connect(obj, "2" + signature, self._record)  # type: ignore[call-overload]
+        if hasattr(QtCore.QObject, "connect"):
+            QtCore.QObject.connect(obj, "2" + signature, self._record)  # type: ignore[call-overload]
+        elif hasattr(obj, name):
+            getattr(obj, name).connect(self._record)
+        else:
+            raise ValueError(f"Cannot connect to {type(obj).__name__}.{name} in this binding")
 
     def _record(self, *args: object) -> None:
         self._records.append(args)
@@ -1381,7 +1387,7 @@ def signal_spy(obj: QtObjectLike, name: str) -> SignalSpyLike:
     method = signal_method(obj, name)
     test = qi.qtest()
     if test is None:
-        return _PythonSignalSpy(obj, bytes(method.methodSignature()).decode())
+        return _PythonSignalSpy(obj, name, bytes(method.methodSignature()).decode())
     spy: SignalSpyLike = test.QSignalSpy(obj, method)
     return spy
 

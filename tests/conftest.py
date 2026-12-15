@@ -70,6 +70,7 @@ _PYSIDE2_QML_MODULES = {
     "test_qml_double_click.py",
     "test_qml_drag_interruption.py",
     "test_qml_named_row_churn.py",
+    "test_qml_without_qttest.py",
 }
 
 

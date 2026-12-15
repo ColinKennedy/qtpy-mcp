@@ -93,7 +93,7 @@ def _send_mouse(
     QtWidgets.QApplication.sendEvent(_quick.as_qobject(receiver), event)
 
 
-def move_pointer(
+def _move_pointer(
     receiver: QuickWidgetLike | QuickWindowLike, point: QtCore.QPoint | QtCore.QPointF
 ) -> None:
     """Move the pointer with no button held (hover): ``QTest.mouseMove`` or a plain move event."""
@@ -111,7 +111,7 @@ def move_pointer(
     test.QTest.mouseMove(receiver, point)
 
 
-def mouse_without_qtest(
+def _mouse_without_qtest(
     fn: str,
     receiver: QuickWidgetLike | QuickWindowLike,
     button: QtCore.Qt.MouseButton,
@@ -455,7 +455,7 @@ class QuickInput:
     ) -> None:
         test = qtest()
         if test is None:
-            mouse_without_qtest(fn, target.receiver, self._button(button), mods, target.qpoint)
+            _mouse_without_qtest(fn, target.receiver, self._button(button), mods, target.qpoint)
             return
         if not hasattr(test.QTest, fn):
             raise ValueError(f"QTest has no {fn}() in this binding")
@@ -541,7 +541,7 @@ class QuickInput:
                     target, _QEvent.Type.MouseMove, _Qt.MouseButton.NoButton, buttons, mods
                 )
             else:
-                move_pointer(recv, target.qpoint)
+                _move_pointer(recv, target.qpoint)
         elif action == "context_menu":
             self._mouse_call("mouseClick", target, "right", mods)
             if choose:
@@ -744,7 +744,7 @@ class QuickInput:
 
         mods = self._qmods(modifiers)
         # Position the pointer first so Flickable's wheel handling sees a hovered item.
-        move_pointer(target.receiver, target.qpoint)
+        _move_pointer(target.receiver, target.qpoint)
         sx = (1 if dx > 0 else -1) if dx else 0
         sy = (1 if dy > 0 else -1) if dy else 0
         angle = _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
