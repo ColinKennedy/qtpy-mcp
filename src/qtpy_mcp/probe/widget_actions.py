@@ -410,6 +410,9 @@ class WidgetActions:
             walked.append(_clean(candidate.text()))
             sub = candidate.menu()
             if sub is not None:
+                # Apps such as Maya fill a menu from its aboutToShow handler, so a menu that
+                # was never opened is empty until it is told it is about to be.
+                sub.aboutToShow.emit()
                 current = sub
         if action == "list" or (found is None) or (found.menu() is not None and action != "check"):
             menu = current
