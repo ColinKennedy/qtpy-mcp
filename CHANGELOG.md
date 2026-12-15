@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.61] - 2026-12-14
+
+### Fixed
+
+- Keep connected probes discoverable during bursts of RPC traffic without opening a new TCP connection for every request.
+
 ## [0.24.60] - 2026-12-14
 
 ### Fixed

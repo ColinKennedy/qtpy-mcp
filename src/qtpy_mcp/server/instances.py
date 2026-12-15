@@ -80,7 +80,14 @@ class InstanceManager:
     async def live(self) -> list[registry.InstanceInfo]:
         if self._fixed is not None:
             return [self._fixed]
-        return await asyncio.to_thread(registry.list_instances)
+        # A healthy RPC socket already establishes reachability. Reopening one for every
+        # request can exhaust Windows' local endpoints during sustained traffic.
+        connected = {
+            instance_id: client.endpoint
+            for instance_id, client in self._clients.items()
+            if client.connected
+        }
+        return await asyncio.to_thread(registry.list_instances, connected=connected)
 
     async def titles(self, live: list[registry.InstanceInfo]) -> dict[str, list[str]]:
         """Visible top-level window titles per instance id (best effort, in parallel)."""
