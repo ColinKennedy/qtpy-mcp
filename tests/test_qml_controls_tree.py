@@ -93,6 +93,7 @@ def test_tree_find_says_collapsed_rows_are_not_searched(tree: TreeScene) -> None
     assert "expanded" in miss["note"]
 
 
+@pytest.mark.slow
 def test_integer_model_find_and_read_explain_where_the_text_came_from(scene: Scene) -> None:
     ref = scene.ref("big")
     read = scene.views.item_view(ref, action="read", limit=3)

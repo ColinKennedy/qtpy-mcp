@@ -1,0 +1,41 @@
+name: Slow tests
+
+# Opt-in: the tests marked ``@pytest.mark.slow`` (2 s or more each). The default CI run leaves
+# them out (see ``addopts`` in pyproject.toml); this workflow runs only them, nightly and on demand.
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "43 4 * * *"
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+  QTPY_MCP_REQUIRE_QUICK: "1"
+  QT_APT_PACKAGES: libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
+
+jobs:
+  slow:
+    name: Slow · ${{ matrix.binding }} · ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { binding: pyside6, qt_binding: PySide6 }
+          - { binding: pyqt6, qt_binding: PyQt6 }
+    env:
+      QT_PREFERRED_BINDING: ${{ matrix.qt_binding }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Qt runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $QT_APT_PACKAGES
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install with ${{ matrix.binding }}
+        run: uv sync --group dev --extra ${{ matrix.binding }} --python 3.12
+      - name: Run the slow tests
+        run: uv run pytest -m slow -v --tb=short -rfE

@@ -29,6 +29,7 @@ def _prop(scene: Scene, name: str, prop: str) -> object:
     return scene.window.findChild(QtCore.QObject, name).property(prop)
 
 
+@pytest.mark.slow
 def test_range_slider_takes_first_and_second(scene: Scene) -> None:
     reply = scene.actions.set_value(scene.ref("range"), [30, None])
     assert reply["ok"]

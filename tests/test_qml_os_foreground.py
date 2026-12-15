@@ -75,6 +75,7 @@ def test_qml_os_keys_activate_window_before_injecting(
     assert field.hasActiveFocus()
 
 
+@pytest.mark.slow
 def test_qml_os_keys_refuse_when_window_cannot_be_foreground(
     scene: Scene,
     sink: QtWidgets.QWidget,

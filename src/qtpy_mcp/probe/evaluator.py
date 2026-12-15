@@ -26,10 +26,12 @@ import io
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import traceback
-from types import CodeType
+from collections.abc import Iterator
+from types import CodeType, TracebackType
 from typing import TypedDict
 
 from qtpy_mcp.probe._json import JsonValue, safe_repr, to_json
@@ -46,6 +48,7 @@ _DEFAULT_MAX_OUTPUT_CHARS = 20_000
 _MAX_OUTPUT_CHARS = 200_000
 _MAX_CODE_CHARS = 100_000
 _FILENAME = "<qt_eval>"
+_REFIRE_S = 0.005
 
 
 class _EvalDisabledError(PermissionError):
@@ -118,6 +121,34 @@ def _raise_in_thread(thread_id: int, exc_type: type[BaseException] | None) -> No
     ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread_id), payload)
 
 
+@contextlib.contextmanager
+def _ignore_timeout_in_slots() -> Iterator[None]:
+    """Keep a timeout that lands inside a Qt-called slot from aborting the host.
+
+    PyQt5 and PyQt6 call ``qFatal`` when a slot raises and ``sys.excepthook`` is the default,
+    so the deadline's interrupt would kill the process. Route just that exception to the log
+    and leave every other one to the previous hook. The deadline keeps re-sending the interrupt
+    until it lands in the evaluated code itself.
+    """
+    previous = sys.excepthook
+
+    def hook(
+        exc_type: type[BaseException],
+        exc: BaseException,
+        tb: TracebackType | None,
+    ) -> None:
+        if issubclass(exc_type, _EvalTimeout):
+            _log.debug("qt_eval timeout interrupted a Qt-called slot")
+            return
+        previous(exc_type, exc, tb)
+
+    sys.excepthook = hook
+    try:
+        yield
+    finally:
+        sys.excepthook = previous
+
+
 class _Deadline:
     """Interrupts the creating thread after ``timeout_s`` unless :meth:`finish` came first."""
 
@@ -134,14 +165,21 @@ class _Deadline:
 
     def _fire(self) -> None:
         with self._lock:
-            if not self._done:
-                self.fired = True
-                _raise_in_thread(self._thread_id, _EvalTimeout)
+            if self._done:
+                return
+            self.fired = True
+            _raise_in_thread(self._thread_id, _EvalTimeout)
+            # The exception can land in a Python callback that Qt called from C++ (a timer slot
+            # run by ``processEvents``). PySide prints and swallows it there, so the evaluated
+            # code would run on past its limit. Inject again until the code has really stopped.
+            self._timer = threading.Timer(_REFIRE_S, self._fire)
+            self._timer.daemon = True
+            self._timer.start()
 
     def finish(self) -> None:
-        self._timer.cancel()
         with self._lock:
             self._done = True
+            self._timer.cancel()
             if self.fired:
                 # The interrupt may still be pending if the code finished just in time.
                 _raise_in_thread(self._thread_id, None)
@@ -211,7 +249,11 @@ class Evaluator:
         try:
             try:
                 compiled, is_expression = _compile(code)
-                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                with (
+                    contextlib.redirect_stdout(output),
+                    contextlib.redirect_stderr(output),
+                    _ignore_timeout_in_slots(),
+                ):
                     # eval() accepts a statement code object too and then returns None.
                     outcome = eval(compiled, namespace)
                 value = outcome if is_expression else namespace.get("result")

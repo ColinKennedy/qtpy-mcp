@@ -23,6 +23,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.slow
 def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplication) -> None:
     view = native("QtQuick").QQuickView()
     path = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"

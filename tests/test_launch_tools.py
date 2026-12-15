@@ -138,6 +138,7 @@ def test_missing_executable_is_a_clear_error(tmp_path: Path) -> None:
     assert "Could not start" in text
 
 
+@pytest.mark.slow
 def test_close_of_a_stuck_app_needs_force() -> None:
     async def main() -> tuple[str, bool, str, bool]:
         started, err = await call(

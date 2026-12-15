@@ -278,7 +278,8 @@ def test_highlight_stop_without_an_id_says_what_is_needed(probe: Probe) -> None:
 def test_get_text_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     edit = QtWidgets.QPlainTextEdit()
     edit.setObjectName("big")
-    edit.setPlainText("x" * (_MAX_TEXT_CHARS + 5000))
+    # Short lines: showing one 1M-character line hangs the layout on PyQt5 and Windows PyQt6.
+    edit.setPlainText(("x" * 99 + "\n") * ((_MAX_TEXT_CHARS + 5000) // 100))
     edit.show()
     try:
         reply = probe._dispatch_guarded("get_text", {"ref": _first_ref(probe, "big")})

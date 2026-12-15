@@ -16,6 +16,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("backend", ["", "software"], ids=["default", "software"])
 @pytest.mark.parametrize("render_loop", ["basic", "threaded"])
 @pytest.mark.parametrize("mode", ["control", "probe"])

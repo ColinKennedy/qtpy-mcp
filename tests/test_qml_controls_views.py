@@ -53,6 +53,7 @@ def test_scroll_view_scrolls_and_clamps(scene: Scene) -> None:
     assert moved["scrolled"] and moved["after"] is not None
 
 
+@pytest.mark.slow
 def test_find_in_a_huge_model_says_when_it_stopped_searching(scene: Scene) -> None:
     ref = scene.ref("big")
     miss = scene.views.item_view(ref, action="find", text="Row 40000")

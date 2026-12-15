@@ -103,6 +103,7 @@ def test_resize_sweep_reports_items_the_window_cuts_off(
     assert (view.width(), view.height()) == (500, 740)  # restored
 
 
+@pytest.mark.slow
 def test_find_min_size_on_a_quick_window(
     view: Any, registry: RefRegistry, control: WindowControl
 ) -> None:

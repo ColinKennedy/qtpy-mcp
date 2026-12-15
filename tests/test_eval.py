@@ -321,6 +321,35 @@ def test_eval_timeout_cannot_be_swallowed_by_except_exception(
     assert "TimeoutError" in result["error"]
 
 
+def test_eval_timeout_is_not_lost_inside_a_qt_called_slot(
+    qapp: QtWidgets.QApplication, allow_eval: None
+) -> None:
+    """The interrupt can land in a slot Qt calls from ``processEvents``; Qt swallows it there."""
+    code = """
+import time
+def slot():
+    start = time.time()
+    while time.time() - start < 0.004:
+        pass
+timer = QtCore.QTimer()
+timer.setInterval(0)
+timer.timeout.connect(slot)
+timer.start()
+begin = time.time()
+try:
+    while time.time() - begin < 6:
+        QtCore.QCoreApplication.processEvents()
+        time.sleep(0.001)
+finally:
+    timer.stop()
+"""
+    started = time.monotonic()
+    result = Evaluator(RefRegistry()).run(code, timeout_ms=300)
+    assert time.monotonic() - started < 4
+    assert result["error"] is not None
+    assert "TimeoutError" in result["error"]
+
+
 @pytest.mark.parametrize("exit_exc", ["SystemExit(3)", "KeyboardInterrupt()", "GeneratorExit()"])
 def test_eval_process_exit_exceptions_are_reported_not_raised(
     qapp: QtWidgets.QApplication, allow_eval: None, exit_exc: str

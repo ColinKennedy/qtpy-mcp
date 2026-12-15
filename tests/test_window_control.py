@@ -165,6 +165,7 @@ def test_resize_rejects_absurd_dimensions_for_a_quick_window(
         view.deleteLater()
 
 
+@pytest.mark.slow
 def test_find_min_size(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
     registry, wc, layout = control
     ref = registry.register(form)
