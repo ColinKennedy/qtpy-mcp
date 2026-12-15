@@ -15,6 +15,7 @@ import importlib
 import logging
 import math
 import time
+import weakref
 from collections.abc import Callable, Iterator, Mapping
 from itertools import count
 from threading import Event
@@ -27,7 +28,6 @@ from qtpy_mcp.probe._qt import (
     QtCore,
     QtGui,
     QtWidgets,
-    all_widgets,
     invalidate_wrapper,
     is_valid_wrapper,
     optional,
@@ -221,11 +221,42 @@ def quick_widget_for(obj: object) -> QuickWidgetLike | None:
     window = owning_window(obj)
     if window is None:
         return None
-    app = QtWidgets.QApplication.instance()
-    for widget in all_widgets(app):
-        if is_quick_widget(widget) and widget.quickWindow() is window:
+    cached = _cached_host(window)
+    if cached is not None:
+        return cached
+    if _is_standalone(window):
+        return None
+    # ``quick_widgets()`` walks only the top-level widgets' QQuickWidget children (it does not
+    # wrap every widget like ``allWidgets()``).
+    for widget in quick_widgets():
+        if widget.quickWindow() is window:
+            _HOST_OF_WINDOW[id(window)] = weakref.ref(widget)
             return widget
     return None
+
+
+# ``item_screen_rect`` asks for the host once per item, so a ``qt_neighbors`` on a 150-item scene
+# looked it up 150 times. Maya has hundreds of top-level widgets: each lookup cost 0.1 s and the
+# tool took 12-17 s. A found host is remembered (weakly; it is checked again on every use, so a
+# recycled id or a destroyed widget just means another search).
+_HOST_OF_WINDOW: dict[int, weakref.ref[QuickWidgetLike]] = {}
+
+
+def _cached_host(window: WindowLike) -> QuickWidgetLike | None:
+    ref = _HOST_OF_WINDOW.get(id(window))
+    if ref is None:
+        return None
+    widget = ref()
+    if widget is not None and is_alive(widget) and widget.quickWindow() is window:
+        return widget
+    del _HOST_OF_WINDOW[id(window)]
+    return None
+
+
+def _is_standalone(window: WindowLike) -> bool:
+    """A shown window that is not a QQuickWidget's hidden "Offscreen" window has no host."""
+    name = text_of(window.metaObject().className())
+    return window.isVisible() and "Off" not in name
 
 
 def host_widget(obj: object) -> QtWidgets.QWidget | QuickWidgetLike | None:
