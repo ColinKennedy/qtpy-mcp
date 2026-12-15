@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.62] - 2026-12-14
+
+### Fixed
+
+- `neighbors` and `find_relative` no longer take quadratic time on deeply nested QML (a 1000-deep chain took 1.8 s for `neighbors`, now 0.12 s): ancestors are looked up once, and `neighbors` scans the scene once for all four directions instead of four times. Reading order for `screenshot_annotated` and `describe_layout` no longer compares every item with every earlier row (a tall list of 8000 rows took 14 s, now 0.3 s).
+- Whole-scene walks stop at an 8 s budget on huge scenes instead of freezing the host: `snapshot`, `find_widget`, `find_relative`, `neighbors` and `screenshot_annotated` return what they found with `truncated: true` (and a note in the text), as semantic search already did. `layout_check` also stops at 500 issues instead of replying with every one (a 70k-item scene made a 15 MB reply), and no longer registers a ref for every item it scans.
+- `snapshot`, `object_tree` and `QTreeWidget` item listing walk iteratively, so a call made from a host with a deep Python stack, or on a tree widget nested 1500 levels, no longer fails with a `RecursionError`.
+
 ## [0.24.61] - 2026-12-14
 
 ### Fixed

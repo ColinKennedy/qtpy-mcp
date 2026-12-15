@@ -14,9 +14,11 @@ import base64
 import logging
 import math
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._limits import Budget
 from qtpy_mcp.probe._qt import (
     QtCore,
     QtGui,
@@ -365,13 +367,15 @@ def _item_is_container(item: QuickItemLike) -> bool:
 
 
 def _item_candidates(
-    root: Scene, *, include_containers: bool, skip_self: bool
+    root: Scene, *, include_containers: bool, skip_self: bool, budget: Budget | None = None
 ) -> list[QuickItemLike]:
     start = root if _quick.is_item(root) else _quick.root_item(root)
     if start is None:
         return []
     out: list[QuickItemLike] = []
     for item in _quick.iter_items(start, include_root=not skip_self):
+        if budget is not None and budget.spent():
+            break
         if not _quick.is_alive(item):
             continue
         # PySide2 can briefly expose a dead QQuickItem wrapper from childItems().
@@ -394,13 +398,22 @@ def _item_candidates(
 
 
 def _candidates(
-    root: Scene, *, include_containers: bool, skip_self: bool = True
+    root: Scene, *, include_containers: bool, skip_self: bool = True, budget: Budget | None = None
 ) -> list[SceneObject]:
-    """Visible, non-empty widgets/items under ``root`` (and optionally ``root`` itself)."""
+    """Visible, non-empty widgets/items under ``root`` (and optionally ``root`` itself).
+
+    Stops early, with ``budget.truncated`` set, when the time budget is spent.
+    """
     if not isinstance(root, _QWidget) or _quick.is_quick_widget(root):
-        return [*_item_candidates(root, include_containers=include_containers, skip_self=skip_self)]
+        return [
+            *_item_candidates(
+                root, include_containers=include_containers, skip_self=skip_self, budget=budget
+            )
+        ]
     out: list[SceneObject] = []
     for widget in root.findChildren(_QWidget):
+        if budget is not None and budget.spent():
+            break
         if not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
             continue
         if _is_internal(widget, root):
@@ -437,9 +450,15 @@ def _window_title(window: Scene) -> str:
 def _group_rows(items: list[tuple[SceneObject, Rect]]) -> list[list[tuple[SceneObject, Rect]]]:
     rows: list[list[tuple[SceneObject, Rect]]] = []
     spans: list[tuple[int, int]] = []  # (top, bottom) of each row
+    # Rows that can still take an item. Items come in order of their top edge, so a row that
+    # ends at or above the current top overlaps nothing from here on: dropping it keeps a tall
+    # column of thousands of one-item rows from costing rows x items.
+    active: list[int] = []
     for item in sorted(items, key=lambda it: (it[1][1], it[1][0])):
         top, bottom = item[1][1], item[1][1] + item[1][3]
-        for i, (r_top, r_bottom) in enumerate(spans):
+        active = [i for i in active if spans[i][1] > top]
+        for i in active:
+            r_top, r_bottom = spans[i]
             overlap = min(bottom, r_bottom) - max(top, r_top)
             if overlap > _ROW_OVERLAP * min(bottom - top, r_bottom - r_top):
                 rows[i].append(item)
@@ -448,6 +467,7 @@ def _group_rows(items: list[tuple[SceneObject, Rect]]) -> list[list[tuple[SceneO
         else:
             rows.append([item])
             spans.append((top, bottom))
+            active.append(len(rows) - 1)
     order = sorted(range(len(rows)), key=lambda i: spans[i][0])
     return [sorted(rows[i], key=lambda it: it[1][0]) for i in order]
 
@@ -472,6 +492,34 @@ _MAX_OCCLUSION_GRID = 64
 def _grid_size(grid: int) -> int:
     """``grid`` limited to between 2 and ``MAX_OCCLUSION_GRID`` samples per side."""
     return min(max(2, grid), _MAX_OCCLUSION_GRID)
+
+
+@dataclass
+class _RelativeFilters:
+    """The text filters of ``find_relative``: which candidates may be ranked at all."""
+
+    describe: str
+    window_title: str
+    class_name: str
+    object_name: str
+    search_fields: list[str] | None
+    min_score: float
+    visible_only: bool
+    root_ref: str | None
+
+
+@dataclass
+class _RelativeScan:
+    """A measured scene for ranking: the reference and each candidate with its screen rect."""
+
+    reference: SceneObject
+    ref_rect: Rect
+    measured: list[tuple[SceneObject, Rect]]
+    ancestors: set[int]
+    descendants: set[int]
+    #: Keeps the wrappers behind ``descendants`` alive: ``id()`` of a freed wrapper is reused.
+    keep_alive: list[SceneObject]
+    truncated: bool
 
 
 class SpatialInspector:
@@ -535,59 +583,75 @@ class SpatialInspector:
         )
 
     # ------------------------------------------------------------- relations
-    def find_relative(
+    def _scan_relative(
         self,
-        relation: str,
         to: str,
-        describe: str = "",
-        window_title: str = "",
-        class_name: str = "",
-        object_name: str = "",
-        search_fields: list[str] | None = None,
-        min_score: float = 0.5,
-        visible_only: bool = True,
-        max_results: int = 20,
-        include_containers: bool = False,
-        root_ref: str | None = None,
-    ) -> FindRelativeReply:
-        """Widgets in ``relation`` to the reference ``to``, nearest first, with pixel gaps."""
-        if relation not in _RELATIONS:
-            raise ValueError(f"relation must be one of {_RELATIONS}")
+        *,
+        containers: bool,
+        filters: _RelativeFilters | None,
+        budget: Budget,
+    ) -> _RelativeScan:
+        """Resolve the reference and measure the pool to rank, once for any number of relations.
+
+        The deep-tree cost lives here: each candidate's rectangle is read once, and the
+        reference's descendants are collected once (asking every candidate for its ancestors
+        made a 1000-deep chain quadratic).
+        """
         ref_widget = self._resolve_to(to)
         ref_rect = _screen_rect(ref_widget)
         window = self._top(ref_widget)
-        filtered = bool(describe or window_title or class_name or object_name)
-
-        if filtered:
+        truncated = False
+        if filters is not None:
             allowed = {
                 id(h[0]): h[1]
                 for h in self._finder._search(
-                    describe=describe,
-                    window_title=window_title,
-                    class_name=class_name,
-                    object_name=object_name,
-                    search_fields=search_fields,
-                    min_score=min_score,
-                    visible_only=visible_only,
-                    root_ref=root_ref
+                    describe=filters.describe,
+                    window_title=filters.window_title,
+                    class_name=filters.class_name,
+                    object_name=filters.object_name,
+                    search_fields=filters.search_fields,
+                    min_score=filters.min_score,
+                    visible_only=filters.visible_only,
+                    root_ref=filters.root_ref
                     or self._registry.register(window, prefix=_quick.ref_prefix(window)),
                 )
             }
+            truncated = self._finder.truncated
             pool = [w for w in [window, *self._descendants(window)] if id(w) in allowed]
         else:
-            containers = include_containers or relation == "contains"
-            pool = _candidates(window, include_containers=containers, skip_self=False)
-
-        ref_ancestors = _ancestors(ref_widget)
-        ranked: list[tuple[tuple[float, ...], SceneObject, RelationInfo]] = []
+            pool = _candidates(
+                window, include_containers=containers, skip_self=False, budget=budget
+            )
+        below = self._descendants(ref_widget)
+        measured: list[tuple[SceneObject, Rect]] = []
         for cand in pool:
-            if cand is ref_widget:
-                continue
+            if budget.spent():
+                break
             c_rect = _safe_screen_rect(cand)
-            if c_rect is None:
-                continue  # wrapper died mid-scene (QML controls rebuild internals)
-            is_ancestor = id(cand) in ref_ancestors
-            is_descendant = id(ref_widget) in _ancestors(cand)
+            if c_rect is not None:  # None: wrapper died mid-scene (QML controls rebuild internals)
+                measured.append((cand, c_rect))
+        return _RelativeScan(
+            reference=ref_widget,
+            ref_rect=ref_rect,
+            measured=measured,
+            ancestors=_ancestors(ref_widget),
+            descendants={id(w) for w in below},
+            keep_alive=below,
+            truncated=truncated or budget.truncated,
+        )
+
+    @staticmethod
+    def _rank_relative(
+        scan: _RelativeScan, relation: str
+    ) -> list[tuple[tuple[float, ...], SceneObject, RelationInfo]]:
+        """The scanned candidates in ``relation`` to the reference, best first."""
+        ref_rect = scan.ref_rect
+        ranked: list[tuple[tuple[float, ...], SceneObject, RelationInfo]] = []
+        for cand, c_rect in scan.measured:
+            if cand is scan.reference:
+                continue
+            is_ancestor = id(cand) in scan.ancestors
+            is_descendant = id(cand) in scan.descendants
             info: RelationInfo = {"relation": relation}
             if relation in _DIRECTIONS:
                 if is_ancestor or is_descendant:
@@ -622,36 +686,91 @@ class SpatialInspector:
                 info["gap"] = round(dist)
                 key = (dist,)
             ranked.append((key, cand, info))
-
         ranked.sort(key=lambda r: r[0])
+        return ranked
+
+    def find_relative(
+        self,
+        relation: str,
+        to: str,
+        describe: str = "",
+        window_title: str = "",
+        class_name: str = "",
+        object_name: str = "",
+        search_fields: list[str] | None = None,
+        min_score: float = 0.5,
+        visible_only: bool = True,
+        max_results: int = 20,
+        include_containers: bool = False,
+        root_ref: str | None = None,
+    ) -> FindRelativeReply:
+        """Widgets in ``relation`` to the reference ``to``, nearest first, with pixel gaps.
+
+        On a very large scene the scan stops at its time budget and the reply says ``truncated``.
+        """
+        if relation not in _RELATIONS:
+            raise ValueError(f"relation must be one of {_RELATIONS}")
+        filters = (
+            _RelativeFilters(
+                describe=describe,
+                window_title=window_title,
+                class_name=class_name,
+                object_name=object_name,
+                search_fields=search_fields,
+                min_score=min_score,
+                visible_only=visible_only,
+                root_ref=root_ref,
+            )
+            if (describe or window_title or class_name or object_name)
+            else None
+        )
+        scan = self._scan_relative(
+            to,
+            containers=include_containers or relation == "contains",
+            filters=filters,
+            budget=Budget(),
+        )
         out: list[RelativeWidget] = []
-        for _key, cand, info in ranked[:max_results]:
+        for _key, cand, info in self._rank_relative(scan, relation)[:max_results]:
             item: RelativeWidget = {**self._summary(cand), **info}
             out.append(item)
-        return {
+        reply: FindRelativeReply = {
             "widgets": out,
             "count": len(out),
             "relation": relation,
-            "reference": self._summary(ref_widget),
+            "reference": self._summary(scan.reference),
         }
+        if scan.truncated:
+            reply["truncated"] = True
+        return reply
 
     def neighbors(self, ref: str, include_containers: bool = False) -> NeighborsReply:
-        """Closest widget in each direction, with the pixel gap."""
-        widget = self._widget(ref)
+        """Closest widget in each direction, with the pixel gap.
+
+        The scene is scanned once for all four directions.
+        """
+        scan = self._scan_relative(
+            ref, containers=include_containers, filters=None, budget=Budget()
+        )
 
         def closest(direction: str) -> RelativeWidget | None:
-            found = self.find_relative(
-                direction, ref, max_results=1, include_containers=include_containers
-            )["widgets"]
-            return found[0] if found else None
+            ranked = self._rank_relative(scan, direction)
+            if not ranked:
+                return None
+            _key, cand, info = ranked[0]
+            found: RelativeWidget = {**self._summary(cand), **info}
+            return found
 
-        return {
-            "reference": self._summary(widget),
+        reply: NeighborsReply = {
+            "reference": self._summary(scan.reference),
             "above": closest("above"),
             "below": closest("below"),
             "left_of": closest("left_of"),
             "right_of": closest("right_of"),
         }
+        if scan.truncated:
+            reply["truncated"] = True
+        return reply
 
     # ---------------------------------------------------------------- layout
     def describe_layout(
@@ -996,7 +1115,8 @@ class SpatialInspector:
         if pixmap.isNull():
             raise ValueError("grab() returned null pixmap")
 
-        found = _candidates(root, include_containers=include_containers)
+        budget = Budget()
+        found = _candidates(root, include_containers=include_containers, budget=budget)
         widgets = _reading_order(found)[:_MAX_ANNOTATIONS]
         sx = pixmap.width() / max(1, root_w)
         sy = pixmap.height() / max(1, root_h)
@@ -1049,10 +1169,13 @@ class SpatialInspector:
                 _Qt.TransformationMode.SmoothTransformation,
             )
         fmt = "jpeg" if format.lower() in ("jpeg", "jpg") else "png"
-        return {
+        reply: AnnotatedScreenshotReply = {
             "image": _encode(pixmap, fmt, quality),
             "width": pixmap.width(),
             "height": pixmap.height(),
             "format": fmt,
             "legend": legend,
         }
+        if budget.truncated:
+            reply["truncated"] = True
+        return reply

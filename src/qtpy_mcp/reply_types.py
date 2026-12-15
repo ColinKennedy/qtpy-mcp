@@ -387,12 +387,20 @@ class RectFields(TypedDict, total=False):
     screen_rect: Geometry
 
 
-class SnapshotReply(TypedDict):
-    """``snapshot``: the widget tree as indented text."""
-
+class _SnapshotReplyRequired(TypedDict):
     tree: str
     widget_count: int
     generation: int
+
+
+class SnapshotReply(_SnapshotReplyRequired, total=False):
+    """``snapshot``: the widget tree as indented text.
+
+    ``truncated`` is ``True`` when the walk hit its time budget on a very large scene; the tree
+    then ends with a note line and covers only the part visited before the deadline.
+    """
+
+    truncated: bool
 
 
 class ObjectTreeReply(TypedDict):
@@ -466,11 +474,15 @@ class FindTargetReply(TypedDict):
     alternatives: list[ScoredWidget]
 
 
-class FindWidgetReply(TypedDict):
-    """``find_widget``."""
-
+class _FindWidgetReplyRequired(TypedDict):
     widgets: list[FoundWidget]
     count: int
+
+
+class FindWidgetReply(_FindWidgetReplyRequired, total=False):
+    """``find_widget``; ``truncated`` is ``True`` when the scan hit its time budget."""
+
+    truncated: bool
 
 
 _ListedWindowBase = TypedDict(
@@ -590,16 +602,23 @@ RelativeWidget = ScoredWidget
 """A ``find_relative`` match: a ``ScoredWidget`` with ``relation``, ``gap`` and so on filled in."""
 
 
-class FindRelativeReply(TypedDict):
-    """``find_relative``: widgets related to ``reference``, best match first."""
-
+class _FindRelativeReplyRequired(TypedDict):
     widgets: list[RelativeWidget]
     count: int
     relation: str
     reference: ScoredWidget
 
 
-class NeighborsReply(TypedDict):
+class FindRelativeReply(_FindRelativeReplyRequired, total=False):
+    """``find_relative``: widgets related to ``reference``, best match first.
+
+    ``truncated`` is ``True`` when the scan hit its time budget on a very large scene.
+    """
+
+    truncated: bool
+
+
+class _NeighborsReplyRequired(TypedDict):
     reference: ScoredWidget
     above: RelativeWidget | None
     below: RelativeWidget | None
@@ -607,7 +626,13 @@ class NeighborsReply(TypedDict):
     right_of: RelativeWidget | None
 
 
-"""``neighbors``: the closest widget in each direction, or ``None``."""
+class NeighborsReply(_NeighborsReplyRequired, total=False):
+    """``neighbors``: the closest widget in each direction, or ``None``.
+
+    ``truncated`` is ``True`` when the scan hit its time budget on a very large scene.
+    """
+
+    truncated: bool
 
 
 class BuddyPair(TypedDict):
@@ -665,11 +690,19 @@ class Issue(_IssueRequired, total=False):
     qml: bool
 
 
-class IssuesReply(TypedDict):
-    """``audit`` / ``layout_check``: the findings and how many widgets or items were scanned."""
-
+class _IssuesReplyRequired(TypedDict):
     issues: list[Issue]
     scanned: int
+
+
+class IssuesReply(_IssuesReplyRequired, total=False):
+    """``audit`` / ``layout_check``: the findings and how many widgets or items were scanned.
+
+    ``truncated`` is ``True`` when the scan stopped early (issue cap or time budget); ``issues``
+    then lists only the first findings.
+    """
+
+    truncated: bool
 
 
 class SetPropertyReply(TypedDict):
@@ -1552,10 +1585,17 @@ LegendEntry = TypedDict(
 """One numbered box of an annotated screenshot."""
 
 
-class AnnotatedScreenshotReply(ScreenshotReply):
-    """``screenshot_annotated``: the image plus the legend (number -> ref)."""
-
+class _AnnotatedScreenshotRequired(ScreenshotReply):
     legend: list[LegendEntry]
+
+
+class AnnotatedScreenshotReply(_AnnotatedScreenshotRequired, total=False):
+    """``screenshot_annotated``: the image plus the legend (number -> ref).
+
+    ``truncated`` is ``True`` when the scan for items to number hit its time budget.
+    """
+
+    truncated: bool
 
 
 class StatsReply(TypedDict):

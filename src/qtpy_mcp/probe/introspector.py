@@ -5,9 +5,12 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
+from dataclasses import dataclass
+from typing import Literal
 
 from qtpy_mcp.json_types import JsonObject, to_int
 from qtpy_mcp.probe import _quick, _quick_widgets
+from qtpy_mcp.probe._limits import Budget
 from qtpy_mcp.probe._qt import (
     QT_BINDING,
     QtCore,
@@ -56,6 +59,9 @@ _KEEP_FIND_WALKS = QT_BINDING == "PySide2"
 _RECENT_FIND_WALKS: deque[list[object]] = deque(maxlen=64)
 
 _WINDOW_RETRY_DELAY_SEC = 0.05
+
+#: The last line of a snapshot that stopped at its time budget.
+_TRUNCATED_NOTE = "[snapshot stopped at its time budget; the rest of the scene is not shown]"
 
 
 def _truncate(val: str, limit: int = _MAX_PROPERTY_LENGTH) -> str:
@@ -130,33 +136,28 @@ def _read_properties(obj: QtObjectLike) -> JsonObject:
 def _read_tree_widget_items(
     tree_widget: QtWidgets.QTreeWidget, registry: RefRegistry
 ) -> list[TreeItemInfo]:
-    """Extract items from QTreeWidget."""
+    """Extract items from QTreeWidget (iterative: items can nest thousands of levels deep)."""
     items: list[TreeItemInfo] = []
-
-    def _walk_item(item: QtWidgets.QTreeWidgetItem, depth: int) -> None:
-        text = item.text(0)
-        ref = registry.register(item, prefix="i")
-        expanded = item.isExpanded()
+    pending: list[tuple[QtWidgets.QTreeWidgetItem, int]] = []
+    for i in reversed(range(tree_widget.topLevelItemCount())):
+        top = tree_widget.topLevelItem(i)
+        if top is not None:
+            pending.append((top, 0))
+    while pending:
+        item, depth = pending.pop()
         child_count = item.childCount()
         info: TreeItemInfo = {
-            "ref": ref,
-            "text": text,
+            "ref": registry.register(item, prefix="i"),
+            "text": item.text(0),
             "depth": depth,
-            "expanded": expanded,
+            "expanded": item.isExpanded(),
             "children": child_count,
         }
         items.append(info)
-        for i in range(child_count):
+        for i in reversed(range(child_count)):
             sub = item.child(i)
             if sub is not None:
-                _walk_item(sub, depth + 1)
-
-    top_count = tree_widget.topLevelItemCount()
-    for i in range(top_count):
-        top = tree_widget.topLevelItem(i)
-        if top is not None:
-            _walk_item(top, 0)
-
+                pending.append((sub, depth + 1))
     return items
 
 
@@ -177,6 +178,18 @@ def _limit_depth(max_depth: int, lines: list[str]) -> int:
         return max_depth
     lines.append(f"[tree depth limited to {_MAX_WALK_DEPTH} levels; deeper items are not shown]")
     return _MAX_WALK_DEPTH
+
+
+@dataclass
+class _Step:
+    """One entry of an iterative tree walk: a node still to list, or a line to print later."""
+
+    kind: Literal["widget", "item", "line"]
+    #: The widget, QML item or QObject to list (``None`` for a line).
+    target: object
+    depth: int
+    #: For ``kind == "line"``: the text to add once everything above it has been listed.
+    text: str = ""
 
 
 class Introspector:
@@ -200,21 +213,19 @@ class Introspector:
             # Subtree snapshot: don't clear registry
             root = self._registry.resolve_or_raise(root_ref)
             lines: list[str] = []
+            budget = Budget()
             max_depth = _limit_depth(max_depth, lines)
             if isinstance(root, _QWidget):
-                count = self._walk_widget(root, 0, max_depth, lines, skip_hidden)
+                count = self._walk_widget(root, 0, max_depth, lines, skip_hidden, budget)
             elif _quick.is_item(root) or _quick.is_window(root):
-                count = self._walk_quick_root(root, 0, max_depth, lines, skip_hidden)
+                count = self._walk_quick_root(root, 0, max_depth, lines, skip_hidden, budget)
             else:
                 raise ValueError(f"Ref {root_ref} is not a QWidget or QML item/window")
-            return {
-                "tree": "\n".join(lines),
-                "widget_count": count,
-                "generation": self._registry.generation,
-            }
+            return self._snapshot_reply(lines, count, budget)
 
         self._registry.clear()
         lines = []
+        budget = Budget()
         max_depth = _limit_depth(max_depth, lines)
         count = 0
 
@@ -228,23 +239,31 @@ class Introspector:
             windows = _visible_top_level_widgets(app)
 
         for window in windows:
-            c = self._walk_widget(window, 0, max_depth, lines, skip_hidden)
-            count += c
+            count += self._walk_widget(window, 0, max_depth, lines, skip_hidden, budget)
 
         for qwin in _quick.quick_windows():
             if qwin.isVisible():
-                count += self._walk_quick_root(qwin, 0, max_depth, lines, skip_hidden)
+                count += self._walk_quick_root(qwin, 0, max_depth, lines, skip_hidden, budget)
 
         # Issue #8: include active popup if not already in top-level widgets
         popup = active_popup_widget(app)
         if popup and popup.isVisible() and popup not in list(top_level_widgets(app)):
-            count += self._walk_widget(popup, 0, max_depth, lines, skip_hidden)
+            count += self._walk_widget(popup, 0, max_depth, lines, skip_hidden, budget)
 
-        return {
+        return self._snapshot_reply(lines, count, budget)
+
+    def _snapshot_reply(self, lines: list[str], count: int, budget: Budget) -> SnapshotReply:
+        """The reply for a finished walk; a walk cut by its time budget says so in the tree."""
+        if budget.truncated:
+            lines.append(_TRUNCATED_NOTE)
+        reply: SnapshotReply = {
             "tree": "\n".join(lines),
             "widget_count": count,
             "generation": self._registry.generation,
         }
+        if budget.truncated:
+            reply["truncated"] = True
+        return reply
 
     def widget_details(self, ref: str) -> WidgetDetailsReply:
         """Get detailed properties of a specific widget."""
@@ -547,8 +566,9 @@ class Introspector:
 
         # Depth first, parents before children, siblings in order: the stack holds the objects
         # still to visit, the next one on top.
+        budget = Budget()
         pending: list[SceneObject] = list(reversed(search_roots))
-        while pending and len(matches) < max_results:
+        while pending and len(matches) < max_results and not budget.spent():
             pending.extend(reversed(_visit(pending.pop())))
 
         # ``_visit`` refers to ``visited`` through its closure, a reference cycle that keeps it
@@ -560,7 +580,10 @@ class Introspector:
         if _KEEP_FIND_WALKS:
             _RECENT_FIND_WALKS.append([*visited.values()])
         visited.clear()
-        return {"widgets": matches, "count": len(matches)}
+        reply: FindWidgetReply = {"widgets": matches, "count": len(matches)}
+        if budget.truncated:
+            reply["truncated"] = True
+        return reply
 
     @staticmethod
     def _visible_quick_roots() -> list[QuickItemLike]:
@@ -720,10 +743,51 @@ class Introspector:
         max_depth: int,
         lines: list[str],
         skip_hidden: bool = False,
+        budget: Budget | None = None,
     ) -> int:
-        """Recursively walk widget tree, building snapshot lines."""
-        if depth > max_depth:
-            return 0
+        """Walk the widget tree under ``widget``, building snapshot lines."""
+        return self._walk([_Step("widget", widget, depth)], max_depth, lines, skip_hidden, budget)
+
+    def _walk(
+        self,
+        roots: list[_Step],
+        max_depth: int,
+        lines: list[str],
+        skip_hidden: bool,
+        budget: Budget | None,
+    ) -> int:
+        """Snapshot lines for the trees under ``roots``; returns how many nodes were listed.
+
+        Iterative, depth first, parents before children, siblings in order: a tree can nest
+        deeper than Python's recursion limit allows, and a call made from a deep host stack has
+        far fewer frames than the limit. Stops, with ``budget.truncated`` set, when the time
+        budget is spent.
+        """
+        count = 0
+        pending = list(reversed(roots))
+        while pending:
+            step = pending.pop()
+            if step.kind == "line":
+                lines.append(step.text)
+                continue
+            if budget is not None and budget.spent():
+                break
+            if step.kind == "widget":
+                counted, below = self._widget_step(step, max_depth, lines, skip_hidden)
+            else:
+                counted, below = self._item_step(step, max_depth, lines, skip_hidden)
+            count += counted
+            pending.extend(reversed(below))
+        return count
+
+    def _widget_step(
+        self, step: _Step, max_depth: int, lines: list[str], skip_hidden: bool
+    ) -> tuple[int, list[_Step]]:
+        """Add the line(s) of one widget. Returns ``(1 if listed, the steps below it)``."""
+        widget = step.target
+        depth = step.depth
+        if depth > max_depth or not isinstance(widget, _QWidget):
+            return 0, []
 
         ref = self._registry.register(widget, prefix="w")
         cls = type(widget).__name__
@@ -773,11 +837,10 @@ class Introspector:
                 parts.append(f"[tabs: {' | '.join(tab_labels)}]")
 
         lines.append(" ".join(parts))
-        count = 1
 
         # Issue #9: skip children of hidden containers
         if skip_hidden and hidden:
-            return count
+            return 1, []
 
         # Tree widget items inline
         QTreeWidget = QtWidgets.QTreeWidget
@@ -791,26 +854,30 @@ class Introspector:
                     f'{item_indent}- QTreeWidgetItem "{item["text"]}" [ref={item["ref"]}]{exp}'
                 )
 
-        # Recurse into child widgets
-        for child in widget.children():
-            if isinstance(child, _QWidget):
-                count += self._walk_widget(child, depth + 1, max_depth, lines, skip_hidden)
-
+        below = [
+            _Step("widget", child, depth + 1)
+            for child in widget.children()
+            if isinstance(child, _QWidget)
+        ]
         # A QQuickWidget bridges to a QML scene: show its items under it
         if _quick.is_quick_widget(widget):
             content = _quick.content_item(widget)
             if content is not None:
-                for qchild in _quick.child_items(content):
-                    count += self._walk_item(qchild, depth + 1, max_depth, lines, skip_hidden)
-
-        return count
+                below.extend(_Step("item", q, depth + 1) for q in _quick.child_items(content))
+        return 1, below
 
     def _walk_quick_root(
-        self, obj: QtObjectLike, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
+        self,
+        obj: QtObjectLike,
+        depth: int,
+        max_depth: int,
+        lines: list[str],
+        skip_hidden: bool,
+        budget: Budget | None = None,
     ) -> int:
         """Snapshot lines for a Quick window, QQuickWidget content or a single item."""
         if _quick.is_item(obj):
-            return self._walk_item(obj, depth, max_depth, lines, skip_hidden)
+            return self._walk([_Step("item", obj, depth)], max_depth, lines, skip_hidden, budget)
         window = _quick.owning_window(obj)
         if window is None:
             raise ValueError(f"{type(obj).__name__} is not shown in a window")
@@ -820,21 +887,24 @@ class Introspector:
             f"[{window.width()}x{window.height()}] (QML window)"
         )
         content = _quick.content_item(window)
-        count = 1
-        if content is not None:
-            for child in _quick.child_items(content):
-                count += self._walk_item(child, depth + 1, max_depth, lines, skip_hidden)
-        return count
+        roots = (
+            [_Step("item", child, depth + 1) for child in _quick.child_items(content)]
+            if content is not None
+            else []
+        )
+        return 1 + self._walk(roots, max_depth, lines, skip_hidden, budget)
 
-    def _walk_item(
-        self, item: QuickItemLike, depth: int, max_depth: int, lines: list[str], skip_hidden: bool
-    ) -> int:
-        """Snapshot lines for a QML item and its visual children."""
-        if depth > max_depth:
-            return 0
+    def _item_step(
+        self, step: _Step, max_depth: int, lines: list[str], skip_hidden: bool
+    ) -> tuple[int, list[_Step]]:
+        """Add the line of one QML item. Returns ``(1 if listed, the steps below it)``."""
+        item = step.target
+        depth = step.depth
+        if depth > max_depth or not _quick.is_item(item):
+            return 0, []
         if not _quick.is_alive(item):
             logger.debug("snapshot skipped a %s deleted mid-walk", type(item).__name__)
-            return 0
+            return 0, []
         ref = self._registry.register(item, prefix="q")
         parts = [f"{'  ' * depth}- {_quick.item_class_name(item)}"]
         name = item.objectName()
@@ -858,51 +928,71 @@ class Introspector:
         if _quick.has_property(item, "checked") and item.property("checked"):
             parts.append("[checked]")
         lines.append(" ".join(parts))
-        count = 1
         if (skip_hidden and hidden) or depth >= max_depth:
-            return count  # children at depth > max_depth are never printed: do not enumerate them
+            return 1, []  # children at depth > max_depth are never printed: do not enumerate them
         children, dead = _quick.child_items_and_dead(item)
-        for child in children:
-            if item_is_internal(child, item) and not child.objectName():
-                continue
-            count += self._walk_item(child, depth + 1, max_depth, lines, skip_hidden)
+        below = [
+            _Step("item", child, depth + 1)
+            for child in children
+            if not (item_is_internal(child, item) and not child.objectName())
+        ]
         if dead:
-            lines.append(f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]")
-        return count
+            # Printed after the whole subtree, as the recursive walk did.
+            below.append(
+                _Step(
+                    "line",
+                    None,
+                    depth + 1,
+                    f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]",
+                )
+            )
+        return 1, below
 
     def _walk_object(
         self, obj: QtCore.QObject, depth: int, max_depth: int, lines: list[str]
     ) -> int:
-        """Recursively walk QObject tree (all objects, not just widgets)."""
-        if depth > max_depth:
-            return 0
+        """Walk the QObject tree under ``obj`` (all objects, not just widgets).
 
-        ref = self._registry.register(obj, prefix=_quick.ref_prefix(obj))
-        cls = _quick.item_class_name(obj) if _quick.is_item(obj) else type(obj).__name__
-        name = obj.objectName()
-        indent = "  " * depth
+        Iterative, for the same reason as :meth:`_walk`.
+        """
+        count = 0
+        pending: list[_Step] = [_Step("widget", obj, depth)]
+        while pending:
+            step = pending.pop()
+            if step.kind == "line":
+                lines.append(step.text)
+                continue
+            node = step.target
+            if step.depth > max_depth or not isinstance(node, _QObject):
+                continue
+            ref = self._registry.register(node, prefix=_quick.ref_prefix(node))
+            cls = _quick.item_class_name(node) if _quick.is_item(node) else type(node).__name__
+            name = node.objectName()
+            parts = [f"{'  ' * step.depth}- {cls}"]
+            if name:
+                parts.append(f'"{name}"')
+            parts.append(f"[ref={ref}]")
+            lines.append(" ".join(parts))
+            count += 1
 
-        parts = [f"{indent}- {cls}"]
-        if name:
-            parts.append(f'"{name}"')
-        parts.append(f"[ref={ref}]")
-
-        lines.append(" ".join(parts))
-        count = 1
-
-        dead = 0
-        children: list[QtCore.QObject]
-        if _quick.is_item(obj):
-            kids, dead = _quick.child_items_and_dead(obj)
-            children = [_quick.as_qobject(k) for k in kids]
-        elif _quick.is_quick_window(obj):
-            content = _quick.content_item(obj)
-            children = [_quick.as_qobject(content)] if content is not None else []
-        else:
-            children = [*obj.children()]
-        for child in children:
-            count += self._walk_object(child, depth + 1, max_depth, lines)
-        if dead:
-            lines.append(f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]")
-
+            dead = 0
+            children: list[QtCore.QObject]
+            if _quick.is_item(node):
+                kids, dead = _quick.child_items_and_dead(node)
+                children = [_quick.as_qobject(k) for k in kids]
+            elif _quick.is_quick_window(node):
+                content = _quick.content_item(node)
+                children = [_quick.as_qobject(content)] if content is not None else []
+            else:
+                children = [*node.children()]
+            if dead:
+                pending.append(
+                    _Step(
+                        "line",
+                        None,
+                        step.depth + 1,
+                        f"{'  ' * (step.depth + 1)}- [{dead} destroyed item(s) skipped]",
+                    )
+                )
+            pending.extend(_Step("widget", child, step.depth + 1) for child in reversed(children))
         return count

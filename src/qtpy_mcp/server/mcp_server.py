@@ -453,7 +453,18 @@ async def _call_typed(
     return as_shape(shape, await client.call(method, params, timeout), method)
 
 
+#: Added to a reply whose scan stopped at its time budget (``truncated: true``).
+_SCAN_CUT_NOTE = (
+    "Stopped at the time budget: the scene is very large and only part of it was searched."
+)
+
+
 def _format_widgets(result: FindReply | FindRelativeReply, *, header: str = "") -> str:
+    text = _format_widget_lines(result, header=header)
+    return f"{text}\n{_SCAN_CUT_NOTE}" if result.get("truncated") else text
+
+
+def _format_widget_lines(result: FindReply | FindRelativeReply, *, header: str) -> str:
     widgets = result.get("widgets", [])
     if not widgets:
         return "No widgets found matching criteria."
@@ -945,6 +956,8 @@ async def qt_screenshot(
             timeout=settings.screenshot_timeout,
         )
         notes.append(_format_legend(annotated.get("legend", [])))
+        if annotated.get("truncated"):
+            notes.append(_SCAN_CUT_NOTE)
         result = annotated
     else:
         result = await _call_typed(
@@ -1882,8 +1895,13 @@ async def qt_layout_check(instance: str | int | None = None) -> str:
     result = await _call_typed(client, IssuesReply, "layout_check", {})
     issues = result.get("issues", [])
     scanned = result.get("scanned", 0)
+    cut = (
+        f"\nStopped early ({scanned} scanned): more issues or a larger scene than is listed here."
+        if result.get("truncated")
+        else ""
+    )
     if not issues:
-        return f"No layout issues detected ({scanned} widgets scanned)."
+        return f"No layout issues detected ({scanned} widgets scanned).{cut}"
     lines = [f"Layout issues ({len(issues)}, {scanned} widgets scanned):"]
     for issue in issues:
         severity = issue["severity"].upper()
@@ -1891,7 +1909,7 @@ async def qt_layout_check(instance: str | int | None = None) -> str:
             f"  [{severity}] {issue['type']}: {issue['widget_class']} "
             f'"{issue.get("object_name", "")}" [ref={issue["ref"]}] — {issue["detail"]}'
         )
-    return "\n".join(lines)
+    return "\n".join(lines) + cut
 
 
 # --- QGraphicsScene ---
@@ -2027,6 +2045,8 @@ async def qt_neighbors(
         lines.append(
             f"  {direction}: {w['class']}{name}{text} [ref={w['ref']}] gap={w['gap']}px{offset}"
         )
+    if result.get("truncated"):
+        lines.append(_SCAN_CUT_NOTE)
     return "\n".join(lines)
 
 

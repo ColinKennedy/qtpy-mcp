@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from qtpy_mcp.probe import _quick
+from qtpy_mcp.probe._limits import MAX_ISSUES, Budget
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped, top_level_widgets
 from qtpy_mcp.probe._quick_protocols import WindowLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -33,6 +34,13 @@ _TEXT_WRAP_FLAGS = scoped(QtCore.Qt).TextFlag.TextWordWrap
 _ELIDE_NONE = scoped(QtCore.Qt).TextElideMode.ElideNone
 
 
+def _scan_cut(budget: Budget, issues: list[Issue]) -> bool:
+    """Whether the scan must stop: the issue cap is reached or the time budget is spent."""
+    if len(issues) >= MAX_ISSUES:
+        budget.truncated = True
+    return budget.spent()
+
+
 def _safe_text(widget: QWidget) -> str | None:
     """Try to read displayable text from a widget."""
     for attr in ("text", "toPlainText", "title"):
@@ -60,23 +68,36 @@ class LayoutInspector:
 
         issues: list[Issue] = []
         scanned = 0
+        # A scene with tens of thousands of clipped items made a 15 MB reply and a multi-second
+        # stall: stop at an issue cap or a time budget and say so.
+        budget = Budget()
 
         for window in top_level_widgets(app):
             if not window.isVisible():
                 continue
-            scanned += self._check_widget(window, issues)
+            if _scan_cut(budget, issues):
+                break
+            scanned += self._check_widget(window, issues, budget)
 
         for quick_window in _quick.quick_windows():
+            if _scan_cut(budget, issues):
+                break
             if quick_window.isVisible() and _quick.quick_widget_for(quick_window) is None:
-                scanned += self.check_quick_window(quick_window, issues)
+                scanned += self.check_quick_window(quick_window, issues, budget)
 
-        return {"issues": issues, "scanned": scanned}
+        reply: IssuesReply = {"issues": issues[:MAX_ISSUES], "scanned": scanned}
+        if budget.truncated:
+            reply["truncated"] = True
+        return reply
 
-    def check_quick_window(self, window: WindowLike, issues: list[Issue]) -> int:
+    def check_quick_window(
+        self, window: WindowLike, issues: list[Issue], budget: Budget | None = None
+    ) -> int:
         """Append layout issues for a Qt Quick window; returns the number of items scanned.
 
         Quick has no layout-manager hints to compare against, so the checks are the ones that
-        are observable: an item the window cuts off, and a ``Text`` that is elided.
+        are observable: an item the window cuts off, and a ``Text`` that is elided. With a
+        ``budget`` the scan stops at its time or issue cap (``budget.truncated`` is then set).
         """
         root = _quick.content_item(window)
         if root is None:
@@ -84,16 +105,22 @@ class LayoutInspector:
         width, height = int(window.width()), int(window.height())
         scanned = 0
         for item in _quick.iter_items(root, include_root=False):
+            if budget is not None and _scan_cut(budget, issues):
+                break
             if not _quick.effective_visible(item):
                 continue
             scanned += 1
             x, y, w, h = _quick.item_window_rect(item)
             if w <= 0 or h <= 0:
                 continue
+            clipped = x < 0 or y < 0 or x + w > width or y + h > height
+            elided = item.property("truncated") is True
+            if not (clipped or elided):
+                continue  # most items have no issue: do not register a ref for each of them
             ref = self._registry.register(item)
             cls = _quick.item_class_name(item)
             name = item.objectName()
-            if x < 0 or y < 0 or x + w > width or y + h > height:
+            if clipped:
                 issues.append(
                     {
                         "type": "clipped_by_window",
@@ -107,7 +134,7 @@ class LayoutInspector:
                         ),
                     }
                 )
-            if item.property("truncated") is True:
+            if elided:
                 issues.append(
                     {
                         "type": "text_truncated",
@@ -127,14 +154,19 @@ class LayoutInspector:
         self._check_widget(window, issues)
         return issues
 
-    def _check_widget(self, widget: QWidget, issues: list[Issue]) -> int:
+    def _check_widget(
+        self, widget: QWidget, issues: list[Issue], budget: Budget | None = None
+    ) -> int:
         """Check ``widget`` and every descendant, depth first. Returns the scanned count.
 
         Iterative: a window nested a thousand levels deep must not hit the recursion limit.
+        With a ``budget`` the walk stops at its time or issue cap (``budget.truncated`` is set).
         """
         scanned = 0
         pending = [widget]
         while pending:
+            if budget is not None and _scan_cut(budget, issues):
+                break
             children = self._check_one(pending.pop(), issues)
             if children is None:
                 continue
