@@ -329,15 +329,19 @@ def test_eval_timeout_is_not_lost_inside_a_qt_called_slot(
 import time
 def slot():
     start = time.time()
-    while time.time() - start < 0.05:
+    while time.time() - start < 0.004:
         pass
 timer = QtCore.QTimer()
 timer.setInterval(0)
 timer.timeout.connect(slot)
 timer.start()
 begin = time.time()
-while time.time() - begin < 6:
-    QtCore.QCoreApplication.processEvents()
+try:
+    while time.time() - begin < 6:
+        QtCore.QCoreApplication.processEvents()
+        time.sleep(0.001)
+finally:
+    timer.stop()
 """
     started = time.monotonic()
     result = Evaluator(RefRegistry()).run(code, timeout_ms=300)

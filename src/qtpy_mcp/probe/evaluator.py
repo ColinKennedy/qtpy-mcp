@@ -122,13 +122,13 @@ def _raise_in_thread(thread_id: int, exc_type: type[BaseException] | None) -> No
 
 
 @contextlib.contextmanager
-def _ignore_timeout_in_slots(deadline: _Deadline) -> Iterator[None]:
+def _ignore_timeout_in_slots() -> Iterator[None]:
     """Keep a timeout that lands inside a Qt-called slot from aborting the host.
 
     PyQt5 and PyQt6 call ``qFatal`` when a slot raises and ``sys.excepthook`` is the default,
     so the deadline's interrupt would kill the process. Route just that exception to the log
-    and leave every other one to the previous hook. Qt has swallowed the interrupt by then, so
-    inject it again: it lands in the evaluated code once the slot has returned.
+    and leave every other one to the previous hook. The deadline keeps re-sending the interrupt
+    until it lands in the evaluated code itself.
     """
     previous = sys.excepthook
 
@@ -139,7 +139,6 @@ def _ignore_timeout_in_slots(deadline: _Deadline) -> Iterator[None]:
     ) -> None:
         if issubclass(exc_type, _EvalTimeout):
             _log.debug("qt_eval timeout interrupted a Qt-called slot")
-            deadline.interrupt_again()
             return
         previous(exc_type, exc, tb)
 
@@ -176,12 +175,6 @@ class _Deadline:
             self._timer = threading.Timer(_REFIRE_S, self._fire)
             self._timer.daemon = True
             self._timer.start()
-
-    def interrupt_again(self) -> None:
-        """Re-send the interrupt after Qt swallowed it in a slot, unless the code has finished."""
-        with self._lock:
-            if not self._done:
-                _raise_in_thread(self._thread_id, _EvalTimeout)
 
     def finish(self) -> None:
         with self._lock:
@@ -259,7 +252,7 @@ class Evaluator:
                 with (
                     contextlib.redirect_stdout(output),
                     contextlib.redirect_stderr(output),
-                    _ignore_timeout_in_slots(deadline),
+                    _ignore_timeout_in_slots(),
                 ):
                     # eval() accepts a statement code object too and then returns None.
                     outcome = eval(compiled, namespace)
