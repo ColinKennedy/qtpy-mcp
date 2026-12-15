@@ -375,12 +375,11 @@ def test_close_reports_a_window_that_deletes_itself_on_close(
     qapp: QtWidgets.QApplication, control: Any
 ) -> None:
     """Maya's ``cmds.window`` objects are deleted as they close; the reply must not touch them."""
-    import shiboken6
 
     class SelfDeleting(QWidget):
         def closeEvent(self, event: Any) -> None:
             event.accept()
-            QtCore.QTimer.singleShot(0, lambda: shiboken6.delete(self))  # type: ignore[no-untyped-call]
+            QtCore.QTimer.singleShot(0, self.deleteLater)
 
     registry, wc, _ = control
     w = SelfDeleting()
