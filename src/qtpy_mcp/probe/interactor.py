@@ -158,6 +158,16 @@ def _find_widget_by_name(name: str) -> _QWidget | None:
     return None
 
 
+def _shown_window_count(app: QtCore.QCoreApplication) -> int:
+    """Shown top-level windows (widgets and Qt Quick); hidden or merely created ones do not count.
+
+    ``topLevelWidgets()`` also lists every hidden window, so a window that was only hidden went
+    unnoticed while the many transient top-level widgets of a big host (Maya) moved the count.
+    """
+    widgets = [w for w in top_level_widgets(app) if w.isWindow() and w.isVisible()]
+    return len(widgets) + _quick_widgets.window_count()
+
+
 class Interactor:
     """Synthesizes Qt events for widget interaction."""
 
@@ -347,10 +357,10 @@ class Interactor:
                 app.processEvents()
 
         elif condition == "window_count_changed":
-            initial = len(top_level_widgets(app)) + _quick_widgets.window_count()
+            initial = _shown_window_count(app)
             while time.monotonic() < deadline:
                 app.processEvents()
-                if len(top_level_widgets(app)) + _quick_widgets.window_count() != initial:
+                if _shown_window_count(app) != initial:
                     elapsed = int((time.monotonic() - start) * 1000)
                     return {"ok": True, "elapsed_ms": elapsed}
                 _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
