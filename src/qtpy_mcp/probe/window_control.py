@@ -102,6 +102,14 @@ def _visibility(name: str) -> QtGui.QWindow.Visibility:
     return visibility
 
 
+def _unwrapped_main_window(widget: _QWidget) -> ValueError:
+    return ValueError(
+        f"{widget.metaObject().className()} is a QMainWindow whose Python wrapper is a plain "
+        "QWidget (the host's own C++ subclass has no PySide type), so its dock and toolbar API "
+        "is not reachable from Python; its menu bar still works with qt_menu."
+    )
+
+
 class _TopLevel(Protocol):
     """The window calls this module makes; a ``QWidget`` window or :class:`_QuickWindow`."""
 
@@ -415,7 +423,11 @@ class WindowControl:
         while node is not None:
             if isinstance(node, _QMainWindow):
                 return node
+            if node.inherits("QMainWindow"):
+                raise _unwrapped_main_window(node)
             node = node.parentWidget()
+        if isinstance(obj, _QWidget) and obj.inherits("QMainWindow"):
+            raise _unwrapped_main_window(obj)
         raise ValueError("Widget is not inside a QMainWindow")
 
     def _dock_info(self, mw: _QMainWindow, dock: _QDockWidget) -> DockInfo:
