@@ -79,22 +79,42 @@ def _is_uniform(image: QtGui.QImage) -> bool:
     return True
 
 
+def _is_black(image: QtGui.QImage) -> bool:
+    """True when ``image`` is a uniform opaque-or-transparent black (an unread GL surface)."""
+    return _is_uniform(image) and (image.convertToFormat(_RGB32).pixel(0, 0) & 0xFFFFFF) == 0
+
+
 def _screen_pixmap(widget: QtWidgets.QWidget) -> QtGui.QPixmap:
-    """The on-screen pixels of a visible top-level ``widget`` (it owns a native window)."""
-    return widget.windowHandle().screen().grabWindow(widget.winId())
+    """The on-screen pixels of a visible ``widget``.
+
+    A top-level widget owns a native window and is captured whole. A child widget has no window
+    of its own, so its rectangle is cut out of its top-level window.
+    """
+    window = widget.window()
+    handle = window.windowHandle()
+    if widget.isWindow():
+        return handle.screen().grabWindow(window.winId())
+    top_left = widget.mapTo(window, QtCore.QPoint(0, 0))
+    return handle.screen().grabWindow(
+        window.winId(), top_left.x(), top_left.y(), widget.width(), widget.height()
+    )
 
 
 def _screen_fallback(widget: QtWidgets.QWidget, rendered: QtGui.QPixmap) -> QtGui.QPixmap | None:
     """A screen capture to use instead of an all-black ``rendered`` grab, else ``None``.
 
-    Some hosts (Houdini's native ``RE_Window``) paint through OpenGL, so ``QWidget.grab()``
-    returns a valid but entirely black image. Only a visible, non-minimized top-level
-    window whose Qt render is uniformly black qualifies; a legitimately black widget gives
-    a uniformly black screen capture too, so the fallback is then discarded.
+    Some hosts paint through OpenGL, so ``QWidget.grab()`` returns a valid but entirely black
+    image: Houdini's native ``RE_Window`` windows, and Maya's 3D viewport (``QmayaGLWidget``, a
+    child of the main window). Only a visible widget inside a visible, non-minimized top-level
+    window whose Qt render is uniform (black, for a child widget) qualifies; a legitimately
+    uniform widget gives a uniform screen capture too, so the fallback is then discarded.
     """
-    if not widget.isWindow() or not widget.isVisible() or widget.isMinimized():
+    window = widget.window()
+    if not widget.isVisible() or window.isMinimized() or window.windowHandle() is None:
         return None
-    if not _is_uniform(rendered.toImage()):
+    # A uniform non-black child (an empty panel) is normal and may be covered by another window.
+    unread = _is_uniform(rendered.toImage()) if widget.isWindow() else _is_black(rendered.toImage())
+    if not unread:
         return None
     screen_pixmap = _screen_pixmap(widget)
     if screen_pixmap.isNull() or _is_uniform(screen_pixmap.toImage()):
