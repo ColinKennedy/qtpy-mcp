@@ -323,6 +323,7 @@ class Probe(QObject):
     def _stop_services(self) -> None:
         self._rpc.close()
         self._recorder.stop_all()
+        self._input.mouse.cancel_quick_presses()
         self._highlighter.close()
         self._app_control.stop_spies()
         self._restore_message_handler()

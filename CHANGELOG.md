@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.60] - 2026-12-14
+
+### Fixed
+
+- Abort a Qt Quick drag when its receiver hides or is destroyed, and clear held Qt Quick mouse buttons when the probe shuts down.
+
 ## [0.24.59] - 2026-12-14
 
 ### Fixed

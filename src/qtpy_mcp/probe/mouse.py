@@ -268,6 +268,9 @@ class MouseInput:
         self._hovered: QtWidgets.QWidget | None = None
 
     # ----------------------------------------------------------------- mouse
+    def cancel_quick_presses(self) -> None:
+        self._quick.cancel_presses()
+
     def mouse(
         self,
         ref: str,
