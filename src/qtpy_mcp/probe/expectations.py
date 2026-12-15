@@ -63,6 +63,7 @@ _log = logging.getLogger(__name__)
 
 _QApplication = QtWidgets.QApplication
 _QWidget = QtWidgets.QWidget
+_QMenu = QtWidgets.QMenu
 _QDialog = QtWidgets.QDialog
 _QThread = QtCore.QThread
 
@@ -129,6 +130,10 @@ class AutoWaiter:
             return
         widget = self._widget_for(params)
         if widget is None:
+            return
+        if method == "trigger_action" and isinstance(widget, _QMenu):
+            # The handler runs directly and a menu that is not open is never visible, so
+            # waiting for it would only time out (Maya's menus, a tool button's menu).
             return
         timeout_ms = opt_int(params, "wait_timeout_ms") or (
             0 if params.get("wait_timeout_ms") == 0 else _DEFAULT_AUTO_WAIT_TIMEOUT_MS
