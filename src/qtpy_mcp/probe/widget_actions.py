@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TypeGuard
+
 from qtpy_mcp.json_types import JSON, to_qt_float, to_qt_int
 from qtpy_mcp.probe import _quick, _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import (
@@ -59,6 +61,38 @@ def _clean(text: str) -> str:
 
 def _norm(text: str) -> str:
     return _clean(text).casefold()
+
+
+def _is_main_window(obj: object) -> TypeGuard[_QWidget]:
+    """Whether ``obj`` is a ``QMainWindow``, even when its Python wrapper is a plain ``QWidget``.
+
+    Maya's main window is a C++ ``TmainWindow`` (a ``QMainWindow``) that PySide has no type for, so
+    shiboken hands out a ``QWidget`` wrapper and ``isinstance(obj, QMainWindow)`` is false. Qt's
+    own meta object still knows the class chain.
+    """
+    if isinstance(obj, _QMainWindow):
+        return True
+    return isinstance(obj, _QWidget) and obj.inherits("QMainWindow")
+
+
+def _main_window_menu_bar(window: _QWidget) -> _QMenuBar | None:
+    """The menu bar of a main window (a direct child when the wrapper lacks ``menuBar()``)."""
+    if isinstance(window, _QMainWindow):
+        return window.menuBar()
+    for child in window.children():
+        if isinstance(child, _QMenuBar):
+            return child
+    return None
+
+
+def _main_window_status_bar(window: _QWidget) -> QtWidgets.QStatusBar | None:
+    """The status bar of a main window (a direct child when the wrapper lacks ``statusBar()``)."""
+    if isinstance(window, _QMainWindow):
+        return window.statusBar()
+    for child in window.children():
+        if isinstance(child, QtWidgets.QStatusBar):
+            return child
+    return None
 
 
 def _page_names(stack: QtWidgets.QStackedWidget) -> list[str]:
@@ -432,8 +466,11 @@ class WidgetActions:
                 "Choose from a Quick Menu with qt_mouse(action='context_menu', choose=...) "
                 "or qt_dialog.",
             )
-            if isinstance(obj, _QMainWindow):
-                return obj.menuBar()
+            if _is_main_window(obj):
+                bar = _main_window_menu_bar(obj)
+                if bar is None:
+                    raise ValueError(f"{type(obj).__name__} has no menu bar")
+                return bar
             if isinstance(obj, _QToolButton):
                 menu = obj.menu()
                 if menu is None:
@@ -444,12 +481,13 @@ class WidgetActions:
             raise ValueError(f"{type(obj).__name__} is not a window, menu bar, menu or tool button")
         app = running_app()
         active = active_window(app) if app is not None else None
-        windows = [active] if isinstance(active, _QMainWindow) else []
+        windows = [active] if _is_main_window(active) else []
         if app is not None:
-            windows += [w for w in top_level_widgets(app) if isinstance(w, _QMainWindow)]
+            windows += [w for w in top_level_widgets(app) if _is_main_window(w)]
         for window in windows:
-            if window.isVisible() and window.menuBar() is not None:
-                return window.menuBar()
+            bar = _main_window_menu_bar(window) if window.isVisible() else None
+            if bar is not None:
+                return bar
         raise ValueError("No visible main window with a menu bar; pass ref")
 
     @staticmethod
@@ -510,19 +548,19 @@ class WidgetActions:
 
     def _status(self, ref: str | None) -> StatusReply:
         window = self._widget(ref).window() if ref is not None else self._menu_window()
-        bar = window.statusBar() if isinstance(window, _QMainWindow) else None
+        bar = _main_window_status_bar(window) if _is_main_window(window) else None
         if bar is None:
             raise ValueError("Window has no status bar")
         labels = [lbl.text() for lbl in bar.findChildren(QtWidgets.QLabel) if lbl.text()]
         return {"text": bar.currentMessage(), "widgets": labels, "visible": bar.isVisible()}
 
-    def _menu_window(self) -> _QMainWindow:
+    def _menu_window(self) -> _QWidget:
         app = running_app()
         active = active_window(app) if app is not None else None
-        if isinstance(active, _QMainWindow):
+        if active is not None and _is_main_window(active):
             return active
         for w in top_level_widgets(app) if app is not None else []:
-            if isinstance(w, _QMainWindow) and w.isVisible():
+            if _is_main_window(w) and w.isVisible():
                 return w
         raise ValueError("No visible main window; pass ref")
 
