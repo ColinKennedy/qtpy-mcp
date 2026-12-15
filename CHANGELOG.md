@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.58] - 2026-12-14
+
+### Fixed
+
+- QML row selection applies pending view layout before clicking, follows the matching text through model reordering, and rejects a row that was removed.
+
 ## [0.24.57] - 2026-12-14
 
 ### Fixed

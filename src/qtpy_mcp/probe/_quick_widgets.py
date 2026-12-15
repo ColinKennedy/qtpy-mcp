@@ -225,19 +225,23 @@ def _row_text(entry: object) -> str:
     return str(entry)
 
 
-def _row_for_text(view: QuickItemLike, text: str) -> int:
+def _model_row_for_text(view: QuickItemLike, text: str) -> int | None:
     rows = [_row_text(e) for e in _model_rows(view)]
     wanted = text.casefold()
     for match in (lambda r: r.casefold() == wanted, lambda r: wanted in r.casefold()):
         for i, row in enumerate(rows):
             if match(row):
                 return i
-    # No model data matched (a delegate-built label): look at the instantiated delegates.
+    return None
+
+
+def _delegate_for_label(view: QuickItemLike, text: str, column: int) -> tuple[int, QuickItemLike]:
+    wanted = text.casefold()
     for i in range(min(_row_count(view), _SCAN_LIMIT)):
-        item = delegate(view, i, None, 0)
+        item = delegate(view, i, None, column)
         label = item.property("text")
         if isinstance(label, str) and wanted in label.casefold():
-            return i
+            return i, item
     total = _row_count(view)
     if total > _SCAN_LIMIT:
         raise ValueError(
@@ -245,6 +249,11 @@ def _row_for_text(view: QuickItemLike, text: str) -> int:
             f"are searched); pass row= to scroll to a row by index"
         )
     raise ValueError(f"No row with text {text!r}")
+
+
+def _row_for_text(view: QuickItemLike, text: str) -> int:
+    row = _model_row_for_text(view, text)
+    return row if row is not None else _delegate_for_label(view, text, 0)[0]
 
 
 def _fully_visible(view: QuickItemLike, item: QuickItemLike) -> bool:
@@ -280,8 +289,12 @@ def delegate(
     """The instantiated delegate item for ``row`` / ``text`` (scrolled into view if needed)."""
     view = _view_of(view)
     if row is None:
-        row = _row_for_text(view, str(text))
+        return _named_delegate(view, str(text), column)[1]
     row = int(row)
+    if _quick.is_type(view, "ListView", "GridView", "TableView"):
+        # The model can already have new indexes while the view still displays last frame's
+        # delegate positions. Apply pending model changes before computing a click position.
+        _quick.qml_eval(view, "forceLayout()")
     count = _row_count(view)
     if not 0 <= row < count:
         raise ValueError(f"Row {row} out of range (view has {count} rows)")
@@ -302,6 +315,24 @@ def delegate(
     if item is None:
         raise ValueError(f"Row {row} has no delegate (is the view's model populated and shown?)")
     return item
+
+
+def _named_delegate(view: QuickItemLike, text: str, column: int) -> tuple[int, QuickItemLike]:
+    row = _model_row_for_text(view, text)
+    if row is None:
+        return _delegate_for_label(view, text, column)
+
+    # Positioning an offscreen delegate pumps events. A proxy sort or removal can
+    # give its old row to a different record before the delegate is returned.
+    for _ in range(3):
+        item = delegate(view, row, None, column)
+        current_row = _model_row_for_text(view, text)
+        if current_row == row:
+            return row, item
+        if current_row is None:
+            raise ValueError(f"The view no longer contains a model row with text {text!r}")
+        row = current_row
+    raise ValueError(f"The model kept changing while locating the row with text {text!r}")
 
 
 def tab_button(item: QuickItemLike, tab: int | str) -> QuickItemLike:
@@ -1040,8 +1071,9 @@ def item_view(
         return _selected(view)
     if action == "select":
         if row is None:
-            row = _row_for_text(view, str(text))
-        item = delegate(view, row, None, column or 0)
+            row, item = _named_delegate(view, str(text), column or 0)
+        else:
+            item = delegate(view, row, None, column or 0)
         _click(quick_input, item)
         picked: QmlViewSelectReply = {
             "ok": True,
