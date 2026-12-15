@@ -877,6 +877,10 @@ def content_item(obj: object) -> QuickItemLike | None:
     """The window's ``contentItem`` (root item *and* the popup overlay) for a window/widget/item."""
     window = owning_window(obj)
     if window is not None and is_quick_window(window):
+        # PySide ties the content item's wrapper to this window wrapper; a QQuickWidget's inner
+        # window has no other Python reference, so the item would read as deleted on return.
+        if not owned_by_python(window):
+            _keep(window)
         return window.contentItem()
     return None
 
