@@ -2088,7 +2088,7 @@ def _input_summary(label: str, result: InputReply) -> str:
     if isinstance(target, dict):
         name = target.get("object_name") or target.get("class", "?")
         parts.append(f"on {name} ({target.get('ref', '?')}) at {target.get('point')}")
-    for key in ("method", "chose", "sizes", "keys", "typed", "scrolled", "accepted"):
+    for key in ("method", "chose", "sizes", "keys", "typed", "scrolled", "value_after", "accepted"):
         if key in result:
             parts.append(f"{key}={result[key]}")
     if result.get("after") is not None:
@@ -2181,7 +2181,9 @@ async def qt_scroll(
     row use qt_item_view; to set a slider or spin box value use qt_set_value.
 
     Args:
-        ref: A scrollable widget (list, tree, text, scroll area) or a widget inside one.
+        ref: A scrollable widget (list, tree, text, scroll area) or a widget inside one. In QML
+            also a PathView, SwipeView, Tumbler or ScrollBar: notches step its current index (or
+            ScrollBar position), to= jumps to the first/last, row= to an index.
         dy: Wheel notches vertically; positive scrolls down, negative up.
         dx: Wheel notches horizontally; positive scrolls right.
         to: Jump to an end instead of using the wheel.
@@ -2192,7 +2194,8 @@ async def qt_scroll(
         position: [x, y] inside the widget where the wheel events go. Default: center.
         modifiers: Keys held during the scroll: shift, ctrl, alt, meta.
 
-    Returns the scroll position before and after, so you can tell whether it moved.
+    Returns the scroll position before and after (QML steppers: value_before/value_after), so
+    you can tell whether it moved.
     """
     client = await _ensure_connected(instance)
     params = _optional(

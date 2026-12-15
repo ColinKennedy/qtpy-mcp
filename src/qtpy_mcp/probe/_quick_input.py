@@ -20,7 +20,15 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from types import ModuleType
 
-from qtpy_mcp.json_types import JsonObject, json_int, opt_float_list, opt_int, opt_str, opt_tab
+from qtpy_mcp.json_types import (
+    JsonObject,
+    json_int,
+    opt_float_list,
+    opt_int,
+    opt_str,
+    opt_tab,
+    to_int,
+)
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._activation import activate_quick_window
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native, scoped
@@ -579,6 +587,9 @@ class QuickInput:
 
         obj = self.resolve(ref)
         self.require_shown(obj, "a scroll")
+        stepper = qw.stepper_of(obj)
+        if stepper is not None:
+            return self._step(ref, stepper, dx, dy, to, row, text, into_view)
         flick = qw.flickable_of(obj)
         before = qw.flick_values(flick)
         if to is not None:
@@ -617,6 +628,47 @@ class QuickInput:
             "after": after,
             "scrolled": before != after,
         }
+
+    def _step(
+        self,
+        ref: str,
+        control: QuickItemLike,
+        dx: int,
+        dy: int,
+        to: str | None,
+        row: int | None,
+        text: str | None,
+        into_view: bool,
+    ) -> InputReply:
+        """``scroll`` for a PathView, SwipeView, Tumbler or ScrollBar: change its index/position.
+
+        A wheel event does not move these, so the reply used to say ``ok`` with nothing changed.
+        """
+        from qtpy_mcp.probe import _quick_widgets as qw
+
+        if text is not None:
+            raise ValueError(
+                f"{_quick.qml_type(control)} scrolls by index: give row=, dx/dy or to=, not text="
+            )
+        if into_view and row is None:
+            raise ValueError(f"into_view on a {_quick.qml_type(control)} needs row=")
+        if to is None and row is None and not dx and not dy:
+            raise ValueError("Give dx/dy (notches), to=, or row=")
+        before, after = qw.step_scroll(control, int(dx) + int(dy), to, row)
+        result: InputReply = {
+            "ok": True,
+            "input_mode": "qt",
+            "qml": True,
+            "control": _quick.qml_type(control),
+            "value_before": before,
+            "value_after": after,
+            "scrolled": before != after,
+        }
+        if control.property("count") is not None:
+            result["count"] = int(to_int(control.property("count")))
+        if before == after:
+            result["note"] = f"{_quick.qml_type(control)} {ref} is already at that position"
+        return result
 
     def _wheel(self, target: QuickTarget, dx: int, dy: int, modifiers: list[str] | None) -> None:
         from qtpy_mcp.probe.mouse import WHEEL_NOTCH, make_wheel_event
