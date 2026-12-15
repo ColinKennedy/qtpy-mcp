@@ -1,0 +1,50 @@
+"""``QGraphicsSimpleTextItem`` labels (Maya's Node Editor node names) in the scene tools."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+
+from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.scene_inspector import SceneInspector
+
+
+@pytest.fixture
+def labelled_view(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QGraphicsView]:
+    scene = QtWidgets.QGraphicsScene(0, 0, 400, 300)
+    node = scene.addRect(0, 0, 120, 40)
+    node.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+    node.setPos(100, 100)
+    label = QtWidgets.QGraphicsSimpleTextItem("pCube1", node)
+    label.setPos(10, 10)
+    view = QtWidgets.QGraphicsView(scene)
+    view.resize(420, 320)
+    view.show()
+    qapp.processEvents()
+    yield view
+    view.close()
+
+
+def test_scene_snapshot_reports_simple_text_item_text(
+    registry: RefRegistry, labelled_view: QtWidgets.QGraphicsView
+) -> None:
+    items = SceneInspector(registry).scene_snapshot(registry.register(labelled_view))["items"]
+
+    assert [item.get("text") for item in items if item["class"] == "QGraphicsSimpleTextItem"] == [
+        "pCube1"
+    ]
+
+
+def test_graphics_click_finds_a_simple_text_item_by_text_and_selects_its_node(
+    registry: RefRegistry, labelled_view: QtWidgets.QGraphicsView
+) -> None:
+    reply = GraphicsQmlActions(registry).graphics(
+        registry.register(labelled_view), "click", text="pCube1"
+    )
+
+    assert reply["class"] == "QGraphicsSimpleTextItem"
+    selected = labelled_view.scene().selectedItems()
+    assert [type(item).__name__ for item in selected] == ["QGraphicsRectItem"]

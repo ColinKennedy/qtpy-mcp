@@ -7,6 +7,7 @@ from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.scene_inspector import item_text
 from qtpy_mcp.probe.slots import invoke
 from qtpy_mcp.reply_types import (
     GraphicsReply,
@@ -98,10 +99,8 @@ class GraphicsQmlActions:
             return items[index]
         if text is not None:
             for candidate in items:
-                if (
-                    isinstance(candidate, QtWidgets.QGraphicsTextItem)
-                    and text in candidate.toPlainText()
-                ):
+                label = item_text(candidate)
+                if label is not None and text in label:
                     return candidate
             raise ValueError(f"No text item containing {text!r}")
         raise ValueError("Provide item (index) or text")
