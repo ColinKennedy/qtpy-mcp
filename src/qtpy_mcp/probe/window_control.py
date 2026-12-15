@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from typing import Protocol
 
 from qtpy_mcp.probe import _quick
@@ -22,6 +23,8 @@ from qtpy_mcp.reply_types import (
     WindowClosedReply,
     WindowInfo,
 )
+
+logger = logging.getLogger(__name__)
 
 _QApplication = QtWidgets.QApplication
 _QWidget = QtWidgets.QWidget
@@ -66,6 +69,15 @@ _TOOLBAR_AREAS = {
     "top": _Qt.ToolBarArea.TopToolBarArea,
     "bottom": _Qt.ToolBarArea.BottomToolBarArea,
 }
+
+
+def _is_visible(window: _TopLevel) -> bool:
+    """Whether ``window`` is still shown; a window deleted by its own close is not."""
+    try:
+        return bool(window.isVisible())
+    except RuntimeError:
+        logger.debug("window %r was deleted by its own close", window)
+        return False
 
 
 def _pump(app: QtWidgets.QApplication | None, rounds: int = 3) -> None:
@@ -311,7 +323,7 @@ class WindowControl:
             title = window.windowTitle()
             closed = window.close()
             _pump(app)
-            return {"closed": bool(closed) and not window.isVisible(), "title": title}
+            return {"closed": bool(closed) and not _is_visible(window), "title": title}
         _pump(app)
         return self._describe(window)
 
