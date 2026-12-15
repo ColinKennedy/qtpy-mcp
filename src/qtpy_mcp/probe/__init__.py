@@ -492,18 +492,38 @@ class Probe(QObject):
         in one place instead of duplicated per method.
         """
         _check_durations(params)
+        self._require_live_refs(method, params)
+        self._auto_waiter.ensure_ready(method, params)
+        # The auto-wait pumps the event loop, so the target may have died meanwhile.
+        self._require_live_refs(method, params)
+        try:
+            return self._dispatch(method, params)
+        except (RuntimeError, TimeoutError) as exc:
+            # A wait or input loop spins the event loop and a timer can destroy the target
+            # mid-call; Qt then reports "C++ object already deleted" or a plain timeout.
+            logger.debug("%s failed (%s); checking whether its refs were destroyed", method, exc)
+            self._require_live_refs(method, params, cause=exc)
+            raise
+
+    def _require_live_refs(
+        self, method: str, params: JsonObject, cause: BaseException | None = None
+    ) -> None:
+        """Raise the stale-ref ``ValueError`` when a ref in ``params`` is missing or destroyed."""
+        refs: list[str] = []
         for key in REF_PARAM_KEYS:
             ref = params.get(key)
             if isinstance(ref, str) and ref:
+                refs.append(ref)
+        for key in DRAG_TARGET_KEYS if method in ("drag", "drop") else ():
+            target = params.get(key)
+            ref = target.get(REF_KEY) if isinstance(target, dict) else target
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
+        for ref in refs:
+            try:
                 self._registry.resolve_or_raise(ref)
-        if method in ("drag", "drop"):
-            for key in DRAG_TARGET_KEYS:
-                target = params.get(key)
-                ref = target.get(REF_KEY) if isinstance(target, dict) else target
-                if isinstance(ref, str) and ref:
-                    self._registry.resolve_or_raise(ref)
-        self._auto_waiter.ensure_ready(method, params)
-        return self._dispatch(method, params)
+            except ValueError as stale:
+                raise stale from cause
 
     def _batch(self, steps: JsonList) -> BatchReply:
         """Execute multiple RPC methods sequentially in one round trip."""

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.57] - 2026-12-14
+
+### Fixed
+
+- A target that a timer destroys while a wait loop is spinning (the auto-wait before an action, `qt_wait_for`, `qt_expect`) now ends with the usual "ref no longer exists" error. It used to surface as a raw `libshiboken: Internal C++ object already deleted` error, or as a full timeout.
+
 ## [0.24.56] - 2026-12-14
 
 ### Fixed
