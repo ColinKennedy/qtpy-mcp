@@ -44,13 +44,19 @@ def registry() -> RefRegistry:
 
 
 @pytest.fixture
-def items(host: Any) -> dict[str, Any]:
+def walked(host: Any) -> list[Any]:
+    """Every item of the scene, named or not, held by pytest until the test ends.
+
+    PySide ties a child's wrapper to its parent's, so letting an unnamed container go while
+    the walk is under way drops the named items below it.
+    """
+    return list(_quick.iter_items(_quick.content_item(host)))
+
+
+@pytest.fixture
+def items(walked: list[Any]) -> dict[str, Any]:
     """Every named item of the scene, kept alive for the whole test (PySide frees wrappers)."""
-    found = {}
-    for item in _quick.iter_items(_quick.content_item(host)):
-        if item.objectName():
-            found[item.objectName()] = item
-    return found
+    return {item.objectName(): item for item in walked if item.objectName()}
 
 
 def ref_of(registry: RefRegistry, items: dict[str, Any], name: str) -> str:
