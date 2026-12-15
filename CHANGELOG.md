@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.64] - 2026-12-14
+
+### Fixed
+
+- Embedded Qt Quick captures use the current window viewport and pixel ratio after a monitor scale change, preserving the correct item pixels and image dimensions.
+
 ## [0.24.63] - 2026-12-14
 
 ### Fixed
