@@ -30,7 +30,8 @@ def host_window(qapp: QtWidgets.QApplication) -> Iterator[FakeHostMainWindow]:
     window = FakeHostMainWindow()
     window.setObjectName("HostWindow")
     bar = QtWidgets.QMenuBar(window)
-    create = bar.addMenu("Create")
+    create = QtWidgets.QMenu("Create", window)  # parented, so C++ owns it on every binding
+    bar.addMenu(create)
     create.addAction("Cube").setObjectName("cube")
     QtWidgets.QStatusBar(window).showMessage("Ready")
     window.resize(300, 200)
