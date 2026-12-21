@@ -35,6 +35,11 @@ def _open_new_project(app: RunningApp) -> str:
     return _first_ref(app, "input")
 
 
+def _assert_typed_text(app: RunningApp, ref: str) -> None:
+    app.client.type_text(ref, "qtpy", clear_first=True)
+    assert "qtpy" in app.client.get_text(ref)["text"]
+
+
 def test_list_windows(running_app: RunningApp) -> None:
     windows = running_app.client.list_windows(skip_hidden=True)["windows"]
     assert windows, "no window reported for a running QML app"
@@ -106,8 +111,7 @@ def test_type_text(running_app: RunningApp) -> None:
     uses_project_popup = running_app.app.name == "ios-todolist"
     ref = _open_new_project(running_app) if uses_project_popup else _first_ref(running_app, "input")
     try:
-        running_app.client.type_text(ref, "qtpy", clear_first=True)
-        assert "qtpy" in running_app.client.get_text(ref)["text"]
+        _assert_typed_text(running_app, ref)
     finally:
         if uses_project_popup:
             running_app.client.key_press("Escape", ref=ref)

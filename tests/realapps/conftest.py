@@ -53,6 +53,13 @@ class RunningApp:
         return found["widgets"][0]["ref"]
 
 
+def _prepare_app(running: RunningApp) -> RunningApp:
+    if running.app.name == "samegame":
+        # The board's BoomBlock items are created when a new game starts.
+        running.client.click(running.find_ref("Button", text="New Game"))
+    return running
+
+
 @pytest.fixture(scope="module", params=APPS, ids=[a.name for a in APPS])
 def running_app(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
@@ -83,11 +90,7 @@ def running_app(
         pytest.fail(f"{app.name} failed to launch under the probe: {exc}")
     client = QtClient.connect(launched.instance.id)
     try:
-        running = RunningApp(app, client, qml_file)
-        if app.name == "samegame":
-            # The board's BoomBlock items are created when a new game starts.
-            client.click(running.find_ref("Button", text="New Game"))
-        yield running
+        yield _prepare_app(RunningApp(app, client, qml_file))
     finally:
         client.close()
         terminate(launched.process)
