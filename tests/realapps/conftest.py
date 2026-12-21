@@ -44,6 +44,14 @@ class RunningApp:
             pytest.skip(f"{self.app.name} has no `{key}` target in its start screen")
         return value
 
+    def find_ref(self, class_name: str, *, text: str = "") -> str:
+        found = self.client.find_widget(class_name=class_name, text=text, visible_only=True)
+        if not found["widgets"]:
+            pytest.fail(
+                f"{self.app.name}: no visible item with class_name={class_name!r}, text={text!r}"
+            )
+        return found["widgets"][0]["ref"]
+
 
 @pytest.fixture(scope="module", params=APPS, ids=[a.name for a in APPS])
 def running_app(
@@ -75,7 +83,11 @@ def running_app(
         pytest.fail(f"{app.name} failed to launch under the probe: {exc}")
     client = QtClient.connect(launched.instance.id)
     try:
-        yield RunningApp(app, client, qml_file)
+        running = RunningApp(app, client, qml_file)
+        if app.name == "samegame":
+            # The board's BoomBlock items are created when a new game starts.
+            client.click(running.find_ref("Button", text="New Game"))
+        yield running
     finally:
         client.close()
         terminate(launched.process)

@@ -27,11 +27,12 @@ def _count(node: Any) -> int:
 
 
 def _first_ref(app: RunningApp, hint_key: str) -> str:
-    cls = app.hint(hint_key)
-    found = app.client.find_widget(class_name=cls, visible_only=True)
-    if not found.get("widgets"):
-        pytest.fail(f"find_widget(class_name={cls!r}) returned no items: {found}")
-    return str(found["widgets"][0]["ref"])
+    return app.find_ref(app.hint(hint_key))
+
+
+def _open_new_project(app: RunningApp) -> str:
+    app.client.click(app.find_ref("ToolButton", text="New project"))
+    return _first_ref(app, "input")
 
 
 def test_list_windows(running_app: RunningApp) -> None:
@@ -90,13 +91,26 @@ def test_screenshot_of_item(running_app: RunningApp) -> None:
 
 
 def test_click(running_app: RunningApp) -> None:
+    if running_app.app.name == "ios-todolist":
+        ref = _open_new_project(running_app)
+        running_app.client.key_press("Escape", ref=ref)
+        return
+    if running_app.app.name == "samegame":
+        # The board's MouseArea handles clicks on the dynamically created blocks.
+        running_app.client.click(running_app.find_ref("MouseArea"))
+        return
     running_app.client.click(_first_ref(running_app, "click"))
 
 
 def test_type_text(running_app: RunningApp) -> None:
-    ref = _first_ref(running_app, "input")
-    running_app.client.type_text(ref, "qtpy", clear_first=True)
-    assert "qtpy" in running_app.client.get_text(ref)["text"]
+    uses_project_popup = running_app.app.name == "ios-todolist"
+    ref = _open_new_project(running_app) if uses_project_popup else _first_ref(running_app, "input")
+    try:
+        running_app.client.type_text(ref, "qtpy", clear_first=True)
+        assert "qtpy" in running_app.client.get_text(ref)["text"]
+    finally:
+        if uses_project_popup:
+            running_app.client.key_press("Escape", ref=ref)
 
 
 def test_key_press(running_app: RunningApp) -> None:
