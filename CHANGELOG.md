@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.65] - 2026-12-20
+
+### Fixed
+
+- The scheduled Real QML apps suite starts a SameGame board and opens the To Do List's New project popup before exercising their interactive targets.
+
 ## [0.24.64] - 2026-12-14
 
 ### Fixed
