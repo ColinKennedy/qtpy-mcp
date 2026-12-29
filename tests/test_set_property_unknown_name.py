@@ -20,6 +20,7 @@ from qtpy_mcp.server import mcp_server
 
 @pytest.fixture
 def field(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLineEdit]:
+    """A shown line edit."""
     edit = QtWidgets.QLineEdit()
     edit.show()
     qapp.processEvents()
@@ -33,9 +34,11 @@ class _FakeClient:
     """Answers ``set_property`` with what the probe's interactor returns."""
 
     def __init__(self, interactor: Interactor) -> None:
+        """Store the fake's state."""
         self._interactor = interactor
 
     async def call(self, method: str, params: dict[str, object]) -> dict[str, object]:
+        """Record the call and return a canned reply."""
         assert method == "set_property"
         reply = self._interactor.set_property(
             str(params["ref"]), str(params["property_name"]), params["value"]
@@ -48,6 +51,7 @@ def _tool_text(
     monkeypatch: pytest.MonkeyPatch, interactor: Interactor, ref: str, name: str, value: str
 ) -> str:
     async def connected(_instance: object) -> _FakeClient:
+        """Stand in for connecting to an instance."""
         return _FakeClient(interactor)
 
     monkeypatch.setattr(mcp_server, "_ensure_connected", connected)
@@ -58,6 +62,7 @@ def _tool_text(
 def test_unknown_property_is_reported_as_dynamic(
     monkeypatch: pytest.MonkeyPatch, registry: RefRegistry, field: QtWidgets.QLineEdit
 ) -> None:
+    """Unknown property is reported as dynamic."""
     ref = str(registry.register(field))
 
     out = _tool_text(monkeypatch, Interactor(registry), ref, "tex", "x")
@@ -69,6 +74,7 @@ def test_unknown_property_is_reported_as_dynamic(
 def test_declared_property_reports_a_plain_success(
     monkeypatch: pytest.MonkeyPatch, registry: RefRegistry, field: QtWidgets.QLineEdit
 ) -> None:
+    """Declared property reports a plain success."""
     ref = str(registry.register(field))
 
     out = _tool_text(monkeypatch, Interactor(registry), ref, "text", "hello")
@@ -80,6 +86,7 @@ def test_declared_property_reports_a_plain_success(
 def test_known_property_with_a_wrong_type_is_an_error(
     registry: RefRegistry, field: QtWidgets.QLineEdit
 ) -> None:
+    """Known property with a wrong type is an error."""
     ref = str(registry.register(field))
 
     with pytest.raises(ValueError, match="rejected"):

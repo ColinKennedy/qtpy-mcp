@@ -47,6 +47,7 @@ class TraceRecorder:
         screenshotter: Screenshotter,
         introspector: Introspector,
     ) -> None:
+        """Capture stills of refs from the given registry."""
         self._registry = registry
         self._screenshotter = screenshotter
         self._introspector = introspector

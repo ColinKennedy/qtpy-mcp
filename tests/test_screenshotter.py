@@ -22,6 +22,7 @@ def _snapshot_and_find_ref(introspector, name):
 
 
 def test_screenshot_full_window(qapp, sample_window, introspector, screenshotter):
+    """Screenshot full window."""
     introspector.snapshot()  # populate registry
     result = screenshotter.screenshot(full_window=True)
     assert result["width"] > 0
@@ -31,6 +32,7 @@ def test_screenshot_full_window(qapp, sample_window, introspector, screenshotter
 
 
 def test_screenshot_specific_widget(qapp, sample_window, introspector, screenshotter):
+    """Screenshot specific widget."""
     ref = _snapshot_and_find_ref(introspector, "SearchField")
     result = screenshotter.screenshot(ref=ref)
     assert result["width"] > 0
@@ -40,6 +42,7 @@ def test_screenshot_specific_widget(qapp, sample_window, introspector, screensho
 
 
 def test_screenshot_graphics_view(qapp, sample_window, introspector, screenshotter):
+    """Screenshot graphics view."""
     ref = _snapshot_and_find_ref(introspector, "TestGraphicsView")
     result = screenshotter.screenshot(ref=ref)
     assert result["width"] > 0
@@ -47,6 +50,7 @@ def test_screenshot_graphics_view(qapp, sample_window, introspector, screenshott
 
 
 def test_screenshot_with_max_size(qapp, sample_window, introspector, screenshotter):
+    """Screenshot with max size."""
     introspector.snapshot()
     result = screenshotter.screenshot(full_window=True, max_width=100, max_height=100)
     assert result["width"] <= 100
@@ -55,6 +59,7 @@ def test_screenshot_with_max_size(qapp, sample_window, introspector, screenshott
 
 
 def test_screenshot_jpeg_format(qapp, sample_window, introspector, screenshotter):
+    """Screenshot jpeg format."""
     introspector.snapshot()
     result = screenshotter.screenshot(full_window=True, format="jpeg")
     assert result["format"] == "jpeg"
@@ -118,7 +123,10 @@ def test_black_child_widget_falls_back_to_the_screen_rect(qapp, sample_window, m
     asked = []
 
     class FakeScreen:
+        """A screen with canned grabs."""
+
         def grabWindow(self, wid, *rect):
+            """Return a canned screen grab."""
             asked.append(rect)
 
             return _filled_pixmap(["red", "blue"])
@@ -134,12 +142,16 @@ def test_black_child_widget_falls_back_to_the_screen_rect(qapp, sample_window, m
 
 
 def test_black_child_widget_over_black_screen_stays_render(qapp, sample_window, monkeypatch):
+    """Black child widget over black screen stays render."""
     from qtpy_mcp.probe import _capture
 
     panel = _show_child_panel(qapp, sample_window)
 
     class FakeScreen:
+        """A screen with canned grabs."""
+
         def grabWindow(self, wid, *rect):
+            """Return a canned screen grab."""
             return _filled_pixmap(["black"])
 
     monkeypatch.setattr(panel, "grab", lambda *a: _filled_pixmap(["black"]))
@@ -158,7 +170,10 @@ def test_flat_coloured_child_widget_is_not_replaced_by_the_screen(qapp, sample_w
     green.fill(QtGui.QColor("green"))
 
     class FakeScreen:
+        """A screen with canned grabs."""
+
         def grabWindow(self, wid, *rect):
+            """Return a canned screen grab."""
             return _filled_pixmap(["red", "blue"])
 
     monkeypatch.setattr(panel, "grab", lambda *a: green)

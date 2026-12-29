@@ -9,22 +9,28 @@ from qtpy_mcp.probe import _quick, _quick_locators
 
 
 class EphemeralItem:
+    """A short-lived fake item."""
+
     __slots__ = ("name",)
 
     def __init__(self, name: str) -> None:
+        """Store the item's name."""
         self.name = name
 
     def objectName(self) -> str:
+        """Return the fake's object name."""
         return self.name
 
 
 def test_locator_walk_keeps_identity_stable_for_ephemeral_wrappers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Locator walk keeps identity stable for ephemeral wrappers."""
     root = object()
     created: list[int] = []
 
     def items(_root: object) -> Iterator[object]:
+        """The items the test uses."""
         for index in range(100):
             item = EphemeralItem("target" if index == 99 else "other")
             created.append(id(item))

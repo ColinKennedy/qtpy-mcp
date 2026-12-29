@@ -57,6 +57,7 @@ def _request(method: str = "ping", request_id: int = 1, token: str = "") -> byte
 
 @pytest.fixture
 def isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the instance registry at a temporary folder."""
     monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
 
     return tmp_path
@@ -64,6 +65,7 @@ def isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def probe(qapp: QtWidgets.QApplication, isolated_registry: Path) -> Iterator[Probe]:
+    """Provide a probe and shut it down afterwards."""
     p = Probe(qapp, port=0, name="shutdown-test")
     assert p.start()
     _pump(qapp, 0.05)
@@ -77,6 +79,7 @@ def probe(qapp: QtWidgets.QApplication, isolated_registry: Path) -> Iterator[Pro
 
 @pytest.fixture
 def rpc_server(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, list[str]]]:
+    """Start an RPC server that records the methods it dispatches."""
     calls: list[str] = []
 
     def spy(method: str, params: dict[str, object]) -> str:
@@ -115,6 +118,7 @@ def _is_running(recording: Any) -> bool:
 def test_shutdown_is_idempotent_and_leaves_registry(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
+    """A second shutdown is harmless and the probe stays unregistered."""
     assert probe.instance_id in _registered_ids()
     assert not _is_down(probe)
 
@@ -133,6 +137,7 @@ def test_shutdown_is_idempotent_and_leaves_registry(
 def test_shutdown_disconnects_clients_and_refuses_new_connections(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
+    """Shutdown hangs up existing clients and stops listening."""
     port = probe.port()
     client = socket.create_connection(("127.0.0.1", port), timeout=5)
 
@@ -167,6 +172,7 @@ def test_shutdown_disconnects_clients_and_refuses_new_connections(
 
 
 def test_message_handler_ignores_messages_after_shutdown(probe: Probe) -> None:
+    """Qt messages after shutdown are not collected."""
     probe._message_handler(QtCore.QtMsgType.QtWarningMsg, _NO_CONTEXT, "up")
     assert [m["message"] for m in probe._messages] == ["up"]
     probe.shutdown()
@@ -178,6 +184,7 @@ def test_message_handler_ignores_messages_after_shutdown(probe: Probe) -> None:
 def test_queued_dispatch_is_dropped_when_closed(
     qapp: QtWidgets.QApplication, rpc_server: tuple[JsonRpcServer, list[str]]
 ) -> None:
+    """A call queued before close never reaches the handler."""
     server, calls = rpc_server
     client = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
 
@@ -210,6 +217,7 @@ def test_queued_dispatch_is_dropped_when_closed(
 def test_callbacks_after_close_touch_nothing(
     qapp: QtWidgets.QApplication, rpc_server: tuple[JsonRpcServer, list[str]]
 ) -> None:
+    """Socket callbacks arriving after close do nothing."""
     server, calls = rpc_server
     client = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
 
@@ -240,6 +248,7 @@ def test_callbacks_after_close_touch_nothing(
 def test_dispatch_later_ignores_a_tracked_socket_once_closed(
     qapp: QtWidgets.QApplication, rpc_server: tuple[JsonRpcServer, list[str]]
 ) -> None:
+    """A tracked socket is not dispatched once the server closes."""
     server, calls = rpc_server
     client = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
 
@@ -263,6 +272,7 @@ def test_dispatch_later_ignores_a_tracked_socket_once_closed(
 def test_shutdown_restores_the_previous_message_handler(
     qapp: QtWidgets.QApplication, isolated_registry: Path
 ) -> None:
+    """The earlier Qt message handler is put back."""
     seen: list[str] = []
 
     def earlier(_msg_type: object, _context: object, message: str) -> None:
@@ -292,6 +302,7 @@ def test_shutdown_restores_the_previous_message_handler(
 def test_probe_rpc_does_not_dispatch_after_shutdown(
     qapp: QtWidgets.QApplication, probe: Probe, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """No request is dispatched after shutdown."""
     seen: list[str] = []
     monkeypatch.setattr(probe, "_dispatch", lambda method, params: seen.append(method))
     client = socket.create_connection(("127.0.0.1", probe.port()), timeout=5)
@@ -309,6 +320,7 @@ def test_probe_rpc_does_not_dispatch_after_shutdown(
 
 
 def test_about_to_quit_shuts_probe_down(qapp: QtWidgets.QApplication, probe: Probe) -> None:
+    """Qt's ``aboutToQuit`` signal shuts the probe down."""
     assert not _is_down(probe)
     qapp.aboutToQuit.emit()
     assert _is_down(probe)
@@ -319,6 +331,7 @@ def test_about_to_quit_shuts_probe_down(qapp: QtWidgets.QApplication, probe: Pro
 def test_atexit_backstop_registered_once_and_safe_after_shutdown(
     qapp: QtWidgets.QApplication, isolated_registry: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """One atexit hook is registered and removed again on shutdown."""
     registered: list[tuple[Callable[..., object], tuple[object, ...]]] = []
     unregistered: list[Callable[..., object]] = []
 
@@ -352,6 +365,7 @@ def test_atexit_backstop_registered_once_and_safe_after_shutdown(
 
 
 def test_atexit_backstop_performs_shutdown_when_quit_never_fired(probe: Probe) -> None:
+    """The atexit hook shuts down a probe that never saw a quit."""
     assert not _is_down(probe)
     probe._shutdown_at_exit()
     assert _is_down(probe)
@@ -361,6 +375,7 @@ def test_atexit_backstop_performs_shutdown_when_quit_never_fired(probe: Probe) -
 def test_atexit_unregisters_even_when_qt_has_deleted_a_service(
     probe: Probe, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A deleted Qt service does not stop the atexit cleanup."""
     probe._registry.register(object())
     close = probe._rpc.close
 
@@ -413,6 +428,7 @@ def _assert_stopped(qapp: QtWidgets.QApplication, manager: RecordingManager, rid
 
 
 def test_stop_all_stops_widget_recording(qapp: QtWidgets.QApplication) -> None:
+    """Shutdown stops a widget recording and its timer."""
     label = QtWidgets.QLabel("recording me")
     label.resize(120, 40)
     label.show()
@@ -428,6 +444,7 @@ def test_stop_all_stops_widget_recording(qapp: QtWidgets.QApplication) -> None:
 
 @needs_quick
 def test_stop_all_stops_quick_widget_recording(qapp: QtWidgets.QApplication) -> None:
+    """Shutdown stops a QQuickWidget recording."""
     qw = native("QtQuickWidgets").QQuickWidget()
     qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "basic.qml")))
     qw.show()
@@ -444,6 +461,7 @@ def test_stop_all_stops_quick_widget_recording(qapp: QtWidgets.QApplication) -> 
 
 @needs_quick
 def test_stop_all_stops_quick_item_recording(qapp: QtWidgets.QApplication) -> None:
+    """Shutdown stops a recording of a QML item."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "basic.qml")))
     view.show()
@@ -460,6 +478,7 @@ def test_stop_all_stops_quick_item_recording(qapp: QtWidgets.QApplication) -> No
 
 
 def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Probe) -> None:
+    """``Probe.shutdown`` stops recordings it started."""
     label = QtWidgets.QLabel("recording me")
     label.resize(120, 40)
     label.show()
@@ -483,6 +502,7 @@ def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Pr
 
 @needs_quick
 def test_shutdown_under_qguiapplication(tmp_path: Path) -> None:
+    """Quit shuts the probe down in an app without widgets."""
     env = dict(os.environ)
     env["QT_QPA_PLATFORM"] = "offscreen"
     env[registry._ENV_DIR] = str(tmp_path)
@@ -540,6 +560,7 @@ def test_install_after_shutdown_returns_a_fresh_listening_probe(
 @needs_quick
 @pytest.mark.requires_socket
 def test_shutdown_closes_live_quick_highlights(qapp: QtWidgets.QApplication, probe: Probe) -> None:
+    """Shutdown hides QML highlight overlays and stops their timers."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "soak_registry.qml")))
     view.show()
@@ -576,6 +597,7 @@ def test_shutdown_closes_live_quick_highlights(qapp: QtWidgets.QApplication, pro
 def test_shutdown_disconnects_qml_spies_before_probe_restart(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
+    """Old signal spies stop collecting once a new probe starts."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "soak_signal_spy.qml")))
     view.show()
@@ -628,6 +650,7 @@ def test_shutdown_disconnects_qml_spies_before_probe_restart(
 def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
+    """A ref from a stopped probe cannot change items through a new one."""
     from concurrent.futures import ThreadPoolExecutor
 
     from qtpy_mcp.json_types import JsonObject, as_json_object
@@ -714,6 +737,7 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
 def test_repeated_shutdown_releases_stopped_probes_and_their_refs(
     qapp: QtWidgets.QApplication, isolated_registry: Path
 ) -> None:
+    """Stopped probes and their registered objects are garbage collected."""
     import gc
     import weakref
 
@@ -749,6 +773,7 @@ def test_repeated_shutdown_releases_stopped_probes_and_their_refs(
 def test_probe_shutdown_during_first_recording_frame_leaves_no_timer(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
+    """Shutting down mid-first-frame fails the recording and leaves no timer."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "embedded_popup.qml")))
     dialog = QtWidgets.QDialog()

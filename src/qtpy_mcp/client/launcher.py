@@ -51,6 +51,7 @@ class CapturedOutput:
     """
 
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
+        """Start collecting output from the launched process."""
         self._lines: collections.deque[str] = collections.deque(maxlen=_OUTPUT_MAX_LINES)
         self._thread = threading.Thread(
             target=self._drain, args=(process,), name="qtpy-mcp-output", daemon=True

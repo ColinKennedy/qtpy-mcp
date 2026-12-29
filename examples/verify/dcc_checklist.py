@@ -46,6 +46,7 @@ results: list[tuple[str, str, str]] = []  # step, PASS or FAIL or SKIP, detail
 
 
 def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None) -> Any:
+    """Send one JSON-RPC request to the probe and return its result."""
     with socket.create_connection(("127.0.0.1", port), timeout=20) as conn:
         req = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}, "token": token}
         conn.sendall(json.dumps(req).encode() + b"\n")
@@ -68,6 +69,7 @@ def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None
 
 
 def step(name: str, func: Any) -> None:
+    """Run one check and record whether it passed."""
     try:
         detail = func()
     except (RuntimeError, AssertionError, ValueError, OSError, KeyError) as exc:
@@ -77,6 +79,7 @@ def step(name: str, func: Any) -> None:
 
 
 def checklist(host: str, info: registry.InstanceInfo) -> None:
+    """Run every check against the probe inside ``host``."""
     port, token = info.port, info.token
 
     def host_info() -> str:
@@ -127,6 +130,7 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
 
 
 def main() -> None:
+    """Start the probe in the detected host and run the checklist on a thread."""
     host = dcc._detect_host()
 
     if host not in ("houdini", "maya", "nuke"):

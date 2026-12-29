@@ -57,6 +57,7 @@ def test_probe_install_and_ping(qapp, sample_window):
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
 
         try:
@@ -100,6 +101,7 @@ def test_probe_snapshot_rpc(qapp, sample_window):
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
 
         try:
@@ -136,6 +138,7 @@ def test_probe_unknown_method(qapp, sample_window):
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
 
         try:
@@ -171,6 +174,7 @@ def test_probe_invalid_non_object_payload(qapp, sample_window):
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
 
         try:

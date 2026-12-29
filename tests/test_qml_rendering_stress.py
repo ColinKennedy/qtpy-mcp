@@ -26,6 +26,7 @@ pytestmark = [
 def test_animated_scene_survives_capture_and_normal_shutdown(
     monkeypatch: pytest.MonkeyPatch, backend: str, render_loop: str, mode: str, platform: str
 ) -> None:
+    """Animated scene survives capture and normal shutdown."""
     if platform == "offscreen" and not backend and QtCore.qVersion().startswith("5."):
         pytest.skip("Qt 5's default scene graph needs OpenGL, which the offscreen platform lacks")
 

@@ -23,6 +23,7 @@ def _ids() -> list[str]:
 
 
 def main() -> None:
+    """Start a probed Qt Quick app and shut it down."""
     app = native("QtGui").QGuiApplication(sys.argv)
     probe = install(name="qgui-shutdown")
     assert probe is not None

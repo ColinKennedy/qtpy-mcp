@@ -12,6 +12,7 @@ from Qt import QtWidgets
 
 
 def main() -> int:
+    """Run an app that ignores requests to quit."""
     # Ignore QApplication.quit(), like an app stuck in a prompt that never lets go.
     QtWidgets.QApplication.quit = staticmethod(lambda: None)  # type: ignore[method-assign]
     app = QtWidgets.QApplication([*sys.argv[:1], "-platform", "offscreen"])

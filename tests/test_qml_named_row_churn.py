@@ -1,3 +1,5 @@
+"""Rows change under a named item while an item view action runs."""
+
 from pathlib import Path
 
 import pytest
@@ -14,7 +16,10 @@ pytestmark = [
 
 
 class Mutation(QtCore.QObject):
+    """Changes the proxy model when applied."""
+
     def __init__(self, proxy: QtCore.QSortFilterProxyModel, remove: bool) -> None:
+        """Remember what to change."""
         super().__init__()
         self.proxy = proxy
         self.calls = 0
@@ -22,6 +27,7 @@ class Mutation(QtCore.QObject):
 
     @QtCore.Slot()
     def apply(self) -> None:
+        """Change the model, counting the calls."""
         self.calls += 1
 
         if self.remove:
@@ -34,6 +40,7 @@ class Mutation(QtCore.QObject):
 
 @pytest.mark.parametrize("change", ["sort", "remove", "insert"])
 def test_select_named_record_during_model_change(qapp: QtWidgets.QApplication, change: str) -> None:
+    """Select named record during model change."""
     source = QtGui.QStandardItemModel()
 
     for number in range(120):

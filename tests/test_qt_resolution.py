@@ -19,6 +19,7 @@ def _real_qt_py() -> ModuleType:
 
 
 def test_uses_top_level_qt_when_it_is_qt_py(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uses top level Qt when it is Qt py."""
     real = _real_qt_py()
     monkeypatch.setitem(sys.modules, "Qt", real)
 
@@ -36,6 +37,7 @@ def test_skips_namespace_qt_and_uses_hutil(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_missing_qt_py_error_names_the_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Missing Qt py error names the fix."""
     monkeypatch.setitem(sys.modules, "Qt", ModuleType("Qt"))
     monkeypatch.setitem(sys.modules, "hutil.Qt", None)  # None makes the import fail
 

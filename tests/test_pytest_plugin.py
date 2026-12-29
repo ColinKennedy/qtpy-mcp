@@ -1,5 +1,6 @@
-"""qtpy_mcp.pytest_plugin: the ``qtpy_mcp_launch``/``qtpy_mcp_settings_env`` fixtures and the
-on-failure screenshot hook.
+"""Tests for the ``qtpy_mcp.pytest_plugin`` fixtures and on-failure screenshot hook.
+
+The fixtures are ``qtpy_mcp_launch`` and ``qtpy_mcp_settings_env``.
 
 Registered as a ``pytest11`` entry point, so these fixtures are already available here with
 no import — exactly what an installed ``qtpy-mcp`` gives any other test suite. The hook test
@@ -35,6 +36,7 @@ def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_settings_env_points_away_from_the_real_profile(
     qtpy_mcp_settings_env: dict[str, str], tmp_path: Path
 ) -> None:
+    """Settings directories are created under the test's temporary path."""
     for value in qtpy_mcp_settings_env.values():
         assert value.startswith(str(tmp_path))
         assert Path(value).is_dir()
@@ -43,6 +45,7 @@ def test_settings_env_points_away_from_the_real_profile(
 def test_launch_attaches_and_cleans_up_automatically(
     qtpy_mcp_launch: Callable[..., QtClient],
 ) -> None:
+    """The fixture launches an app and attaches to it."""
     qt = qtpy_mcp_launch(
         [sys.executable, str(CLIENT_APP)], name="plugin-fixture-app", timeout=STARTUP_TIMEOUT
     )
@@ -54,6 +57,7 @@ def test_launch_attaches_and_cleans_up_automatically(
 def test_failed_test_saves_a_screenshot_artifact(
     pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A failing test leaves a screenshot in the artifacts directory."""
     artifacts = tmp_path / "artifacts"
     monkeypatch.setenv("QTPY_MCP_ARTIFACTS_DIR", str(artifacts))
     monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg2"))

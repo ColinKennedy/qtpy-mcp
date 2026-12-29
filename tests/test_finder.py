@@ -14,6 +14,7 @@ pytestmark = pytest.mark.qt
 
 @pytest.fixture
 def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
+    """Show a window with widgets to search."""
     from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 
     win = QtWidgets.QMainWindow()
@@ -59,6 +60,7 @@ def _finder() -> Any:
 
 
 def test_find_by_label_text(ui: dict[str, Any]) -> None:
+    """Find by label text."""
     finder, reg = _finder()
     hits = finder.find(describe="Name goes here:")["widgets"]
     assert hits
@@ -66,6 +68,7 @@ def test_find_by_label_text(ui: dict[str, Any]) -> None:
 
 
 def test_label_expands_to_its_parent_container_by_default(ui: dict[str, Any]) -> None:
+    """Label expands to its parent container by default."""
     finder, reg = _finder()
     info = finder.find_target(describe="Name goes here:")
     target = reg.resolve_or_raise(info["ref"])
@@ -78,6 +81,7 @@ def test_label_expands_to_its_parent_container_by_default(ui: dict[str, Any]) ->
     [("self", "label"), ("buddy", "edit"), ("window", "win")],
 )
 def test_expand_modes(ui: dict[str, Any], expand: str, expected: str) -> None:
+    """Expand modes."""
     finder, reg = _finder()
     info = finder.find_target(describe="Name goes here:", expand=expand)
     assert reg.resolve_or_raise(info["ref"]) is ui[expected]
@@ -93,6 +97,7 @@ def test_expand_modes(ui: dict[str, Any], expand: str, expected: str) -> None:
     ],
 )
 def test_find_by_tooltip_whatsthis_statustip_and_id(ui: dict[str, Any], description: str) -> None:
+    """Find by tooltip whatsthis statustip and ID."""
     finder, reg = _finder()
     hits = finder.find(describe=description)["widgets"]
     assert hits, description
@@ -100,6 +105,7 @@ def test_find_by_tooltip_whatsthis_statustip_and_id(ui: dict[str, Any], descript
 
 
 def test_find_reports_which_field_matched(ui: dict[str, Any]) -> None:
+    """Find reports which field matched."""
     finder, _ = _finder()
     top = finder.find(describe="Push to production")["widgets"][0]
     assert top["matched_field"] == "status_tip"
@@ -107,6 +113,7 @@ def test_find_reports_which_field_matched(ui: dict[str, Any]) -> None:
 
 
 def test_find_by_placeholder_and_object_name(ui: dict[str, Any]) -> None:
+    """Find by placeholder and object name."""
     finder, reg = _finder()
     by_placeholder = finder.find(describe="hero_rig")["widgets"][0]
     assert reg.resolve_or_raise(by_placeholder["ref"]) is ui["edit"]
@@ -115,6 +122,7 @@ def test_find_by_placeholder_and_object_name(ui: dict[str, Any]) -> None:
 
 
 def test_find_by_stylesheet(ui: dict[str, Any]) -> None:
+    """Find by stylesheet."""
     finder, reg = _finder()
     hits = finder.find(describe="#ff6600", search_fields=["style_sheet"], min_score=0.2)["widgets"]
     assert hits
@@ -122,6 +130,7 @@ def test_find_by_stylesheet(ui: dict[str, Any]) -> None:
 
 
 def test_find_by_class_name(ui: dict[str, Any]) -> None:
+    """Find by class name."""
     finder, reg = _finder()
     hits = finder.find(class_name="QDockWidget")["widgets"]
     assert [reg.resolve_or_raise(h["ref"]) for h in hits] == [ui["dock"]]
@@ -130,6 +139,7 @@ def test_find_by_class_name(ui: dict[str, Any]) -> None:
 def test_dock_is_found_by_its_title_and_window_title_scopes_the_search(
     ui: dict[str, Any],
 ) -> None:
+    """Dock is found by its title and window title scopes the search."""
     finder, reg = _finder()
     info = finder.find_target(window_title="PIPE-1234", class_name="QDockWidget")
     assert reg.resolve_or_raise(info["ref"]) is ui["dock"]
@@ -141,6 +151,7 @@ def test_dock_is_found_by_its_title_and_window_title_scopes_the_search(
 
 
 def test_no_match_gives_actionable_error(ui: dict[str, Any]) -> None:
+    """No match gives actionable error."""
     finder, _ = _finder()
 
     with pytest.raises(ValueError, match="No widget matched"):
@@ -148,6 +159,7 @@ def test_no_match_gives_actionable_error(ui: dict[str, Any]) -> None:
 
 
 def test_index_selects_a_lower_ranked_match(ui: dict[str, Any]) -> None:
+    """Index selects a lower ranked match."""
     finder, reg = _finder()
     first = finder.find_target(class_name="QPushButton", index=0)
     assert reg.resolve_or_raise(first["ref"]) is ui["button"]

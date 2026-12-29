@@ -18,10 +18,14 @@ DIFF = (
 
 
 class StubClient:
+    """Probe client that records calls and returns canned replies."""
+
     def __init__(self) -> None:
+        """Start with no recorded calls."""
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def call(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
+        """Record the call and return a canned reply."""
         self.calls.append((method, params))
 
         if method == "expect":
@@ -38,6 +42,7 @@ class StubClient:
 
 @pytest.fixture
 def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
+    """Replace the probe connection with a stub client."""
     client = StubClient()
 
     async def connected(instance: Any = None) -> StubClient:
@@ -49,6 +54,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
 
 
 def test_qt_expect_success(stub: StubClient) -> None:
+    """Qt expect success."""
     text, error = run(lambda: call("qt_expect", {"ref": "w1", "kind": "text", "expected": "hello"}))
     assert not error
     assert "OK: text on w1 matches" in text
@@ -61,6 +67,7 @@ def test_qt_expect_success(stub: StubClient) -> None:
 
 
 def test_qt_expect_omits_unset_optional_fields(stub: StubClient) -> None:
+    """Qt expect omits unset optional fields."""
     run(lambda: call("qt_expect", {"ref": "w1", "kind": "enabled"}))
     _method, params = stub.calls[0]
     assert "expected" not in params
@@ -69,6 +76,7 @@ def test_qt_expect_omits_unset_optional_fields(stub: StubClient) -> None:
 
 
 def test_qt_expect_passes_property_and_row(stub: StubClient) -> None:
+    """Qt expect passes property and row."""
     run(
         lambda: call(
             "qt_expect",
@@ -83,6 +91,7 @@ def test_qt_expect_passes_property_and_row(stub: StubClient) -> None:
 
 
 def test_qt_expect_failure_surfaces_readable_diff(stub: StubClient) -> None:
+    """Qt expect failure surfaces readable diff."""
     text, error = run(
         lambda: call("qt_expect", {"ref": "w1", "kind": "text", "expected": "fail-me"})
     )
@@ -93,6 +102,7 @@ def test_qt_expect_failure_surfaces_readable_diff(stub: StubClient) -> None:
 
 
 def test_qt_wait_until(stub: StubClient) -> None:
+    """Qt wait until."""
     text, error = run(lambda: call("qt_wait_until", {"condition": "event_loop_idle"}))
     assert not error
     assert '"ok": true' in text.lower()
@@ -106,6 +116,7 @@ def test_qt_wait_until(stub: StubClient) -> None:
 
 
 def test_qt_wait_until_passes_through_window_filters(stub: StubClient) -> None:
+    """Qt wait until passes through window filters."""
     run(
         lambda: call(
             "qt_wait_until",
@@ -124,6 +135,7 @@ def test_qt_wait_until_passes_through_window_filters(stub: StubClient) -> None:
 
 
 def test_qt_wait_until_passes_through_signal_fields(stub: StubClient) -> None:
+    """Qt wait until passes through signal fields."""
     run(
         lambda: call(
             "qt_wait_until",

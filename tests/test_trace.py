@@ -22,6 +22,7 @@ def _recorder(registry: RefRegistry) -> TraceRecorder:
 def test_trace_start_creates_directory(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Trace start creates directory."""
     recorder = _recorder(registry)
 
     result = recorder.trace_start(name="my-test")
@@ -34,6 +35,7 @@ def test_trace_start_creates_directory(
 def test_trace_capture_writes_screenshot_and_tree(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Trace capture writes screenshot and tree."""
     recorder = _recorder(registry)
     started = recorder.trace_start(name="capture-test")
     trace_id = started["trace_id"]
@@ -51,6 +53,7 @@ def test_trace_capture_writes_screenshot_and_tree(
 def test_trace_capture_without_tree(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Trace capture without tree."""
     recorder = _recorder(registry)
     started = recorder.trace_start()
     entry = recorder.trace_capture(
@@ -63,6 +66,7 @@ def test_trace_capture_without_tree(
 def test_trace_capture_increments_sequence(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Trace capture increments sequence."""
     recorder = _recorder(registry)
     started = recorder.trace_start()
     trace_id = started["trace_id"]
@@ -77,6 +81,7 @@ def test_trace_capture_increments_sequence(
 def test_trace_capture_invalid_phase_raises(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Trace capture invalid phase raises."""
     recorder = _recorder(registry)
     started = recorder.trace_start()
 
@@ -85,6 +90,7 @@ def test_trace_capture_invalid_phase_raises(
 
 
 def test_trace_capture_unknown_trace_id_raises(registry: RefRegistry) -> None:
+    """Trace capture unknown trace id raises."""
     recorder = _recorder(registry)
 
     with pytest.raises(ValueError, match="Unknown trace_id"):
@@ -94,6 +100,7 @@ def test_trace_capture_unknown_trace_id_raises(registry: RefRegistry) -> None:
 def test_trace_stop_writes_manifest_and_returns_summary(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Trace stop writes manifest and returns summary."""
     recorder = _recorder(registry)
     started = recorder.trace_start(name="stop-test")
     trace_id = started["trace_id"]
@@ -110,6 +117,7 @@ def test_trace_stop_writes_manifest_and_returns_summary(
 
 
 def test_trace_stop_unknown_trace_id_raises(registry: RefRegistry) -> None:
+    """Trace stop unknown trace id raises."""
     recorder = _recorder(registry)
 
     with pytest.raises(ValueError, match="Unknown trace_id"):
@@ -119,6 +127,7 @@ def test_trace_stop_unknown_trace_id_raises(registry: RefRegistry) -> None:
 def test_trace_stop_then_capture_fails(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Trace stop then capture fails."""
     recorder = _recorder(registry)
     started = recorder.trace_start()
     trace_id = started["trace_id"]

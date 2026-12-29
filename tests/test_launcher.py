@@ -1,5 +1,8 @@
-"""qtpy_mcp.client.launcher.launch_and_wait: error paths not already covered by
-tests/test_client.py's successful launch (unknown command, nothing ever registers)."""
+"""Error paths of ``qtpy_mcp.client.launcher.launch_and_wait``.
+
+These are not covered by the successful launch in tests/test_client.py (unknown command,
+nothing ever registers).
+"""
 
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_unknown_command_raises(tmp_path: Path) -> None:
+    """A missing executable raises ``QtClientError``."""
     with pytest.raises(QtClientError):
         launch_and_wait(
             [str(tmp_path / "definitely-not-a-real-executable-xyz")],
@@ -41,6 +45,7 @@ def test_times_out_if_nothing_registers() -> None:
 
 
 def test_exiting_before_registering_raises_with_the_exit_code() -> None:
+    """An early exit raises with the process's exit code."""
     with pytest.raises(QtClientError, match=r"exited \(code 7\)"):
         launch_and_wait(
             [sys.executable, "-c", "import sys; sys.exit(7)"],

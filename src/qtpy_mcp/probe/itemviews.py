@@ -47,8 +47,10 @@ def _plain(value: object) -> JSON:
 
 
 def _column_count(model: _Model, parent: _Index | None = None) -> int:
-    """``model.columnCount()``, safe for QAbstractListModel subclasses (e.g. QListWidget's
-    model), where PySide6 treats the always-1 ``columnCount`` override as private."""
+    """``model.columnCount()``, safe for QAbstractListModel subclasses.
+
+    In those (e.g. QListWidget's model) PySide6 treats the always-1 ``columnCount`` override as
+    """
     try:
         return int(model.columnCount(parent if parent is not None else _QModelIndex()))
     except TypeError:
@@ -63,6 +65,7 @@ class ItemViewActions:
     """One entry point, ``item_view``, with an ``action`` option, for any QAbstractItemView."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
         self._quick = _quick_input.QuickInput(registry)
 

@@ -16,18 +16,21 @@ from qtpy_mcp.probe.screenshotter import Screenshotter
 
 
 def test_box_rect_pads_around_widget() -> None:
+    """Padding grows the box on every side."""
     x, y, w, h = box_rect(10, 20, 100, 50, padding=2)
 
     assert (x, y, w, h) == (8, 18, 104, 54)
 
 
 def test_box_rect_zero_padding() -> None:
+    """Zero padding leaves the box unchanged."""
     assert box_rect(10, 20, 100, 50, padding=0) == (10, 20, 100, 50)
 
 
 def test_highlight_returns_annotated_image(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
+    """The reply carries an image of the reported size with the outline drawn on it."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -52,6 +55,7 @@ def test_highlight_returns_annotated_image(
 def test_highlight_without_capture_omits_image(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
+    """``capture=False`` returns no image."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -70,6 +74,7 @@ def test_highlight_without_capture_omits_image(
 def test_highlight_stop_removes_overlay(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
+    """Stopping removes the overlay once; a second stop reports failure."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -90,6 +95,7 @@ def test_highlight_stop_removes_overlay(
 def test_highlight_invalid_color_raises(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
+    """An unknown colour name raises ``ValueError``."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -114,6 +120,7 @@ def test_highlight_rejects_values_qt_cannot_take_before_showing_an_overlay(
     registry: RefRegistry,
     kwargs: dict[str, int],
 ) -> None:
+    """Out-of-range arguments raise before any overlay window becomes visible."""
     highlighter = Highlighter(registry, Screenshotter(registry))
     ref = registry.register(sample_window, prefix="w")
     before = {w for w in qapp.topLevelWidgets() if w.isVisible()}
@@ -125,6 +132,7 @@ def test_highlight_rejects_values_qt_cannot_take_before_showing_an_overlay(
 
 
 def test_highlight_non_widget_ref_raises(registry: RefRegistry) -> None:
+    """Highlighting a ref that is not a widget, item or window raises."""
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
     ref = registry.register(object(), prefix="w")

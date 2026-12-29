@@ -10,6 +10,7 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native
 
 
 def main(mode: str) -> None:
+    """Capture an animated scene repeatedly, with or without the probe."""
     app = QtWidgets.QApplication([])
     view = native("QtQuick").QQuickView()
     source = Path(__file__).parent / "qml" / "animated_lifecycle.qml"

@@ -181,6 +181,7 @@ class RecordingManager:
     """Starts/stops background frame captures of widgets."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Record targets from the given registry."""
         self._registry = registry
         self._recordings: dict[str, _Recording] = {}
         self._ids = itertools.count(1)
@@ -216,6 +217,7 @@ class RecordingManager:
         max_seconds: float = 10.0,
         max_width: int = 640,
     ) -> RecordStartReply:
+        """Start recording a widget, QML item or window."""
         if self._closed:
             raise ValueError("The recording service has shut down")
 
@@ -265,6 +267,7 @@ class RecordingManager:
         self._recordings.clear()
 
     def record_stop(self, recording_id: str) -> RecordStopReply:
+        """Stop a recording and return its frames."""
         rec = self._recordings.pop(recording_id, None)
 
         if rec is None:

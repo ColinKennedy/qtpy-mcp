@@ -63,6 +63,7 @@ class _Desktop:
 
 @pytest.fixture
 def recorder() -> Iterator[_Recorder]:
+    """Install a recording OS input backend."""
     backend = _Recorder()
     os_input._set_backend(backend)
 
@@ -72,6 +73,7 @@ def recorder() -> Iterator[_Recorder]:
 
 @pytest.fixture
 def desktop(monkeypatch: pytest.MonkeyPatch) -> _Desktop:
+    """Replace the OS hit test with a simulated desktop."""
     sim = _Desktop()
     monkeypatch.setattr(guard, "_hit_test_supported", lambda: True)
     monkeypatch.setattr(guard, "_window_id_at", sim.window_id_at)
@@ -109,6 +111,7 @@ class _Cover(QtWidgets.QWidget):
 def widget_target(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[TargetPair]:
+    """Show a target widget and a window that can cover it."""
     host = QtWidgets.QWidget()
     host.setWindowTitle("TARGET")
     button = QtWidgets.QPushButton("go", host)
@@ -132,6 +135,7 @@ def test_widget_click_refused_when_covered(
     desktop: _Desktop,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A covered widget is refused and no OS input is sent."""
     button, cover = widget_target
     desktop.top = _handle(cover)  # the cover stays on top, whatever we try
     monkeypatch.setattr(guard, "_REACH_WAIT_S", 0.05)
@@ -153,6 +157,7 @@ def test_widget_click_lands_on_target_when_on_top(
     recorder: _Recorder,
     desktop: _Desktop,
 ) -> None:
+    """An uncovered widget receives the click at its global centre."""
     button, _ = widget_target
     desktop.top = _handle(button)
     reg = RefRegistry()
@@ -170,6 +175,7 @@ def test_widget_covered_target_is_raised_then_clicked(
     desktop: _Desktop,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A covered window is raised before the click is sent."""
     button, cover = widget_target
     desktop.top = _handle(cover)
     raised: list[str] = []
@@ -191,6 +197,7 @@ def test_widget_release_is_not_blocked(
     recorder: _Recorder,
     desktop: _Desktop,
 ) -> None:
+    """A release is sent even when the target is covered."""
     # A release ends a gesture that began on the target; the grab owns it even if it is covered.
     button, cover = widget_target
     desktop.top = _handle(cover)
@@ -207,6 +214,7 @@ def test_widget_every_pointer_action_refused_when_covered(
     desktop: _Desktop,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Every pointer action is refused while the target is covered."""
     button, cover = widget_target
     desktop.top = _handle(cover)
     monkeypatch.setattr(guard, "_REACH_WAIT_S", 0.05)
@@ -224,6 +232,7 @@ def test_widget_scroll_refused_when_covered_and_exact_when_on_top(
     desktop: _Desktop,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Scrolling is refused when covered and sent at the target when on top."""
     lw = QtWidgets.QListWidget()
     lw.addItems([str(i) for i in range(100)])
     cover = _Cover()
@@ -250,6 +259,7 @@ def test_widget_scroll_refused_when_covered_and_exact_when_on_top(
 def test_hit_test_skipped_on_platform_without_stacking_order(
     widget_target: TargetPair, recorder: _Recorder
 ) -> None:
+    """Without stacking-order support the click is sent unchecked."""
     # Offscreen has no real desktop stacking order: behaviour is unchanged there.
     button, _ = widget_target
     assert not guard._hit_test_supported()
@@ -273,6 +283,7 @@ qml_only = pytest.mark.skipif(
 
 @pytest.fixture
 def quick_view(qapp: QtWidgets.QApplication) -> Iterator[tuple[QtGui.QWindow, QtCore.QObject]]:
+    """Show a QQuickView of the test scene."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
     assert view.rootObject() is not None
@@ -291,6 +302,7 @@ def quick_view(qapp: QtWidgets.QApplication) -> Iterator[tuple[QtGui.QWindow, Qt
 def quick_widget(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[HostPair]:
+    """Show a QQuickWidget of the test scene inside a host widget."""
     host = QtWidgets.QWidget()
     lay = QtWidgets.QVBoxLayout(host)
     qw = native("QtQuickWidgets").QQuickWidget()
@@ -325,6 +337,7 @@ def test_qquickwindow_item_covered_refused_and_on_top_exact(
     desktop: _Desktop,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A covered QML item is refused; uncovered, it is clicked at its centre."""
     view, item = quick_view
     cover = _shown(qapp, _Cover())
     reg = RefRegistry()
@@ -358,6 +371,7 @@ def test_qquickwidget_item_hit_tests_the_host_window(
     desktop: _Desktop,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A QQuickWidget item is hit-tested against its host window."""
     host, item = quick_widget
     cover = _shown(qapp, _Cover())
     reg = RefRegistry()

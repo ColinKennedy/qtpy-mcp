@@ -41,6 +41,7 @@ def startup_houdini(harness: Harness, _registry_dir: Path, tmp_path: Path) -> It
 
 
 def test_startup_script_registers_the_probe_without_attach(startup_houdini: HoudiniApp) -> None:
+    """Startup script registers the probe without attach."""
     wait_for_main_window(startup_houdini)
 
     deadline = time.monotonic() + 60

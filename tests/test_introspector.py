@@ -9,6 +9,7 @@ MAX_TRUNCATED_STYLE_LEN = _MAX_PROPERTY_LENGTH + 100
 
 
 def test_snapshot_returns_tree(qapp, sample_window, introspector):
+    """The snapshot counts widgets, names the window and assigns refs."""
     result = introspector.snapshot(max_depth=10)
     assert result["widget_count"] > 0
     tree = result["tree"]
@@ -17,6 +18,7 @@ def test_snapshot_returns_tree(qapp, sample_window, introspector):
 
 
 def test_snapshot_contains_key_widgets(qapp, sample_window, introspector):
+    """The snapshot includes the named widgets of the sample app."""
     result = introspector.snapshot()
     tree = result["tree"]
     assert "ProjectExplorer" in tree
@@ -26,6 +28,7 @@ def test_snapshot_contains_key_widgets(qapp, sample_window, introspector):
 
 
 def test_snapshot_shows_tree_items(qapp, sample_window, introspector):
+    """The snapshot includes tree items with item refs."""
     result = introspector.snapshot()
     tree = result["tree"]
     assert "Wells" in tree
@@ -34,6 +37,7 @@ def test_snapshot_shows_tree_items(qapp, sample_window, introspector):
 
 
 def test_widget_details(qapp, sample_window, introspector, registry):
+    """Details include class, properties and the parent chain."""
     # First take a snapshot to populate the registry
     introspector.snapshot()
 
@@ -61,6 +65,7 @@ def test_widget_details(qapp, sample_window, introspector, registry):
 
 
 def test_widget_details_unknown_ref(qapp, sample_window, introspector):
+    """Details of a ref that does not exist raise."""
     introspector.snapshot()
 
     with pytest.raises(ValueError, match="not found"):
@@ -68,6 +73,7 @@ def test_widget_details_unknown_ref(qapp, sample_window, introspector):
 
 
 def test_list_windows(qapp, sample_window, introspector):
+    """The sample main window appears in the window list."""
     result = introspector.list_windows()
     windows = result["windows"]
     assert len(windows) >= 1
@@ -76,12 +82,14 @@ def test_list_windows(qapp, sample_window, introspector):
 
 
 def test_object_tree(qapp, sample_window, introspector):
+    """The object tree reaches below the main window."""
     result = introspector.object_tree(max_depth=5)
     assert result["count"] > 1
     assert "MainWindow" in result["tree"]
 
 
 def test_snapshot_returns_generation(qapp, sample_window, introspector):
+    """Each snapshot has a higher generation than the one before."""
     r1 = introspector.snapshot()
     gen1 = r1["generation"]
     r2 = introspector.snapshot()
@@ -90,6 +98,7 @@ def test_snapshot_returns_generation(qapp, sample_window, introspector):
 
 
 def test_widget_details_does_not_invalidate_refs(qapp, sample_window, introspector, registry):
+    """Refs stay valid after reading widget details."""
     tree = introspector.snapshot()["tree"]
     ref = None
 
@@ -110,6 +119,7 @@ def test_widget_details_does_not_invalidate_refs(qapp, sample_window, introspect
 
 
 def test_object_tree_with_root_ref_preserves_refs(qapp, sample_window, introspector, registry):
+    """Refs stay valid after an object tree of one subtree."""
     tree = introspector.snapshot()["tree"]
     ref = None
 
@@ -130,6 +140,7 @@ def test_object_tree_with_root_ref_preserves_refs(qapp, sample_window, introspec
 
 
 def test_list_windows_does_not_invalidate_refs(qapp, sample_window, introspector, registry):
+    """Refs stay valid after listing windows."""
     tree = introspector.snapshot()["tree"]
     ref = None
 
@@ -149,6 +160,7 @@ def test_list_windows_does_not_invalidate_refs(qapp, sample_window, introspector
 
 
 def test_snapshot_skip_hidden(qapp, sample_window, introspector):
+    """``skip_hidden`` leaves out a hidden panel's widgets."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QWidget = _QtWidgets.QWidget
@@ -170,6 +182,7 @@ def test_snapshot_skip_hidden(qapp, sample_window, introspector):
 
 
 def test_snapshot_root_ref(qapp, sample_window, introspector, registry):
+    """A snapshot from a ref covers only that subtree."""
     tree = introspector.snapshot()["tree"]
     ref = None
 
@@ -191,6 +204,7 @@ def test_snapshot_root_ref(qapp, sample_window, introspector, registry):
 
 
 def test_checked_annotation(qapp, introspector):
+    """A checked button is annotated in the snapshot."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -210,12 +224,14 @@ def test_checked_annotation(qapp, introspector):
 
 
 def test_active_popup_empty(qapp, sample_window, introspector):
+    """With nothing open, both popup and modal are ``None``."""
     result = introspector.active_popup()
     assert result["popup"] is None
     assert result["modal"] is None
 
 
 def test_menu_items(qapp, sample_window, introspector, registry):
+    """Menu items report their text, separators and checked state."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu
@@ -242,6 +258,7 @@ def test_menu_items(qapp, sample_window, introspector, registry):
 
 
 def test_truncate_long_property(qapp, sample_window, introspector, registry):
+    """A very long property is cut and says how much was left out."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QWidget = _QtWidgets.QWidget
@@ -263,6 +280,7 @@ def test_truncate_long_property(qapp, sample_window, introspector, registry):
 
 
 def test_list_windows_skip_hidden(qapp, introspector):
+    """``skip_hidden`` leaves hidden windows out of the list."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QWidget = _QtWidgets.QWidget
@@ -292,6 +310,7 @@ def test_list_windows_skip_hidden(qapp, introspector):
 
 
 def test_snapshot_shows_tab_labels(qapp, sample_window, introspector):
+    """Tab labels are listed with the current tab marked."""
     result = introspector.snapshot()
     tree = result["tree"]
     assert "[tabs: *Editor | Console | Help]" in tree
@@ -301,6 +320,7 @@ def test_snapshot_shows_tab_labels(qapp, sample_window, introspector):
 
 
 def test_find_widget_by_class_name(qapp, sample_window, introspector):
+    """Matches by class come with usable widget refs."""
     result = introspector.find_widget(class_name="QPushButton")
     assert result["count"] > 0
 
@@ -312,34 +332,40 @@ def test_find_widget_by_class_name(qapp, sample_window, introspector):
 
 
 def test_find_widget_by_object_name(qapp, sample_window, introspector):
+    """A widget is found by its object name."""
     result = introspector.find_widget(object_name="IncrementButton")
     assert result["count"] >= 1
     assert any(w["objectName"] == "IncrementButton" for w in result["widgets"])
 
 
 def test_find_widget_by_text(qapp, sample_window, introspector):
+    """A widget is found by its visible text."""
     result = introspector.find_widget(text="Count: 0")
     assert result["count"] >= 1
     assert any("Count: 0" in (w["text"] or "") for w in result["widgets"])
 
 
 def test_find_widget_by_pattern(qapp, sample_window, introspector):
+    """A widget is found by a text pattern."""
     # 'Increment' appears in objectName of the button
     result = introspector.find_widget(pattern="Increment")
     assert result["count"] >= 1
 
 
 def test_find_widget_max_results(qapp, sample_window, introspector):
+    """No more than ``max_results`` widgets are returned."""
     result = introspector.find_widget(class_name="QWidget", max_results=3)
     assert result["count"] <= 3
 
 
 def test_find_widget_no_criteria_raises(qapp, sample_window, introspector):
+    """A search without any criterion raises."""
     with pytest.raises(ValueError, match="At least one"):
         introspector.find_widget()
 
 
 def test_find_widget_with_root_ref(qapp, sample_window, introspector):
+    """A search can be limited to one window's subtree."""
     # First get a top-level ref via snapshot
     snap = introspector.snapshot()
     tree = snap["tree"]
@@ -355,6 +381,7 @@ def test_find_widget_with_root_ref(qapp, sample_window, introspector):
 
 
 def test_find_widget_returns_geometry(qapp, sample_window, introspector):
+    """Matches report a non-empty geometry."""
     result = introspector.find_widget(object_name="IncrementButton")
     assert result["count"] >= 1
     w = result["widgets"][0]
@@ -363,6 +390,7 @@ def test_find_widget_returns_geometry(qapp, sample_window, introspector):
 
 
 def test_find_widget_refs_usable_for_interaction(qapp, sample_window, introspector, interactor):
+    """A ref returned by a search can be clicked."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QLabel = _QtWidgets.QLabel

@@ -127,9 +127,11 @@ class AccessibilityAuditor:
     """Walks visible widgets and reports accessibility issues."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Report refs through the given registry."""
         self._registry = registry
 
     def audit(self) -> IssuesReply:
+        """Run the accessibility checks over every visible window."""
         app = running_app()
 
         if app is None:

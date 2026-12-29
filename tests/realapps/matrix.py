@@ -13,6 +13,7 @@ _ID = re.compile(r"(test_\w+)\[(.+)\]$")
 
 
 def main(path: str) -> int:
+    """Print an app-by-tool result table from a JUnit XML file."""
     cells: dict[str, dict[str, str]] = {}
 
     for case in ET.parse(path).getroot().iter("testcase"):

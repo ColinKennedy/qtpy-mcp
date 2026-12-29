@@ -17,6 +17,7 @@ from pathlib import Path
 
 
 def main(argv: list[str]) -> int:
+    """Load the QML file as an engine or view app and run it."""
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["engine", "view"])
     parser.add_argument("qml_file")

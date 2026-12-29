@@ -20,6 +20,7 @@ from tests.test_qml_input import QtQuick, Scene, _destroy
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """Load the QML scene used by these tests."""
     s = Scene(qapp, "os_foreground.qml")
 
     yield s
@@ -28,6 +29,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 
 @pytest.fixture
 def holder(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWidget]:
+    """Show a widget that holds the focus instead of the QML window."""
     widget = QtWidgets.QWidget()
     widget.show()
     widget.activateWindow()
@@ -45,6 +47,7 @@ def holder(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWi
 def test_qml_keys_type_into_a_background_window_without_foreground(
     scene: Scene, holder: QtWidgets.QWidget, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """QML typing works without calling ``requestActivate`` on the background window."""
     requests: list[bool] = []
     monkeypatch.setattr(type(scene.window), "requestActivate", lambda self: requests.append(True))
 
@@ -60,6 +63,7 @@ def test_qml_keys_type_into_a_background_window_without_foreground(
 def test_qml_focus_set_does_not_take_the_foreground(
     scene: Scene, holder: QtWidgets.QWidget
 ) -> None:
+    """The reply reports unconfirmed focus when the QML window is not active."""
     reply = scene.keyboard.focus(action="set", ref=scene.ref("field"))
 
     field = scene.window.findChild(QtQuick.QQuickItem, "field")

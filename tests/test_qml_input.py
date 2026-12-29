@@ -39,7 +39,10 @@ FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
 
 class Scene:
+    """A loaded QML window with the input tools over it."""
+
     def __init__(self, qapp: QtWidgets.QApplication, name: str) -> None:
+        """Load ``name`` and create the tools."""
         self.engine = QtQml.QQmlApplicationEngine()
         self.engine.load(str(FIXTURES / name))
         roots = self.engine.rootObjects()
@@ -67,12 +70,14 @@ class Scene:
         test.QTest.qWaitForWindowExposed(self.window)
 
     def ref(self, name: str) -> str:
+        """Register the named object and return its ref."""
         item = self.window.findChild(QtCore.QObject, name)
         assert item is not None, name
 
         return self.reg.register(item)
 
     def prop(self, name: str) -> Any:
+        """A property of the scene's window."""
         return self.window.property(name)
 
 
@@ -90,6 +95,7 @@ def _destroy(qapp: QtWidgets.QApplication, *objects: Any) -> None:
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """A loaded QML scene, destroyed after the test."""
     s = Scene(qapp, "input_basic.qml")
 
     yield s
@@ -97,6 +103,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 
 
 def test_click_button(scene: Scene) -> None:
+    """Click button."""
     result = scene.mouse.mouse(scene.ref("button"))
     assert result["ok"] and result["qml"]
     assert scene.prop("clicks") == 1
@@ -104,11 +111,13 @@ def test_click_button(scene: Scene) -> None:
 
 
 def test_interactor_click_and_position(scene: Scene) -> None:
+    """Interactor click and position."""
     scene.interactor.click(scene.ref("button"), position=[5, 5])
     assert scene.prop("clicks") == 1
 
 
 def test_window_ref_click_at_scene_position(scene: Scene) -> None:
+    """Window ref click at scene position."""
     ref = scene.reg.register(scene.window)
     button = scene.window.findChild(QtQuick.QQuickItem, "button")
     p = button.mapToScene(QtCore.QPointF(5, 5))
@@ -117,6 +126,7 @@ def test_window_ref_click_at_scene_position(scene: Scene) -> None:
 
 
 def test_double_click_and_hover(scene: Scene) -> None:
+    """Double click and hover."""
     ref = scene.ref("mouseArea")
     scene.mouse.mouse(ref, action="double_click")
     assert scene.prop("doubleClicks") == 1
@@ -128,6 +138,7 @@ def test_double_click_and_hover(scene: Scene) -> None:
 
 @flaky.QML_FIND_RACE
 def test_covered_item_is_not_actionable(scene: Scene) -> None:
+    """Covered item is not actionable."""
     ref = scene.ref("covered")
 
     with pytest.raises(ValueError, match="covered by"):
@@ -139,6 +150,7 @@ def test_covered_item_is_not_actionable(scene: Scene) -> None:
 
 
 def test_item_with_a_tap_handler_covers_what_is_below(qapp: QtWidgets.QApplication) -> None:
+    """Item with a tap handler covers what is below."""
     s = Scene(qapp, "input_handlers.qml")
 
     try:
@@ -154,11 +166,13 @@ def test_item_with_a_tap_handler_covers_what_is_below(qapp: QtWidgets.QApplicati
 
 @flaky.QML_FIND_RACE
 def test_invisible_item_is_not_actionable(scene: Scene) -> None:
+    """Invisible item is not actionable."""
     with pytest.raises(ValueError, match="not visible"):
         scene.mouse.mouse(scene.ref("invisible"))
 
 
 def test_type_text_and_clear(scene: Scene) -> None:
+    """Type text and clear."""
     ref = scene.ref("field")
     scene.interactor.type_text(ref, "hello")
     assert scene.window.findChild(QtQuick.QQuickItem, "field").property("text") == "hello"
@@ -168,6 +182,7 @@ def test_type_text_and_clear(scene: Scene) -> None:
 
 
 def test_keys_chord_and_focus(scene: Scene) -> None:
+    """Keys chord and focus."""
     ref = scene.ref("field")
     result = scene.keyboard.focus(action="set", ref=ref)
     assert result["focus"]["object_name"] == "field"
@@ -178,6 +193,7 @@ def test_keys_chord_and_focus(scene: Scene) -> None:
 
 
 def test_checkbox_switch_set_value(scene: Scene) -> None:
+    """Checkbox switch set value."""
     scene.actions.set_value(scene.ref("check"), True)
     scene.expect(scene.ref("check"), "checked", True)
     scene.actions.set_value(scene.ref("switch"), True)
@@ -187,6 +203,7 @@ def test_checkbox_switch_set_value(scene: Scene) -> None:
 
 
 def test_slider_spinbox_combo(scene: Scene) -> None:
+    """Slider spinbox combo."""
     slider = scene.ref("slider")
     scene.actions.set_value(slider, 60)
     assert abs(scene.window.findChild(QtQuick.QQuickItem, "slider").property("value") - 60) <= 2
@@ -203,6 +220,7 @@ def test_slider_spinbox_combo(scene: Scene) -> None:
 
 
 def test_tabbar(scene: Scene) -> None:
+    """Tabbar."""
     tabs = scene.ref("tabs")
     assert scene.actions.container(tabs)["tabs"] == ["One", "Two"]
     scene.actions.container(tabs, action="select", target="Two")
@@ -212,6 +230,7 @@ def test_tabbar(scene: Scene) -> None:
 
 
 def test_list_view_delegates(scene: Scene) -> None:
+    """List view delegates."""
     lv = scene.ref("list")
     assert scene.views.item_view(lv, action="count")["rows"] == 40
     assert scene.views.item_view(lv, action="find", text="Row 3")["count"] >= 1
@@ -227,6 +246,7 @@ def test_list_view_delegates(scene: Scene) -> None:
 
 
 def test_scroll_flickable(scene: Scene) -> None:
+    """Scroll flickable."""
     lv = scene.ref("list")
     scene.mouse.scroll(lv, to="top")
     result = scene.mouse.scroll(lv, dy=3)
@@ -249,6 +269,7 @@ def test_scroll_refuses_absurd_or_non_finite_amounts(scene: Scene) -> None:
 
 @flaky.QML_FIND_RACE
 def test_drag_slider_handle_and_delta(scene: Scene) -> None:
+    """Drag slider handle and delta."""
     slider_item = scene.window.findChild(QtQuick.QQuickItem, "slider")
     handle = QtQml.QQmlExpression(
         QtQml.QQmlEngine.contextForObject(slider_item), slider_item, "handle"
@@ -260,11 +281,13 @@ def test_drag_slider_handle_and_delta(scene: Scene) -> None:
 
 
 def test_context_menu_choose(scene: Scene) -> None:
+    """Context menu choose."""
     scene.mouse.mouse(scene.ref("menuArea"), action="context_menu", choose="Copy")
     assert scene.prop("status") == "copied"
 
 
 def test_dialog_popup_accept_and_wait(scene: Scene) -> None:
+    """Dialog popup accept and wait."""
     scene.mouse.mouse(scene.ref("openDialog"))
     scene.waiter.wait_until("dialog_appears", timeout_ms=3000)
     info = scene.dialogs.dialog("detect")
@@ -280,6 +303,7 @@ def test_dialog_popup_accept_and_wait(scene: Scene) -> None:
 
 
 def test_dialog_reject(scene: Scene) -> None:
+    """Dialog reject."""
     scene.mouse.mouse(scene.ref("openDialog"))
     scene.waiter.wait_until("dialog_appears", timeout_ms=3000)
     scene.dialogs.dialog("reject")
@@ -288,6 +312,7 @@ def test_dialog_reject(scene: Scene) -> None:
 
 
 def test_expect_kinds_and_failure(scene: Scene) -> None:
+    """Expect kinds and failure."""
     ref = scene.ref("button")
     scene.expect(ref, "text", "Click me")
     scene.expect(ref, "enabled")
@@ -304,6 +329,7 @@ def test_expect_kinds_and_failure(scene: Scene) -> None:
 
 
 def test_wait_for_property_and_visible(scene: Scene) -> None:
+    """Wait for property and visible."""
     scene.mouse.mouse(scene.ref("button"))
     ref = scene.reg.register(scene.window)
     out = scene.interactor.wait_for(
@@ -319,6 +345,7 @@ def test_wait_for_property_and_visible(scene: Scene) -> None:
 
 
 def test_wait_until_window_and_signal(scene: Scene) -> None:
+    """Wait until window and signal."""
     assert scene.waiter.wait_until("window_appears", window_title="QmlInput")["ok"]
     ref = scene.ref("button")
     QtCore.QTimer.singleShot(50, lambda: scene.mouse.mouse(ref))
@@ -328,6 +355,7 @@ def test_wait_until_window_and_signal(scene: Scene) -> None:
 
 @flaky.QML_FIND_RACE
 def test_auto_wait_times_out_on_invisible_item(scene: Scene) -> None:
+    """Auto wait times out on invisible item."""
     from qtpy_mcp.probe.expectations import _AutoWaitTimeout
 
     ref = scene.ref("invisible")
@@ -338,6 +366,7 @@ def test_auto_wait_times_out_on_invisible_item(scene: Scene) -> None:
 
 
 def test_spy_and_emit_qml_signal(scene: Scene) -> None:
+    """Spy and emit QML signal."""
     ref = scene.ref("button")
     spy = scene.app_control.spy_start(ref, "clicked")
     scene.mouse.mouse(ref)
@@ -347,6 +376,7 @@ def test_spy_and_emit_qml_signal(scene: Scene) -> None:
 
 
 def test_animation_list_and_finish(scene: Scene) -> None:
+    """Animation list and finish."""
     out = scene.app_control.animations("list")
     assert any(a.get("qml") and a["object_name"] == "anim" for a in out["animations"])
     scene.app_control.animations("finish")
@@ -355,6 +385,7 @@ def test_animation_list_and_finish(scene: Scene) -> None:
 
 
 def test_non_quick_ref_still_errors_clearly(scene: Scene) -> None:
+    """Non quick ref still errors clearly."""
     obj = scene.reg.register(QtCore.QObject())
 
     with pytest.raises(ValueError, match="not a QWidget"):
@@ -376,6 +407,7 @@ def _load_view(qapp: QtWidgets.QApplication) -> Any:
 
 @pytest.fixture
 def view_scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, RefRegistry, MouseInput]]:
+    """A ``QQuickView`` scene with its registry and mouse."""
     view = _load_view(qapp)
     reg = RefRegistry()
 
@@ -391,6 +423,7 @@ def _ref(view: Any, reg: RefRegistry, name: str) -> str:
 
 
 def test_qquickview_click_and_repeater_delegate(view_scene: Any) -> None:
+    """Qquickview click and repeater delegate."""
     view, reg, mouse = view_scene
     mouse.mouse(_ref(view, reg, "pad"))
     assert view.rootObject().property("taps") == 1
@@ -401,6 +434,7 @@ def test_qquickview_click_and_repeater_delegate(view_scene: Any) -> None:
 
 
 def test_qquickview_window_ref_and_text_input(view_scene: Any) -> None:
+    """Qquickview window ref and text input."""
     view, reg, mouse = view_scene
     keyboard = KeyboardInput(reg)
     ref = _ref(view, reg, "input")
@@ -416,6 +450,7 @@ def test_qquickview_window_ref_and_text_input(view_scene: Any) -> None:
     reason="TableView.itemAtCell is Qt 6 only: qt_item_view on a TableView needs Qt 6",
 )
 def test_tableview_cells(view_scene: Any) -> None:
+    """Tableview cells."""
     view, reg, mouse = view_scene
     views = ItemViewActions(reg)
     table = _ref(view, reg, "table")
@@ -427,6 +462,7 @@ def test_tableview_cells(view_scene: Any) -> None:
 
 
 def test_quickwidget_host(qapp: QtWidgets.QApplication) -> None:
+    """Quickwidget host."""
     from qtpy_mcp.probe._qt import QtWidgets
 
     widgets = native("QtQuickWidgets")
@@ -449,5 +485,6 @@ def test_quickwidget_host(qapp: QtWidgets.QApplication) -> None:
 
 
 def test_get_text_on_item_without_text(scene: Scene) -> None:
+    """Get text on item without text."""
     assert scene.interactor.get_text(scene.ref("area"))["text"] == ""
     assert scene.interactor.get_text(scene.ref("button"))["text"] == "Click me"

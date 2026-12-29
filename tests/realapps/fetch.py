@@ -27,6 +27,8 @@ class FetchError(RuntimeError):
 
 @dataclass(frozen=True)
 class Repo:
+    """A pinned source repository from the manifest."""
+
     name: str
     url: str
     tag: str
@@ -37,6 +39,8 @@ class Repo:
 
 @dataclass(frozen=True)
 class App:
+    """One real QML app from the manifest and how to start it."""
+
     name: str
     repo: Repo
     entry: str
@@ -49,12 +53,14 @@ class App:
 
 
 def cache_dir() -> Path:
+    """Return the folder that holds fetched app sources."""
     override = os.environ.get("QTPY_MCP_REALAPPS_DIR")
 
     return Path(override) if override else Path.home() / ".cache" / "qtpy-mcp-realapps"
 
 
 def load_manifest() -> list[App]:
+    """Read the apps listed in the manifest."""
     tomllib: Any = importlib.import_module("tomllib")  # stdlib on 3.11+
 
     with MANIFEST.open("rb") as handle:

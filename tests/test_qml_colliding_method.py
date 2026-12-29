@@ -28,6 +28,7 @@ pytestmark = [
 
 @pytest.fixture
 def call(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+    """Record the call and return a canned reply."""
     views: list[Any] = []
 
     def _call(fixture: str, args: list[Any]) -> tuple[object, Any]:
@@ -49,27 +50,32 @@ def call(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 
 
 def test_typed_real_argument_and_return(call: Any) -> None:
+    """Typed real argument and return."""
     result, _ = call("scale_typed_double.qml", [2.5])
     assert result == 3.75
     assert isinstance(result, float)
 
 
 def test_untyped_argument_and_return(call: Any) -> None:
+    """Untyped argument and return."""
     result, _ = call("scale_untyped.qml", ["untyped collision"])
     assert result == "untyped collision"
 
 
 def test_no_arguments_typed_string_return(call: Any) -> None:
+    """No arguments typed string return."""
     result, _ = call("scale_no_args.qml", [])
     assert result == "colliding return"
 
 
 def test_typed_argument_without_return_has_side_effect(call: Any) -> None:
+    """Typed argument without return has side effect."""
     result, root = call("scale_no_return.qml", ["side effect"])
     assert result is None
     assert root.property("lastCall") == "side effect"
 
 
 def test_false_return_is_kept(call: Any) -> None:
+    """False return is kept."""
     result, _ = call("scale_bool.qml", [True])
     assert result is False

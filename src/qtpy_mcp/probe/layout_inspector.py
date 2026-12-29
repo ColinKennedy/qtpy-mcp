@@ -63,9 +63,11 @@ class LayoutInspector:
     """Walks visible widgets and reports layout issues."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Report refs through the given registry."""
         self._registry = registry
 
     def layout_check(self) -> IssuesReply:
+        """Report layout problems in every visible window."""
         app = running_app()
 
         if app is None:

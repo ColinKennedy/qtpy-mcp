@@ -614,6 +614,7 @@ class SpatialInspector:
     """Relations, neighbours, layout maps, occlusion and annotated screenshots."""
 
     def __init__(self, registry: RefRegistry, finder: SemanticFinder) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
         self._finder = finder
 

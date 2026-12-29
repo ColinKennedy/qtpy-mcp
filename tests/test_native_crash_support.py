@@ -9,6 +9,7 @@ from tests.native_crash_support import run_native_case
 
 
 def test_native_case_rejects_a_fatal_diagnostic_with_zero_exit(tmp_path: Path) -> None:
+    """A Windows fatal exception on stderr fails the case despite exit zero."""
     script = tmp_path / "fatal.py"
     script.write_text(
         'import sys\nprint("Windows fatal exception: access violation", file=sys.stderr)\n',
@@ -20,6 +21,7 @@ def test_native_case_rejects_a_fatal_diagnostic_with_zero_exit(tmp_path: Path) -
 
 
 def test_native_case_preserves_last_phase_on_timeout(tmp_path: Path) -> None:
+    """A hung script fails with its last output saved."""
     script = tmp_path / "hang.py"
     script.write_text(
         'import time\nprint("waiting for first frame", flush=True)\ntime.sleep(30)\n',
@@ -38,6 +40,7 @@ def test_native_case_preserves_last_phase_on_timeout(tmp_path: Path) -> None:
 
 
 def test_native_case_retains_manifest_and_normal_return(tmp_path: Path) -> None:
+    """A normal run keeps its manifest, output and return code."""
     script = tmp_path / "normal.py"
     script.write_text('print("done", flush=True)\n', encoding="utf-8")
     proc = run_native_case(script, artifact_root=tmp_path / "artifacts", require_return=True)
@@ -52,6 +55,7 @@ def test_native_case_retains_manifest_and_normal_return(tmp_path: Path) -> None:
 
 
 def test_required_normal_return_rejects_immediate_exit(tmp_path: Path) -> None:
+    """With ``require_return``, exiting before the script returns fails."""
     script = tmp_path / "immediate.py"
     script.write_text("import os\nos._exit(0)\n", encoding="utf-8")
 

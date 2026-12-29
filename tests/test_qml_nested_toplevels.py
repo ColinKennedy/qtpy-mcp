@@ -21,6 +21,7 @@ pytestmark = [
 
 
 def test_quick_widget_in_nested_top_levels_is_listed_once(qapp: QtWidgets.QApplication) -> None:
+    """Quick widget in nested top levels is listed once."""
     outer = QtWidgets.QWidget()
     # A window that is also a child of ``outer``: both are top-level widgets, and ``quick`` is
     # a descendant of each.

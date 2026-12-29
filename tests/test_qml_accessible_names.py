@@ -1,4 +1,5 @@
-"""``Accessible.name`` of QML items read without ``QQmlExpression``, which leaks inside Qt
+"""``Accessible.name`` of QML items is read without the leaking ``QQmlExpression``.
+
 (``tests/fixtures/qml/accessible_names.qml``, Basic style).
 """
 
@@ -16,6 +17,7 @@ from tests.test_qml_input import QtQuick, Scene, _destroy  # noqa: F401 (skips w
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """A loaded QML scene, destroyed after the test."""
     s = Scene(qapp, "accessible_names.qml")
 
     yield s
@@ -30,11 +32,13 @@ def _name(scene: Scene, name: str) -> str:
 
 
 def test_declared_accessible_names_are_read(scene: Scene) -> None:
+    """Declared accessible names are read."""
     assert _name(scene, "named") == "Save file"
     assert _name(scene, "namedField") == "Your name"
 
 
 def test_items_without_a_name_fall_back_to_their_text(scene: Scene) -> None:
+    """Items without a name fall back to their text."""
     assert _name(scene, "plain") == "Plain"
     assert _name(scene, "bareField") == ""
     assert _name(scene, "bare") == ""
@@ -43,7 +47,10 @@ def test_items_without_a_name_fall_back_to_their_text(scene: Scene) -> None:
 def test_reading_names_never_evaluates_a_qml_expression(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Reading names never evaluates a QML expression."""
+
     def forbidden(scope: object, expression: str) -> object:
+        """Fail if QML is evaluated."""
         raise AssertionError(f"qml_eval({expression!r}) leaks ~2 KB inside Qt per call")
 
     monkeypatch.setattr(_quick, "qml_eval", forbidden)
@@ -55,6 +62,7 @@ def test_reading_names_never_evaluates_a_qml_expression(
 
 
 def test_audit_flags_only_the_control_with_no_name(scene: Scene) -> None:
+    """Audit flags only the control with no name."""
     for name in ("named", "plain", "namedField", "bareField"):
         scene.ref(name)
 

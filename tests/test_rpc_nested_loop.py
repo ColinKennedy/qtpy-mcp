@@ -31,6 +31,7 @@ pytestmark = [
 def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Second request is answered while the first runs a nested loop."""
     release = {"flag": False}
 
     def handler(method: str, params: JsonObject) -> str:

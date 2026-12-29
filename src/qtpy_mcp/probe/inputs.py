@@ -14,6 +14,7 @@ class InputController:
     """Owns the mouse, drag and keyboard helpers and maps RPC method names to them."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Create the mouse, drag and keyboard helpers."""
         self.mouse = MouseInput(registry)
         self.drag = DragDrop(registry)
         self.keyboard = KeyboardInput(registry)

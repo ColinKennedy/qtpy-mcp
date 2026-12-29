@@ -12,6 +12,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
 
 def has_quick() -> bool:
+    """Whether QtQuick, QtQml and QtQuickWidgets import."""
     for name in ("QtQuick", "QtQml", "QtQuickWidgets"):
         try:
             importlib.import_module(f"{QT_BINDING}.{name}")
@@ -22,6 +23,7 @@ def has_quick() -> bool:
 
 
 def pump(ms: int = 50) -> None:
+    """Run the event loop for ``ms`` milliseconds."""
     app = QtWidgets.QApplication.instance()
     loop = QtCore.QEventLoop()
     QtCore.QTimer.singleShot(ms, loop.quit)
@@ -57,6 +59,7 @@ def load_view(name: str = "core_main.qml", *, show: bool = True) -> Any:
 
 
 def load_quick_widget(name: str = "core_main.qml") -> Any:
+    """A shown ``QQuickWidget`` for the fixture; raises if the QML has errors."""
     qw = importlib.import_module(f"{QT_BINDING}.QtQuickWidgets")
     widget = qw.QQuickWidget()
     widget.setResizeMode(qw.QQuickWidget.ResizeMode.SizeRootObjectToView)

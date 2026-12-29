@@ -56,6 +56,7 @@ class ApiInspector:
     """Inspects signal connections on live QObjects."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     def signals(self, ref: str) -> SignalsReply:

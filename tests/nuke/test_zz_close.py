@@ -12,6 +12,7 @@ from tests.real.conftest import text_of
 
 
 def test_qt_close_quits_an_attached_nuke(nuke: NukeApp) -> None:
+    """Qt close quits an attached Nuke."""
     nuke.py_exec("nuke.scriptClear()")
 
     result = nuke.call("qt_close", timeout=40.0)

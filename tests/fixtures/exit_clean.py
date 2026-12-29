@@ -55,6 +55,7 @@ def _diff() -> None:
 
 
 def main(scenario: str) -> None:
+    """Run one probe operation and return, so the test can check for a clean exit."""
     faulthandler.enable()
 
     if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):

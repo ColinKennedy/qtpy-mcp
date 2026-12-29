@@ -48,6 +48,7 @@ class _VariantModel(QtCore.QAbstractListModel):
 
 @pytest.fixture
 def variant_view(qapp: QApplication) -> Iterator[QtWidgets.QListView]:
+    """Show a list view backed by a Python model."""
     model = _VariantModel(["Default", "Cloze", "Basic"])
     view = QtWidgets.QListView()
     view.setModel(model)
@@ -73,6 +74,7 @@ def test_item_view_reads_text_from_python_model(
 def test_item_view_finds_and_selects_by_text_in_python_model(
     registry: RefRegistry, variant_view: QtWidgets.QListView
 ) -> None:
+    """A Python model row can be found and selected by its text."""
     actions = ItemViewActions(registry)
     ref = registry.register(variant_view)
 
@@ -85,6 +87,7 @@ def test_item_view_finds_and_selects_by_text_in_python_model(
 
 @pytest.fixture
 def dialog_with_popup(qapp: QApplication) -> Iterator[tuple[QtWidgets.QDialog, QtWidgets.QMenu]]:
+    """Show a dialog that has an open popup menu."""
     dialog = QtWidgets.QDialog()
     layout = QtWidgets.QVBoxLayout(dialog)
     layout.addWidget(QtWidgets.QLineEdit())

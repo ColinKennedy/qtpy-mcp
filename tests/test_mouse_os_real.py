@@ -48,6 +48,7 @@ def _run(kind: str) -> dict[str, dict[str, object]]:
 
 @pytest.mark.parametrize("kind", ["widget", "quickview", "quickwidget"])
 def test_real_click_never_lands_on_the_covering_window(kind: str) -> None:
+    """A real desktop click never reaches a window covering the target."""
     if kind != "widget" and (quick_module() is None or QT_BINDING == "PySide2"):
         pytest.skip("Qt Quick is unavailable here")
 

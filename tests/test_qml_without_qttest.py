@@ -19,6 +19,7 @@ from tests.test_qml_input import QtQml, QtQuick, Scene, _destroy
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[Scene]:
+    """A loaded QML scene, destroyed after the test."""
     s = Scene(qapp, "input_basic.qml")
     monkeypatch.setitem(_quick_input._MODULES, "QtTest", None)
     assert _quick_input.qtest() is None
@@ -28,6 +29,7 @@ def scene(qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch) -> Iter
 
 
 def test_click_button(scene: Scene) -> None:
+    """Click button."""
     result = scene.mouse.mouse(scene.ref("button"))
 
     assert result["ok"]
@@ -36,6 +38,7 @@ def test_click_button(scene: Scene) -> None:
 
 
 def test_double_click_and_hover(scene: Scene) -> None:
+    """Double click and hover."""
     ref = scene.ref("mouseArea")
 
     scene.mouse.mouse(ref, action="double_click")
@@ -47,12 +50,14 @@ def test_double_click_and_hover(scene: Scene) -> None:
 
 
 def test_right_click_menu_choice(scene: Scene) -> None:
+    """Right click menu choice."""
     scene.mouse.mouse(scene.ref("menuArea"), action="context_menu", choose="Copy")
 
     assert scene.prop("status") == "copied"
 
 
 def test_wheel_scrolls_a_flickable(scene: Scene) -> None:
+    """Wheel scrolls a flickable."""
     lv = scene.ref("list")
     scene.mouse.scroll(lv, to="top")
 
@@ -63,6 +68,7 @@ def test_wheel_scrolls_a_flickable(scene: Scene) -> None:
 
 
 def test_drag_moves_the_slider_handle(scene: Scene) -> None:
+    """Drag moves the slider handle."""
     slider_item = scene.window.findChild(QtQuick.QQuickItem, "slider")
     handle = QtQml.QQmlExpression(
         QtQml.QQmlEngine.contextForObject(slider_item), slider_item, "handle"
@@ -75,6 +81,7 @@ def test_drag_moves_the_slider_handle(scene: Scene) -> None:
 
 
 def test_signal_spy_counts_a_qml_signal(scene: Scene) -> None:
+    """Signal spy counts a QML signal."""
     slider = scene.window.findChild(QtQuick.QQuickItem, "slider")
     spy = _quick_widgets.signal_spy(slider, "valueChanged")
 

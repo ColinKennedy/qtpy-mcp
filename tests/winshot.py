@@ -26,6 +26,7 @@ def _windows_of(pid: int) -> list[tuple[int, int, int]]:
     found: list[tuple[int, int, int]] = []
 
     def visit(hwnd: int, _lparam: int) -> bool:
+        """Collect one top-level window of the process."""
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
 

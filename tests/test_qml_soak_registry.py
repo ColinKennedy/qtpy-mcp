@@ -20,6 +20,7 @@ SCRIPT = Path(__file__).resolve().parent / "fixtures" / "qml_soak_registry.py"
 
 @pytest.mark.parametrize("mode", ["app", "fixed", "idle", "find", "rooted", "full"])
 def test_quick_registry_after_editor_replacement(mode: str) -> None:
+    """Quick registry after editor replacement."""
     proc = run_native_case(SCRIPT, mode, "--cycles", "4", require_return=True)
     _, *cycles, cleared = [json.loads(line) for line in proc.stdout.splitlines()]
     assert len(cycles) == 4

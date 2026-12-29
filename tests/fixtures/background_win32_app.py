@@ -28,6 +28,7 @@ USER32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
 
 
 def pump(app: QtWidgets.QApplication, seconds: float) -> None:
+    """Process Qt events for a while."""
     end = time.monotonic() + seconds
 
     while time.monotonic() < end:
@@ -61,10 +62,12 @@ def make_target(kind: str) -> tuple[QtCore.QObject, str]:
 
 
 def hwnd_of(target: QtCore.QObject) -> int:
+    """Return the native window handle of ``target``."""
     return int(target.winId())  # type: ignore[attr-defined]
 
 
 def main(scenario: str, kind: str) -> dict[str, object]:
+    """Drive the target while it is minimized or behind another window."""
     app = QtWidgets.QApplication([])
     qt = InProcessQtClient.create()
     target, field = make_target(kind)

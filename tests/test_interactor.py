@@ -31,6 +31,7 @@ def _snapshot_and_find_ref(introspector, name):
 
 
 def test_click_button(qapp, sample_window, introspector, interactor):
+    """Click button."""
     btn_ref = _snapshot_and_find_ref(introspector, "IncrementButton")
     label = sample_window.findChild(QLabel, "CounterLabel")
     assert label.text() == "Count: 0"
@@ -43,6 +44,7 @@ def test_click_button(qapp, sample_window, introspector, interactor):
 
 
 def test_type_text(qapp, sample_window, introspector, interactor):
+    """Type text."""
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
@@ -51,6 +53,7 @@ def test_type_text(qapp, sample_window, introspector, interactor):
 
 
 def test_type_text_use_clipboard_line_edit(qapp, sample_window, introspector, interactor):
+    """Type text use clipboard line edit."""
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
@@ -59,6 +62,7 @@ def test_type_text_use_clipboard_line_edit(qapp, sample_window, introspector, in
 
 
 def test_type_text_use_clipboard_multiline_text_edit(qapp, sample_window, introspector, interactor):
+    """Multiline clipboard text reaches a text edit unchanged."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     _QTE = _QtWidgets.QTextEdit
@@ -90,6 +94,7 @@ def test_type_text_clipboard_restores_previous(qapp, sample_window, introspector
 
 
 def test_type_text_clear_first(qapp, sample_window, introspector, interactor):
+    """``clear_first`` replaces the field's text instead of appending."""
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
@@ -101,6 +106,7 @@ def test_type_text_clear_first(qapp, sample_window, introspector, interactor):
 
 
 def test_key_press(qapp, sample_window, introspector, interactor):
+    """Single key presses type into the field in order."""
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
@@ -110,6 +116,7 @@ def test_key_press(qapp, sample_window, introspector, interactor):
 
 
 def test_click_unknown_ref(qapp, sample_window, introspector, interactor):
+    """Clicking a ref that does not exist raises."""
     introspector.snapshot()
 
     with pytest.raises(ValueError, match="not found"):
@@ -117,6 +124,7 @@ def test_click_unknown_ref(qapp, sample_window, introspector, interactor):
 
 
 def test_set_property(qapp, sample_window, introspector, interactor):
+    """Setting a property changes the live widget."""
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     result = interactor.set_property(edit_ref, "placeholderText", "New placeholder")
     assert result["ok"]
@@ -125,6 +133,7 @@ def test_set_property(qapp, sample_window, introspector, interactor):
 
 
 def test_invoke_slot_with_args(qapp, sample_window, introspector, interactor):
+    """A slot invoked with an argument changes the widget."""
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
@@ -134,6 +143,7 @@ def test_invoke_slot_with_args(qapp, sample_window, introspector, interactor):
 
 
 def test_wait_for_widget_visible(qapp, sample_window, interactor):
+    """Waiting for a visible widget succeeds and reports the elapsed time."""
     result = interactor.wait_for(
         condition="widget_visible",
         object_name="MainWindow",
@@ -144,6 +154,7 @@ def test_wait_for_widget_visible(qapp, sample_window, interactor):
 
 
 def test_wait_for_timeout(qapp, sample_window, interactor):
+    """Waiting for a widget that never appears raises ``TimeoutError``."""
     with pytest.raises(TimeoutError, match="Timed out"):
         interactor.wait_for(
             condition="widget_visible",
@@ -156,6 +167,7 @@ def test_wait_for_timeout(qapp, sample_window, interactor):
 
 
 def test_get_text_line_edit(qapp, sample_window, introspector, interactor):
+    """A line edit's text and length are returned."""
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     edit = sample_window.findChild(QLineEdit, "SearchField")
     edit.setText("hello test")
@@ -167,12 +179,14 @@ def test_get_text_line_edit(qapp, sample_window, introspector, interactor):
 
 
 def test_get_text_label(qapp, sample_window, introspector, interactor):
+    """A label's text is returned."""
     ref = _snapshot_and_find_ref(introspector, "CounterLabel")
     result = interactor.get_text(ref)
     assert result["text"] == "Count: 0"
 
 
 def test_get_text_unsupported(qapp, sample_window, introspector, interactor):
+    """Reading text from a plain panel raises."""
     ref = _snapshot_and_find_ref(introspector, "LeftPanel")
 
     with pytest.raises(ValueError, match="does not support text extraction"):
@@ -180,6 +194,7 @@ def test_get_text_unsupported(qapp, sample_window, introspector, interactor):
 
 
 def test_get_text_text_edit(qapp, registry, interactor):
+    """A text edit reply includes the length and line count."""
     editor = QTextEdit()
     expected_text = "line one\nline two"
     editor.setPlainText(expected_text)
@@ -198,6 +213,7 @@ def test_get_text_text_edit(qapp, registry, interactor):
 
 
 def test_trigger_action_by_text(qapp, registry, interactor):
+    """Choosing an action by text triggers only that action."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu
@@ -218,6 +234,7 @@ def test_trigger_action_by_text(qapp, registry, interactor):
 
 
 def test_trigger_action_by_index(qapp, registry, interactor):
+    """Choosing an action by index triggers that entry."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu
@@ -237,6 +254,7 @@ def test_trigger_action_by_index(qapp, registry, interactor):
 
 
 def test_trigger_action_ampersand_stripping(qapp, registry, interactor):
+    """The ``&`` mnemonic is ignored when matching action text."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu
@@ -255,6 +273,7 @@ def test_trigger_action_ampersand_stripping(qapp, registry, interactor):
 
 
 def test_trigger_action_disabled(qapp, registry, interactor):
+    """A disabled action is refused."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu
@@ -273,6 +292,7 @@ def test_trigger_action_disabled(qapp, registry, interactor):
 
 
 def test_trigger_action_not_found(qapp, registry, interactor):
+    """Text that matches no action raises."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu
@@ -290,6 +310,7 @@ def test_trigger_action_not_found(qapp, registry, interactor):
 
 
 def test_trigger_action_requires_exactly_one_selector(qapp, registry, interactor):
+    """Giving both or neither selector raises."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu

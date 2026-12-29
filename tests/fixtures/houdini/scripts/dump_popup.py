@@ -9,10 +9,12 @@ lines = []
 
 
 def class_name(item):
+    """Return the Qt class name of ``item``."""
     return item.metaObject().className()
 
 
 def tree(item, depth=0):
+    """Yield ``item`` and its visual descendants with their depth."""
     yield item, depth
 
     for child in item.childItems():

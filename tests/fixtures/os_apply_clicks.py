@@ -25,6 +25,7 @@ def _pump(app: QtWidgets.QApplication, seconds: float) -> None:
 
 
 def main(clicks: int) -> None:
+    """Click a dialog button with real OS input and report the result."""
     app = QtWidgets.QApplication(sys.argv)
     dialog = QtWidgets.QDialog()
     layout = QtWidgets.QVBoxLayout(dialog)

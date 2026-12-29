@@ -54,6 +54,7 @@ class Screenshotter:
     """Captures widget screenshots as base64-encoded images."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     def screenshot(

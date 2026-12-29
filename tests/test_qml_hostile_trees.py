@@ -1,5 +1,7 @@
-"""Hostile QML found by stress-testing inside Nuke: very deep trees, items with no visible area
-and refs to items QML has since destroyed. Each must give a result or a clear error, never a
+"""Hostile QML found by stress-testing inside Nuke.
+
+Very deep trees, items with no visible area and refs to items QML has since destroyed. Each must
+give a result or a clear error, never a
 RecursionError, a wrong picture or a raw "C++ object already deleted".
 """
 
@@ -28,6 +30,7 @@ LEVELS = 1200
 
 @pytest.fixture
 def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
+    """A shown ``QQuickView``, closed after the test."""
     v: _QuickViewLike = load_view("deep_tree.qml")
 
     yield v
@@ -37,6 +40,7 @@ def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
 
 
 def build_deep(view: _QuickViewLike) -> None:
+    """Grow the scene to ``LEVELS`` nested items."""
     root = view.rootObject()
     assert root is not None
     root.setProperty("deepLevels", LEVELS)
@@ -44,6 +48,7 @@ def build_deep(view: _QuickViewLike) -> None:
 
 
 def test_find_reaches_the_bottom_of_a_very_deep_tree(view: _QuickViewLike) -> None:
+    """Find reaches the bottom of a very deep tree."""
     build_deep(view)
 
     found = Introspector(RefRegistry()).find_widget(
@@ -57,6 +62,7 @@ def test_find_reaches_the_bottom_of_a_very_deep_tree(view: _QuickViewLike) -> No
 def test_snapshot_and_object_tree_cut_a_very_deep_tree_with_a_note(
     view: _QuickViewLike,
 ) -> None:
+    """Snapshot and object tree cut a very deep tree with a note."""
     build_deep(view)
     introspector = Introspector(RefRegistry())
 
@@ -70,6 +76,7 @@ def test_snapshot_and_object_tree_cut_a_very_deep_tree_with_a_note(
 
 
 def test_screenshot_of_an_item_outside_the_window_is_refused(view: _QuickViewLike) -> None:
+    """Screenshot of an item outside the window is refused."""
     registry = RefRegistry()
     off = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "offWindow"
@@ -80,6 +87,7 @@ def test_screenshot_of_an_item_outside_the_window_is_refused(view: _QuickViewLik
 
 
 def test_screenshot_of_a_zero_size_item_is_refused(view: _QuickViewLike) -> None:
+    """Screenshot of a zero size item is refused."""
     registry = RefRegistry()
     zero = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "zeroSize"
@@ -90,6 +98,7 @@ def test_screenshot_of_a_zero_size_item_is_refused(view: _QuickViewLike) -> None
 
 
 def test_screenshot_of_a_visible_item_is_its_size(view: _QuickViewLike) -> None:
+    """Screenshot of a visible item is its size."""
     registry = RefRegistry()
     box = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "visibleBox"
@@ -101,6 +110,7 @@ def test_screenshot_of_a_visible_item_is_its_size(view: _QuickViewLike) -> None:
 
 
 def test_a_ref_to_a_destroyed_item_says_it_was_destroyed(view: _QuickViewLike) -> None:
+    """A ref to a destroyed item says it was destroyed."""
     registry = RefRegistry()
     loaded = next(
         i for i in _quick.iter_items(_quick.content_item(view)) if i.objectName() == "loaded"

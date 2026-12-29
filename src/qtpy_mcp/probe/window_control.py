@@ -225,6 +225,7 @@ class WindowControl:
         layout_inspector: LayoutInspector,
         screenshotter: Screenshotter,
     ) -> None:
+        """Manage windows of refs in the given registry."""
         self._registry = registry
         self._layout = layout_inspector
         self._screenshotter = screenshotter
@@ -328,6 +329,7 @@ class WindowControl:
         x: int | None = None,
         y: int | None = None,
     ) -> WindowInfo | WindowClosedReply:
+        """Run one action on a window."""
         if action not in _WINDOW_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(_WINDOW_ACTIONS)}")
 
@@ -389,6 +391,7 @@ class WindowControl:
         ref: str | None = None,
         screenshot: bool = True,
     ) -> ResizeSweepReply:
+        """Check the layout at each requested window size."""
         if not sizes:
             raise ValueError("sizes must not be empty")
 
@@ -555,6 +558,7 @@ class WindowControl:
         name: str = "default",
         state: str | None = None,
     ) -> DockListing | DockStateReply | DockInfo | ToolbarInfo:
+        """Run one action on dock widgets and toolbars."""
         if action not in _DOCK_ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use one of {', '.join(_DOCK_ACTIONS)}")
 

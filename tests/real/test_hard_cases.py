@@ -43,6 +43,7 @@ def test_modal_dialog_open_during_tool_calls(fresh_app: RealApp) -> None:
 
 
 def test_modal_dialog_can_be_cancelled(fresh_app: RealApp) -> None:
+    """Modal dialog can be cancelled."""
     clicker = threading.Thread(
         target=lambda: fresh_app.call("qt_click", ref=fresh_app.ref("modalButton")), daemon=True
     )
@@ -77,6 +78,7 @@ def test_blocked_gui_thread_gives_a_clear_error_and_recovers(
 
 
 def test_app_exit_mid_call_is_an_error_not_a_hang(fresh_app: RealApp) -> None:
+    """App exit mid call is an error not a hang."""
     started = time.monotonic()
     result = fresh_app.call("qt_click", ref=fresh_app.ref("dieButton"))
     assert result.is_error

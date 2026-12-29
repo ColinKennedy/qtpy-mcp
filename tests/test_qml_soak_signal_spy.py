@@ -17,6 +17,7 @@ pytestmark = [
 def test_qml_spy_bounds_storage_and_stops_after_sender_destruction(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """QML spy bounds storage and stops after sender destruction."""
     view = load_view("soak_signal_spy.qml")
     root = view.rootObject()
     assert root is not None, view.errors()

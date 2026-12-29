@@ -45,6 +45,7 @@ class DialogActions:
     """Drive modal and modeless ``QDialog`` windows."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
         self._quick = _quick_input.QuickInput(registry)
 

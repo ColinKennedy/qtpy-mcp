@@ -67,6 +67,7 @@ def _result(out: dict[str, dict[str, object]], key: str) -> dict[str, object]:
 
 @pytest.fixture(scope="module", params=["QGuiApplication", "QApplication"])
 def host(request: pytest.FixtureRequest) -> dict[str, dict[str, object]]:
+    """The window hosting the QML scene under test."""
     reason = _quick_missing_reason()
 
     if reason is not None:
@@ -79,11 +80,13 @@ def host(request: pytest.FixtureRequest) -> dict[str, dict[str, object]]:
 
 
 def test_instance_info_lists_quick_window(host: dict[str, dict[str, object]]) -> None:
+    """Instance info lists quick window."""
     info = _result(host, "instance_info")
     assert "QGuiApplication fixture" in str(info["windows"])
 
 
 def test_list_windows_and_snapshot_find_named_controls(host: dict[str, dict[str, object]]) -> None:
+    """List windows and snapshot find named controls."""
     windows = _result(host, "list_windows")["windows"]
     assert isinstance(windows, list)
     assert [w["kind"] for w in windows] == ["quick_window"]
@@ -93,12 +96,14 @@ def test_list_windows_and_snapshot_find_named_controls(host: dict[str, dict[str,
 
 
 def test_find_widget_returns_quick_items(host: dict[str, dict[str, object]]) -> None:
+    """Find widget returns quick items."""
     entry = _result(host, "find_entry")["widgets"]
     assert isinstance(entry, list)
     assert entry[0]["class"] in {"QQuickTextInput", "QQuickPre64TextInput"}  # Qt >= 6.12 renames it
 
 
 def test_type_then_click_change_native_text(host: dict[str, dict[str, object]]) -> None:
+    """Type then click change native text."""
     assert _result(host, "type")["ok"] is True
     assert _result(host, "text_after_type")["text"] == "MCP typed"
     assert _result(host, "click")["ok"] is True
@@ -106,6 +111,7 @@ def test_type_then_click_change_native_text(host: dict[str, dict[str, object]]) 
 
 
 def test_screenshots_default_and_by_ref(host: dict[str, dict[str, object]]) -> None:
+    """Screenshots default and by ref."""
     whole = _result(host, "screenshot")
     assert (whole["width"], whole["height"]) == (640, 320)
     item = _result(host, "screenshot_ref")
@@ -113,6 +119,7 @@ def test_screenshots_default_and_by_ref(host: dict[str, dict[str, object]]) -> N
 
 
 def test_active_popup_reports_nothing_open(host: dict[str, dict[str, object]]) -> None:
+    """Active popup reports nothing open."""
     popup = _result(host, "active_popup")
     assert popup["popup"] is None
     assert popup["modal"] is None
@@ -129,6 +136,7 @@ def test_widget_helpers_are_empty_without_a_widget_application() -> None:
 
 
 def test_widget_helpers_enumerate_with_a_widget_application(qapp: QtWidgets.QApplication) -> None:
+    """Widget helpers enumerate with a widget application."""
     window = QtWidgets.QWidget()
     window.show()
 

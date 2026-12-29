@@ -179,8 +179,11 @@ def _screen_grab(
 def _window_screen_fallback(
     window: WindowLike, rendered: QtGui.QPixmap, crop: tuple[int, int, int, int] | None = None
 ) -> QtGui.QPixmap | None:
-    """Screen capture of a visible ``QWindow`` (optionally cropped to window-local ``crop``)
-    to use when its ``rendered`` grab is uniform, else ``None``. Same rules as widgets."""
+    """Grab a visible ``QWindow`` from the screen as a fallback for a uniform render.
+
+    It is cropped to window-local ``crop`` if given, and used when the ``rendered`` grab is uniform,
+    else ``None``. Same rules as widgets.
+    """
     if not window.isVisible() or window.windowState() == QtCore.Qt.WindowState.WindowMinimized:
         return None
 

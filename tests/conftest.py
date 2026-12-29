@@ -44,6 +44,7 @@ def _every_tool_but_eval() -> None:
 
 
 def pytest_configure(config) -> None:
+    """Register the custom markers."""
     config.addinivalue_line("markers", "requires_socket: requires socket creation support")
 
 
@@ -77,6 +78,7 @@ _PYSIDE2_QML_MODULES = {
 
 
 def pytest_collection_modifyitems(config, items) -> None:
+    """Skip tests that this environment cannot run."""
     try:
         from qtpy_mcp.probe._qt import QT_BINDING
     except ImportError:  # the no-Qt unit job
@@ -128,6 +130,7 @@ def sample_window(qapp):
 
 @pytest.fixture
 def registry():
+    """Provide a fresh ref registry."""
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
     return RefRegistry()
@@ -135,6 +138,7 @@ def registry():
 
 @pytest.fixture
 def introspector(registry):
+    """Provide an introspector over the registry."""
     from qtpy_mcp.probe.introspector import Introspector
 
     return Introspector(registry)
@@ -142,6 +146,7 @@ def introspector(registry):
 
 @pytest.fixture
 def interactor(registry):
+    """Provide an interactor over the registry."""
     from qtpy_mcp.probe.interactor import Interactor
 
     return Interactor(registry)
@@ -149,6 +154,7 @@ def interactor(registry):
 
 @pytest.fixture
 def screenshotter(registry):
+    """Provide a screenshotter over the registry."""
     from qtpy_mcp.probe.screenshotter import Screenshotter
 
     return Screenshotter(registry)
@@ -156,6 +162,7 @@ def screenshotter(registry):
 
 @pytest.fixture
 def scene_inspector(registry):
+    """Provide a scene inspector over the registry."""
     from qtpy_mcp.probe.scene_inspector import SceneInspector
 
     return SceneInspector(registry)
@@ -171,6 +178,7 @@ def evidence_dir(tmp_path, monkeypatch):
 
 @pytest.fixture
 def visual_regression(registry, screenshotter):
+    """Provide a visual regression checker."""
     from qtpy_mcp.probe.evidence import VisualRegression
 
     return VisualRegression(registry, screenshotter)
@@ -178,6 +186,7 @@ def visual_regression(registry, screenshotter):
 
 @pytest.fixture
 def trace_recorder(registry, screenshotter, introspector):
+    """Provide a trace recorder."""
     from qtpy_mcp.probe.trace import TraceRecorder
 
     return TraceRecorder(registry, screenshotter, introspector)
@@ -185,6 +194,7 @@ def trace_recorder(registry, screenshotter, introspector):
 
 @pytest.fixture
 def highlighter(registry, screenshotter):
+    """Provide a highlighter."""
     from qtpy_mcp.probe.highlight import Highlighter
 
     return Highlighter(registry, screenshotter)
@@ -192,6 +202,7 @@ def highlighter(registry, screenshotter):
 
 @pytest.fixture
 def accessibility_auditor(registry):
+    """Provide an accessibility auditor."""
     from qtpy_mcp.probe.accessibility import AccessibilityAuditor
 
     return AccessibilityAuditor(registry)
@@ -199,6 +210,7 @@ def accessibility_auditor(registry):
 
 @pytest.fixture
 def timing_probe(registry):
+    """Provide a timing probe."""
     from qtpy_mcp.probe.timing import TimingProbe
 
     return TimingProbe(registry)

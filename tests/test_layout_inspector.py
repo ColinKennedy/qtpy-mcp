@@ -11,6 +11,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 
 
 def test_layout_check_basic(qapp, sample_window):
+    """A layout check scans widgets and returns a list of issues."""
     registry = RefRegistry()
     inspector = LayoutInspector(registry)
     result = inspector.layout_check()

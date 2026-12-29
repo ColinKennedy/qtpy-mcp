@@ -36,11 +36,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 @dataclass
 class RunningApp:
+    """A launched real app and the client connected to it."""
+
     app: App
     client: QtClient
     qml_file: Path
 
     def hint(self, key: str) -> str:
+        """Return the app's target for ``key``, skipping the test if it has none."""
         value = self.app.hints.get(key, "")
 
         if not value:
@@ -49,6 +52,7 @@ class RunningApp:
         return value
 
     def find_ref(self, class_name: str, *, text: str = "") -> str:
+        """Return the ref of the first visible item matching, failing if none."""
         found = self.client.find_widget(class_name=class_name, text=text, visible_only=True)
 
         if not found["widgets"]:
@@ -71,6 +75,7 @@ def _prepare_app(running: RunningApp) -> RunningApp:
 def running_app(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[RunningApp]:
+    """Launch each real app from the manifest and connect to it."""
     app: App = request.param
 
     try:

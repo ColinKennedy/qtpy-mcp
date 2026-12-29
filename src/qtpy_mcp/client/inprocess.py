@@ -59,10 +59,12 @@ class InProcessAsyncClient(AsyncQtClient):
     """
 
     def __init__(self, probe: Probe) -> None:
+        """Call the given probe directly instead of over a socket."""
         self.instance_id = "in-process"
         self._probe = probe
 
     async def call(self, method: str, /, **params: JSON) -> ProbeResult:
+        """Run one probe RPC method in this process."""
         try:
             result = self._probe._dispatch_guarded(method, dict(params))
         except Exception as exc:  # same boundary as the RPC server: every handler failure
@@ -103,6 +105,7 @@ class InProcessQtClient(QtClient):
     """Synchronous probe client for widgets and QML in the calling process."""
 
     def __init__(self, probe: Probe) -> None:
+        """Wrap the in-process async client around the probe."""
         self._probe = probe
         super().__init__(InProcessAsyncClient(probe), _InlineLoop())  # type: ignore[arg-type]
 
@@ -135,6 +138,7 @@ class InProcessQtClient(QtClient):
         return self._probe
 
     def __enter__(self) -> InProcessQtClient:
+        """Return the client itself."""
         return self
 
     def __exit__(
@@ -143,4 +147,5 @@ class InProcessQtClient(QtClient):
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        """Close the client."""
         self.close()

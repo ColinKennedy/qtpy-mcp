@@ -30,6 +30,7 @@ pytestmark = [
 
 @pytest.fixture
 def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+    """The window hosting the QML scene under test."""
     widget = load_quick_widget("hosted_widget.qml")
 
     yield widget
@@ -40,7 +41,10 @@ def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 
 @pytest.fixture
 def no_all_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the test if every application widget is listed."""
+
     def refuse(_app: object) -> list[object]:
+        """Fail if the expensive or leaking call is made."""
         raise AssertionError("quick_widget_for listed every widget of the application")
 
     monkeypatch.setattr(_qt, "all_widgets", refuse)
@@ -50,12 +54,14 @@ def no_all_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_host_of_an_item_is_found_without_listing_every_widget(
     host: Any, no_all_widgets: None
 ) -> None:
+    """Host of an item is found without listing every widget."""
     item = _quick.content_item(host)
 
     assert _quick.quick_widget_for(item) is host
 
 
 def test_screen_rect_of_an_item_does_not_list_every_widget(host: Any, no_all_widgets: None) -> None:
+    """Screen rect of an item does not list every widget."""
     item = _quick.content_item(host)
 
     x, y, width, height = _quick.item_screen_rect(item)
@@ -68,10 +74,12 @@ def test_screen_rect_of_an_item_does_not_list_every_widget(host: Any, no_all_wid
 def test_a_found_host_is_remembered_between_items(
     host: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A found host is remembered between items."""
     searches: list[int] = []
     real = _quick.quick_widgets
 
     def counting() -> list[Any]:
+        """Count the call, then run the real function."""
         searches.append(1)
 
         return real()
@@ -89,6 +97,7 @@ def test_a_found_host_is_remembered_between_items(
 def test_a_standalone_window_needs_no_search_for_a_host(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A standalone window needs no search for a host."""
     from qtpy_mcp.probe._qt import QtCore, native
 
     quick = native("QtQuick")
@@ -98,6 +107,7 @@ def test_a_standalone_window_needs_no_search_for_a_host(
     pump(100)
 
     def refuse() -> list[Any]:
+        """Fail if the expensive or leaking call is made."""
         raise AssertionError("searched the widgets for the host of a standalone window")
 
     monkeypatch.setattr(_quick, "quick_widgets", refuse)

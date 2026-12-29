@@ -63,6 +63,7 @@ def run_native_case(
     artifact_root: Path | None = None,
     require_return: bool = False,
 ) -> subprocess.CompletedProcess[str]:
+    """Run a native test script in a subprocess and return its result."""
     env = dict(os.environ)
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.setdefault("QT_QUICK_BACKEND", "software")

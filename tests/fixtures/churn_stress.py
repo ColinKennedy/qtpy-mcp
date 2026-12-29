@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 def main(iterations: int, *, normal_exit: bool = False) -> None:
+    """Run the churn traversal and optionally exit without finalising."""
     faulthandler.enable()
 
     if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):

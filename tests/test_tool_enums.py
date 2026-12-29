@@ -68,14 +68,17 @@ def _choices(tool: str, parameter: str) -> set[str]:
 def test_schema_choices_match_the_probe(
     tool: str, parameter: str, probe_values: Sequence[str]
 ) -> None:
+    """Schema choices match the probe."""
     assert _choices(tool, parameter) == set(probe_values)
 
 
 @pytest.mark.parametrize("area", ["left", "right", "top", "bottom"])
 def test_dock_areas(area: str) -> None:
+    """Dock areas."""
     assert area in _choices("qt_dock", "area")
 
 
 def test_drop_position_accepts_what_the_probe_checks() -> None:
+    """Drop position accepts what the probe checks."""
     assert _choices("qt_drop", "drop_position") == {"on", "before", "after"}
     assert _choices("qt_drag", "drop_position") == {"on", "before", "after"}

@@ -95,8 +95,11 @@ _SCROLLBAR_DEFAULT_STEP = 0.1
 
 
 def stepper_of(obj: QtObjectLike) -> QuickItemLike | None:
-    """The PathView, SwipeView, Tumbler or ScrollBar at/above ``obj``, unless a plain scrollable
-    (a Flickable that is not the inside of one of those) comes first."""
+    """Return the PathView, SwipeView, Tumbler or ScrollBar at or above ``obj``.
+
+    None is found if a plain scrollable (a Flickable that is not the inside of one of those) comes
+    first.
+    """
     current: QuickItemLike | None = None
 
     if _quick.is_item(obj):
@@ -223,8 +226,11 @@ def flick_to(flick: QuickItemLike, to: str) -> None:
 
 
 def flick_set(flick: QuickItemLike, x: float | None, y: float | None) -> None:
-    """Scroll to ``x``/``y``, clamped to the content: a Flickable accepts any ``contentY``
-    written to it and would then show an empty area past its end."""
+    """Scroll to ``x``/``y``, clamped to the content.
+
+    A Flickable accepts any ``contentY`` written to it and would then show an empty area past its
+    end.
+    """
     for axis, wanted, size in (("X", x, flick.width()), ("Y", y, flick.height())):
         if wanted is None:
             continue
@@ -539,8 +545,10 @@ def _windows() -> list[QuickWindowLike]:
 
 
 def _shown(window: QuickWindowLike) -> bool:
-    """Whether the user can see ``window``: a QQuickWidget's own window never reports visible,
-    its widget does."""
+    """Whether the user can see ``window``.
+
+    A QQuickWidget's own window never reports visible, its widget does.
+    """
     if window.isVisible():
         return True
 
@@ -1484,8 +1492,10 @@ def _selected(view: QuickItemLike) -> QmlViewSelectedReply:
 
 
 def _view_row(view: QuickItemLike, index: QtCore.QModelIndex) -> int:
-    """The row ``index`` is shown at: its own row, or its flattened row in a TreeView (-1 if
-    a collapsed parent hides it)."""
+    """Return the row ``index`` is shown at.
+
+    That is its own row, or its flattened row in a TreeView (-1 if a collapsed parent hides it).
+    """
     if _quick.is_type(view, "TreeView"):
         return _tree_row_of(view, index)
 

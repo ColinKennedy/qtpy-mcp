@@ -11,6 +11,7 @@ from pathlib import Path
 
 
 def main() -> None:
+    """Emit the failing part of a log as a GitHub error annotation."""
     title, path = sys.argv[1], Path(sys.argv[2])
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     # Annotations are size-limited (a few KB), so drop the noise and keep the failures.

@@ -89,6 +89,7 @@ class JsonRpcServer(QObject):
         parent: QObject | None = None,
         token: str | None = None,
     ) -> None:
+        """Serve requests with the handler once ``start`` is called."""
         super().__init__(parent)
         self._handler = handler
         self._token = token
@@ -103,9 +104,11 @@ class JsonRpcServer(QObject):
         self._localhost = scoped(_QHostAddress).SpecialAddress.LocalHost
 
     def start(self, port: int) -> bool:
+        """Listen on the local port, returning whether it succeeded."""
         return bool(self._server.listen(self._localhost, port))
 
     def port(self) -> int:
+        """Return the port being listened on."""
         return int(self._server.serverPort())
 
     def close(self) -> None:

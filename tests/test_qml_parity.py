@@ -24,7 +24,10 @@ from tests.test_qml_input import QtQuick, Scene, _destroy
 
 
 class ParityScene(Scene):
+    """A scene with the inspection tools as well."""
+
     def __init__(self, qapp: QtWidgets.QApplication) -> None:
+        """Load the parity scene and its inspectors."""
         super().__init__(qapp, "parity.qml")
         self.introspector = Introspector(self.reg)
         self.layout = LayoutInspector(self.reg)
@@ -34,6 +37,7 @@ class ParityScene(Scene):
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[ParityScene]:
+    """A loaded QML scene, destroyed after the test."""
     s = ParityScene(qapp)
 
     yield s
@@ -41,18 +45,21 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[ParityScene]:
 
 
 def test_set_value_slider_spin_combo(scene: ParityScene) -> None:
+    """Set value slider spin combo."""
     assert scene.actions.set_value(scene.ref("slider"), 60)["ok"]
     assert scene.actions.set_value(scene.ref("spin"), 5)["value"] == 5
     assert scene.actions.set_value(scene.ref("combo"), "Blue")["text"] == "Blue"
 
 
 def test_tooltip_is_read_from_a_quick_item(scene: ParityScene) -> None:
+    """Tooltip is read from a quick item."""
     hint = scene.actions.read_hint("tooltip", scene.ref("hinted"))
     assert hint["text"] == "Does a thing"
     assert scene.actions.read_hint("tooltip", scene.ref("saveButton"))["text"] == ""
 
 
 def test_menu_items_lists_a_qml_menu(scene: ParityScene) -> None:
+    """Menu items lists a QML menu."""
     items = scene.introspector.menu_items(scene.ref("fileMenu"))["actions"]
     by_text = {i["text"]: i for i in items if not i["separator"]}
     assert set(by_text) >= {"Open", "Export", "Disabled"}
@@ -62,6 +69,7 @@ def test_menu_items_lists_a_qml_menu(scene: ParityScene) -> None:
 
 
 def test_menu_path_walks_a_menu_bar(scene: ParityScene) -> None:
+    """Menu path walks a menu bar."""
     result = scene.actions.menu_path("File > Export > PNG")
     assert result["ok"] and result["path"] == ["File", "Export", "PNG"]
     assert scene.prop("status") == "png"
@@ -70,6 +78,7 @@ def test_menu_path_walks_a_menu_bar(scene: ParityScene) -> None:
 
 
 def test_menu_path_lists_and_rejects(scene: ParityScene) -> None:
+    """Menu path lists and rejects."""
     listing = scene.actions.menu_path("File", action="list")
     assert "Open" in [i["text"] for i in listing["items"]]
 
@@ -81,6 +90,7 @@ def test_menu_path_lists_and_rejects(scene: ParityScene) -> None:
 
 
 def test_trigger_action_on_menu_action_and_control(scene: ParityScene) -> None:
+    """Trigger action on menu action and control."""
     scene.trigger(scene.ref("fileMenu"), action_text="Open")
     assert scene.prop("status") == "open"
     scene.interactor.trigger_action(scene.ref("saveButton"), action_text="Save")
@@ -94,6 +104,7 @@ def test_trigger_action_on_menu_action_and_control(scene: ParityScene) -> None:
 
 
 def test_locator_for_a_quick_item_round_trips(scene: ParityScene) -> None:
+    """Locator for a quick item round trips."""
     from qtpy_mcp.probe.locators import LocatorService
 
     service = LocatorService(scene.reg)
@@ -107,6 +118,7 @@ def test_locator_for_a_quick_item_round_trips(scene: ParityScene) -> None:
 
 
 def test_locator_falls_back_to_tree_path_for_an_unnamed_item(scene: ParityScene) -> None:
+    """Locator falls back to tree path for an unnamed item."""
     from qtpy_mcp.probe.locators import LocatorService
 
     service = LocatorService(scene.reg)

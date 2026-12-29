@@ -32,6 +32,7 @@ outcome: dict[str, Any] = {}
 
 
 def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None) -> Any:
+    """Send one JSON-RPC request to the probe and return its result."""
     with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
         req = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}, "token": token}
         conn.sendall(json.dumps(req).encode() + b"\n")
@@ -54,6 +55,7 @@ def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None
 
 
 def client() -> None:
+    """Query the probe from a worker thread and record the outcome."""
     try:
         deadline = time.monotonic() + 20
         info = None

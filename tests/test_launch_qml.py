@@ -61,6 +61,7 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
 
 
 def test_qml_command_builds_launcher_argv_and_disables_the_auto_hook() -> None:
+    """QML command builds launcher argv and disables the auto hook."""
     argv, extra = qml_command(
         "app.qml",
         mode="view",
@@ -95,6 +96,7 @@ def test_qml_command_builds_launcher_argv_and_disables_the_auto_hook() -> None:
 def test_qml_command_rejects_bad_arguments(
     kwargs: dict[str, str | list[str]], message: str
 ) -> None:
+    """Invalid option combinations raise with a specific message."""
     with pytest.raises(QtClientError, match=message):
         qml_command(cwd=str(QML_DIR), **kwargs)
 
@@ -116,6 +118,8 @@ def test_qml_command_rejects_bad_arguments(
 def test_qt_launch_command_and_qml_are_mutually_exclusive(
     args: dict[str, str | list[str]], message: str
 ) -> None:
+    """``qt_launch`` refuses both ``command`` and ``qml`` and starts nothing."""
+
     async def main() -> tuple[str, bool]:
         return await call("qt_launch", args)
 
@@ -126,6 +130,8 @@ def test_qt_launch_command_and_qml_are_mutually_exclusive(
 
 
 def test_qt_launch_reports_a_missing_qml_file() -> None:
+    """A missing QML file is reported by ``qt_launch``."""
+
     async def main() -> tuple[str, bool]:
         return await call("qt_launch", {"qml": "nope.qml", "cwd": str(QML_DIR)})
 
@@ -137,6 +143,7 @@ def test_qt_launch_reports_a_missing_qml_file() -> None:
 def test_launcher_reports_missing_quicktype_with_a_clear_message(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Without QtQuick the launcher exits with its own code and a message."""
     from qtpy_mcp import _qml_launcher
 
     real_import = importlib.import_module
@@ -156,6 +163,7 @@ def test_launcher_reports_missing_quicktype_with_a_clear_message(
 def test_launcher_rejects_a_missing_file_and_bad_initial(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """A missing file or a non-object ``--initial`` is a usage error."""
     from qtpy_mcp import _qml_launcher
 
     assert _qml_launcher.main(["engine", str(QML_DIR / "nope.qml")]) == _qml_launcher.EXIT_USAGE
@@ -172,6 +180,8 @@ def test_launcher_rejects_a_missing_file_and_bad_initial(
 @pytest.mark.qt
 @needs_quick
 def test_engine_mode_launch_through_the_tool_then_close() -> None:
+    """A QML file launched by the tool is listed, then closed and unlisted."""
+
     async def main() -> tuple[str, str, str, str]:
         started, err = await call(
             "qt_launch", {"qml": "app.qml", "cwd": str(QML_DIR), "startup_timeout": STARTUP}
@@ -195,6 +205,7 @@ def test_engine_mode_launch_through_the_tool_then_close() -> None:
 @pytest.mark.qt
 @needs_quick
 def test_view_mode_with_initial_properties_and_style() -> None:
+    """View mode passes initial properties and the style to the root item."""
     result = launch_qml_and_wait(
         "view.qml",
         mode="view",
@@ -216,6 +227,7 @@ def test_view_mode_with_initial_properties_and_style() -> None:
 @pytest.mark.qt
 @needs_quick
 def test_context_singleton_file_is_exposed_to_the_qml() -> None:
+    """A ``context`` QML file is visible to the loaded QML."""
     result = launch_qml_and_wait(
         "context_app.qml", context=["Theme=theme.qml"], cwd=str(QML_DIR), timeout=STARTUP
     )
@@ -232,6 +244,8 @@ def test_context_singleton_file_is_exposed_to_the_qml() -> None:
 @pytest.mark.qt
 @needs_quick
 def test_qml_load_error_fails_the_tool_with_the_qml_message_and_no_instance() -> None:
+    """A broken QML file fails the tool with Qt's message and leaves no app."""
+
     async def main() -> tuple[str, bool, str]:
         text, is_error = await call(
             "qt_launch", {"qml": "broken.qml", "cwd": str(QML_DIR), "startup_timeout": STARTUP}
@@ -252,6 +266,7 @@ def test_qml_load_error_fails_the_tool_with_the_qml_message_and_no_instance() ->
 @pytest.mark.qt
 @needs_quick
 def test_view_mode_load_error_names_the_file() -> None:
+    """A view-mode load error names the broken file."""
     with pytest.raises(QtClientError, match=r"QML load failed.*broken\.qml"):
         launch_qml_and_wait("broken.qml", mode="view", cwd=str(QML_DIR), timeout=STARTUP)
 
@@ -260,6 +275,7 @@ def test_view_mode_load_error_names_the_file() -> None:
 @pytest.mark.qt
 @needs_quick
 def test_bad_context_file_exits_with_load_error() -> None:
+    """A broken context file is reported as a load error."""
     with pytest.raises(QtClientError, match=r"context object Broken"):
         launch_qml_and_wait(
             "app.qml", context=["Broken=broken.qml"], cwd=str(QML_DIR), timeout=STARTUP

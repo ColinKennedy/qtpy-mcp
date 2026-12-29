@@ -16,6 +16,7 @@ from qtpy_mcp.server.probe_client import ProbeClient
 
 
 def test_bootstrap_adds_root_and_queues_install() -> None:
+    """Bootstrap adds root and queues install."""
     source = _bootstrap_source(Path("C:/work/src"), "attached-app")
     assert "sys.path.insert(0, _qtpy_mcp_root)" in source
     assert "QMetaObject.invokeMethod(" in source
@@ -24,12 +25,14 @@ def test_bootstrap_adds_root_and_queues_install() -> None:
 
 
 def test_bootstrap_has_blender_main_thread_path() -> None:
+    """Bootstrap has Blender main thread path."""
     source = _bootstrap_source(Path("C:/work/src"))
     assert "bpy.app.timers.register" in source
     assert "_qtpy_mcp_blender_app.processEvents()" in source
 
 
 def test_agent_uses_gil_and_cpython_runner() -> None:
+    """Agent uses GIL and CPython runner."""
     source = _agent_source("print('hello')")
     assert "PyGILState_Ensure" in source
     assert "PyRun_SimpleStringFlags" in source
@@ -37,11 +40,13 @@ def test_agent_uses_gil_and_cpython_runner() -> None:
 
 
 def test_attach_rejects_invalid_pid() -> None:
+    """Attach rejects invalid PID."""
     with pytest.raises(AttachError, match="positive"):
         attach(0)
 
 
 def test_mcp_attach_tool_runs_retroactive_attach(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MCP attach tool runs retroactive attach."""
     captured: dict[str, object] = {}
 
     def fake_attach(pid: int, **kwargs: object) -> AttachResult:
@@ -180,6 +185,7 @@ def test_attach_blender_when_configured(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_stage_qt_py_copies_only_qt_py(tmp_path: Path) -> None:
+    """Stage Qt py copies only Qt py."""
     from qtpy_mcp.attach import _find_qt_py_file, _stage_qt_py
 
     if _find_qt_py_file() is None:
@@ -194,6 +200,7 @@ def test_stage_qt_py_copies_only_qt_py(tmp_path: Path) -> None:
 def test_stage_qt_py_without_qt_py_returns_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Stage Qt py without Qt py returns none."""
     from qtpy_mcp import attach as attach_module
 
     monkeypatch.setattr(attach_module, "_find_qt_py_file", lambda: None)
@@ -203,6 +210,7 @@ def test_stage_qt_py_without_qt_py_returns_none(
 
 
 def test_bootstrap_offers_qt_py_only_when_the_host_has_none(tmp_path: Path) -> None:
+    """Bootstrap offers Qt py only when the host has none."""
     offered = _bootstrap_source(Path("C:/work/src"), "app", None, tmp_path)
     plain = _bootstrap_source(Path("C:/work/src"), "app")
 

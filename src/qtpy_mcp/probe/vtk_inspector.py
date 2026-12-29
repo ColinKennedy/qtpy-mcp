@@ -37,6 +37,7 @@ class VtkInspector:
     """Inspects PyVista/VTK render windows embedded in Qt."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     def vtk_scene_info(self, ref: str) -> VtkSceneInfoReply | VtkSceneErrorReply:

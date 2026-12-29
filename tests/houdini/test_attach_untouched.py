@@ -14,6 +14,7 @@ def test_houdini_install_has_no_qtpy_mcp() -> None:
 
 
 def test_attach_registers_a_pyside2_houdini(houdini: HoudiniApp) -> None:
+    """Attach registers a PySide2 Houdini."""
     from qtpy_mcp import registry
 
     info = next(i for i in registry.list_instances() if i.pid == houdini.pid)
@@ -25,6 +26,7 @@ def test_attach_registers_a_pyside2_houdini(houdini: HoudiniApp) -> None:
 
 
 def test_list_instances_tool_shows_houdini(houdini: HoudiniApp) -> None:
+    """List instances tool shows Houdini."""
     out = text_of(houdini.harness.drive("qt_list_instances", {}))
 
     assert str(houdini.pid) in out
@@ -32,6 +34,7 @@ def test_list_instances_tool_shows_houdini(houdini: HoudiniApp) -> None:
 
 
 def test_attach_twice_is_safe(houdini: HoudiniApp) -> None:
+    """Attach twice is safe."""
     from qtpy_mcp import registry
 
     result = houdini.harness.drive("qt_attach", {"pid": houdini.pid, "timeout": 20})
@@ -43,6 +46,7 @@ def test_attach_twice_is_safe(houdini: HoudiniApp) -> None:
 
 
 def test_attach_to_a_missing_pid_reports_why(harness) -> None:  # type: ignore[no-untyped-def]
+    """Attach to a missing PID reports why."""
     result = harness.drive("qt_attach", {"pid": 999999, "timeout": 5})
 
     assert result.is_error

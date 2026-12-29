@@ -15,22 +15,26 @@ from tests.houdini.conftest import FIXTURES, HoudiniApp
 
 
 def test_host_is_houdini(houdini: HoudiniApp) -> None:
+    """Host is Houdini."""
     reply = json.loads(houdini.text("qt_host", action="info"))
 
     assert reply == {"host": "houdini"}
 
 
 def test_hscript_round_trip(houdini: HoudiniApp) -> None:
+    """Hscript round trip."""
     assert houdini.hscript("echo hello").strip() == "hello"
 
 
 def test_hscript_error_comes_back_as_an_error(houdini: HoudiniApp) -> None:
+    """Hscript error comes back as an error."""
     reply = json.loads(houdini.text("qt_host", action="run", command="no_such_command_xyz"))
 
     assert reply["error"]
 
 
 def test_houdini_selection_is_readable(houdini: HoudiniApp) -> None:
+    """Houdini selection is readable."""
     houdini.run_script(FIXTURES / "scripts" / "select_node.py")
 
     reply = json.loads(houdini.text("qt_host", action="selection"))
@@ -39,12 +43,14 @@ def test_houdini_selection_is_readable(houdini: HoudiniApp) -> None:
 
 
 def test_houdini_gl_windows_are_qt_windows(houdini: HoudiniApp) -> None:
+    """Houdini GL windows are Qt windows."""
     windows = houdini.text("qt_list_windows")
 
     assert "RE_Window" in windows
 
 
 def test_snapshot_describes_the_qt_part_of_houdini(houdini: HoudiniApp) -> None:
+    """Snapshot describes the Qt part of Houdini."""
     snapshot = houdini.text("qt_snapshot", max_depth=3)
 
     assert snapshot.startswith("Widgets:")
@@ -52,6 +58,7 @@ def test_snapshot_describes_the_qt_part_of_houdini(houdini: HoudiniApp) -> None:
 
 
 def test_find_anywhere_reaches_houdini_widgets(houdini: HoudiniApp) -> None:
+    """Find anywhere reaches Houdini widgets."""
     out = houdini.text("qt_find_widget", object_name="RE_Window", visible_only=False)
 
     assert "RE_Window" in out
@@ -66,6 +73,7 @@ def test_event_loop_answers_while_houdini_redraws(houdini: HoudiniApp) -> None:
 
 
 def test_qt_messages_are_collected(houdini: HoudiniApp) -> None:
+    """Qt messages are collected."""
     houdini.run_script(FIXTURES / "scripts" / "emit_qt_warning.py")
 
     out = houdini.text("qt_messages")
@@ -74,12 +82,14 @@ def test_qt_messages_are_collected(houdini: HoudiniApp) -> None:
 
 
 def test_probe_runs_on_houdinis_gui_thread(houdini: HoudiniApp) -> None:
+    """Probe runs on Houdini's GUI thread."""
     out = houdini.text("qt_thread_check")
 
     assert "main" in out.lower() or "gui" in out.lower()
 
 
 def test_open_panel_through_the_host(houdini: HoudiniApp) -> None:
+    """Open panel through the host."""
     before = len(floating_panels(houdini))
 
     houdini.text("qt_host", action="open_panel", name="TreeView")

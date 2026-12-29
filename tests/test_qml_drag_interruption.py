@@ -1,3 +1,5 @@
+"""A probe restart or a destroyed source in the middle of a QML drag."""
+
 from importlib import import_module
 from pathlib import Path
 
@@ -17,11 +19,15 @@ pytestmark = [
 
 
 class MoveObserver(QtCore.QObject):
+    """Records the buttons held during mouse moves."""
+
     def __init__(self) -> None:
+        """Start with no recorded moves."""
         super().__init__()
         self.buttons: list[QtCore.Qt.MouseButton] = []
 
     def eventFilter(self, source: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Record the buttons held during each mouse move."""
         if isinstance(event, QtGui.QMouseEvent) and event.type() == QtCore.QEvent.Type.MouseMove:
             self.buttons.append(event.buttons())
 
@@ -49,6 +55,7 @@ def _scene(
 
 @pytest.mark.parametrize("destroy", [False, True], ids=["hide", "destroy"])
 def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destroy: bool) -> None:
+    """Embedded drag interrupted at press."""
     delete = import_module("shiboken6").delete
     original, _original_container, _original_view, root = _scene(qapp)
     new_window, _replacement_container, replacement_view, replacement = _scene(qapp)
@@ -61,6 +68,7 @@ def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destro
     interrupted: list[bool] = []
 
     def interrupt() -> None:
+        """Interrupt the drag once."""
         interrupted.append(True)
 
         if destroy:
@@ -98,6 +106,7 @@ def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destro
 def test_probe_restart_with_an_embedded_button_held(
     qapp: QtWidgets.QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Probe restart with an embedded button held."""
     monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
     delete = import_module("shiboken6").delete
     old = install(port=0, name="press-restart")

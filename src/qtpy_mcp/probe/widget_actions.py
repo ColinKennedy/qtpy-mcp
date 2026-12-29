@@ -111,6 +111,7 @@ class WidgetActions:
     """Higher-level actions that know about specific Qt widget classes."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Act on refs from the given registry."""
         self._registry = registry
         self._quick = _quick_input.QuickInput(registry)
 

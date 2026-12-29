@@ -1,4 +1,6 @@
-"""Run inside Nuke (``qt_host`` -> Tcl ``python -exec``): close the QML demo window(s) opened by
+"""Close the QML demo windows.
+
+Run inside Nuke (``qt_host`` -> Tcl ``python -exec``): close the QML demo window(s) opened by
 ``qml_host.py`` so the next test module starts from a clean slate.
 
 ``HOSTING`` (set by the test) names the one to close; every open one when it is ``"all"``.

@@ -58,6 +58,7 @@ def _ask(
 def test_oversized_reply_becomes_an_error_that_names_the_limit(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Oversized reply becomes an error that names the limit."""
     reply = _ask(qapp, "x" * (_MAX_REPLY_BYTES + 10))
     assert reply["id"] == 7
     error = reply["error"]
@@ -69,6 +70,7 @@ def test_oversized_reply_becomes_an_error_that_names_the_limit(
 def test_unserialisable_result_becomes_an_error_instead_of_silence(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Unserialisable result becomes an error instead of silence."""
     reply = _ask(qapp, {"value": {1, 2, 3}})
     assert reply["id"] == 7
     error = reply["error"]
@@ -77,6 +79,7 @@ def test_unserialisable_result_becomes_an_error_instead_of_silence(
 
 
 def test_cyclic_result_becomes_an_error(qapp: QtWidgets.QApplication) -> None:
+    """Cyclic result becomes an error."""
     cycle: list[object] = []
     cycle.append(cycle)
     reply = _ask(qapp, cycle)
@@ -86,4 +89,5 @@ def test_cyclic_result_becomes_an_error(qapp: QtWidgets.QApplication) -> None:
 
 
 def test_a_normal_reply_is_unchanged(qapp: QtWidgets.QApplication) -> None:
+    """A normal reply is unchanged."""
     assert _ask(qapp, {"ok": True})["result"] == {"ok": True}

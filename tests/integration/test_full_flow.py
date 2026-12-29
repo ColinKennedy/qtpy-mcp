@@ -64,6 +64,7 @@ class TestFullFlow:
     """Simulate an MCP client: snapshot, click a button, verify the change."""
 
     def test_snapshot_click_verify(self, qapp, sample_window):
+        """Snapshot click verify."""
         from qtpy_mcp.probe import install
 
         probe = install(port=0)

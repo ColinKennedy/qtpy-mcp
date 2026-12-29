@@ -39,6 +39,7 @@ CELLS = 400
 
 @pytest.fixture
 def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
+    """A shown ``QQuickView``, closed after the test."""
     v: _QuickViewLike = load_view("big_scene.qml")
 
     yield v
@@ -81,6 +82,7 @@ def test_relations_on_a_deep_chain_ask_for_ancestors_once(
     original = spatial._ancestors
 
     def counting(widget: object) -> set[int]:
+        """Count the call, then run the real function."""
         calls.append(1)
 
         return original(widget)
@@ -102,6 +104,7 @@ def test_relations_on_a_deep_chain_ask_for_ancestors_once(
 def test_neighbors_scans_the_scene_once_for_all_four_directions(
     view: _QuickViewLike, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Neighbors scans the scene once for all four directions."""
     _build(view, flatCount=CELLS)
     registry = RefRegistry()
     inspector = _spatial(registry)
@@ -110,6 +113,7 @@ def test_neighbors_scans_the_scene_once_for_all_four_directions(
     original = SpatialInspector._scan_relative
 
     def counting(self: SpatialInspector, *args: object, **kwargs: object) -> object:
+        """Count the call, then run the real function."""
         scans.append(1)
 
         return original(self, *args, **kwargs)
@@ -153,6 +157,7 @@ def test_row_grouping_of_a_tall_column_scales_linearly() -> None:
 
 
 def test_row_grouping_keeps_items_that_share_a_row_together() -> None:
+    """Row grouping keeps items that share a row together."""
     items = [
         (object(), (0, 0, 10, 10)),
         (object(), (20, 2, 10, 10)),
@@ -173,6 +178,7 @@ def spent_budget(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
+    """Snapshot stops at its budget and says so."""
     _build(view, flatCount=CELLS)
     registry = RefRegistry()
     introspector = Introspector(registry)
@@ -194,6 +200,7 @@ def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
 
 
 def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
+    """Find widget stops at its budget and says so."""
     _build(view, flatCount=CELLS)
     introspector = Introspector(RefRegistry())
     assert "truncated" not in introspector.find_widget(object_name="nothing_has_this_name")
@@ -211,6 +218,7 @@ def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> No
 
 
 def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None:
+    """Relations stop at their budget and say so."""
     _build(view, flatCount=CELLS)
     registry = RefRegistry()
     inspector = _spatial(registry)
@@ -232,6 +240,7 @@ def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None
 
 
 def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
+    """Annotated screenshot stops at its budget and says so."""
     _build(view, flatCount=CELLS)
     inspector = _spatial(RefRegistry())
     complete = inspector.screenshot_annotated()
@@ -267,6 +276,7 @@ def test_layout_check_caps_its_issues_and_registers_a_ref_only_for_each(
 
 
 def test_layout_check_reports_every_issue_below_the_cap(view: _QuickViewLike) -> None:
+    """Layout check reports every issue below the cap."""
     _build(view, spill=595, flatCount=30)
 
     reply = LayoutInspector(RefRegistry()).layout_check()
@@ -276,6 +286,7 @@ def test_layout_check_reports_every_issue_below_the_cap(view: _QuickViewLike) ->
 
 
 def test_layout_check_stops_at_its_time_budget(view: _QuickViewLike, spent_budget: None) -> None:
+    """Layout check stops at its time budget."""
     _build(view, spill=595, flatCount=CELLS)
 
     reply = LayoutInspector(RefRegistry()).layout_check()
@@ -285,6 +296,7 @@ def test_layout_check_stops_at_its_time_budget(view: _QuickViewLike, spent_budge
 
 
 def test_the_tool_text_tells_the_reader_the_scan_was_cut() -> None:
+    """The tool text tells the reader the scan was cut."""
     cut = _format_widgets({"widgets": [], "count": 0, "truncated": True})
     whole = _format_widgets({"widgets": [], "count": 0})
 
@@ -299,14 +311,18 @@ def _with_stack_headroom(frames: int, fn: Callable[[], object]) -> object:
     spare = sys.getrecursionlimit() - used - frames
 
     def descend(n: int) -> object:
+        """Recurse ``n`` frames deep, then run the call."""
         return descend(n - 1) if n > 0 else fn()
 
     return descend(spare)
 
 
 def test_snapshot_of_a_deep_scene_needs_no_deep_python_stack(view: _QuickViewLike) -> None:
-    """A recursive walk used one frame per level: a snapshot called from a host's deep stack
-    (a DCC callback chain) failed with a RecursionError even though the tree was cut at 300."""
+    """A deep scene must not need a deep Python stack.
+
+    A recursive walk used one frame per level: a snapshot called from a host's deep stack
+    (a DCC callback chain) failed with a RecursionError even though the tree was cut at 300.
+    """
     _build(view, chainDepth=DEEP)
     introspector = Introspector(RefRegistry())
 
@@ -322,6 +338,7 @@ def test_snapshot_of_a_deep_scene_needs_no_deep_python_stack(view: _QuickViewLik
 def test_snapshot_of_a_deep_widget_tree_needs_no_deep_python_stack(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Snapshot of a deep widget tree needs no deep python stack."""
     top = QtWidgets.QWidget()
     parent = top
 

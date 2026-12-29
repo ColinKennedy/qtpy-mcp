@@ -42,6 +42,8 @@ STARTUP_TIMEOUT = 120.0  # a loaded Windows runner can take over a minute to sta
 
 @dataclass
 class App:
+    """One fake application of the fleet and the colours it paints."""
+
     name: str
     title: str
     color: tuple[int, int, int]
@@ -131,6 +133,7 @@ def _wait_registered(apps: list[App]) -> None:
 
 @pytest.fixture
 def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]]:
+    """Start several fake apps registered in a temporary registry."""
     reg_dir = tmp_path / "registry"
     monkeypatch.setenv(registry._ENV_DIR, str(reg_dir))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
@@ -207,6 +210,7 @@ def _is_app_colour(img: Image.Image, app: App) -> bool:
 
 @flaky.WINDOWS_INSTANCE_DISCOVERY
 def test_every_app_is_listed_with_its_pid_and_title(fleet: list[App]) -> None:
+    """The instance list shows every app's pid and title."""
     text = _text(_drive("qt_list_instances", {}))
 
     for app in fleet:
@@ -216,6 +220,7 @@ def test_every_app_is_listed_with_its_pid_and_title(fleet: list[App]) -> None:
 
 @pytest.mark.parametrize("which", [0, 1, 2])
 def test_routes_by_window_title(fleet: list[App], which: int) -> None:
+    """A title fragment screenshots only the app that owns it."""
     target = fleet[which]
     token = target.title.split(" ")[0]  # "PIPE-1234", "DEV-1515", "Blender"
     result = _drive("qt_screenshot", {"instance": token, "describe": "Foo bar"})
@@ -229,7 +234,7 @@ def test_routes_by_window_title(fleet: list[App], which: int) -> None:
 
 @pytest.mark.parametrize("spelling", ["{pid}", "pid:{pid}", "pid {pid}", "houdini-{pid}"])
 def test_routes_by_process_id(fleet: list[App], spelling: str) -> None:
-    """ "Houdini process N's 'Foo bar' widget" - every way an agent might write the pid."""
+    """Each way of writing a pid reaches that process."""
     target = fleet[1]
     instance = spelling.format(pid=target.pid)
     img = _png_of(_drive("qt_screenshot", {"instance": instance, "describe": "Foo bar"}))
@@ -238,13 +243,14 @@ def test_routes_by_process_id(fleet: list[App], spelling: str) -> None:
 
 
 def test_integer_pid_is_accepted(fleet: list[App]) -> None:
+    """An integer ``instance`` is treated as a pid."""
     target = fleet[0]
     img = _png_of(_drive("qt_screenshot", {"instance": target.pid, "describe": "Foo bar"}))
     assert _is_app_colour(img, target)
 
 
 def test_two_apps_back_to_back_like_a_conversation(fleet: list[App]) -> None:
-    """ "The PIPE-1234 dock ... now DEV-1515's." Same client, different QApplications."""
+    """Alternating between two apps returns each one's own pixels."""
     first = _png_of(_drive("qt_screenshot", {"instance": "PIPE-1234", "describe": "Foo bar"}))
     second = _png_of(_drive("qt_screenshot", {"instance": "DEV-1515", "describe": "Foo bar"}))
     third = _png_of(_drive("qt_screenshot", {"instance": "PIPE-1234", "describe": "Foo bar"}))
@@ -263,6 +269,7 @@ def test_find_anywhere_names_the_owning_process_for_every_hit(fleet: list[App]) 
 
 @flaky.SLOW_APP_REGISTRATION
 def test_ambiguous_name_is_an_error_that_lists_candidates(fleet: list[App]) -> None:
+    """A shared name errors and lists each candidate's pid and title."""
     result = _drive("qt_screenshot", {"instance": "houdini", "describe": "Foo bar"})
     assert result.is_error
     text = _text(result)
@@ -273,12 +280,14 @@ def test_ambiguous_name_is_an_error_that_lists_candidates(fleet: list[App]) -> N
 
 
 def test_unknown_instance_is_an_error(fleet: list[App]) -> None:
+    """A name no app has is an error that repeats it."""
     result = _drive("qt_screenshot", {"instance": "maya", "describe": "Foo bar"})
     assert result.is_error
     assert "maya" in _text(result)
 
 
 def test_gif_recording_from_the_chosen_process(fleet: list[App]) -> None:
+    """A GIF recording captures the app chosen by pid."""
     target = fleet[1]
     result = _drive(
         "qt_record",
@@ -307,6 +316,7 @@ def test_gif_recording_from_the_chosen_process(fleet: list[App]) -> None:
 
 
 def test_start_stop_recording_survives_other_apps_being_used(fleet: list[App]) -> None:
+    """A recording keeps capturing its own app while another is used."""
     started = _text(
         _drive("qt_record", {"action": "start", "instance": "PIPE-1234", "describe": "Foo bar"})
     )
@@ -324,6 +334,7 @@ def test_start_stop_recording_survives_other_apps_being_used(fleet: list[App]) -
 
 
 def test_an_app_quitting_does_not_break_routing_to_the_others(fleet: list[App]) -> None:
+    """After one app quits it is unlisted and the others still answer."""
     gone = fleet[0]
     assert gone.proc is not None
     gone.proc.terminate()
@@ -343,6 +354,7 @@ def test_an_app_quitting_does_not_break_routing_to_the_others(fleet: list[App]) 
 def test_an_app_started_mid_conversation_is_found(
     fleet: list[App], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An app started later can be listed and screenshotted."""
     assert _drive("qt_list_instances", {}) is not None
     late = App("maya", "ASSET-9 - Maya", (150, 60, 150), (200, 110, 200))
 

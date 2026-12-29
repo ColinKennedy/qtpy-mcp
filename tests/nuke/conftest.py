@@ -43,6 +43,7 @@ _SCRUBBED_PREFIXES = ("PYTHON", "QT_", "QTPY_MCP_", "NUKE_", "FOUNDRY_", "HIERO_
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark this folder's tests and skip them when not enabled."""
     for item in items:
         if "tests/nuke" in item.nodeid.replace("\\", "/"):
             item.add_marker(pytest.mark.nuke)
@@ -84,14 +85,17 @@ class NukeApp:
     """A running Nuke plus a way to call MCP tools addressed to it."""
 
     def __init__(self, harness: Harness, proc: subprocess.Popen[bytes]) -> None:
+        """Store the collaborators and initial state."""
         self.harness = harness
         self.proc = proc
         self.pid = proc.pid
 
     def call(self, tool: str, **args: Any) -> Any:
+        """Call an MCP tool addressed to this app."""
         return self.harness.drive(tool, {**args, "instance": self.pid})
 
     def text(self, tool: str, **args: Any) -> str:
+        """Call a tool, assert it succeeded and return its text."""
         result = self.call(tool, **args)
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
 
@@ -131,6 +135,7 @@ class NukeApp:
         )
 
     def alive(self) -> bool:
+        """Return whether the process is still running."""
         return self.proc.poll() is None
 
     def stop(self) -> None:
@@ -165,6 +170,7 @@ def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 
 @pytest.fixture(scope="session")
 def harness(_registry_dir: Path) -> Iterator[Harness]:
+    """Provide a harness connected to a fresh instance manager."""
     from qtpy_mcp.server import capabilities
 
     # Session fixtures (``qml_imports``) call tools before the per-test autouse fixture runs.
@@ -378,12 +384,14 @@ class QmlDemo:
     """The QML demo open in Nuke, addressed by QML ``objectName``."""
 
     def __init__(self, app: NukeApp, qml: str, hosting: str) -> None:
+        """Store the collaborators and initial state."""
         self.app = app
         self.qml = qml
         self.hosting = hosting
 
     @property
     def is_controls(self) -> bool:
+        """Return whether this is the controls demo."""
         return self.qml == "demo_controls"
 
     def ref(self, object_name: str, wait_seconds: float = 3.0) -> str:
@@ -411,9 +419,11 @@ class QmlDemo:
         return not result.is_error and "Found" in text_of(result)
 
     def call(self, tool: str, **args: Any) -> Any:
+        """Call an MCP tool addressed to this app."""
         return self.app.call(tool, **args)
 
     def text(self, tool: str, **args: Any) -> str:
+        """Call a tool, assert it succeeded and return its text."""
         return self.app.text(tool, **args)
 
     def label(self, object_name: str) -> str:

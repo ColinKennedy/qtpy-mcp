@@ -66,6 +66,8 @@ _CODE_EXITS = (SystemExit, KeyboardInterrupt, GeneratorExit)
 
 
 class EvalResult(TypedDict):
+    """The outcome of evaluating a snippet, as sent over the wire."""
+
     ok: bool
     #: The expression's value (or ``result`` of a snippet) as JSON; ``None`` on error.
     value: JsonValue
@@ -208,6 +210,7 @@ class Evaluator:
     """Runs snippets with ``widget``, ``app`` and the Qt modules in scope."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Evaluate code with refs from the given registry."""
         self._registry = registry
 
     def run(

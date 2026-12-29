@@ -50,6 +50,7 @@ def _close(qapp: QtWidgets.QApplication, probe: Probe) -> None:
 def test_widget_deleted_during_a_wait_reports_a_stale_ref(
     qapp: QtWidgets.QApplication, method: str, params: JsonObject
 ) -> None:
+    """Widget deleted during a wait reports a stale ref."""
     probe = Probe(qapp)
     window = QtWidgets.QWidget()
     button = QtWidgets.QPushButton("victim", window)
@@ -80,6 +81,7 @@ def test_widget_deleted_during_a_wait_reports_a_stale_ref(
 def test_quick_item_destroyed_during_a_wait_reports_a_stale_ref(
     qapp: QtWidgets.QApplication, method: str, params: JsonObject
 ) -> None:
+    """Quick item destroyed during a wait reports a stale ref."""
     probe = Probe(qapp)
     view = load_view("destroyed_target.qml")
 

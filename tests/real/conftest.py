@@ -40,16 +40,19 @@ STARTUP_TIMEOUT = 60.0
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark this folder's tests as ``real``."""
     for item in items:
         if "tests/real" in item.nodeid.replace("\\", "/"):
             item.add_marker(pytest.mark.real)
 
 
 def platform() -> str:
+    """Return the Qt platform that real apps run on."""
     return os.environ.get("QTPY_MCP_REAL_PLATFORM", "offscreen")
 
 
 def os_input_allowed() -> bool:
+    """Return whether tests may send real OS input."""
     return os.environ.get("QTPY_MCP_REAL_OS_INPUT") == "1" and platform() != "offscreen"
 
 
@@ -59,6 +62,7 @@ class RealApp:
     def __init__(
         self, harness: Harness, reg_dir: Path, workdir: Path, block_seconds: float = 4.0
     ) -> None:
+        """Start the widget app and wait for its probe to register."""
         self.harness = harness
         self.reg_dir = reg_dir
         self.pid_file = workdir / f"app-{time.monotonic_ns()}.pid"
@@ -106,6 +110,7 @@ class RealApp:
         return self.harness.drive(tool, {**args, "instance": self.pid})
 
     def text(self, tool: str, **args: Any) -> str:
+        """Call a tool, assert it succeeded and return its text."""
         result = self.call(tool, **args)
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
 
@@ -120,9 +125,11 @@ class RealApp:
         return match.group(1)
 
     def alive(self) -> bool:
+        """Return whether the process is still running."""
         return self.proc.poll() is None
 
     def stop(self) -> None:
+        """Terminate the process, killing it if it does not exit."""
         if self.proc.poll() is None:
             self.proc.terminate()
 
@@ -137,10 +144,13 @@ class Harness:
     """Calls MCP tools in-process through the real server, on one shared event loop."""
 
     def __init__(self) -> None:
+        """Start the shared event loop."""
         self._cm = anyio.from_thread.start_blocking_portal()
         self._portal = self._cm.__enter__()
 
     def drive(self, tool: str, args: dict[str, Any] | None = None) -> Any:
+        """Call an MCP tool on the shared event loop."""
+
         async def main() -> Any:
             async with Client(mcp_server.mcp) as client:
                 return await client.call_tool(tool, args or {})
@@ -148,18 +158,22 @@ class Harness:
         return self._portal.call(main)
 
     def reset_connections(self) -> None:
+        """Drop the server's cached instance connections."""
         self._portal.call(mcp_server.instance_manager.aclose)
 
     def close(self) -> None:
+        """Drop connections and stop the event loop."""
         self._portal.call(mcp_server.instance_manager.aclose)
         self._cm.__exit__(None, None, None)
 
 
 def text_of(result: Any) -> str:
+    """Join the text blocks of a tool result."""
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
 def png_of(result: Any) -> Image.Image:
+    """Decode the first image block of a tool result."""
     block = next(c for c in result.content if c.type == "image")
 
     return Image.open(io.BytesIO(base64.b64decode(block.data))).convert("RGB")
@@ -182,6 +196,7 @@ def _registry_env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 
 @pytest.fixture(scope="session")
 def harness(_registry_env: Path) -> Iterator[Harness]:
+    """Provide a harness connected to a fresh instance manager."""
     mcp_server.instance_manager = InstanceManager()
     # These tests drive real OS input through every tool; the default hides it from most.
     os_input.set_policy("on")
@@ -196,6 +211,7 @@ def harness(_registry_env: Path) -> Iterator[Harness]:
 def real_app(
     harness: Harness, _registry_env: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[RealApp]:
+    """Provide one widget app shared by the module."""
     app = RealApp(harness, _registry_env, tmp_path_factory.mktemp("app"))
 
     yield app

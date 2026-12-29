@@ -32,6 +32,8 @@ RESULTS: dict[str, Any] = {
 
 
 class InputProbe(fakes.FakeProbe):
+    """Fake probe that answers the input methods with canned results."""
+
     def _result(self, req: dict[str, Any]) -> Any:
         if req["method"] in RESULTS:
             return RESULTS[req["method"]]
@@ -61,6 +63,7 @@ def _drive(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
 
 def test_mouse_tool_forwards_options_and_summarises() -> None:
+    """``qt_mouse`` passes its options through and summarizes the chosen menu path."""
     text, params = _drive(
         "qt_mouse",
         {"ref": "w3", "action": "context_menu", "choose": "Export > PNG", "text": "x"},
@@ -77,17 +80,20 @@ def test_mouse_tool_forwards_options_and_summarises() -> None:
 
 
 def test_os_mode_is_only_sent_when_requested() -> None:
+    """``input_mode="os"`` is forwarded when the caller asks for it."""
     _, params = _drive("qt_keys", {"keys": "Return", "input_mode": "os"})
     assert params["input_mode"] == "os"
 
 
 def test_scroll_tool() -> None:
+    """``qt_scroll`` forwards the delta and shows the new position."""
     text, params = _drive("qt_scroll", {"ref": "w1", "dy": 3})
     assert params["dy"] == 3
     assert "scroll={'x': 0, 'y': 30}" in text
 
 
 def test_drag_tool_accepts_ref_or_object_specs() -> None:
+    """``qt_drag`` accepts a spec object or a plain ref for each end."""
     text, params = _drive(
         "qt_drag",
         {"source": {"ref": "w1", "text": "a"}, "target": "w1", "drop_position": "after"},
@@ -99,6 +105,7 @@ def test_drag_tool_accepts_ref_or_object_specs() -> None:
 
 
 def test_keys_tool() -> None:
+    """``qt_keys`` forwards a key list and method and reports the focus."""
     text, params = _drive("qt_keys", {"keys": ["Ctrl+S"], "text": "é", "method": "ime"})
     assert params["keys"] == ["Ctrl+S"]
     assert params["method"] == "ime"
@@ -106,6 +113,7 @@ def test_keys_tool() -> None:
 
 
 def test_focus_tool_lists_the_walk() -> None:
+    """``qt_focus`` forwards the walk and lists the widgets visited."""
     text, params = _drive("qt_focus", {"action": "next", "steps": 2})
     assert params == {"action": "next", "steps": 2}
     assert "Focus: QLineEdit" in text

@@ -22,10 +22,14 @@ WIDGET = {
 
 
 class StubClient:
+    """A probe client returning canned replies."""
+
     def __init__(self) -> None:
+        """Start with no recorded calls."""
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def call(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
+        """Record the call and return a canned reply."""
         self.calls.append((method, params))
 
         if method == "find_relative":
@@ -81,9 +85,11 @@ class StubClient:
 
 @pytest.fixture
 def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
+    """A stub client the server uses in place of a probe."""
     client = StubClient()
 
     async def connected(instance: Any = None) -> StubClient:
+        """Stand in for connecting to an instance."""
         return client
 
     monkeypatch.setattr(mcp_server, "_ensure_connected", connected)
@@ -92,6 +98,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
 
 
 def test_find_widget_relation(stub: StubClient) -> None:
+    """Find widget relation."""
     text, error = run(
         lambda: call(
             "qt_find_widget", {"relation": "below", "to": "Name:", "class_name": "QLineEdit"}
@@ -106,6 +113,7 @@ def test_find_widget_relation(stub: StubClient) -> None:
 
 
 def test_neighbors_describe_and_visible(stub: StubClient) -> None:
+    """Neighbors describe and visible."""
     text, _ = run(lambda: call("qt_neighbors", {"ref": "w1"}))
     assert "below: QLineEdit" in text and "gap=4px" in text and "above: none" in text
     text, _ = run(lambda: call("qt_describe_layout", {"ref": "w1"}))
@@ -115,7 +123,10 @@ def test_neighbors_describe_and_visible(stub: StubClient) -> None:
 
 
 def test_screenshot_annotate(stub: StubClient) -> None:
+    """Screenshot annotate."""
+
     async def main() -> Any:
+        """Run the client calls and return what the test checks."""
         async with Client(mcp_server.mcp) as client:
             return await client.call_tool("qt_screenshot", {"ref": "w1", "annotate": True})
 

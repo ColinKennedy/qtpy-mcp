@@ -167,6 +167,7 @@ class Probe(QObject):
     """Central coordinator: JSON-RPC server dispatching to capability modules."""
 
     def __init__(self, parent: QObject, port: int = _DEFAULT_PORT, name: str | None = None) -> None:
+        """Create the probe's services. ``start`` begins listening."""
         super().__init__(parent)
         self.setObjectName(_PROBE_OBJECT_NAME)
         self._token = registry.resolve_token()
@@ -246,6 +247,7 @@ class Probe(QObject):
         return {"messages": filtered, "count": len(filtered)}
 
     def start(self) -> bool:
+        """Start the RPC server, returning False when the port cannot be bound."""
         if not self._rpc.start(self._port):
             return False
 
@@ -255,10 +257,12 @@ class Probe(QObject):
         return True
 
     def port(self) -> int:
+        """Return the port the RPC server listens on."""
         return self._rpc.port()
 
     @property
     def instance_id(self) -> str:
+        """Return the registry id of this probe, or "" before it is registered."""
         return self._info.id if self._info else ""
 
     def _register(self) -> None:

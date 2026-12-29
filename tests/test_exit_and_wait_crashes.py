@@ -27,6 +27,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 @pytest.mark.parametrize("scenario", ["describe_layout", "accessibility_audit", "diff_images"])
 def test_interpreter_exits_cleanly_after_the_call(scenario: str) -> None:
+    """Interpreter exits cleanly after the call."""
     proc = run_native_case(FIXTURES / "exit_clean.py", scenario, require_return=True)
     assert proc.stdout.strip().endswith("done")
 
@@ -62,6 +63,7 @@ def _assert_wait_survives(scenario: str, exit_mode: str = "immediate") -> None:
 
 @pytest.mark.parametrize("scenario", WIDGET_WAITS)
 def test_widget_waits_survive_the_target_being_deleted(scenario: str) -> None:
+    """Widget waits survive the target being deleted."""
     _assert_wait_survives(scenario)
 
 
@@ -69,12 +71,14 @@ def test_widget_waits_survive_the_target_being_deleted(scenario: str) -> None:
 @pytest.mark.parametrize("scenario", QML_WAITS)
 @pytest.mark.parametrize("exit_mode", ["immediate", "normal"])
 def test_qml_waits_survive_the_item_being_destroyed(scenario: str, exit_mode: str) -> None:
+    """QML waits survive the item being destroyed."""
     _assert_wait_survives(scenario, exit_mode)
 
 
 def test_focus_chain_lists_the_window_then_every_widget_once(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Focus chain lists the window then every widget once."""
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
     kids = [QtWidgets.QPushButton(str(i)) for i in range(4)]
@@ -94,6 +98,7 @@ def test_focus_chain_lists_the_window_then_every_widget_once(
 
 
 def test_focus_chain_skips_nested_windows(qapp: QtWidgets.QApplication) -> None:
+    """Focus chain skips nested windows."""
     window = QtWidgets.QWidget()
     QtWidgets.QVBoxLayout(window).addWidget(QtWidgets.QPushButton("in main"))
     dialog = QtWidgets.QDialog(window)

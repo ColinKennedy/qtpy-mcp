@@ -183,10 +183,12 @@ class InstanceInfo:
     extra: JsonObject = field(default_factory=dict)
 
     def to_json(self) -> str:
+        """Serialize the instance for its registry file."""
         return json.dumps(asdict(self), indent=1)
 
     @classmethod
     def from_dict(cls, data: JsonObject) -> InstanceInfo:
+        """Build an instance from registry data, ignoring unknown keys."""
         known = set(cls.__dataclass_fields__)
         fields = {k: v for k, v in data.items() if k in known}
 

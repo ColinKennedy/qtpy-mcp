@@ -28,6 +28,7 @@ _PLATFORM_TAGS = {"win32": "win_amd64", "linux": "manylinux", "darwin": "macosx"
 
 
 def cache_root() -> Path:
+    """Return the folder for the generated Nuke QML import path."""
     return Path(tempfile.gettempdir()) / "qtpy-mcp-nuke-qml"
 
 

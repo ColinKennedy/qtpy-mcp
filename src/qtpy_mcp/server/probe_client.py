@@ -36,11 +36,13 @@ class CallObserver(Protocol):
     ignore this call. ``after_call`` then reports the outcome for a token.
     """
 
-    async def before_call(
-        self, client: ProbeClient, method: str, params: JsonObject
-    ) -> int | None: ...
+    async def before_call(self, client: ProbeClient, method: str, params: JsonObject) -> int | None:
+        """Note a call about to be made and return a token for it."""
+        ...
 
-    def after_call(self, token: int, result: object, ok: bool) -> None: ...
+    def after_call(self, token: int, result: object, ok: bool) -> None:
+        """Receive the outcome of the call that returned the token."""
+        ...
 
 
 class ProbeClient:
@@ -56,6 +58,7 @@ class ProbeClient:
     observer: ClassVar[CallObserver | None] = None
 
     def __init__(self, host: str = "127.0.0.1", port: int = 0, token: str = "") -> None:
+        """Prepare a client. The connection is made on first use."""
         self._host = host
         self._port = port
         self._token = token
@@ -93,14 +96,17 @@ class ProbeClient:
 
     @property
     def port(self) -> int:
+        """Return the probe's port."""
         return self._port
 
     @property
     def endpoint(self) -> tuple[str, int]:
+        """Return the probe's host and port."""
         return self._host, self._port
 
     @property
     def connected(self) -> bool:
+        """Return whether the connection is open."""
         return (
             self._writer is not None
             and not self._writer.is_closing()
@@ -239,6 +245,7 @@ class ProbeClient:
         return resp.get("result")  # type: ignore[return-value]  # shape is per method
 
     async def close(self) -> None:
+        """Close the connection and stop reading."""
         if self._reader_task is not None:
             self._reader_task.cancel()
 

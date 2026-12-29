@@ -147,8 +147,10 @@ def _render_text(text: str, *, visible: bool) -> str:
 
 
 def render_for_tool(tool: str, text: str) -> str:
+    """Fill in the OS input text for one tool's description."""
     return _render_text(text, visible=_allows(tool))
 
 
 def render_global(text: str) -> str:
+    """Fill in the OS input text for the server instructions."""
     return _render_text(text, visible=_any_allowed())

@@ -33,6 +33,7 @@ def _run_loop(seconds: float) -> None:
 
 @pytest.fixture
 def static_label(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
+    """A shown label that never changes."""
     label = QtWidgets.QLabel("static")
     label.resize(120, 60)
     label.setStyleSheet("background-color: #336699;")
@@ -45,6 +46,7 @@ def static_label(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
 
 
 def test_recording_keeps_to_the_requested_frame_rate(static_label: QtWidgets.QLabel) -> None:
+    """Recording keeps to the requested frame rate."""
     # Each interval used to start after the previous grab finished, so 30 fps ran at ~22.
     reg = RefRegistry()
     manager = RecordingManager(reg)
@@ -60,6 +62,7 @@ def test_recording_keeps_to_the_requested_frame_rate(static_label: QtWidgets.QLa
 def test_recording_does_not_add_a_frame_after_max_seconds(
     static_label: QtWidgets.QLabel,
 ) -> None:
+    """Recording does not add a frame after max seconds."""
     reg = RefRegistry()
     manager = RecordingManager(reg)
     started = manager.record_start(ref=reg.register(static_label), fps=1, max_seconds=0.4)
@@ -76,6 +79,7 @@ def test_recording_does_not_add_a_frame_after_max_seconds(
 def test_static_recording_keeps_only_first_and_latest_frame(
     static_label: QtWidgets.QLabel,
 ) -> None:
+    """Static recording keeps only first and latest frame."""
     reg = RefRegistry()
     manager = RecordingManager(reg)
     started = manager.record_start(ref=reg.register(static_label), fps=20, max_seconds=5)
@@ -93,6 +97,7 @@ needs_quick = pytest.mark.skipif(
 
 @pytest.fixture
 def churn_view(qapp: QtWidgets.QApplication) -> Iterator[object]:
+    """A view whose items are constantly recreated."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "record_churn.qml")))
     view.show()
@@ -111,6 +116,7 @@ def _decode(frame: dict[str, object]) -> Image.Image:
 
 @needs_quick
 def test_recording_survives_a_destroyed_qml_item(churn_view: object) -> None:
+    """Recording survives a destroyed QML item."""
     root = churn_view.rootObject()  # type: ignore[attr-defined]
     doomed = root.findChild(QtCore.QObject, "doomed")
     reg = RefRegistry()
@@ -129,6 +135,7 @@ def test_recording_survives_a_destroyed_qml_item(churn_view: object) -> None:
 @pytest.mark.slow
 @needs_quick
 def test_recording_a_window_during_popup_loader_and_model_churn(churn_view: object) -> None:
+    """Recording a window during popup loader and model churn."""
     reg = RefRegistry()
     manager = RecordingManager(reg)
     started = manager.record_start(ref=reg.register(churn_view), fps=20, max_seconds=5)

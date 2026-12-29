@@ -53,10 +53,12 @@ _apps: dict[str, LaunchedApp] = {}
 
 
 def launched(instance_id: str) -> LaunchedApp | None:
+    """Return the app this server launched under the instance id, if any."""
     return _apps.get(instance_id)
 
 
 def forget(instance_id: str) -> None:
+    """Forget a launched app."""
     _apps.pop(instance_id, None)
 
 

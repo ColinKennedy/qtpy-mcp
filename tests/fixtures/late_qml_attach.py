@@ -8,6 +8,7 @@ from Qt import QtCore, QtGui, QtQml, QtWidgets
 
 
 def main() -> int:
+    """Load QML, then attach the probe once the test asks for it."""
     mode, source, control, ready = sys.argv[1:]
     app = QtWidgets.QApplication([]) if mode == "widgets" else QtGui.QGuiApplication([])
     engines: list[QtQml.QQmlApplicationEngine] = []

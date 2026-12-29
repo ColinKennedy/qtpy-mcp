@@ -33,6 +33,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
 @pytest.fixture
 def no_pillow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make Pillow look unavailable."""
     monkeypatch.setattr("qtpy_mcp.probe.evidence.pillow_available", lambda: False)
     monkeypatch.setattr("qtpy_mcp.probe.highlight.pillow_available", lambda: False)
 
@@ -69,6 +70,7 @@ def _diff(a: Any, b: Any, **kwargs: Any) -> DiffReply:
 
 
 def test_qt_diff_counts_changed_pixels_like_pillow(qapp: Any) -> None:
+    """Qt diff counts changed pixels like Pillow."""
     base = _qimage(10, 10, (0, 0, 0))
     changed = _paint(base, 0, 0, 3, 3, (255, 255, 255))
 
@@ -86,6 +88,7 @@ def test_qt_diff_counts_changed_pixels_like_pillow(qapp: Any) -> None:
 
 
 def test_qt_diff_ignore_regions_threshold_and_size(qapp: Any) -> None:
+    """Qt diff ignore regions threshold and size."""
     base = _qimage(10, 10, (0, 0, 0))
     changed = _paint(base, 0, 0, 3, 3, (255, 255, 255))
 
@@ -99,6 +102,7 @@ def test_qt_diff_ignore_regions_threshold_and_size(qapp: Any) -> None:
 
 
 def test_qt_border_matches_pillow_outline(qapp: Any) -> None:
+    """Qt border matches Pillow outline."""
     out = _qt_image.draw_border(_qimage(20, 12, (255, 255, 255)), (255, 0, 0), 2)
     image = _png(_qt_image.encode_png(out))
 
@@ -111,6 +115,7 @@ def test_qt_border_matches_pillow_outline(qapp: Any) -> None:
 def test_widget_visual_diff_without_pillow(
     qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path, no_pillow: None
 ) -> None:
+    """Widget visual diff without Pillow."""
     vr = VisualRegression(registry, Screenshotter(registry))
 
     first = vr.visual_diff("w", full_window=True)
@@ -125,6 +130,7 @@ def test_widget_visual_diff_without_pillow(
 def test_widget_highlight_without_pillow(
     qapp: Any, sample_window: Any, registry: RefRegistry, no_pillow: None
 ) -> None:
+    """Widget highlight without Pillow."""
     from qtpy_mcp.probe._qt import QtWidgets
 
     button = sample_window.findChild(QtWidgets.QPushButton, "IncrementButton")
@@ -156,6 +162,7 @@ def _pump(qapp: Any, ms: int = 150) -> None:
 def test_qml_item_diff_and_highlight_without_pillow(
     qapp: Any, registry: RefRegistry, evidence_dir: Path, no_pillow: None
 ) -> None:
+    """QML item diff and highlight without Pillow."""
     widget = native("QtQuickWidgets").QQuickWidget()
     widget.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
     widget.show()

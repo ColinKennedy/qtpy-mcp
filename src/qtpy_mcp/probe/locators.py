@@ -359,6 +359,7 @@ class LocatorService:
     """``generate_locator`` and ``resolve_locator`` probe methods."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve and register refs in the given registry."""
         self._registry = registry
 
     def _widget(self, ref: str) -> _QWidget:

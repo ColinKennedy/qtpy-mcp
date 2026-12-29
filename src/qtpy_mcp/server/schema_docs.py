@@ -9,7 +9,7 @@ Docstring format (Google style)::
 
     Summary line.
 
-    Args:
+Args:
         ref: Widget ref from qt_snapshot.
         x, y: Several names may share one description.
         text: A description can continue

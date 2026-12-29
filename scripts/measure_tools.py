@@ -18,6 +18,7 @@ import os
 
 
 def main() -> None:
+    """Print the size of the tool schemas the server publishes."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--capabilities", default="", help="comma-separated groups (sets QTPY_MCP_CAPABILITIES)"

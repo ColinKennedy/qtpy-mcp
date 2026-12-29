@@ -25,17 +25,21 @@ class _Recorder(os_input.OsBackend):
     name = "recorder"
 
     def __init__(self) -> None:
+        """Store the fake's state."""
         self.calls: list[tuple[object, ...]] = []
 
     def text(self, text: str) -> None:
+        """Record typed text."""
         self.calls.append(("text", text))
 
     def key(self, key: str, down: bool) -> None:
+        """Record a key press or release."""
         self.calls.append(("key", key, down))
 
 
 @pytest.fixture
 def recorder() -> Iterator[_Recorder]:
+    """A backend that records OS input instead of sending it."""
     backend = _Recorder()
     os_input._set_backend(backend)
 
@@ -45,6 +49,7 @@ def recorder() -> Iterator[_Recorder]:
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """A loaded QML scene, destroyed after the test."""
     s = Scene(qapp, "os_foreground.qml")
 
     yield s
@@ -71,6 +76,7 @@ def sink(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWidg
 def test_qml_os_keys_activate_window_before_injecting(
     scene: Scene, sink: QtWidgets.QWidget, recorder: _Recorder
 ) -> None:
+    """QML OS keys activate window before injecting."""
     result = scene.keyboard.keys(ref=scene.ref("field"), text="abc", input_mode="os")
     assert result["ok"] is True
     assert scene.window.isActive()  # real state: the QML window really took the foreground
@@ -87,6 +93,7 @@ def test_qml_os_keys_refuse_when_window_cannot_be_foreground(
     recorder: _Recorder,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """QML OS keys refuse when window cannot be foreground."""
     # The OS denies the focus change: the QML window never becomes foreground.
     monkeypatch.setattr(KeyboardInput, "_is_foreground", staticmethod(lambda owner: False))
 

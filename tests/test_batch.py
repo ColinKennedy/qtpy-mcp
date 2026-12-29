@@ -78,6 +78,7 @@ def _install_and_get_port(qapp):
 
 
 def test_batch_sequential_click_and_read(qapp, sample_window):
+    """Batch sequential click and read."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -129,6 +130,7 @@ def test_batch_sequential_click_and_read(qapp, sample_window):
 
 
 def test_batch_wait_step(qapp, sample_window):
+    """Batch wait step."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -151,6 +153,7 @@ def test_batch_wait_step(qapp, sample_window):
 
 
 def test_batch_stops_on_error(qapp, sample_window):
+    """Batch stops on error."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -181,6 +184,7 @@ def test_batch_stops_on_error(qapp, sample_window):
 
 
 def test_batch_nested_batch_rejected(qapp, sample_window):
+    """Batch nested batch rejected."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -200,6 +204,7 @@ def test_batch_nested_batch_rejected(qapp, sample_window):
 
 
 def test_batch_snapshot_inline(qapp, sample_window):
+    """Batch snapshot inline."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -221,6 +226,7 @@ def test_batch_snapshot_inline(qapp, sample_window):
 
 
 def test_batch_find_widget_inline(qapp, sample_window):
+    """Batch find widget inline."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):

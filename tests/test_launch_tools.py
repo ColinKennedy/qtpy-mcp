@@ -44,6 +44,8 @@ def _instance_id(text: str) -> str:
 
 
 def test_launch_drive_close_and_it_is_gone() -> None:
+    """An app can be launched, queried and closed, after which it is gone."""
+
     async def main() -> tuple[str, str, str, str]:
         started, err = await call(
             "qt_launch", {"command": [sys.executable, CLIENT_APP], "startup_timeout": STARTUP}
@@ -68,6 +70,7 @@ def test_launch_drive_close_and_it_is_gone() -> None:
 
 
 def test_args_name_binding_and_offscreen_options() -> None:
+    """Name, arguments, binding and offscreen options reach the launched app."""
     import Qt
 
     async def main() -> str:
@@ -91,6 +94,7 @@ def test_args_name_binding_and_offscreen_options() -> None:
 
 
 def test_env_binding_and_offscreen_are_merged_with_env_winning() -> None:
+    """An explicit environment variable beats the binding and offscreen options."""
     env = lifecycle.build_env({"QT_QPA_PLATFORM": "minimal", "X": "1"}, "pyside6", True)
     assert env == {"QT_PREFERRED_BINDING": "PySide6", "QT_QPA_PLATFORM": "minimal", "X": "1"}
     assert lifecycle.build_env(None, None, False) == {}
@@ -100,6 +104,7 @@ def test_env_binding_and_offscreen_are_merged_with_env_winning() -> None:
 
 
 def test_command_string_is_split_and_args_appended() -> None:
+    """A command string is split, extra args appended, and empty refused."""
     assert lifecycle.build_command("python -u app.py", ["--x"]) == ["python", "-u", "app.py", "--x"]
 
     with pytest.raises(QtClientError, match="empty"):
@@ -107,6 +112,7 @@ def test_command_string_is_split_and_args_appended() -> None:
 
 
 def test_crashed_app_reports_exit_code_and_its_output() -> None:
+    """A crash at startup reports the exit code and the app's output."""
     script = "import sys; print('boom: no display'); sys.exit(3)"
 
     async def main() -> tuple[str, bool]:
@@ -121,6 +127,7 @@ def test_crashed_app_reports_exit_code_and_its_output() -> None:
 
 
 def test_never_registering_app_times_out_with_output_and_is_stopped() -> None:
+    """An app that never registers is stopped and its output reported."""
     script = "import time; print('hello from app', flush=True); time.sleep(60)"
 
     async def main() -> tuple[str, bool]:
@@ -135,6 +142,8 @@ def test_never_registering_app_times_out_with_output_and_is_stopped() -> None:
 
 
 def test_missing_executable_is_a_clear_error(tmp_path: Path) -> None:
+    """A command that does not exist gives a readable error."""
+
     async def main() -> tuple[str, bool]:
         return await call("qt_launch", {"command": [str(tmp_path / "no-such-app")]})
 
@@ -145,6 +154,8 @@ def test_missing_executable_is_a_clear_error(tmp_path: Path) -> None:
 
 @pytest.mark.slow
 def test_close_of_a_stuck_app_needs_force() -> None:
+    """An app that ignores close is only terminated with ``force``."""
+
     async def main() -> tuple[str, bool, str, bool]:
         started, err = await call(
             "qt_launch", {"command": [sys.executable, STUBBORN_APP], "startup_timeout": STARTUP}
@@ -168,6 +179,7 @@ def test_close_of_a_stuck_app_needs_force() -> None:
 def test_force_is_refused_for_apps_this_server_did_not_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """``force`` cannot kill an app this server did not launch."""
     from tests.fakes import probes
 
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)  # fake probes, fake pids
@@ -182,6 +194,7 @@ def test_force_is_refused_for_apps_this_server_did_not_start(
 
 
 def test_server_exit_stops_launched_apps_but_not_keep_alive_ones() -> None:
+    """Server exit stops launched apps except those marked keep-alive."""
     doomed = lifecycle.launch([sys.executable, CLIENT_APP], name="doomed", timeout=STARTUP)
     kept = lifecycle.launch(
         [sys.executable, CLIENT_APP], name="kept", timeout=STARTUP, keep_alive=True

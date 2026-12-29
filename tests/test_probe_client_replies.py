@@ -22,6 +22,7 @@ pytestmark = [pytest.mark.requires_socket, pytest.mark.anyio]
 
 @pytest.fixture
 def anyio_backend() -> str:
+    """Run the async tests on asyncio."""
     return "asyncio"
 
 
@@ -49,6 +50,7 @@ async def _serve(
 
 @pytest.fixture
 async def client_and_delays() -> AsyncIterator[tuple[ProbeClient, dict[str, float]]]:
+    """Connect a client to a fake probe with per-method reply delays."""
     delays: dict[str, float] = {}
     server = await asyncio.start_server(lambda r, w: _serve(r, w, delays), "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
@@ -64,6 +66,7 @@ async def client_and_delays() -> AsyncIterator[tuple[ProbeClient, dict[str, floa
 async def test_timeout_is_a_readable_error_and_a_late_reply_is_not_reused(
     client_and_delays: tuple[ProbeClient, dict[str, float]],
 ) -> None:
+    """A late reply to a timed-out call is not given to the next call."""
     client, delays = client_and_delays
     delays["slow"] = 0.4
 
@@ -77,6 +80,7 @@ async def test_timeout_is_a_readable_error_and_a_late_reply_is_not_reused(
 async def test_a_slow_request_does_not_block_others(
     client_and_delays: tuple[ProbeClient, dict[str, float]],
 ) -> None:
+    """A fast call completes while a slow one is pending."""
     client, delays = client_and_delays
     delays["slow"] = 0.5
     slow = asyncio.create_task(client.call("slow"))
@@ -87,6 +91,8 @@ async def test_a_slow_request_does_not_block_others(
 
 
 async def test_probe_exit_fails_pending_calls_with_a_clear_error() -> None:
+    """A hang-up fails the pending call and marks the client disconnected."""
+
     async def hang_up(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         await reader.readline()
         writer.close()

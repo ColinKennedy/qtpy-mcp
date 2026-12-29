@@ -42,6 +42,7 @@ class ThreadInspector:
     """Walks the QObject tree and reports thread affinity information."""
 
     def thread_check(self) -> ThreadCheckReply:
+        """Report the application's threads and objects used from the wrong one."""
         app = running_app()
 
         if app is None:

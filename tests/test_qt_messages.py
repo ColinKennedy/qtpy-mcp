@@ -96,6 +96,7 @@ def test_shutdown_restores_previous_message_handler(qapp):
     seen: list[str] = []
 
     def earlier(_msg_type, _context, message):
+        """Record a message as the previously installed handler."""
         seen.append(message)
 
     _QtCore.qInstallMessageHandler(earlier)

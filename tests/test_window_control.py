@@ -28,6 +28,7 @@ QTabBar = QtWidgets.QTabBar
 
 @pytest.fixture
 def control() -> tuple[RefRegistry, WindowControl, LayoutInspector]:
+    """A window control sharing the registry."""
     registry = RefRegistry()
     layout = LayoutInspector(registry)
 
@@ -57,6 +58,7 @@ def form(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 
 @pytest.fixture
 def main_window(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, Any, Any, Any]]:
+    """A main window with two docks and a toolbar."""
     mw = QMainWindow()
     mw.setCentralWidget(QLabel("centre"))
     d1 = QDockWidget("One", mw)
@@ -79,6 +81,7 @@ def main_window(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, Any, Any, A
 
 
 def test_resize_and_move(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
+    """Resize and move."""
     registry, wc, _ = control
     ref = registry.register(form)
     info = wc.window("resize", ref=ref, width=420, height=260)
@@ -88,6 +91,7 @@ def test_resize_and_move(qapp: QtWidgets.QApplication, control: Any, form: Any) 
 
 
 def test_state_actions(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
+    """State actions."""
     registry, wc, _ = control
     ref = registry.register(form)
     assert "maximized" in wc.window("maximize", ref=ref)["state"]
@@ -99,6 +103,7 @@ def test_state_actions(qapp: QtWidgets.QApplication, control: Any, form: Any) ->
 
 
 def test_close(qapp: QtWidgets.QApplication, control: Any) -> None:
+    """Close."""
     registry, wc, _ = control
     w = QWidget()
     w.show()
@@ -108,6 +113,7 @@ def test_close(qapp: QtWidgets.QApplication, control: Any) -> None:
 
 
 def test_bad_action_and_args(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
+    """Bad action and args."""
     registry, wc, _ = control
     ref = registry.register(form)
 
@@ -119,6 +125,7 @@ def test_bad_action_and_args(qapp: QtWidgets.QApplication, control: Any, form: A
 
 
 def test_resize_sweep(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
+    """Resize sweep."""
     registry, wc, _ = control
     ref = registry.register(form)
     result = wc.resize_sweep([[600, 300], [120, 300]], ref=ref)
@@ -130,6 +137,7 @@ def test_resize_sweep(qapp: QtWidgets.QApplication, control: Any, form: Any) -> 
 
 
 def test_resize_sweep_validation(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
+    """Resize sweep validation."""
     registry, wc, _ = control
 
     with pytest.raises(ValueError, match="empty"):
@@ -162,6 +170,7 @@ def test_resize_rejects_absurd_dimensions(
 def test_resize_rejects_absurd_dimensions_for_a_quick_window(
     qapp: QtWidgets.QApplication, control: Any
 ) -> None:
+    """Resize rejects absurd dimensions for a quick window."""
     registry, wc, _ = control
     view = load_view("basic.qml")
 
@@ -180,6 +189,7 @@ def test_resize_rejects_absurd_dimensions_for_a_quick_window(
 
 @pytest.mark.slow
 def test_find_min_size(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
+    """Find min size."""
     registry, wc, layout = control
     ref = registry.register(form)
     result = wc.find_min_size(ref=ref, start_width=600, start_height=400)
@@ -193,6 +203,7 @@ def test_find_min_size(qapp: QtWidgets.QApplication, control: Any, form: Any) ->
 
 
 def test_text_overflow_wrapped_label(qapp: QtWidgets.QApplication) -> None:
+    """Text overflow wrapped label."""
     w = QWidget()
     lay = QVBoxLayout(w)
     label = QLabel("word " * 60)
@@ -207,6 +218,7 @@ def test_text_overflow_wrapped_label(qapp: QtWidgets.QApplication) -> None:
 
 
 def test_text_overflow_button_and_elided_tabs(qapp: QtWidgets.QApplication) -> None:
+    """Text overflow button and elided tabs."""
     w = QWidget()
     lay = QVBoxLayout(w)
     button = QPushButton("A very long button caption")
@@ -227,11 +239,13 @@ def test_text_overflow_button_and_elided_tabs(qapp: QtWidgets.QApplication) -> N
 
 
 def test_no_overflow_when_roomy(qapp: QtWidgets.QApplication, form: Any) -> None:
+    """No overflow when roomy."""
     kinds = {i["type"] for i in LayoutInspector(RefRegistry()).check_window(form)}
     assert not kinds & {"text_overflow", "text_truncated", "text_elided"}
 
 
 def test_dock_float_dock_tab(qapp: QtWidgets.QApplication, control: Any, main_window: Any) -> None:
+    """Dock float dock tab."""
     registry, wc, _ = control
     _mw, d1, d2, _tb = main_window
     ref1, ref2 = registry.register(d1), registry.register(d2)
@@ -246,6 +260,7 @@ def test_dock_float_dock_tab(qapp: QtWidgets.QApplication, control: Any, main_wi
 
 
 def test_dock_errors(qapp: QtWidgets.QApplication, control: Any, main_window: Any) -> None:
+    """Dock errors."""
     registry, wc, _ = control
     _mw, d1, _d2, _tb = main_window
     ref = registry.register(d1)
@@ -263,6 +278,7 @@ def test_dock_errors(qapp: QtWidgets.QApplication, control: Any, main_window: An
 def test_toolbar_move_and_listing(
     qapp: QtWidgets.QApplication, control: Any, main_window: Any
 ) -> None:
+    """Toolbar move and listing."""
     registry, wc, _ = control
     mw, _d1, _d2, tb = main_window
     info = wc.dock("move", registry.register(tb), area="bottom")
@@ -273,6 +289,7 @@ def test_toolbar_move_and_listing(
 
 
 def test_save_restore_state(qapp: QtWidgets.QApplication, control: Any, main_window: Any) -> None:
+    """Save restore state."""
     registry, wc, _ = control
     mw, d1, _d2, _tb = main_window
     ref = registry.register(d1)
@@ -288,6 +305,7 @@ def test_save_restore_state(qapp: QtWidgets.QApplication, control: Any, main_win
 
 
 def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: Any) -> None:
+    """Environment roundtrip."""
     env = EnvironmentSimulator()
     before = env.state()
 
@@ -316,6 +334,7 @@ def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: Any) -> None:
 
 
 def test_environment_validation(qapp: QtWidgets.QApplication) -> None:
+    """Environment validation."""
     env = EnvironmentSimulator()
 
     with pytest.raises(ValueError, match="palette"):
@@ -336,6 +355,7 @@ def test_environment_validation(qapp: QtWidgets.QApplication) -> None:
 def test_font_size_larger_causes_clipping(
     qapp: QtWidgets.QApplication, control: Any, form: Any
 ) -> None:
+    """Font size larger causes clipping."""
     _registry, _wc, layout = control
     env = EnvironmentSimulator()
 
@@ -351,6 +371,7 @@ def test_font_size_larger_causes_clipping(
 
 
 def test_dispatch_wiring(qapp: QtWidgets.QApplication) -> None:
+    """Dispatch wiring."""
     from qtpy_mcp.probe import Probe
 
     probe = Probe(qapp)
@@ -371,6 +392,7 @@ def test_dispatch_wiring(qapp: QtWidgets.QApplication) -> None:
 def test_constrained_window_reports_layout_minimum(
     qapp: QtWidgets.QApplication, control: Any
 ) -> None:
+    """Constrained window reports layout minimum."""
     registry, wc, _ = control
     w = QWidget()
     lay = QVBoxLayout(w)
@@ -403,7 +425,10 @@ def test_close_reports_a_window_that_deletes_itself_on_close(
     """Maya's ``cmds.window`` objects are deleted as they close; the reply must not touch them."""
 
     class SelfDeleting(QWidget):
+        """A widget that deletes itself when closed."""
+
         def closeEvent(self, event: Any) -> None:
+            """Accept, then delete the widget from the event loop."""
             event.accept()
             QtCore.QTimer.singleShot(0, self.deleteLater)
 

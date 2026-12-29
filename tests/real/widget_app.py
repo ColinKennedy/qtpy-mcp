@@ -23,7 +23,10 @@ TITLE = "Real App - Inventory"
 
 
 class RealWindow(QtWidgets.QMainWindow):
+    """Main window holding one of each widget the tools act on."""
+
     def __init__(self, block_seconds: float) -> None:
+        """Build the window and start its tick timer."""
         super().__init__()
         self.setObjectName("mainWindow")
         self.setWindowTitle(TITLE)
@@ -155,6 +158,7 @@ class RealWindow(QtWidgets.QMainWindow):
         timer.start(100)
 
     def reset_counter(self) -> None:
+        """Set the click counter back to zero."""
         self._count = 0
         self.counter.setText("Count: 0")
 
@@ -196,6 +200,7 @@ class RealWindow(QtWidgets.QMainWindow):
 
 
 def main() -> int:
+    """Run the widget app and record its pid."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--pid-file", required=True)
     parser.add_argument("--name", default="realapp")

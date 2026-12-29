@@ -85,14 +85,37 @@ logger = logging.getLogger(__name__)
 class Pointer(Protocol):
     """What :class:`QtPointer` and :class:`OsPointer` both do."""
 
-    def move(self, global_pt: QtCore.QPoint) -> None: ...
-    def hover(self, global_pt: QtCore.QPoint) -> None: ...
-    def press(self, global_pt: QtCore.QPoint, button: str) -> None: ...
-    def release(self, global_pt: QtCore.QPoint, button: str) -> None: ...
-    def double(self, global_pt: QtCore.QPoint, button: str) -> None: ...
-    def modifiers_down(self, names: list[str]) -> None: ...
-    def modifiers_up(self, names: list[str]) -> None: ...
-    def wait(self) -> None: ...
+    def move(self, global_pt: QtCore.QPoint) -> None:
+        """Move the pointer with a button possibly held."""
+        ...
+
+    def hover(self, global_pt: QtCore.QPoint) -> None:
+        """Move the pointer with no button held."""
+        ...
+
+    def press(self, global_pt: QtCore.QPoint, button: str) -> None:
+        """Press a mouse button."""
+        ...
+
+    def release(self, global_pt: QtCore.QPoint, button: str) -> None:
+        """Release a mouse button."""
+        ...
+
+    def double(self, global_pt: QtCore.QPoint, button: str) -> None:
+        """Double-click a mouse button."""
+        ...
+
+    def modifiers_down(self, names: list[str]) -> None:
+        """Hold the named modifier keys down."""
+        ...
+
+    def modifiers_up(self, names: list[str]) -> None:
+        """Release the named modifier keys."""
+        ...
+
+    def wait(self) -> None:
+        """Wait for the application to take in the last event."""
+        ...
 
 
 @dataclass
@@ -176,6 +199,7 @@ class OsPointer:
     """Real pointer: moves the actual cursor and presses real buttons."""
 
     def __init__(self, backend: os_input.OsBackend) -> None:
+        """Drive the operating system pointer through the backend."""
         self.backend = backend
         self.held: list[str] = []
 
@@ -183,6 +207,7 @@ class OsPointer:
         os_input.pause(_OS_STEP_DELAY_S)
 
     def move(self, global_pt: QtCore.QPoint) -> None:
+        """Move the system cursor and let the event arrive."""
         self.backend.move(global_pt.x(), global_pt.y())
         self._settle()
         self._verify_cursor(global_pt)
@@ -209,14 +234,17 @@ class OsPointer:
             logger.warning("OS cursor still at %s after retry (wanted %s)", actual, want)
 
     def hover(self, global_pt: QtCore.QPoint) -> None:
+        """Hover, which for the system cursor is a plain move."""
         self.move(global_pt)
 
     def press(self, global_pt: QtCore.QPoint, button: str) -> None:
+        """Press a system button and remember that it is held."""
         self.backend.button(button, True)
         self.held.append(button)
         self._settle()
 
     def release(self, global_pt: QtCore.QPoint, button: str) -> None:
+        """Release a system button."""
         self.backend.button(button, False)
 
         if button in self.held:
@@ -225,23 +253,28 @@ class OsPointer:
         self._settle()
 
     def double(self, global_pt: QtCore.QPoint, button: str) -> None:
+        """Press and release the button twice."""
         self.press(global_pt, button)
 
     def modifiers_down(self, names: list[str]) -> None:
+        """Press the named modifier keys."""
         for name in names:
             self.backend.key(name, True)
 
     def modifiers_up(self, names: list[str]) -> None:
+        """Release the named modifier keys in reverse order."""
         for name in reversed(names):
             self.backend.key(name, False)
 
     def wait(self) -> None:
+        """Give the application time to process system events."""
         self._settle()
 
 
 def make_pointer(
     input_mode: str, widget: QtWidgets.QWidget, modifiers: list[str] | None
 ) -> Pointer:
+    """Return the pointer for the requested input mode."""
     check_mode(input_mode)
 
     if input_mode == "os":
@@ -251,6 +284,7 @@ def make_pointer(
 
 
 def modifier_names(modifiers: list[str] | None) -> list[str]:
+    """Lower-case the modifier names, rejecting unknown ones."""
     names = [m.lower() for m in modifiers or []]
     unknown = [m for m in names if m not in MODIFIER_MAP]
 
@@ -281,6 +315,7 @@ class MouseInput:
     """``mouse`` and ``scroll`` RPC methods."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Target refs from the given registry."""
         self._registry = registry
         self._quick = QuickInput(registry)
         self._pointer: Pointer | None = None  # held-button state across calls
@@ -288,6 +323,7 @@ class MouseInput:
 
     # ----------------------------------------------------------------- mouse
     def cancel_quick_presses(self) -> None:
+        """Release Quick presses that are still held."""
         self._quick.cancel_presses()
 
     def mouse(
@@ -728,6 +764,7 @@ def make_wheel_event(
     angle: QtCore.QPoint,
     mods: QtCore.Qt.KeyboardModifier,
 ) -> QtGui.QWheelEvent:
+    """Build a wheel event at a position."""
     no_button = _Qt.MouseButton.NoButton
 
     try:  # Qt 6 / PySide6 / PyQt6
