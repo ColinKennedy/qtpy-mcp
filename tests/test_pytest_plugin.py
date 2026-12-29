@@ -11,8 +11,8 @@ so it can be exercised without failing this suite.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 
@@ -33,6 +33,13 @@ def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
 
 
+class _Launch(Protocol):
+    """The part of the ``qtpy_mcp_launch`` fixture used here."""
+
+    def __call__(self, command: list[str], *, name: str, timeout: float) -> QtClient:
+        """Launch ``command`` and attach to it."""
+
+
 def test_settings_env_points_away_from_the_real_profile(
     qtpy_mcp_settings_env: dict[str, str], tmp_path: Path
 ) -> None:
@@ -43,7 +50,7 @@ def test_settings_env_points_away_from_the_real_profile(
 
 
 def test_launch_attaches_and_cleans_up_automatically(
-    qtpy_mcp_launch: Callable[..., QtClient],
+    qtpy_mcp_launch: _Launch,
 ) -> None:
     """The fixture launches an app and attaches to it."""
     qt = qtpy_mcp_launch(

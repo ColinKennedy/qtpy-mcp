@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -12,6 +12,7 @@ from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from tests.qml_core_support import LoadedQuickWidget
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -31,7 +32,7 @@ def _pump(qapp: QtWidgets.QApplication, ms: int = 50) -> None:
 
 
 @pytest.fixture
-def host(qapp: QtWidgets.QApplication) -> Any:
+def host(qapp: QtWidgets.QApplication) -> Iterator[tuple[QtWidgets.QWidget, LoadedQuickWidget]]:
     """The window hosting the QML scene under test."""
     window = QtWidgets.QWidget()
     window.setWindowTitle("Host Panel Title")
@@ -49,7 +50,9 @@ def host(qapp: QtWidgets.QApplication) -> Any:
     _pump(qapp)
 
 
-def test_focus_reports_host_window_not_offscreen(host: Any) -> None:
+def test_focus_reports_host_window_not_offscreen(
+    host: tuple[QtWidgets.QWidget, LoadedQuickWidget],
+) -> None:
     """Focus reports host window not offscreen."""
     window, qw = host
     registry = RefRegistry()

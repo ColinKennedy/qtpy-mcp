@@ -7,9 +7,9 @@ the one question they cannot answer: did the QML reach the screen?
 from __future__ import annotations
 
 import ctypes
+import importlib
 import logging
 from ctypes import wintypes
-from typing import Any
 
 from PIL import Image
 
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 _PW_RENDERFULLCONTENT = 2
 # ``windll`` and ``WINFUNCTYPE`` exist only on Windows; CI type-checks on every platform.
-_ctypes: Any = ctypes
+_ctypes = importlib.import_module("ctypes")
 
 
 def _windows_of(pid: int) -> list[tuple[int, int, int]]:

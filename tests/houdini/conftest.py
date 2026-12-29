@@ -22,9 +22,9 @@ import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
+from mcp.types import CallToolResult
 
 from qtpy_mcp import registry
 from qtpy_mcp.server import mcp_server
@@ -98,18 +98,18 @@ class HoudiniApp:
         self.proc = proc
         self.pid = proc.pid
 
-    def call(self, tool: str, **args: Any) -> Any:
+    def call(self, tool: str, **args: object) -> CallToolResult:
         """Call an MCP tool addressed to this app."""
         return self.harness.drive(tool, {**args, "instance": self.pid})
 
-    def text(self, tool: str, **args: Any) -> str:
+    def text(self, tool: str, **args: object) -> str:
         """Call a tool, assert it succeeded and return its text."""
         result = self.call(tool, **args)
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
 
         return text_of(result)
 
-    def ref(self, **query: Any) -> str:
+    def ref(self, **query: object) -> str:
         """Ref of the single widget ``qt_find_widget`` finds for ``query``."""
         out = self.text("qt_find_widget", visible_only=False, **query)
         match = re.search(r"\[ref=([^\]]+)\]", out)
@@ -333,11 +333,11 @@ class QmlPanel:
 
         return match.group(1)
 
-    def call(self, tool: str, **args: Any) -> Any:
+    def call(self, tool: str, **args: object) -> CallToolResult:
         """Call an MCP tool addressed to this app."""
         return self.app.call(tool, **args)
 
-    def text(self, tool: str, **args: Any) -> str:
+    def text(self, tool: str, **args: object) -> str:
         """Call a tool, assert it succeeded and return its text."""
         return self.app.text(tool, **args)
 

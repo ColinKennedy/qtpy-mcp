@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
@@ -47,7 +45,7 @@ def test_event_loop_latency_rejects_a_sample_count_that_would_freeze_the_gui(
 
 
 def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """Paint time rejects a repaint count that would freeze the GUI."""
     ref = registry.register(sample_window)
@@ -57,7 +55,7 @@ def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
 
 
 def test_paint_time_returns_stats_or_note(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """Paint time returns stats or note."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
@@ -88,7 +86,7 @@ def test_paint_time_rejects_non_widget_ref(registry: RefRegistry) -> None:
 
 
 def test_paint_time_rejects_zero_repaints(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """Paint time rejects zero repaints."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets

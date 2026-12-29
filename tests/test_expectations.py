@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
+from typing import TypedDict
 
 import pytest
 
@@ -17,12 +17,23 @@ from qtpy_mcp.probe.expectations import (
     _WaitTimeout,
 )
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.screenshotter import Screenshotter
 
 pytestmark = pytest.mark.qt
 
 
+class _Ui(TypedDict):
+    """The window under test and its widgets."""
+
+    win: QtWidgets.QWidget
+    button: QtWidgets.QPushButton
+    check: QtWidgets.QCheckBox
+    line: QtWidgets.QLineEdit
+    combo: QtWidgets.QComboBox
+
+
 @pytest.fixture
-def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
+def ui(qapp: QtWidgets.QApplication) -> Iterator[_Ui]:
     """Show a window with widgets to assert on."""
     from qtpy_mcp.probe._qt import QtWidgets
 
@@ -54,14 +65,18 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
 # --------------------------------------------------------------------- AutoWaiter
 
 
-def test_auto_wait_ignores_non_action_methods(registry: RefRegistry, screenshotter: Any) -> None:
+def test_auto_wait_ignores_non_action_methods(
+    registry: RefRegistry, screenshotter: Screenshotter
+) -> None:
     """Auto wait ignores non action methods."""
     waiter = AutoWaiter(registry, screenshotter)
     # set_property deliberately bypasses the UI: no auto-wait, even with a bogus ref.
     waiter.ensure_ready("set_property", {"ref": "does-not-exist"})
 
 
-def test_auto_wait_ignores_unresolvable_ref(registry: RefRegistry, screenshotter: Any) -> None:
+def test_auto_wait_ignores_unresolvable_ref(
+    registry: RefRegistry, screenshotter: Screenshotter
+) -> None:
     """Auto wait ignores unresolvable ref."""
     waiter = AutoWaiter(registry, screenshotter)
     # Not a registered ref: let the real action method report "not found".
@@ -69,7 +84,7 @@ def test_auto_wait_ignores_unresolvable_ref(registry: RefRegistry, screenshotter
 
 
 def test_auto_wait_passes_immediately_when_already_ready(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry, screenshotter: Any
+    qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
     """Auto wait passes immediately when already ready."""
     ref = registry.register(ui["button"])
@@ -77,7 +92,7 @@ def test_auto_wait_passes_immediately_when_already_ready(
 
 
 def test_auto_wait_times_out_with_screenshot_attached(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry, screenshotter: Any
+    qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
     """Auto wait times out with screenshot attached."""
     ui["button"].hide()
@@ -95,7 +110,7 @@ def test_auto_wait_times_out_with_screenshot_attached(
 
 
 def test_auto_wait_succeeds_once_widget_becomes_visible(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry, screenshotter: Any
+    qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
     """Auto wait succeeds once widget becomes visible."""
     from qtpy_mcp.probe._qt import QtCore
@@ -109,7 +124,7 @@ def test_auto_wait_succeeds_once_widget_becomes_visible(
 
 
 def test_auto_wait_times_out_when_disabled(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry, screenshotter: Any
+    qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
     """Auto wait times out when disabled."""
     ui["button"].setEnabled(False)
@@ -123,7 +138,7 @@ def test_auto_wait_times_out_when_disabled(
 
 
 def test_auto_wait_checks_drag_source_dict(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry, screenshotter: Any
+    qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
     """Auto wait checks drag source dict."""
     ui["button"].hide()
@@ -136,7 +151,7 @@ def test_auto_wait_checks_drag_source_dict(
 
 
 def test_auto_wait_zero_timeout_disables_wait(
-    ui: dict[str, Any], registry: RefRegistry, screenshotter: Any
+    ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
     """Auto wait zero timeout disables wait."""
     ui["button"].hide()
@@ -148,21 +163,21 @@ def test_auto_wait_zero_timeout_disables_wait(
 # --------------------------------------------------------------------- Expectations
 
 
-def test_expect_text_equals(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_text_equals(ui: _Ui, registry: RefRegistry) -> None:
     """Expect text equals."""
     ref = registry.register(ui["line"])
     result = Expectations(registry).expect(ref, "text", expected="hello")
     assert result == {"ok": True, "ref": ref, "kind": "text", "actual": "hello"}
 
 
-def test_expect_text_contains(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_text_contains(ui: _Ui, registry: RefRegistry) -> None:
     """Expect text contains."""
     ref = registry.register(ui["line"])
     result = Expectations(registry).expect(ref, "text", expected="ell", mode="contains")
     assert result["ok"]
 
 
-def test_expect_text_mismatch_has_readable_diff(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_text_mismatch_has_readable_diff(ui: _Ui, registry: RefRegistry) -> None:
     """Expect text mismatch has readable diff."""
     ref = registry.register(ui["line"])
 
@@ -176,29 +191,27 @@ def test_expect_text_mismatch_has_readable_diff(ui: dict[str, Any], registry: Re
     assert "hello" in message
 
 
-def test_expect_enabled_defaults_true(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_enabled_defaults_true(ui: _Ui, registry: RefRegistry) -> None:
     """Expect enabled defaults true."""
     ref = registry.register(ui["button"])
     assert Expectations(registry).expect(ref, "enabled")["ok"]
 
 
-def test_expect_visible_negate(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_visible_negate(ui: _Ui, registry: RefRegistry) -> None:
     """Expect visible negate."""
     ui["button"].hide()
     ref = registry.register(ui["button"])
     assert Expectations(registry).expect(ref, "visible", negate=True)["ok"]
 
 
-def test_expect_checked(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_checked(ui: _Ui, registry: RefRegistry) -> None:
     """Expect checked."""
     ui["check"].setChecked(True)
     ref = registry.register(ui["check"])
     assert Expectations(registry).expect(ref, "checked")["ok"]
 
 
-def test_expect_focused(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry
-) -> None:
+def test_expect_focused(qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry) -> None:
     """Expect focused."""
     ui["line"].setFocus()
     qapp.processEvents()
@@ -206,13 +219,13 @@ def test_expect_focused(
     assert Expectations(registry).expect(ref, "focused")["ok"]
 
 
-def test_expect_count(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_count(ui: _Ui, registry: RefRegistry) -> None:
     """Expect count."""
     ref = registry.register(ui["combo"])
     assert Expectations(registry).expect(ref, "count", expected=3)["ok"]
 
 
-def test_expect_geometry_within_tolerance(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_geometry_within_tolerance(ui: _Ui, registry: RefRegistry) -> None:
     """Expect geometry within tolerance."""
     ref = registry.register(ui["button"])
     rect = ui["button"].geometry()
@@ -222,7 +235,7 @@ def test_expect_geometry_within_tolerance(ui: dict[str, Any], registry: RefRegis
     assert result["ok"]
 
 
-def test_expect_property(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_property(ui: _Ui, registry: RefRegistry) -> None:
     """Expect property."""
     ref = registry.register(ui["button"])
     result = Expectations(registry).expect(
@@ -231,7 +244,7 @@ def test_expect_property(ui: dict[str, Any], registry: RefRegistry) -> None:
     assert result["ok"]
 
 
-def test_expect_model_data(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_model_data(ui: _Ui, registry: RefRegistry) -> None:
     """Expect model data."""
     ref = registry.register(ui["combo"])
     result = Expectations(registry).expect(ref, "model_data", row=1, expected="b")
@@ -239,7 +252,7 @@ def test_expect_model_data(ui: dict[str, Any], registry: RefRegistry) -> None:
 
 
 def test_expect_retries_until_match_or_timeout(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry
+    qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry
 ) -> None:
     """Expect retries until match or timeout."""
     from qtpy_mcp.probe._qt import QtCore
@@ -251,7 +264,7 @@ def test_expect_retries_until_match_or_timeout(
     assert result["ok"]
 
 
-def test_expect_unknown_kind_rejected(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_unknown_kind_rejected(ui: _Ui, registry: RefRegistry) -> None:
     """Expect unknown kind rejected."""
     ref = registry.register(ui["line"])
 
@@ -265,7 +278,7 @@ def test_expect_unresolvable_ref_fails(registry: RefRegistry) -> None:
         Expectations(registry).expect("w999", "visible")
 
 
-def test_expect_property_requires_property_name(ui: dict[str, Any], registry: RefRegistry) -> None:
+def test_expect_property_requires_property_name(ui: _Ui, registry: RefRegistry) -> None:
     """Expect property requires property name."""
     ref = registry.register(ui["button"])
 
@@ -403,7 +416,7 @@ def test_wait_until_event_loop_idle(qapp: QtWidgets.QApplication, registry: RefR
 
 
 def test_wait_until_signal_emitted(
-    qapp: QtWidgets.QApplication, ui: dict[str, Any], registry: RefRegistry
+    qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry
 ) -> None:
     """Wait until signal emitted."""
     from qtpy_mcp.probe._qt import QtCore
@@ -422,9 +435,7 @@ def test_wait_until_signal_emitted_requires_ref_and_signal_name(registry: RefReg
         Waiter(registry).wait_until("signal_emitted")
 
 
-def test_wait_until_signal_emitted_unknown_signal(
-    ui: dict[str, Any], registry: RefRegistry
-) -> None:
+def test_wait_until_signal_emitted_unknown_signal(ui: _Ui, registry: RefRegistry) -> None:
     """Wait until signal emitted unknown signal."""
     ref = registry.register(ui["button"])
 

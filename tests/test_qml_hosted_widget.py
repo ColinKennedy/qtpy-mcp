@@ -9,15 +9,16 @@ from __future__ import annotations
 
 import gc
 import os
-from typing import Any
+from collections.abc import Iterator
 
 import pytest
 
 from qtpy_mcp.probe import _quick, _quick_input
 from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from tests.qml_core_support import has_quick, load_quick_widget, pump
+from tests.qml_core_support import LoadedQuickWidget, has_quick, load_quick_widget, pump
 
 REQUIRED = os.environ.get("QTPY_MCP_REQUIRE_QUICK") == "1"
 
@@ -30,7 +31,7 @@ pytestmark = [
 
 
 @pytest.fixture
-def host(qapp: QtWidgets.QApplication) -> Any:
+def host(qapp: QtWidgets.QApplication) -> Iterator[LoadedQuickWidget]:
     """The window hosting the QML scene under test."""
     widget = load_quick_widget("hosted_widget.qml")
 
@@ -51,7 +52,7 @@ def registry() -> RefRegistry:
 
 
 @pytest.fixture
-def walked(host: Any) -> list[Any]:
+def walked(host: LoadedQuickWidget) -> list[QuickItemLike]:
     """Every item of the scene, named or not, held by pytest until the test ends.
 
     PySide ties a child's wrapper to its parent's, so letting an unnamed container go while
@@ -61,18 +62,18 @@ def walked(host: Any) -> list[Any]:
 
 
 @pytest.fixture
-def items(walked: list[Any]) -> dict[str, Any]:
+def items(walked: list[QuickItemLike]) -> dict[str, QuickItemLike]:
     """Every named item of the scene, kept alive for the whole test (PySide frees wrappers)."""
     return {item.objectName(): item for item in walked if item.objectName()}
 
 
-def ref_of(registry: RefRegistry, items: dict[str, Any], name: str) -> str:
+def ref_of(registry: RefRegistry, items: dict[str, QuickItemLike], name: str) -> str:
     """Register the named object and return its ref."""
     return registry.register(items[name], "q")
 
 
 def test_typed_text_reaches_a_field_in_a_background_host(
-    registry: RefRegistry, items: dict[str, Any]
+    registry: RefRegistry, items: dict[str, QuickItemLike]
 ) -> None:
     """Typed text reaches a field in a background host."""
     quick = _quick_input.QuickInput(registry)
@@ -83,7 +84,7 @@ def test_typed_text_reaches_a_field_in_a_background_host(
 
 
 def test_arrow_key_moves_a_slider_in_a_background_host(
-    registry: RefRegistry, items: dict[str, Any]
+    registry: RefRegistry, items: dict[str, QuickItemLike]
 ) -> None:
     """Arrow key moves a slider in a background host."""
     quick = _quick_input.QuickInput(registry)
@@ -94,7 +95,7 @@ def test_arrow_key_moves_a_slider_in_a_background_host(
 
 
 def test_drag_onto_a_drop_area_drops_the_source(
-    registry: RefRegistry, items: dict[str, Any], host: Any
+    registry: RefRegistry, items: dict[str, QuickItemLike], host: LoadedQuickWidget
 ) -> None:
     """Drag onto a drop area drops the source."""
     quick = _quick_input.QuickInput(registry)
@@ -114,7 +115,7 @@ def test_drag_onto_a_drop_area_drops_the_source(
 
 
 def test_manual_press_move_release_drags_the_item(
-    registry: RefRegistry, items: dict[str, Any]
+    registry: RefRegistry, items: dict[str, QuickItemLike]
 ) -> None:
     """Manual press move release drags the item."""
     quick = _quick_input.QuickInput(registry)
@@ -135,7 +136,7 @@ def test_manual_press_move_release_drags_the_item(
 
 
 def test_finder_sees_inside_an_open_popup_of_a_hosted_scene(
-    registry: RefRegistry, items: dict[str, Any]
+    registry: RefRegistry, items: dict[str, QuickItemLike]
 ) -> None:
     """Finder sees inside an open popup of a hosted scene."""
     quick = _quick_input.QuickInput(registry)
@@ -148,7 +149,7 @@ def test_finder_sees_inside_an_open_popup_of_a_hosted_scene(
 
 
 def test_popup_content_survives_garbage_collection_between_finds(
-    registry: RefRegistry, items: dict[str, Any]
+    registry: RefRegistry, items: dict[str, QuickItemLike]
 ) -> None:
     """A find must not leave wrappers for the cyclic collector to free in arbitrary order.
 

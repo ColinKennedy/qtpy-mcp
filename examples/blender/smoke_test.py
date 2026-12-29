@@ -14,7 +14,8 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any
+
+from qtpy_mcp.untyped import ProbeResult
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["QTPY_MCP_REGISTRY_DIR"] = tempfile.mkdtemp(prefix="qtpy-mcp-blender-")
@@ -28,10 +29,10 @@ from qtpy_mcp import registry
 from qtpy_mcp.probe import install
 
 TITLE = "PIPE-1234 - Blender smoke"
-outcome: dict[str, Any] = {}
+outcome: dict[str, object] = {}
 
 
-def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None) -> Any:
+def rpc(port: int, token: str, method: str, params: dict[str, object] | None = None) -> ProbeResult:
     """Send one JSON-RPC request to the probe and return its result."""
     with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
         req = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}, "token": token}

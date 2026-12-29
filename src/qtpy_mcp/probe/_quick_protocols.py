@@ -6,10 +6,11 @@ not available to the type checker. These protocols list exactly the methods the 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Protocol, TypeAlias, runtime_checkable
 
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
+from qtpy_mcp.untyped import AnyCallable
 
 
 @runtime_checkable
@@ -176,6 +177,6 @@ Scene: TypeAlias = "QtWidgets.QWidget | QuickItemLike | WindowLike"
 class SignalLike(Protocol):
     """A bound Qt signal (``SignalInstance`` / ``pyqtBoundSignal``)."""
 
-    def connect(self, slot: Callable[..., object], /) -> object: ...
-    def disconnect(self, slot: Callable[..., object], /) -> object: ...
+    def connect(self, slot: AnyCallable, /) -> object: ...
+    def disconnect(self, slot: AnyCallable, /) -> object: ...
     def emit(self, *args: object) -> None: ...

@@ -10,17 +10,25 @@ At run time they are plain classes: ``typing.Any`` cannot be subclassed before P
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar
+
+_R = TypeVar("_R")
+
+#: A callable of any signature. ``...`` is an explicit ``Any`` to mypy, so it is spelled once here.
+AnyCallable: TypeAlias = Callable[..., object]  # type: ignore[explicit-any]
+#: Like :data:`AnyCallable`, keeping the result type (for example a ``TypedDict`` class).
+Factory: TypeAlias = Callable[..., _R]  # type: ignore[explicit-any]
 
 if TYPE_CHECKING:
 
-    class VtkObject(Any):  # type: ignore[misc]
+    class VtkObject(Any):  # type: ignore[misc, explicit-any]
         """Any object from ``vtk`` / ``vtkmodules`` / ``pyvista`` / ``pyvistaqt``."""
 
-    class BlenderObject(Any):  # type: ignore[misc]
+    class BlenderObject(Any):  # type: ignore[misc, explicit-any]
         """Any object from Blender's ``bpy`` (no type stubs)."""
 
-    class ProbeResult(Any):  # type: ignore[misc]
+    class ProbeResult(Any):  # type: ignore[misc, explicit-any]
         """A decoded JSON reply from a probe RPC method.
 
         The reply comes from another process and each method has its own shape, so the type

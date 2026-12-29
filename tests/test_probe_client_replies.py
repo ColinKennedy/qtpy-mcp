@@ -11,10 +11,10 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
 
 import pytest
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 
 pytestmark = [pytest.mark.requires_socket, pytest.mark.anyio]
@@ -31,7 +31,7 @@ async def _serve(
 ) -> None:
     """Echo server: replies with the method name after a per-method delay."""
 
-    async def answer(req: dict[str, Any]) -> None:
+    async def answer(req: JsonObject) -> None:
         await asyncio.sleep(delays.get(req["method"], 0))
         writer.write(
             json.dumps({"jsonrpc": "2.0", "result": req["method"], "id": req["id"]}).encode()

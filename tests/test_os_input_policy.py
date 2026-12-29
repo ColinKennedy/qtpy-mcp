@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from mcp import Client
 from mcp.types import Tool
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import capabilities, config, mcp_server, os_input
 from qtpy_mcp.server.instances import InstanceManager
 from tests import fakes
@@ -47,7 +47,7 @@ def _tools() -> dict[str, Tool]:
     return run(fetch)
 
 
-def _properties(tool: Tool) -> dict[str, Any]:
+def _properties(tool: Tool) -> JsonObject:
     properties = tool.input_schema.get("properties")
     assert isinstance(properties, dict)
 
@@ -140,11 +140,11 @@ def test_instructions_follow_the_policy() -> None:
 # -------------------------------------------------------------------------- when called
 
 
-def _call_os(tool: str, extra: dict[str, Any]) -> tuple[str, bool, list[str]]:
+def _call_os(tool: str, extra: JsonObject) -> tuple[str, bool, list[str]]:
     async def main() -> tuple[str, bool, list[str]]:
         async with fakes.probes(("app", 4242)) as running:
             text, is_error = await call(tool, {"input_mode": "os", **extra})
-            sent = [r["method"] for r in running[0].requests if r["method"] != "instance_info"]
+            sent = [str(r["method"]) for r in running[0].requests if r["method"] != "instance_info"]
 
             return text, is_error, sent
 
@@ -160,7 +160,7 @@ def _call_os(tool: str, extra: dict[str, Any]) -> tuple[str, bool, list[str]]:
         ("qt_keys", {"keys": "Return"}),
     ],
 )
-def test_off_refuses_os_before_reaching_the_app(tool: str, extra: dict[str, Any]) -> None:
+def test_off_refuses_os_before_reaching_the_app(tool: str, extra: JsonObject) -> None:
     """A refused OS call never sends input to the app."""
     _use("off")
     text, is_error, sent = _call_os(tool, extra)

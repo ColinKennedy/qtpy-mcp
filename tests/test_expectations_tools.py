@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from qtpy_mcp.server import mcp_server
@@ -22,9 +20,11 @@ class StubClient:
 
     def __init__(self) -> None:
         """Start with no recorded calls."""
-        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.calls: list[tuple[str, dict[str, object]]] = []
 
-    async def call(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
+    async def call(
+        self, method: str, params: dict[str, object], timeout: float | None = None
+    ) -> object:
         """Record the call and return a canned reply."""
         self.calls.append((method, params))
 
@@ -45,7 +45,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
     """Replace the probe connection with a stub client."""
     client = StubClient()
 
-    async def connected(instance: Any = None) -> StubClient:
+    async def connected(instance: object = None) -> StubClient:
         return client
 
     monkeypatch.setattr(mcp_server, "_ensure_connected", connected)

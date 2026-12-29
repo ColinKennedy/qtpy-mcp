@@ -21,9 +21,10 @@ import importlib
 import logging
 import os
 import sys
-from collections.abc import Callable
 from types import ModuleType
 from typing import TYPE_CHECKING, TypeVar
+
+from qtpy_mcp.untyped import AnyCallable
 
 if TYPE_CHECKING:
     import Qt
@@ -355,9 +356,7 @@ def focus_chain(window: QtWidgets.QWidget, limit: int = 5000) -> list[QtWidgets.
 
 
 # PySide2 does not provide Q_ARG; callers fall back to calling the method directly.
-Q_ARG: Callable[..., object] | None = (
-    native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
-)
+Q_ARG: AnyCallable | None = native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
 
 
 class _Scope:

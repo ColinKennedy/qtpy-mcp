@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
 
@@ -31,7 +30,7 @@ def target(qapp: QtWidgets.QApplication) -> Iterator[tuple[GraphicsQmlActions, s
     pump(20)
 
 
-def _call(target: tuple[GraphicsQmlActions, str], name: str, args: list[Any]) -> object:
+def _call(target: tuple[GraphicsQmlActions, str], name: str, args: list[object]) -> object:
     actions, ref = target
 
     return actions.qml_property(ref, "call", name, args=args)["result"]

@@ -9,13 +9,14 @@ import io
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any, TypeVar
+from typing import TypeVar
 
 import anyio
 from mcp import Client
 from PIL import Image
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JSON
 from qtpy_mcp.registry import InstanceInfo
 from qtpy_mcp.server import mcp_server
 
@@ -47,7 +48,7 @@ class FakeProbe:
         self.widgets = list(widgets)  # descriptions this fake app "contains"
         self.titles = list(titles) or [f"{name} main window"]
         self.token = f"token-{name}"
-        self.requests: list[dict[str, Any]] = []
+        self.requests: list[dict[str, JSON]] = []
         self.delays: dict[str, float] = {}  # method -> seconds to wait before answering
         self.typed = ""  # echoed in the snapshot, like a text field would be
         self._server: asyncio.Server | None = None
@@ -95,7 +96,7 @@ class FakeProbe:
                 self.requests.append(req)
 
                 if req.get("token") != self.token:
-                    resp: dict[str, Any] = {
+                    resp: dict[str, object] = {
                         "jsonrpc": "2.0",
                         "error": {"code": -32001, "message": "unauthorized"},
                         "id": req["id"],
@@ -112,7 +113,7 @@ class FakeProbe:
             self._writers.discard(writer)
             writer.close()
 
-    def _result(self, req: dict[str, Any]) -> Any:
+    def _result(self, req: dict[str, JSON]) -> object:
         method = req["method"]
 
         if method == "instance_info":
@@ -209,7 +210,7 @@ class FakeProbe:
 
 
 @asynccontextmanager
-async def probes(*specs: tuple[Any, ...]) -> AsyncIterator[list[FakeProbe]]:
+async def probes(*specs: tuple[object, ...]) -> AsyncIterator[list[FakeProbe]]:
     """Start fake probes: ``(name, pid)`` or ``(name, pid, (title, ...))``."""
     running = [FakeProbe(*spec) for spec in specs]
 
@@ -230,7 +231,7 @@ def run(coro: Callable[[], Awaitable[_T]]) -> _T:
     return anyio.run(coro)
 
 
-async def call(tool: str, args: dict[str, Any] | None = None) -> tuple[str, bool]:
+async def call(tool: str, args: dict[str, object] | None = None) -> tuple[str, bool]:
     """Call an MCP tool and return its text and error flag."""
     async with Client(mcp_server.mcp) as client:
         result = await client.call_tool(tool, args or {})

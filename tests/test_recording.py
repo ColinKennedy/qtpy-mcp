@@ -10,7 +10,6 @@ from __future__ import annotations
 import base64
 import time
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
 
@@ -22,7 +21,7 @@ pytestmark = pytest.mark.qt
 
 
 @pytest.fixture
-def animated(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+def animated(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
     """A shown label that keeps changing colour."""
     from qtpy_mcp.probe._qt import QtCore, QtWidgets
 
@@ -57,7 +56,9 @@ def _pump(qapp: QtWidgets.QApplication, seconds: float) -> None:
         time.sleep(0.005)
 
 
-def test_grab_png_returns_a_png_of_the_widget(qapp: QtWidgets.QApplication, animated: Any) -> None:
+def test_grab_png_returns_a_png_of_the_widget(
+    qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
+) -> None:
     """Grab PNG returns a PNG of the widget."""
     from qtpy_mcp.probe.recording import _grab_png
 
@@ -66,7 +67,9 @@ def test_grab_png_returns_a_png_of_the_widget(qapp: QtWidgets.QApplication, anim
     assert (width, height) == (160, 90)
 
 
-def test_record_a_widget_and_encode_a_real_gif(qapp: QtWidgets.QApplication, animated: Any) -> None:
+def test_record_a_widget_and_encode_a_real_gif(
+    qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
+) -> None:
     """Record a widget and encode a real GIF."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -98,7 +101,7 @@ def test_record_a_widget_and_encode_a_real_gif(qapp: QtWidgets.QApplication, ani
 
 
 def test_record_defaults_to_the_largest_visible_window(
-    qapp: QtWidgets.QApplication, animated: Any
+    qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
 ) -> None:
     """Record defaults to the largest visible window."""
     from qtpy_mcp.probe.recording import RecordingManager
@@ -111,7 +114,9 @@ def test_record_defaults_to_the_largest_visible_window(
     assert result["frames"]
 
 
-def test_recording_halts_itself_at_max_seconds(qapp: QtWidgets.QApplication, animated: Any) -> None:
+def test_recording_halts_itself_at_max_seconds(
+    qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
+) -> None:
     """Recording halts itself at max seconds."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -128,7 +133,7 @@ def test_recording_halts_itself_at_max_seconds(qapp: QtWidgets.QApplication, ani
 
 @pytest.mark.parametrize(("fps", "seconds"), [(0, 5), (1000, 5), (10, 0), (10, 100000)])
 def test_record_start_validates_limits(
-    qapp: QtWidgets.QApplication, animated: Any, fps: float, seconds: float
+    qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel, fps: float, seconds: float
 ) -> None:
     """Record start validates limits."""
     from qtpy_mcp.probe.recording import RecordingManager

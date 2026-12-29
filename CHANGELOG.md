@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.68] - 2026-12-28
+
+### Changed
+
+- mypy rejects explicit and unimported `Any` (`disallow_any_explicit`, `disallow_any_unimported`).
+
 ## [0.24.67] - 2026-12-28
 
 ### Changed

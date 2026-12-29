@@ -2,6 +2,7 @@
 
 import pytest
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, is_valid_wrapper
 from qtpy_mcp.probe.app_control import _SPY_MAX_EVENTS, AppControl, _QmlSpy, _signal_of
 from qtpy_mcp.probe.interactor import Interactor
@@ -21,7 +22,7 @@ def test_qml_spy_bounds_storage_and_stops_after_sender_destruction(
     view = load_view("soak_signal_spy.qml")
     root = view.rootObject()
     assert root is not None, view.errors()
-    emitter = root.findChild(QtCore.QObject, "emitter")
+    emitter = _quick.as_qobject(root).findChild(QtCore.QObject, "emitter")
     assert emitter is not None
     name = "dumpObjectTree"
     assert _signal_of(emitter, name) is None

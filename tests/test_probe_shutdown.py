@@ -14,9 +14,9 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 
 import pytest
 
@@ -24,7 +24,7 @@ from qtpy_mcp import registry
 from qtpy_mcp.probe import Probe
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
-from qtpy_mcp.probe.recording import RecordingManager
+from qtpy_mcp.probe.recording import RecordingManager, _Recording
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.rpc_server import JsonRpcServer
 
@@ -101,7 +101,14 @@ def rpc_server(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, li
 
 
 # PyQt cannot instantiate QMessageLogContext; the handler only forwards it to the previous one.
-_NO_CONTEXT: Any = None
+_NO_CONTEXT: QtCore.QMessageLogContext = None  # type: ignore[assignment]
+
+
+class _Hook(Protocol):
+    """A callback handed to ``atexit``."""
+
+    def __call__(self, *args: object) -> object:
+        """Run the callback."""
 
 
 def _is_down(probe: Probe) -> bool:
@@ -109,7 +116,7 @@ def _is_down(probe: Probe) -> bool:
     return bool(probe._down)
 
 
-def _is_running(recording: Any) -> bool:
+def _is_running(recording: _Recording) -> bool:
     """Same for a recording's ``running`` flag, which ``stop_all`` flips."""
     return bool(recording.running)
 
@@ -332,10 +339,10 @@ def test_atexit_backstop_registered_once_and_safe_after_shutdown(
     qapp: QtWidgets.QApplication, isolated_registry: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One atexit hook is registered and removed again on shutdown."""
-    registered: list[tuple[Callable[..., object], tuple[object, ...]]] = []
-    unregistered: list[Callable[..., object]] = []
+    registered: list[tuple[_Hook, tuple[object, ...]]] = []
+    unregistered: list[_Hook] = []
 
-    def spy(func: Callable[..., object], *args: object) -> Callable[..., object]:
+    def spy(func: _Hook, *args: object) -> _Hook:
         registered.append((func, args))
 
         return func

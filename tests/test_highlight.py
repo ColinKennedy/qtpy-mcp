@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import io
-from typing import Any
 
 import pytest
 from PIL import Image
@@ -28,7 +27,7 @@ def test_box_rect_zero_padding() -> None:
 
 
 def test_highlight_returns_annotated_image(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """The reply carries an image of the reported size with the outline drawn on it."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
@@ -53,7 +52,7 @@ def test_highlight_returns_annotated_image(
 
 
 def test_highlight_without_capture_omits_image(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """``capture=False`` returns no image."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
@@ -72,7 +71,7 @@ def test_highlight_without_capture_omits_image(
 
 
 def test_highlight_stop_removes_overlay(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """Stopping removes the overlay once; a second stop reports failure."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
@@ -93,7 +92,7 @@ def test_highlight_stop_removes_overlay(
 
 
 def test_highlight_invalid_color_raises(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """An unknown colour name raises ``ValueError``."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
@@ -116,7 +115,7 @@ def test_highlight_invalid_color_raises(
 )
 def test_highlight_rejects_values_qt_cannot_take_before_showing_an_overlay(
     qapp: QtWidgets.QApplication,
-    sample_window: Any,
+    sample_window: QtWidgets.QMainWindow,
     registry: RefRegistry,
     kwargs: dict[str, int],
 ) -> None:

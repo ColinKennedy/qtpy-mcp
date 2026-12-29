@@ -12,7 +12,6 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
 
 from Qt import QtCore, QtGui, QtWidgets
 
@@ -111,7 +110,7 @@ class RealWindow(QtWidgets.QMainWindow):
         self.open_button.setObjectName("openFileButton")
         self.open_button.clicked.connect(self._open_file)
 
-        widgets: list[Any] = [
+        widgets: list[QtWidgets.QWidget] = [
             self.name_edit,
             self.secret_edit,
             self.counter,

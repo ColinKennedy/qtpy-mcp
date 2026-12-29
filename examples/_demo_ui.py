@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from Qt import QtCore, QtWidgets
 
 
-def build_window(title: str) -> Any:
+def build_window(title: str) -> QtWidgets.QMainWindow:
     """A main window with a form and a docked 'Render Queue' panel."""
     window = QtWidgets.QMainWindow()
     window.setWindowTitle(title)

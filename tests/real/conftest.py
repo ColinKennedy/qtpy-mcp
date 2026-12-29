@@ -22,12 +22,12 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import anyio
 import anyio.from_thread
 import pytest
 from mcp import Client
+from mcp.types import CallToolResult
 from PIL import Image
 
 from qtpy_mcp import registry
@@ -105,11 +105,11 @@ class RealApp:
 
         pytest.fail(f"widget app did not register within {STARTUP_TIMEOUT}s")
 
-    def call(self, tool: str, **args: Any) -> Any:
+    def call(self, tool: str, **args: object) -> CallToolResult:
         """Call an MCP tool addressed to this app (``instance`` is its pid)."""
         return self.harness.drive(tool, {**args, "instance": self.pid})
 
-    def text(self, tool: str, **args: Any) -> str:
+    def text(self, tool: str, **args: object) -> str:
         """Call a tool, assert it succeeded and return its text."""
         result = self.call(tool, **args)
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
@@ -148,10 +148,10 @@ class Harness:
         self._cm = anyio.from_thread.start_blocking_portal()
         self._portal = self._cm.__enter__()
 
-    def drive(self, tool: str, args: dict[str, Any] | None = None) -> Any:
+    def drive(self, tool: str, args: dict[str, object] | None = None) -> CallToolResult:
         """Call an MCP tool on the shared event loop."""
 
-        async def main() -> Any:
+        async def main() -> CallToolResult:
             async with Client(mcp_server.mcp) as client:
                 return await client.call_tool(tool, args or {})
 
@@ -167,12 +167,12 @@ class Harness:
         self._cm.__exit__(None, None, None)
 
 
-def text_of(result: Any) -> str:
+def text_of(result: CallToolResult) -> str:
     """Join the text blocks of a tool result."""
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def png_of(result: Any) -> Image.Image:
+def png_of(result: CallToolResult) -> Image.Image:
     """Decode the first image block of a tool result."""
     block = next(c for c in result.content if c.type == "image")
 

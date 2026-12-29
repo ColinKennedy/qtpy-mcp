@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 from mcp import Client
+from mcp.types import CallToolResult
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import mcp_server
 from tests.fakes import call, png_b64, run
 
@@ -26,9 +26,9 @@ class StubClient:
 
     def __init__(self) -> None:
         """Start with no recorded calls."""
-        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.calls: list[tuple[str, JsonObject]] = []
 
-    async def call(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
+    async def call(self, method: str, params: JsonObject, timeout: float | None = None) -> object:
         """Record the call and return a canned reply."""
         self.calls.append((method, params))
 
@@ -88,7 +88,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
     """A stub client the server uses in place of a probe."""
     client = StubClient()
 
-    async def connected(instance: Any = None) -> StubClient:
+    async def connected(instance: object = None) -> StubClient:
         """Stand in for connecting to an instance."""
         return client
 
@@ -125,7 +125,7 @@ def test_neighbors_describe_and_visible(stub: StubClient) -> None:
 def test_screenshot_annotate(stub: StubClient) -> None:
     """Screenshot annotate."""
 
-    async def main() -> Any:
+    async def main() -> CallToolResult:
         """Run the client calls and return what the test checks."""
         async with Client(mcp_server.mcp) as client:
             return await client.call_tool("qt_screenshot", {"ref": "w1", "annotate": True})

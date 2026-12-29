@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, TypeAlias
+from typing import Protocol, TypeAlias, runtime_checkable
 
 import pytest
 
@@ -320,8 +320,23 @@ def quick_widget(
     _pump(qapp)
 
 
+@runtime_checkable
+class _QuickItem(Protocol):
+    """The parts of a QQuickItem used here; QtQuick is imported lazily."""
+
+    def width(self) -> float:
+        """Return the item width."""
+
+    def height(self) -> float:
+        """Return the item height."""
+
+    def mapToScene(self, point: QtCore.QPointF) -> QtCore.QPointF:
+        """Map an item point to scene coordinates."""
+
+
 def _item_centre(item: QtCore.QObject) -> QtCore.QPointF:
-    quick_item: Any = item  # a QQuickItem; QtQuick is imported lazily, so it has no static type
+    assert isinstance(item, _QuickItem)
+    quick_item = item
     centre: QtCore.QPointF = quick_item.mapToScene(
         QtCore.QPointF(quick_item.width() / 2, quick_item.height() / 2)
     )

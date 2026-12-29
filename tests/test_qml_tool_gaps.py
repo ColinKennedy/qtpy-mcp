@@ -6,14 +6,14 @@ check, key presses, signals) or rejects them with a message that names the right
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
+from qtpy_mcp.probe._qt import QT_BINDING, QtGui, QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.api_inspector import ApiInspector
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.interactor import Interactor
@@ -26,7 +26,7 @@ from qtpy_mcp.probe.timing import TimingProbe
 from qtpy_mcp.probe.trace import TraceRecorder
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
 from qtpy_mcp.probe.window_control import WindowControl
-from tests.qml_core_support import has_quick, load_view, pump
+from tests.qml_core_support import LoadedView, has_quick, load_view, pump
 
 pytestmark = [
     pytest.mark.qt,
@@ -35,7 +35,7 @@ pytestmark = [
 
 
 @pytest.fixture
-def view(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+def view(qapp: QtWidgets.QApplication) -> Iterator[LoadedView]:
     """A shown ``QQuickView``, closed after the test."""
     v = load_view()
 
@@ -51,11 +51,14 @@ def registry() -> RefRegistry:
     return RefRegistry()
 
 
-def _obj(registry: RefRegistry, ref: str) -> Any:
-    return registry.resolve_or_raise(ref)
+def _obj(registry: RefRegistry, ref: str) -> QuickItemLike:
+    obj = registry.resolve_or_raise(ref)
+    assert _quick.is_item(obj)
+
+    return obj
 
 
-def _item_ref(view: Any, registry: RefRegistry, name: str) -> str:
+def _item_ref(view: LoadedView, registry: RefRegistry, name: str) -> str:
     for item in _quick.iter_items(_quick.content_item(view)):
         if item.objectName() == name:
             return registry.register(item)
@@ -73,7 +76,7 @@ def control(registry: RefRegistry) -> WindowControl:
 
 # -------------------------------------------------------------- window control
 def test_window_get_and_resize_a_quick_window(
-    view: Any, registry: RefRegistry, control: WindowControl
+    view: LoadedView, registry: RefRegistry, control: WindowControl
 ) -> None:
     """Window get and resize a quick window."""
     ref = _item_ref(view, registry, "saveButton")  # an item resolves to its window
@@ -86,7 +89,7 @@ def test_window_get_and_resize_a_quick_window(
     assert (view.width(), view.height()) == (400, 500)
 
 
-def test_window_with_no_ref_finds_a_quick_window(view: Any, control: WindowControl) -> None:
+def test_window_with_no_ref_finds_a_quick_window(view: LoadedView, control: WindowControl) -> None:
     """Window with no ref finds a quick window."""
     assert control.window("get")["visible"] is True
 
@@ -102,7 +105,7 @@ def test_window_rejects_a_non_window_ref(registry: RefRegistry, control: WindowC
 
 
 def test_resize_sweep_reports_items_the_window_cuts_off(
-    view: Any, registry: RefRegistry, control: WindowControl
+    view: LoadedView, registry: RefRegistry, control: WindowControl
 ) -> None:
     """Resize sweep reports items the window cuts off."""
     ref = registry.register(view)
@@ -116,7 +119,7 @@ def test_resize_sweep_reports_items_the_window_cuts_off(
 
 @pytest.mark.slow
 def test_find_min_size_on_a_quick_window(
-    view: Any, registry: RefRegistry, control: WindowControl
+    view: LoadedView, registry: RefRegistry, control: WindowControl
 ) -> None:
     """Find min size on a quick window."""
     out = control.find_min_size(registry.register(view))
@@ -125,14 +128,16 @@ def test_find_min_size_on_a_quick_window(
     assert 0 < out["min_height"] < 600
 
 
-def test_dock_rejects_a_quick_ref(view: Any, registry: RefRegistry, control: WindowControl) -> None:
+def test_dock_rejects_a_quick_ref(
+    view: LoadedView, registry: RefRegistry, control: WindowControl
+) -> None:
     """Dock rejects a quick ref."""
     with pytest.raises(ValueError, match="Qt Quick object, not a dock or toolbar"):
         control.dock("list", _item_ref(view, registry, "saveButton"))
 
 
 # -------------------------------------------------------------------- layout
-def test_layout_check_scans_quick_windows(view: Any, registry: RefRegistry) -> None:
+def test_layout_check_scans_quick_windows(view: LoadedView, registry: RefRegistry) -> None:
     """Layout check scans quick windows."""
     result = LayoutInspector(registry).layout_check()
     assert result["scanned"] > 10
@@ -143,7 +148,7 @@ def test_layout_check_scans_quick_windows(view: Any, registry: RefRegistry) -> N
 
 
 # -------------------------------------------------------------------- timing
-def test_paint_time_measures_a_quick_frame(view: Any, registry: RefRegistry) -> None:
+def test_paint_time_measures_a_quick_frame(view: LoadedView, registry: RefRegistry) -> None:
     """Paint time measures a quick frame."""
     out = TimingProbe(registry).paint_time(_item_ref(view, registry, "saveButton"), repaints=2)
     assert out["qml"] is True
@@ -151,7 +156,7 @@ def test_paint_time_measures_a_quick_frame(view: Any, registry: RefRegistry) -> 
 
 
 def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
-    view: Any, registry: RefRegistry
+    view: LoadedView, registry: RefRegistry
 ) -> None:
     """Paint time rejects a repaint count that would freeze the GUI."""
     ref = _item_ref(view, registry, "saveButton")
@@ -169,7 +174,7 @@ def test_paint_time_rejects_a_ref_that_is_not_shown(registry: RefRegistry) -> No
 
 
 # ------------------------------------------------------------- keys, signals
-def test_key_press_goes_to_the_focused_quick_item(view: Any, registry: RefRegistry) -> None:
+def test_key_press_goes_to_the_focused_quick_item(view: LoadedView, registry: RefRegistry) -> None:
     """Key press goes to the focused quick item."""
     ref = _item_ref(view, registry, "nameField")
     _quick.write_property(_obj(registry, ref), "focus", True)
@@ -180,14 +185,14 @@ def test_key_press_goes_to_the_focused_quick_item(view: Any, registry: RefRegist
     assert _obj(registry, ref).property("text") == "a"
 
 
-def test_signals_lists_qml_signals(view: Any, registry: RefRegistry) -> None:
+def test_signals_lists_qml_signals(view: LoadedView, registry: RefRegistry) -> None:
     """Signals lists QML signals."""
     ref = _item_ref(view, registry, "saveButton")
     names = {s["name"] for s in ApiInspector(registry).signals(ref)["signals"]}
     assert {"clicked", "pressed", "textChanged"} <= names
 
 
-def test_invoke_slot_calls_a_qml_function(view: Any, registry: RefRegistry) -> None:
+def test_invoke_slot_calls_a_qml_function(view: LoadedView, registry: RefRegistry) -> None:
     """Invoke slot calls a QML function."""
     ref = _item_ref(view, registry, "card_0")
     before = _obj(registry, ref).property("clicks")
@@ -197,7 +202,7 @@ def test_invoke_slot_calls_a_qml_function(view: Any, registry: RefRegistry) -> N
 
 
 def test_trace_captures_a_quick_window(
-    view: Any, registry: RefRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    view: LoadedView, registry: RefRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Trace captures a quick window."""
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", str(tmp_path))
@@ -236,14 +241,18 @@ def test_trace_captures_a_quick_window(
     ],
 )
 def test_widget_only_tools_reject_quick_refs_with_a_pointer(
-    view: Any, registry: RefRegistry, label: str, call: Any, match: str
+    view: LoadedView,
+    registry: RefRegistry,
+    label: str,
+    call: Callable[[RefRegistry, str], object],
+    match: str,
 ) -> None:
     """Widget only tools reject quick refs with a pointer."""
     with pytest.raises(ValueError, match=f"Qt Quick object.*{match}|{match}"):
         call(registry, _item_ref(view, registry, "saveButton"))
 
 
-def test_resolve_quick_is_the_one_resolver(view: Any, registry: RefRegistry) -> None:
+def test_resolve_quick_is_the_one_resolver(view: LoadedView, registry: RefRegistry) -> None:
     """Resolve quick is the one resolver."""
     from qtpy_mcp.probe import _quick_input
 
@@ -258,18 +267,26 @@ def test_resolve_quick_is_the_one_resolver(view: Any, registry: RefRegistry) -> 
 
 
 # ------------------------------------------------------ environment, dead items
+def _point_size(item: QuickItemLike) -> float:
+    """The point size of ``item``'s font."""
+    font = item.property("font")
+    assert isinstance(font, QtGui.QFont)
+
+    return font.pointSizeF()
+
+
 @pytest.mark.skipif(
     QT_BINDING in ("PyQt5", "PySide2"), reason="Qt 5 Quick controls do not follow app palette"
 )
 def test_environment_palette_reaches_live_quick_controls_and_font_new_ones(
-    view: Any, registry: RefRegistry
+    view: LoadedView, registry: RefRegistry
 ) -> None:
     """Environment palette reaches live quick controls and font new ones."""
     from qtpy_mcp.probe.environment import EnvironmentSimulator
 
     button = _obj(registry, _item_ref(view, registry, "saveButton"))
     light = _quick.qml_eval(button, "palette.button.toString()")
-    before = button.property("font").pointSizeF()
+    before = _point_size(button)
     sim = EnvironmentSimulator()
     sim.set_environment(palette="dark", font_size=before + 7)
 
@@ -277,12 +294,12 @@ def test_environment_palette_reaches_live_quick_controls_and_font_new_ones(
         pump(50)
         assert _quick.qml_eval(button, "palette.button.toString()") != light
         # Quick copies the app font when an item is created: live items keep theirs.
-        assert button.property("font").pointSizeF() == before
+        assert _point_size(button) == before
         fresh = load_view()
 
         try:
             new_button = _obj(registry, _item_ref(fresh, registry, "saveButton"))
-            assert new_button.property("font").pointSizeF() == before + 7
+            assert _point_size(new_button) == before + 7
         finally:
             fresh.close()
             fresh.deleteLater()
@@ -294,12 +311,12 @@ def test_environment_palette_reaches_live_quick_controls_and_font_new_ones(
 
 
 def test_snapshot_reports_destroyed_items_instead_of_skipping(
-    view: Any, registry: RefRegistry, monkeypatch: pytest.MonkeyPatch
+    view: LoadedView, registry: RefRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Snapshot reports destroyed items instead of skipping."""
     real = _quick.is_alive
 
-    def pretend_dead(obj: Any) -> bool:
+    def pretend_dead(obj: object) -> bool:
         """Report the status label as destroyed."""
         return real(obj) and not (_quick.is_item(obj) and obj.objectName() == "statusLabel")
 

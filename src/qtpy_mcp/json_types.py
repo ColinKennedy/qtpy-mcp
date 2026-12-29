@@ -12,8 +12,10 @@ import inspect
 import logging
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import TypeAlias, TypeVar
+
+from qtpy_mcp.untyped import AnyCallable, Factory
 
 JSON: TypeAlias = "str | int | float | bool | Sequence[JSON] | Mapping[str, JSON] | None"
 JsonObject: TypeAlias = "dict[str, JSON]"
@@ -24,7 +26,7 @@ logger = logging.getLogger(__name__)
 _R = TypeVar("_R")
 
 
-def call_with_params(func: Callable[..., _R], params: Mapping[str, JSON]) -> _R:
+def call_with_params(func: Factory[_R], params: Mapping[str, JSON]) -> _R:
     """Call ``func`` with the keyword arguments of a JSON-RPC request.
 
     The wire format is dynamic, so the keys cannot be checked statically; this is the single
@@ -241,7 +243,7 @@ def _checked_param(func_name: str, name: str, annotation: object, value: object)
     return _checked_value(f"{func_name}: {name}", annotation, value)
 
 
-def _checked_params(func: Callable[..., object], params: Mapping[str, JSON]) -> dict[str, JSON]:
+def _checked_params(func: AnyCallable, params: Mapping[str, JSON]) -> dict[str, JSON]:
     """``params`` validated against ``func``'s signature (see :func:`call_with_params`)."""
     func_name = getattr(func, "__name__", "call")
 
@@ -286,7 +288,7 @@ def _checked_params(func: Callable[..., object], params: Mapping[str, JSON]) -> 
     return checked
 
 
-def as_shape(shape: Callable[..., _R], value: object, what: str) -> _R:
+def as_shape(shape: Factory[_R], value: object, what: str) -> _R:
     """``value`` (a decoded reply) as the ``TypedDict`` ``shape``, after checking its keys.
 
     Passing the class itself as ``shape`` makes the result typed as that ``TypedDict``. Only the
