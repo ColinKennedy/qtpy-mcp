@@ -63,9 +63,22 @@ class _Recording:
         return time.monotonic() - self.t0
 
     def capture(self) -> None:
-        stamp = self.elapsed()  # when the frame was requested, not after the encode
+        """Hold the last in-range image if Qt dispatches the timer after the deadline."""
+        stamp = self.elapsed() if self.frames else 0.0
+
+        if stamp > self.max_seconds:
+            self._store_frame(self.frames[-1][0], self.max_seconds)
+
+            return
+
         png, w, h = _grab_png(self.widget, self.max_width)
 
+        if not self.frames:
+            self.size = (w, h)
+
+        self._store_frame(png, stamp)
+
+    def _store_frame(self, png: bytes, stamp: float) -> None:
         if self.frames and self.frames[-1][0] == png:
             # Unchanged picture: a run of identical frames keeps only its first and latest
             # entry, so a static window costs no memory yet the delays still add up.
@@ -78,9 +91,6 @@ class _Recording:
             self.halt()
 
             return
-
-        if not self.frames:
-            self.size = (w, h)
 
         self.frames.append((png, stamp))
         self.bytes += len(png)

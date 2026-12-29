@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.72] - 2026-12-28
+
+### Fixed
+
+- When the Qt event loop is busy, recording holds the last captured image at the requested
+  time limit. A late timer can no longer capture screen changes after the deadline.
+- Hosted QML input tests retain their scene and refresh stale PySide wrappers when Qt reuses
+  an address between tests.
+
 ## [0.24.71] - 2026-12-28
 
 ### Changed
