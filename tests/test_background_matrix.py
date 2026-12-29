@@ -16,8 +16,10 @@ from typing import TypeVar
 
 import pytest
 
+import qtpy_mcp.server.mcp_server  # noqa: F401  (registers the tool specs)
 from qtpy_mcp.client import InProcessQtClient
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
+from qtpy_mcp.server.capabilities import _specs
 
 _W = TypeVar("_W", bound=QtWidgets.QWidget)
 
@@ -43,6 +45,7 @@ class _Main(_Spied, QtWidgets.QMainWindow):
         self.os_requests = 0
         self.setWindowTitle("target")
         self.setObjectName("main")
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         central = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(central)
         self.edit = self._add(layout, QtWidgets.QLineEdit(), "edit")
@@ -85,6 +88,7 @@ class _Dialog(_Spied, QtWidgets.QDialog):
         self.os_requests = 0
         self.setWindowTitle("popup")
         layout = QtWidgets.QVBoxLayout(self)
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         ok = QtWidgets.QPushButton("OK")
         ok.setObjectName("dialog_ok")
         ok.clicked.connect(self.accept)
@@ -114,6 +118,20 @@ class Rig:
             self.refs[name] = self.qt.find_widget(object_name=name)["widgets"][0]["ref"]
 
         return self.refs[name]
+
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+Params = Callable[[Rig], dict[str, object]]  # colint: ignore[STY-004]
+
+
+@dataclass(frozen=True)
+class Case:
+    """One row of the test table."""
+
+    tool: str
+    method: str
+    params: Params
+    check: Callable[[Rig], bool] | None = None
 
 
 def _settle(app: QtWidgets.QApplication) -> None:
@@ -147,24 +165,12 @@ def rig(qapp: QtWidgets.QApplication, tmp_path: pytest.TempPathFactory) -> Itera
     qapp.processEvents()
 
 
-Params = Callable[[Rig], dict[str, object]]
-
-
-@dataclass(frozen=True)
-class Case:
-    """One row of the test table."""
-
-    tool: str
-    method: str
-    params: Params
-    check: Callable[[Rig], bool] | None = None
-
-
 def _c(tool: str, method: str, params: Params, check: Callable[[Rig], bool] | None = None) -> Case:
     return Case(tool, method, params, check)
 
 
-CASES = [
+# Uses, or must run after, a definition above it, so it cannot move up.
+CASES = [  # colint: ignore[STY-004]
     _c("qt_screenshot", "screenshot", lambda r: {"ref": r.ref("button")}),
     _c("qt_screenshot", "screenshot", lambda r: {"full_window": True}),
     _c("qt_click", "click", lambda r: {"ref": r.ref("button")}),
@@ -250,8 +256,8 @@ def test_tool_works_with_its_window_in_the_background(
 
     rig.qt.call(case.method, **params)
 
-    assert rig.target.os_requests == 0, f"{case.tool} asked the OS to activate/raise the target"
-    assert rig.holder.os_requests == 0
+    assert 0 == rig.target.os_requests, f"{case.tool} asked the OS to activate/raise the target"
+    assert 0 == rig.holder.os_requests
     assert QtWidgets.QApplication.activeWindow() is rig.holder, (
         f"{case.tool} changed the active window"
     )
@@ -263,9 +269,6 @@ def test_tool_works_with_its_window_in_the_background(
 # wanna-split: ignore[WS201]
 def test_every_window_tool_is_in_the_matrix() -> None:
     """Every window tool is in the matrix."""
-    import qtpy_mcp.server.mcp_server  # noqa: F401
-    from qtpy_mcp.server.capabilities import _specs
-
     covered = {c.tool for c in CASES} | {"qt_vtk_screenshot"}  # vtk: see module docstring
     missing = {n for n, s in _specs().items() if s.needs_window} - covered
     assert not missing, f"window tools with no background test: {sorted(missing)}"
@@ -279,7 +282,7 @@ def test_recording_a_gif_works_in_the_background(rig: Rig) -> None:
         QtWidgets.QApplication.processEvents()
 
     rig.qt.call("record_stop", recording_id=started["recording_id"])
-    assert rig.target.os_requests == 0
+    assert 0 == rig.target.os_requests
     assert QtWidgets.QApplication.activeWindow() is rig.holder
 
 

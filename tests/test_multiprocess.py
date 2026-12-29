@@ -42,6 +42,9 @@ STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
 STARTUP_TIMEOUT = 120.0  # a loaded Windows runner can take over a minute to start three apps
 
 
+_portal: BlockingPortal | None = None
+
+
 @dataclass
 class App:
     """One fake application of the fleet and the colours it paints."""
@@ -61,7 +64,8 @@ class App:
         return int(self.pid_file.read_text(encoding="utf-8"))
 
 
-APPS = [
+# Uses, or must run after, a definition above it, so it cannot move up.
+APPS = [  # colint: ignore[STY-004]
     App("houdini", "PIPE-1234 - Houdini FX", (200, 30, 30), (230, 90, 90)),
     App("houdini", "DEV-1515 - Houdini FX", (30, 30, 200), (90, 90, 230)),
     App("blender", "Blender [layout.blend]", (30, 160, 30), (90, 210, 90)),
@@ -172,9 +176,6 @@ def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]
                     a.proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     a.proc.kill()
-
-
-_portal: BlockingPortal | None = None
 
 
 def _drive(tool: str, args: JsonObject) -> CallToolResult:
@@ -313,7 +314,7 @@ def test_gif_recording_from_the_chosen_process(fleet: list[App]) -> None:
     )
     assert not result.is_error, _text(result)
     block = next(c for c in result.content if c.type == "image")
-    assert block.mime_type == "image/gif"
+    assert "image/gif" == block.mime_type
     gif = read_gif(base64.b64decode(block.data))
     assert gif.is_animated
     # Pillow merges identical neighbouring frames, so judge capture by the reported count

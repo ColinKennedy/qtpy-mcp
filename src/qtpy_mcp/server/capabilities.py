@@ -66,6 +66,33 @@ _ALWAYS_ON: frozenset[str] = frozenset({"core"})
 _F = TypeVar("_F", bound=AnyCallable)
 
 
+_SPECS: dict[str, _ToolSpec] = {}
+_server: _ToolServer | None = None
+
+
+_HEADLESS_WINDOW_NOTE = "Needs a shown window (offscreen is fine; no desktop or focus needed)."
+
+
+#: Probe RPC method -> (group, read_only), for tools that run other tools' methods
+#: (``qt_batch``). A method missing from this table is refused unless the configuration
+#: is the unrestricted default.
+_BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
+    "click": ("input", False),
+    "type_text": ("input", False),
+    "key_press": ("input", False),
+    "set_property": ("input", False),
+    "invoke_slot": ("input", False),
+    "trigger_action": ("input", False),
+    "get_text": ("core", True),
+    "wait_for": ("core", True),
+    "wait": ("core", True),
+    "snapshot": ("core", True),
+    "find_widget": ("core", True),
+    "screenshot": ("core", True),
+    "eval": ("eval", False),
+}
+
+
 class CapabilitiesError(ValueError):
     """Bad ``--capabilities`` value."""
 
@@ -96,6 +123,22 @@ class CapabilitiesConfig:
     def unrestricted(self) -> bool:
         """True when every group but ``eval`` is on and writes are allowed."""
         return self.groups == _ALL_BUT_EVAL and not self.read_only
+
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+_config: CapabilitiesConfig = CapabilitiesConfig()  # colint: ignore[STY-004]
+_exposed: set[str] = set()  # colint: ignore[STY-004]
+
+
+class _ToolServer(Protocol):
+    def add_tool(
+        self,
+        fn: AnyCallable,
+        name: str | None = None,
+        *,
+        annotations: ToolAnnotations | None = None,
+    ) -> None: ...
+    def remove_tool(self, name: str) -> None: ...
 
 
 def _apply_tokens(base: frozenset[str], value: str) -> set[str]:
@@ -132,7 +175,8 @@ def parse_capabilities(value: str | None, base: frozenset[str] = _DEFAULT_GROUPS
 
     ``base`` is the set that ``+name`` / ``-name`` change and that an empty value means.
     """
-    if value is None or not value.strip():
+    # An empty string is a value of its own here, not the same as None.
+    if value is None or not value.strip():  # colint: ignore[API-006]
         return base
 
     groups = _apply_tokens(base, value)
@@ -163,23 +207,6 @@ def _config_from_args(
         groups=parse_capabilities(capabilities) if capabilities else base.groups,
         read_only=read_only or base.read_only,
     )
-
-
-class _ToolServer(Protocol):
-    def add_tool(
-        self,
-        fn: AnyCallable,
-        name: str | None = None,
-        *,
-        annotations: ToolAnnotations | None = None,
-    ) -> None: ...
-    def remove_tool(self, name: str) -> None: ...
-
-
-_SPECS: dict[str, _ToolSpec] = {}
-_server: _ToolServer | None = None
-_config: CapabilitiesConfig = CapabilitiesConfig()
-_exposed: set[str] = set()
 
 
 def current_config() -> CapabilitiesConfig:
@@ -230,9 +257,6 @@ def _tool_annotations(
         idempotent_hint=idempotent,
         open_world_hint=False,
     )
-
-
-_HEADLESS_WINDOW_NOTE = "Needs a shown window (offscreen is fine; no desktop or focus needed)."
 
 
 def qt_tool(
@@ -324,26 +348,6 @@ def apply(config: CapabilitiesConfig) -> None:
 
     for spec in _SPECS.values():
         _sync_one(spec)
-
-
-#: Probe RPC method -> (group, read_only), for tools that run other tools' methods
-#: (``qt_batch``). A method missing from this table is refused unless the configuration
-#: is the unrestricted default.
-_BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
-    "click": ("input", False),
-    "type_text": ("input", False),
-    "key_press": ("input", False),
-    "set_property": ("input", False),
-    "invoke_slot": ("input", False),
-    "trigger_action": ("input", False),
-    "get_text": ("core", True),
-    "wait_for": ("core", True),
-    "wait": ("core", True),
-    "snapshot": ("core", True),
-    "find_widget": ("core", True),
-    "screenshot": ("core", True),
-    "eval": ("eval", False),
-}
 
 
 def batch_step_error(method: str) -> str | None:

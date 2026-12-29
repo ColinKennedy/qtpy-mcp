@@ -14,6 +14,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 @pytest.fixture
 def window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QWidget]:
     """A shown window to count."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     win.setWindowTitle("count me")
     win.show()
@@ -37,6 +38,7 @@ def test_showing_a_window_that_already_exists_is_a_change(
     registry: RefRegistry, window: QtWidgets.QWidget
 ) -> None:
     """Showing a window that already exists is a change."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     other = QtWidgets.QWidget()
     other.setWindowTitle("hidden at first")
 

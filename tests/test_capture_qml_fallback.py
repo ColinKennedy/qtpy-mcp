@@ -77,8 +77,8 @@ def test_black_quick_window_falls_back_to_screen(
 
     monkeypatch.setattr(_capture, "_screen_grab", fake)
     _pixmap, method = _capture.grab_target_with_method(black_window)
-    assert method == "screen"
-    assert calls == [None]
+    assert "screen" == method
+    assert [None] == calls
 
 
 def test_black_quick_item_falls_back_with_item_crop(
@@ -96,8 +96,8 @@ def test_black_quick_item_falls_back_with_item_crop(
     item = black_window.findChild(QtCore.QObject, "blackBox")
     assert item is not None
     _pixmap, method = _capture.grab_target_with_method(item)
-    assert method == "screen"
-    assert calls == [(30, 20, 50, 40)]
+    assert "screen" == method
+    assert [(30, 20, 50, 40)] == calls
 
 
 def test_legitimately_black_quick_window_stays_render(
@@ -106,4 +106,4 @@ def test_legitimately_black_quick_window_stays_render(
     """Legitimately black quick window stays render."""
     monkeypatch.setattr(_capture, "_screen_grab", lambda w, s, c: _flat_black())
     _pixmap, method = _capture.grab_target_with_method(black_window)
-    assert method == "render"
+    assert "render" == method

@@ -24,7 +24,7 @@ pytest failure report.
 
 from __future__ import annotations
 
-import contextlib
+import logging
 import os
 import re
 import subprocess
@@ -49,6 +49,7 @@ _ARTIFACTS_DIR_ENV = "QTPY_MCP_ARTIFACTS_DIR"
 _DEFAULT_ARTIFACTS_DIR = "test-artifacts"
 
 # nodeid -> every QtClient still open for that test, so the failure hook can screenshot them.
+_log = logging.getLogger(__name__)
 _live_clients: dict[str, list[QtClient]] = {}
 
 
@@ -140,11 +141,15 @@ def qtpy_mcp_launch(
         yield launch
     finally:
         for client, process in reversed(started):
-            with contextlib.suppress(Exception):
+            try:
                 client.close()
+            except Exception:
+                _log.warning("closing a test client failed", exc_info=True)
 
-            with contextlib.suppress(Exception):
+            try:
                 terminate(process)
+            except Exception:
+                _log.warning("stopping a test app failed", exc_info=True)
 
         _live_clients.pop(request.node.nodeid, None)
 

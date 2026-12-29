@@ -49,6 +49,7 @@ def _quick_echo_is_hidden(item: object) -> bool:
 
 
 def _quick_echo_mode(item: QtCore.QObject) -> int:
+    # NOTE: a module-level import would be circular.
     from qtpy_mcp.probe import _quick  # local import: _quick itself uses this module
 
     try:

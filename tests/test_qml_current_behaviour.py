@@ -23,6 +23,7 @@ from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
+from tests.test_qml_input import Scene, _destroy
 
 QML_FIXTURE = Path(__file__).parent / "fixtures" / "qml" / "basic.qml"
 
@@ -34,7 +35,8 @@ def _quick_module() -> object | None:
         return None
 
 
-pytestmark = pytest.mark.skipif(
+# Uses, or must run after, a definition above it, so it cannot move up.
+pytestmark = pytest.mark.skipif(  # colint: ignore[STY-004]
     _quick_module() is None, reason=f"{QT_BINDING}.QtQuick is not installed"
 )
 
@@ -95,7 +97,7 @@ def test_qt_qml_lists_the_item_tree(registry: RefRegistry, quick_view: object) -
     """Qt QML lists the item tree."""
     roots = GraphicsQmlActions(registry).qml_items()["roots"]
     root = next(c for c in [roots[0], *roots[0]["children"]] if c["objectName"] == "root")
-    assert [c["objectName"] for c in root["children"]] == ["box", "label"]
+    assert ["box", "label"] == [c["objectName"] for c in root["children"]]
 
 
 def test_widget_details_reads_a_quick_item(
@@ -103,7 +105,7 @@ def test_widget_details_reads_a_quick_item(
 ) -> None:
     """Widget details reads a quick item."""
     details = introspector.widget_details(_root_ref(registry))
-    assert details["objectName"] == "root"
+    assert "root" == details["objectName"]
 
 
 def test_set_property_writes_a_quick_item_property(
@@ -135,7 +137,7 @@ def test_find_widget_finds_a_quick_item_by_object_name(
     introspector: Introspector, quick_view: object
 ) -> None:
     """Find widget finds a quick item by object name."""
-    assert introspector.find_widget(object_name="box")["count"] == 1
+    assert 1 == introspector.find_widget(object_name="box")["count"]
 
 
 def test_list_windows_includes_the_quick_window(
@@ -181,17 +183,15 @@ def test_get_text_reads_a_quick_text_item(
 ) -> None:
     """Get text reads a quick text item."""
     label = _find_node(registry, "label")
-    assert interactor.get_text(str(label["ref"]))["text"] == "Hello QML"
+    assert "Hello QML" == interactor.get_text(str(label["ref"]))["text"]
 
 
 def test_drop_reaches_a_quick_drop_area(qapp: QtWidgets.QApplication) -> None:
     """Drop reaches a quick drop area."""
-    from tests.test_qml_input import Scene, _destroy
-
     scene = Scene(qapp, "drop.qml")
 
     try:
         assert scene.drag.drop(scene.ref("zone"), text="from outside")["accepted"]
-        assert scene.prop("dropped") == "from outside"
+        assert "from outside" == scene.prop("dropped")
     finally:
         _destroy(qapp, scene.window, scene.engine)

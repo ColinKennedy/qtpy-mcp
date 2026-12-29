@@ -14,22 +14,11 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 QApplication = QtWidgets.QApplication
 
 
-def _wrap(text: str) -> object:
-    """What a PyQt Python model may return from ``data()``: a ``QVariant`` (Anki does this).
-
-    PySide has no such wrapper; its models return the plain value, so wrapping is a no-op there.
-    """
-    if QT_BINDING.startswith("PyQt"):
-        return native("QtCore").QVariant(text)
-
-    return text
-
-
 class _VariantModel(QtCore.QAbstractListModel):
     """A list model written in Python whose ``data()`` returns wrapped values."""
 
-    def __init__(self, items: list[str]) -> None:
-        super().__init__()
+    def __init__(self, items: list[str], parent: QtCore.QObject) -> None:
+        super().__init__(parent)
         self._items = items
 
     def rowCount(  # type: ignore[override]
@@ -46,11 +35,22 @@ class _VariantModel(QtCore.QAbstractListModel):
         return _wrap(self._items[index.row()])
 
 
+def _wrap(text: str) -> object:
+    """What a PyQt Python model may return from ``data()``: a ``QVariant`` (Anki does this).
+
+    PySide has no such wrapper; its models return the plain value, so wrapping is a no-op there.
+    """
+    if QT_BINDING.startswith("PyQt"):
+        return native("QtCore").QVariant(text)
+
+    return text
+
+
 @pytest.fixture
 def variant_view(qapp: QApplication) -> Iterator[QtWidgets.QListView]:
     """Show a list view backed by a Python model."""
-    model = _VariantModel(["Default", "Cloze", "Basic"])
     view = QtWidgets.QListView()
+    model = _VariantModel(["Default", "Cloze", "Basic"], view)
     view.setModel(model)
     view.show()
     qapp.processEvents()
@@ -68,7 +68,7 @@ def test_item_view_reads_text_from_python_model(
 
     read = actions.item_view(action="read", ref=ref)
 
-    assert [row["text"] for row in read["rows"]] == ["Default", "Cloze", "Basic"]
+    assert ["Default", "Cloze", "Basic"] == [row["text"] for row in read["rows"]]
 
 
 def test_item_view_finds_and_selects_by_text_in_python_model(
@@ -81,8 +81,8 @@ def test_item_view_finds_and_selects_by_text_in_python_model(
     found = actions.item_view(action="find", ref=ref, text="Cloze")
     selected = actions.item_view(action="select", ref=ref, text="Basic")
 
-    assert found["matches"][0]["path"] == [1]
-    assert selected["current"] == [2]
+    assert [1] == found["matches"][0]["path"]
+    assert [2] == selected["current"]
 
 
 @pytest.fixture

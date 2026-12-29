@@ -40,8 +40,11 @@ def _quick_missing_reason() -> str | None:
     return None
 
 
-_NO_QUICK = _quick_missing_reason()
-needs_quick = pytest.mark.skipif(_NO_QUICK is not None, reason=_NO_QUICK or "")
+# Uses, or must run after, a definition above it, so it cannot move up.
+_NO_QUICK = _quick_missing_reason()  # colint: ignore[STY-004]
+needs_quick = pytest.mark.skipif(  # colint: ignore[STY-004]
+    _NO_QUICK is not None, reason=_NO_QUICK or ""
+)
 
 
 @pytest.fixture(autouse=True)
@@ -62,19 +65,21 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
 
 def _assert_launcher_options(argv: list[str], extra: dict[str, str]) -> None:
     """Assert the launcher options and extra environment."""
-    assert json.loads(argv[argv.index("--initial") + 1]) == {"label": "x"}
-    assert argv[argv.index("--context") + 1] == "Theme=theme.qml"
-    assert extra == {
-        "QTPY_MCP_PROBE": "0",
-        "QT_FORCE_STDERR_LOGGING": "1",
-        "QT_QUICK_CONTROLS_STYLE": "Basic",
-    }
+    assert {"label": "x"} == json.loads(argv[argv.index("--initial") + 1])
+    assert "Theme=theme.qml" == argv[argv.index("--context") + 1]
+    assert (
+        {
+            "QTPY_MCP_PROBE": "0",
+            "QT_FORCE_STDERR_LOGGING": "1",
+            "QT_QUICK_CONTROLS_STYLE": "Basic",
+        }
+    ) == extra
 
 
 def _assert_launcher_argv(argv: list[str]) -> None:
     """Assert the launcher module, mode and QML file."""
-    assert argv[:3] == [sys.executable, "-m", "qtpy_mcp._qml_launcher"]
-    assert argv[3] == "view"
+    assert [sys.executable, "-m", "qtpy_mcp._qml_launcher"] == argv[:3]
+    assert "view" == argv[3]
     assert Path(argv[4]) == QML_DIR / "app.qml"
 
 
@@ -154,6 +159,7 @@ def test_launcher_reports_missing_quicktype_with_a_clear_message(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Without QtQuick the launcher exits with its own code and a message."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp import _qml_launcher
 
     real_import = importlib.import_module
@@ -174,6 +180,7 @@ def test_launcher_rejects_a_missing_file_and_bad_initial(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A missing file or a non-object ``--initial`` is a usage error."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp import _qml_launcher
 
     assert _qml_launcher.main(["engine", str(QML_DIR / "nope.qml")]) == _qml_launcher.EXIT_USAGE

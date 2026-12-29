@@ -84,7 +84,7 @@ def test_every_group_but_eval_restores_the_old_default() -> None:
 
 def test_explicit_list_replaces_default_and_keeps_core() -> None:
     """Explicit list replaces default and keeps core."""
-    assert capabilities.parse_capabilities("input,vtk") == {"core", "input", "vtk"}
+    assert {"core", "input", "vtk"} == capabilities.parse_capabilities("input,vtk")
     assert capabilities.parse_capabilities("all") == set(capabilities.GROUPS)
 
 
@@ -216,7 +216,7 @@ def test_env_vars() -> None:
     cfg = capabilities._config_from_env(
         {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "1"}
     )
-    assert cfg.groups == {"core", "input"}
+    assert {"core", "input"} == cfg.groups
     assert cfg.read_only
     assert not capabilities._config_from_env({}).read_only
     assert not capabilities._config_from_env({"QTPY_MCP_READ_ONLY": "0"}).read_only
@@ -226,8 +226,8 @@ def test_env_vars() -> None:
 def test_cli_flags_beat_env() -> None:
     """CLI flags beat env."""
     env = {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "0"}
-    assert capabilities._config_from_args("vtk", False, env).groups == {"core", "vtk"}
-    assert capabilities._config_from_args(None, False, env).groups == {"core", "input"}
+    assert {"core", "vtk"} == capabilities._config_from_args("vtk", False, env).groups
+    assert {"core", "input"} == capabilities._config_from_args(None, False, env).groups
     assert capabilities._config_from_args(None, True, env).read_only
 
 
@@ -236,7 +236,7 @@ def test_cli_rejects_unknown_group(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--capabilities", "bogus"])
 
-    assert exc.value.code == 2
+    assert 2 == exc.value.code
     assert "unknown group 'bogus'" in capsys.readouterr().err
 
 
@@ -270,7 +270,7 @@ def test_duplicate_registration_rejected() -> None:
 
         @capabilities.qt_tool(group="core")
         async def qt_snapshot() -> str:  # same name as an existing tool
-            return ""
+            return "duplicate"
 
 
 def test_unknown_group_in_decorator_rejected() -> None:
@@ -365,7 +365,7 @@ def test_titles_stripped_from_schemas_but_not_property_named_title() -> None:
         "properties": {"title": {"title": "Title", "type": "string"}, "a": {"title": "A"}},
     }
     out = mcp_server._strip_titles(schema)
-    assert out == {"properties": {"title": {"type": "string"}, "a": {}}}
+    assert {"properties": {"title": {"type": "string"}, "a": {}}} == out
 
 
 def test_listed_schemas_have_no_titles() -> None:

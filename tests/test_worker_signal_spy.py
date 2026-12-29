@@ -49,9 +49,9 @@ def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
 
 def _expect_bounded_events(captured: SpyReadReply) -> None:
     """Expect bounded events."""
-    assert captured["dropped"] == 100
+    assert 100 == captured["dropped"]
     assert len(captured["events"]) == _SPY_MAX_EVENTS
-    assert captured["events"][0]["args"] == [100]
+    assert [100] == captured["events"][0]["args"]
 
 
 def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
@@ -87,7 +87,7 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
     assert all(callback_threads), "spy mutated its event buffer from a worker thread"
     captured = control.spy_read(spy_id)
     _expect_bounded_events(captured)
-    assert captured["events"][-1]["args"] == [_SPY_MAX_EVENTS + 99]
+    assert [_SPY_MAX_EVENTS + 99] == captured["events"][-1]["args"]
     assert control.spy_stop(spy_id) == captured
     before = len(callback_threads)
     completed.clear()
@@ -123,8 +123,8 @@ def test_stopping_spy_discards_queued_worker_events(
         emitter, "emit_values", QtCore.Qt.ConnectionType.QueuedConnection
     )
     assert completed.wait(3), "worker did not finish emitting"
-    assert recorded == []
-    assert control.spy_stop(spy_id)["events"] == []
+    assert [] == recorded
+    assert [] == control.spy_stop(spy_id)["events"]
     qapp.processEvents()
-    assert recorded == [], "stopped spy recorded a queued callback"
+    assert [] == recorded, "stopped spy recorded a queued callback"
     registry.clear()

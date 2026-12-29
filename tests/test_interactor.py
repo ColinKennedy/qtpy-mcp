@@ -42,13 +42,13 @@ def test_click_button(qapp, sample_window, introspector, interactor):
     """Click button."""
     btn_ref = _snapshot_and_find_ref(introspector, "IncrementButton")
     label = sample_window.findChild(QLabel, "CounterLabel")
-    assert label.text() == "Count: 0"
+    assert "Count: 0" == label.text()
 
     interactor.click(btn_ref)
-    assert label.text() == "Count: 1"
+    assert "Count: 1" == label.text()
 
     interactor.click(btn_ref)
-    assert label.text() == "Count: 2"
+    assert "Count: 2" == label.text()
 
 
 def test_type_text(qapp, sample_window, introspector, interactor):
@@ -57,7 +57,7 @@ def test_type_text(qapp, sample_window, introspector, interactor):
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
     interactor.type_text(edit_ref, "hello world")
-    assert edit.text() == "hello world"
+    assert "hello world" == edit.text()
 
 
 def test_type_text_use_clipboard_line_edit(qapp, sample_window, introspector, interactor):
@@ -66,13 +66,11 @@ def test_type_text_use_clipboard_line_edit(qapp, sample_window, introspector, in
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
     interactor.type_text(edit_ref, "clipboard text", use_clipboard=True)
-    assert edit.text() == "clipboard text"
+    assert "clipboard text" == edit.text()
 
 
 def _notes_field(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QTextEdit:
     """Return the notes field of the sample window."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     _QTE = _QtWidgets.QTextEdit
 
     return sample_window.findChild(_QTE, "NotesField")
@@ -93,8 +91,6 @@ def test_type_text_use_clipboard_multiline_text_edit(qapp, sample_window, intros
 
 def _application_clipboard() -> QtGui.QClipboard:
     """Return the application clipboard."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     _QApp = _QtWidgets.QApplication
 
     return _QApp.clipboard()
@@ -108,7 +104,7 @@ def test_type_text_clipboard_restores_previous(qapp, sample_window, introspector
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
     interactor.type_text(edit_ref, "new content", use_clipboard=True)
 
-    assert clipboard.text() == "sentinel"
+    assert "sentinel" == clipboard.text()
 
 
 def test_type_text_clear_first(qapp, sample_window, introspector, interactor):
@@ -117,10 +113,10 @@ def test_type_text_clear_first(qapp, sample_window, introspector, interactor):
     edit = sample_window.findChild(QLineEdit, "SearchField")
 
     interactor.type_text(edit_ref, "old text")
-    assert edit.text() == "old text"
+    assert "old text" == edit.text()
 
     interactor.type_text(edit_ref, "new text", clear_first=True)
-    assert edit.text() == "new text"
+    assert "new text" == edit.text()
 
 
 def test_key_press(qapp, sample_window, introspector, interactor):
@@ -130,7 +126,7 @@ def test_key_press(qapp, sample_window, introspector, interactor):
 
     interactor.type_text(edit_ref, "abc")
     interactor.key_press("Backspace", ref=edit_ref)
-    assert edit.text() == "ab"
+    assert "ab" == edit.text()
 
 
 def test_click_unknown_ref(qapp, sample_window, introspector, interactor):
@@ -147,7 +143,7 @@ def test_set_property(qapp, sample_window, introspector, interactor):
     result = interactor.set_property(edit_ref, "placeholderText", "New placeholder")
     assert result["ok"]
     edit = sample_window.findChild(QLineEdit, "SearchField")
-    assert edit.placeholderText() == "New placeholder"
+    assert "New placeholder" == edit.placeholderText()
 
 
 def test_invoke_slot_with_args(qapp, sample_window, introspector, interactor):
@@ -157,7 +153,7 @@ def test_invoke_slot_with_args(qapp, sample_window, introspector, interactor):
 
     result = interactor.invoke_slot(edit_ref, "setText", args=["via invoke"])
     assert result["ok"]
-    assert edit.text() == "via invoke"
+    assert "via invoke" == edit.text()
 
 
 def test_wait_for_widget_visible(qapp, sample_window, interactor):
@@ -192,15 +188,15 @@ def test_get_text_line_edit(qapp, sample_window, introspector, interactor):
     qapp.processEvents()
 
     result = interactor.get_text(edit_ref)
-    assert result["text"] == "hello test"
-    assert result["length"] == 10
+    assert "hello test" == result["text"]
+    assert 10 == result["length"]
 
 
 def test_get_text_label(qapp, sample_window, introspector, interactor):
     """A label's text is returned."""
     ref = _snapshot_and_find_ref(introspector, "CounterLabel")
     result = interactor.get_text(ref)
-    assert result["text"] == "Count: 0"
+    assert "Count: 0" == result["text"]
 
 
 def test_get_text_unsupported(qapp, sample_window, introspector, interactor):
@@ -215,7 +211,7 @@ def _assert_two_line_text(expected_text: str, result: JsonObject) -> None:
     """Assert the reply holds the whole two-line text."""
     assert result["text"] == expected_text
     assert result["length"] == len(expected_text)
-    assert result["line_count"] == 2
+    assert 2 == result["line_count"]
 
 
 def test_get_text_text_edit(qapp, registry, interactor):
@@ -237,8 +233,6 @@ def test_get_text_text_edit(qapp, registry, interactor):
 
 def test_trigger_action_by_text(qapp, registry, interactor):
     """Choosing an action by text triggers only that action."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QMenu = _QtWidgets.QMenu
 
     triggered = []
@@ -250,7 +244,7 @@ def test_trigger_action_by_text(qapp, registry, interactor):
     ref = registry.register(menu, prefix="w")
     result = interactor.trigger_action(ref, action_text="Save")
     assert result["ok"] is True
-    assert triggered == ["Save"]
+    assert ["Save"] == triggered
 
     menu.deleteLater()
     qapp.processEvents()
@@ -258,8 +252,6 @@ def test_trigger_action_by_text(qapp, registry, interactor):
 
 def test_trigger_action_by_index(qapp, registry, interactor):
     """Choosing an action by index triggers that entry."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QMenu = _QtWidgets.QMenu
 
     triggered = []
@@ -270,7 +262,7 @@ def test_trigger_action_by_index(qapp, registry, interactor):
 
     ref = registry.register(menu, prefix="w")
     interactor.trigger_action(ref, action_index=0)
-    assert triggered == ["Open"]
+    assert ["Open"] == triggered
 
     menu.deleteLater()
     qapp.processEvents()
@@ -278,8 +270,6 @@ def test_trigger_action_by_index(qapp, registry, interactor):
 
 def test_trigger_action_ampersand_stripping(qapp, registry, interactor):
     """The ``&`` mnemonic is ignored when matching action text."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QMenu = _QtWidgets.QMenu
 
     triggered = []
@@ -289,7 +279,7 @@ def test_trigger_action_ampersand_stripping(qapp, registry, interactor):
 
     ref = registry.register(menu, prefix="w")
     interactor.trigger_action(ref, action_text="Save")
-    assert triggered == ["Save"]
+    assert ["Save"] == triggered
 
     menu.deleteLater()
     qapp.processEvents()
@@ -297,8 +287,6 @@ def test_trigger_action_ampersand_stripping(qapp, registry, interactor):
 
 def _test_menu() -> QtWidgets.QMenu:
     """Build an empty menu titled "Test"."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QMenu = _QtWidgets.QMenu
 
     return QMenu("Test")

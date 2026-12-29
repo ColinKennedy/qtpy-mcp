@@ -53,42 +53,6 @@ class LocatorError(QtClientError):
     """A locator matched no widget (after waiting), or more than one."""
 
 
-def locate(
-    qt: QtClient,
-    locator: Locator,
-    *,
-    timeout: float = _DEFAULT_LOCATE_TIMEOUT_SECONDS,
-    visible_only: bool = True,
-) -> str:
-    """Resolve ``locator`` to a ref in the app ``qt`` is connected to.
-
-    Waits up to ``timeout`` seconds for exactly one widget to match (an app is often still
-    building its UI right after launch), then raises :class:`LocatorError` saying how many
-    matched. The returned ref is valid for this session only, so call this again rather than
-    keeping the ref.
-    """
-    deadline = time.monotonic() + timeout
-
-    while True:
-        result: ResolveResult = qt.call(
-            "resolve_locator", locator=as_json(locator), visible_only=visible_only
-        )
-
-        if result["count"] == 1 or time.monotonic() >= deadline:
-            break
-
-        time.sleep(_LOCATE_POLL_SECONDS)
-
-    if result["count"] != 1:
-        raise LocatorError(
-            f"Locator {json.dumps(locator, sort_keys=True)} matched {result['count']} widgets, "
-            f"expected exactly 1. Regenerate it with qt_generate_locator or give the widget "
-            f"an objectName."
-        )
-
-    return result["refs"][0]
-
-
 @dataclass
 class RecordedCall:
     """One recorded probe RPC call. ``method``/``params`` match ``QtClient.call`` exactly.
@@ -186,6 +150,43 @@ class _Constants:
             out.append(f"{name}: Locator = {_literal(locator)}")
 
         return out
+
+
+# Looking the value up is part of this helper's job.
+def locate(  # colint: ignore[API-002]
+    qt: QtClient,
+    locator: Locator,
+    *,
+    timeout: float = _DEFAULT_LOCATE_TIMEOUT_SECONDS,
+    visible_only: bool = True,
+) -> str:
+    """Resolve ``locator`` to a ref in the app ``qt`` is connected to.
+
+    Waits up to ``timeout`` seconds for exactly one widget to match (an app is often still
+    building its UI right after launch), then raises :class:`LocatorError` saying how many
+    matched. The returned ref is valid for this session only, so call this again rather than
+    keeping the ref.
+    """
+    deadline = time.monotonic() + timeout
+
+    while True:
+        result: ResolveResult = qt.call(
+            "resolve_locator", locator=as_json(locator), visible_only=visible_only
+        )
+
+        if result["count"] == 1 or time.monotonic() >= deadline:
+            break
+
+        time.sleep(_LOCATE_POLL_SECONDS)
+
+    if result["count"] != 1:
+        raise LocatorError(
+            f"Locator {json.dumps(locator, sort_keys=True)} matched {result['count']} widgets, "
+            f"expected exactly 1. Regenerate it with qt_generate_locator or give the widget "
+            f"an objectName."
+        )
+
+    return result["refs"][0]
 
 
 def _constant_base(locator: Locator) -> str:

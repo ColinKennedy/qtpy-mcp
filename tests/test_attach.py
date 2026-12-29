@@ -9,8 +9,17 @@ from pathlib import Path
 
 import pytest
 
+from qtpy_mcp import attach as attach_module
 from qtpy_mcp import registry
-from qtpy_mcp.attach import AttachError, AttachResult, _agent_source, _bootstrap_source, attach
+from qtpy_mcp.attach import (
+    AttachError,
+    AttachResult,
+    _agent_source,
+    _bootstrap_source,
+    _find_qt_py_file,
+    _stage_qt_py,
+    attach,
+)
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.probe_client import ProbeClient
 
@@ -58,7 +67,7 @@ def test_mcp_attach_tool_runs_retroactive_attach(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(mcp_server, "attach", fake_attach)
     result = asyncio.run(mcp_server.qt_attach(1234, name="target", timeout=4))
-    assert captured == {"pid": 1234, "name": "target", "timeout": 4}
+    assert {"pid": 1234, "name": "target", "timeout": 4} == captured
     assert "Attached to pid 1234" in result
 
 
@@ -117,7 +126,7 @@ def test_attach_standalone_qt_when_configured(monkeypatch: pytest.MonkeyPatch) -
                 finally:
                     await client.close()
 
-            assert asyncio.run(ping()) == "pong"
+            assert "pong" == asyncio.run(ping())
         finally:
             target.terminate()
 
@@ -175,7 +184,7 @@ def test_attach_blender_when_configured(monkeypatch: pytest.MonkeyPatch) -> None
                 finally:
                     await client.close()
 
-            assert asyncio.run(ping()) == "pong"
+            assert "pong" == asyncio.run(ping())
         finally:
             target.terminate()
 
@@ -188,23 +197,19 @@ def test_attach_blender_when_configured(monkeypatch: pytest.MonkeyPatch) -> None
 
 def test_stage_qt_py_copies_only_qt_py(tmp_path: Path) -> None:
     """Stage Qt py copies only Qt py."""
-    from qtpy_mcp.attach import _find_qt_py_file, _stage_qt_py
-
     if _find_qt_py_file() is None:
         pytest.skip("Qt.py is not installed in the server's environment")
 
     staged = _stage_qt_py(tmp_path / "qt_py")
 
     assert staged == tmp_path / "qt_py"
-    assert [p.name for p in staged.iterdir()] == ["Qt.py"]
+    assert ["Qt.py"] == [p.name for p in staged.iterdir()]
 
 
 def test_stage_qt_py_without_qt_py_returns_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Stage Qt py without Qt py returns none."""
-    from qtpy_mcp import attach as attach_module
-
     monkeypatch.setattr(attach_module, "_find_qt_py_file", lambda: None)
 
     assert attach_module._stage_qt_py(tmp_path / "qt_py") is None

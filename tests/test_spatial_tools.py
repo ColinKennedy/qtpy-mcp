@@ -113,7 +113,7 @@ def test_find_widget_relation(stub: StubClient) -> None:
     )
     _expect_relation_text(error, text)
     method, params = stub.calls[0]
-    assert method == "find_relative"
+    assert "find_relative" == method
     assert params["to"] == "Name:" and params["class_name"] == "QLineEdit"
 
 
@@ -136,6 +136,6 @@ def test_screenshot_annotate(stub: StubClient) -> None:
             return await client.call_tool("qt_screenshot", {"ref": "w1", "annotate": True})
 
     result = run(main)
-    assert [c.type for c in result.content] == ["image", "text"]
+    assert ["image", "text"] == [c.type for c in result.content]
     assert "1: QLineEdit" in result.content[1].text and "[ref=w2]" in result.content[1].text
-    assert stub.calls[0][0] == "screenshot_annotated"
+    assert "screenshot_annotated" == stub.calls[0][0]

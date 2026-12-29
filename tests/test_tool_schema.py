@@ -160,11 +160,13 @@ def test_string_choices_are_enums() -> None:
     """String choices are enums."""
     properties = _tools()["qt_window"].input_schema["properties"]
     assert "close" in properties["action"]["enum"]
-    assert set(_tools()["qt_mouse"].input_schema["properties"]["button"]["enum"]) == {
-        "left",
-        "right",
-        "middle",
-    }
+    assert (
+        {
+            "left",
+            "right",
+            "middle",
+        }
+    ) == set(_tools()["qt_mouse"].input_schema["properties"]["button"]["enum"])
 
 
 def test_instance_parameter_gets_the_shared_description() -> None:
@@ -189,22 +191,24 @@ def test_split_args_moves_the_block_out_of_the_description() -> None:
     Returns the result.
     """
     description, described = split_args(doc)
-    assert description == "Do a thing.\n\nReturns the result."
-    assert described == {
-        "ref": "Widget ref.",
-        "x": "Position.",
-        "y": "Position.",
-        "text": "Long text that continues here.",
-    }
+    assert "Do a thing.\n\nReturns the result." == description
+    assert (
+        {
+            "ref": "Widget ref.",
+            "x": "Position.",
+            "y": "Position.",
+            "text": "Long text that continues here.",
+        }
+    ) == described
 
 
 def test_split_args_without_a_block_changes_nothing() -> None:
     """Split args without a block changes nothing."""
-    assert split_args("Just a summary.") == ("Just a summary.", {})
+    assert ("Just a summary.", {}) == split_args("Just a summary.")
 
 
 def test_split_args_ends_the_block_at_a_dedent() -> None:
     """Split args ends the block at a dedent."""
     description, described = split_args("Summary.\n\nArgs:\n    a: One.\nTrailing note.")
-    assert described == {"a": "One."}
-    assert description == "Summary.\n\nTrailing note."
+    assert {"a": "One."} == described
+    assert "Summary.\n\nTrailing note." == description

@@ -46,9 +46,9 @@ def test_registry_dir_honours_override(tmp_path: Path) -> None:
 
 def _expect_registered_instance(found: list[InstanceInfo], port: int) -> None:
     """Expect registered instance."""
-    assert [i.id for i in found] == [f"houdini-{os.getpid()}"]
+    assert [f"houdini-{os.getpid()}"] == [i.id for i in found]
     assert found[0].port == port
-    assert found[0].token == "secret"
+    assert "secret" == found[0].token
 
 
 def test_register_and_list_round_trip(listener: socket.socket) -> None:
@@ -70,7 +70,7 @@ def test_public_view_hides_the_token(listener: socket.socket) -> None:
 def test_registry_files_are_owner_only(listener: socket.socket) -> None:
     """Registry files are owner only."""
     path = registry.register(_info("maya", listener.getsockname()[1]))
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert 0o600 == stat.S_IMODE(path.stat().st_mode)
 
 
 def test_many_instances_listed_oldest_first(listener: socket.socket) -> None:
@@ -83,7 +83,7 @@ def test_many_instances_listed_oldest_first(listener: socket.socket) -> None:
         i.pid = os.getpid()  # keep them "alive"; ids stay distinct
         registry.register(i)
 
-    assert [i.name for i in registry.list_instances()] == ["blender", "maya", "houdini"]
+    assert ["blender", "maya", "houdini"] == [i.name for i in registry.list_instances()]
 
 
 def test_long_unreachable_entry_is_pruned(listener: socket.socket) -> None:
@@ -93,8 +93,8 @@ def test_long_unreachable_entry_is_pruned(listener: socket.socket) -> None:
     info.started_at = time.time() - registry._STALE_AFTER_SECONDS - 10
     registry.register(info)
     listener.close()
-    assert registry.list_instances() == []
-    assert list(registry.registry_dir().glob("*.json")) == []
+    assert [] == registry.list_instances()
+    assert [] == list(registry.registry_dir().glob("*.json"))
 
 
 def test_recent_unreachable_entry_is_hidden_but_kept(listener: socket.socket) -> None:
@@ -102,22 +102,22 @@ def test_recent_unreachable_entry_is_hidden_but_kept(listener: socket.socket) ->
     port = listener.getsockname()[1]
     registry.register(_info("busy", port))
     listener.close()
-    assert registry.list_instances() == []
-    assert len(list(registry.registry_dir().glob("*.json"))) == 1
+    assert [] == registry.list_instances()
+    assert 1 == len(list(registry.registry_dir().glob("*.json")))
 
 
 def test_dead_pid_is_pruned(listener: socket.socket) -> None:
     """Dead pid is pruned."""
     registry.register(_info("zombie", listener.getsockname()[1], pid=2_000_000_000))
-    assert registry.list_instances() == []
-    assert list(registry.registry_dir().glob("*.json")) == []
+    assert [] == registry.list_instances()
+    assert [] == list(registry.registry_dir().glob("*.json"))
 
 
 def test_prune_can_be_disabled(listener: socket.socket) -> None:
     """Prune can be disabled."""
     registry.register(_info("zombie", listener.getsockname()[1], pid=2_000_000_000))
-    assert registry.list_instances(prune=False) == []
-    assert len(list(registry.registry_dir().glob("*.json"))) == 1
+    assert [] == registry.list_instances(prune=False)
+    assert 1 == len(list(registry.registry_dir().glob("*.json")))
 
 
 def test_unregister_is_idempotent(listener: socket.socket) -> None:
@@ -126,14 +126,14 @@ def test_unregister_is_idempotent(listener: socket.socket) -> None:
     registry.register(info)
     registry.unregister(info.id)
     registry.unregister(info.id)
-    assert registry.list_instances() == []
+    assert [] == registry.list_instances()
 
 
 def test_corrupt_files_are_ignored_not_deleted() -> None:
     """Corrupt files are ignored not deleted."""
     bad = registry.registry_dir() / "bad.json"
     bad.write_text("{not json", encoding="utf-8")
-    assert registry.list_instances() == []
+    assert [] == registry.list_instances()
     assert bad.exists()
 
 
@@ -146,16 +146,16 @@ def test_pid_alive() -> None:
 
 def _expect_exact_matches(items: list[InstanceInfo]) -> None:
     """Expect exact matches."""
-    assert [i.pid for i in registry.match_instance(items, "blender-300")] == [300]
-    assert [i.pid for i in registry.match_instance(items, "300")] == [300]
-    assert [i.pid for i in registry.match_instance(items, "BLEN")] == [300]
+    assert [300] == [i.pid for i in registry.match_instance(items, "blender-300")]
+    assert [300] == [i.pid for i in registry.match_instance(items, "300")]
+    assert [300] == [i.pid for i in registry.match_instance(items, "BLEN")]
 
 
 def _expect_ambiguous_and_missing_matches(items: list[InstanceInfo]) -> None:
     """Expect ambiguous and missing matches."""
-    assert {i.pid for i in registry.match_instance(items, "houdini")} == {100, 200}  # ambiguous
-    assert registry.match_instance(items, "nothing") == []
-    assert registry.match_instance(items, "  ") == []
+    assert {100, 200} == {i.pid for i in registry.match_instance(items, "houdini")}  # ambiguous
+    assert [] == registry.match_instance(items, "nothing")
+    assert [] == registry.match_instance(items, "  ")
 
 
 def test_match_instance_rules() -> None:

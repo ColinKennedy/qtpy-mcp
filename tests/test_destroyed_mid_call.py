@@ -52,7 +52,9 @@ def test_widget_deleted_during_a_wait_reports_a_stale_ref(
 ) -> None:
     """Widget deleted during a wait reports a stale ref."""
     probe = Probe(qapp)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("victim", window)
     button.setObjectName("victim")
     button.setEnabled(False)

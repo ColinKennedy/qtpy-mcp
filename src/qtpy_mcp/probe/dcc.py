@@ -38,7 +38,8 @@ def _detect_host() -> str | None:
 
 def _require_host(chosen: str | None) -> str:
     """Reject a host that is unknown or not running."""
-    if chosen is None:
+    # An empty string is a value of its own here, not the same as None.
+    if chosen is None:  # colint: ignore[API-006]
         raise ValueError("No supported host found (houdini, blender, maya, nuke)")
 
     if chosen not in _HOST_MODULES:
@@ -62,6 +63,7 @@ def _host_info() -> HostInfoReply:
 
 def _run_hscript(chosen: str, command: str) -> HostCommandReply:
     """Run an HScript command in Houdini."""
+    # NOTE: this module only exists inside the host application.
     import hou
 
     out, err = hou.hscript(command)
@@ -71,6 +73,7 @@ def _run_hscript(chosen: str, command: str) -> HostCommandReply:
 
 def _blender_operator(command: str) -> BlenderObject:
     """Look up a dotted Blender operator name."""
+    # NOTE: this module only exists inside the host application.
     import bpy  # type: ignore[import-not-found]
 
     op: BlenderObject = bpy.ops
@@ -93,11 +96,13 @@ def _run_command(
         return _run_hscript(chosen, command)
 
     if chosen == "maya":
+        # NOTE: this module only exists inside the host application.
         import maya.mel as mel  # type: ignore[import-not-found]
 
         return {"host": chosen, "output": str(mel.eval(command))}
 
     if chosen == "nuke":
+        # NOTE: this module only exists inside the host application.
         import nuke  # type: ignore[import-not-found]
 
         return {"host": chosen, "output": str(nuke.tcl(command))}
@@ -111,18 +116,22 @@ def _read_selection(host: str | None = None) -> HostSelectionReply:
     chosen = _resolve(host)
 
     if chosen == "houdini":
+        # NOTE: this module only exists inside the host application.
         import hou
 
         items = [n.path() for n in hou.selectedNodes()]
     elif chosen == "maya":
+        # NOTE: this module only exists inside the host application.
         import maya.cmds as cmds  # type: ignore[import-not-found]
 
         items = list(cmds.ls(selection=True) or [])
     elif chosen == "nuke":
+        # NOTE: this module only exists inside the host application.
         import nuke
 
         items = [n.name() for n in nuke.selectedNodes()]
     else:
+        # NOTE: this module only exists inside the host application.
         import bpy
 
         items = [o.name for o in bpy.context.selected_objects]
@@ -132,6 +141,7 @@ def _read_selection(host: str | None = None) -> HostSelectionReply:
 
 def _open_houdini_panel(name: str) -> None:
     """Open a floating Houdini pane of the named type."""
+    # NOTE: this module only exists inside the host application.
     import hou
 
     if not hasattr(hou.paneTabType, name):
@@ -143,6 +153,7 @@ def _open_houdini_panel(name: str) -> None:
 
 def _open_maya_panel(name: str) -> None:
     """Restore a Maya workspace control, or run the MEL command."""
+    # NOTE: this module only exists inside the host application.
     import maya.cmds as cmds
     import maya.mel as mel
 
@@ -164,6 +175,7 @@ def _require_menu_item(name: str, nuke: BlenderObject) -> BlenderObject:
 
 def _open_nuke_panel(name: str) -> None:
     """Invoke a Nuke Pane menu item."""
+    # NOTE: this module only exists inside the host application.
     import nuke
 
     item = _require_menu_item(name, nuke)
@@ -183,6 +195,7 @@ def _require_areas(bpy: BlenderObject) -> BlenderObject:
 
 def _blender_areas() -> BlenderObject:
     """Return the areas of the current Blender screen."""
+    # NOTE: this module only exists inside the host application.
     import bpy
 
     return _require_areas(bpy)

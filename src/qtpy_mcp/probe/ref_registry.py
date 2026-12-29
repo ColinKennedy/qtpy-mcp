@@ -51,6 +51,7 @@ class RefRegistry:
 
     def release_invalid_holds(self) -> None:
         """Release holds for invalid wrappers while preserving registered ref diagnostics."""
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe._qt import QT_BINDING, is_valid_wrapper
 
         if QT_BINDING not in ("PySide2", "PySide6"):
@@ -95,6 +96,7 @@ class RefRegistry:
 
     def _shrink(self) -> None:
         """Bound growth between clears: drop refs to destroyed objects, then the oldest."""
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe._qt import QT_BINDING, QtCore, is_valid_wrapper
 
         if QT_BINDING in ("PySide2", "PySide6"):
@@ -139,6 +141,7 @@ class RefRegistry:
         obj = self._require_live_object(ref)
 
         # Imported here: _quick imports this module.
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe import _quick
         from qtpy_mcp.probe._qt import QtCore
 

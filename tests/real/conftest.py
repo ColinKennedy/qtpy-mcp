@@ -39,23 +39,6 @@ APP = Path(__file__).resolve().parent / "widget_app.py"
 STARTUP_TIMEOUT = 60.0
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark this folder's tests as ``real``."""
-    for item in items:
-        if "tests/real" in item.nodeid.replace("\\", "/"):
-            item.add_marker(pytest.mark.real)
-
-
-def platform() -> str:
-    """Return the Qt platform that real apps run on."""
-    return os.environ.get("QTPY_MCP_REAL_PLATFORM", "offscreen")
-
-
-def os_input_allowed() -> bool:
-    """Return whether tests may send real OS input."""
-    return os.environ.get("QTPY_MCP_REAL_OS_INPUT") == "1" and platform() != "offscreen"
-
-
 class RealApp:
     """One running copy of the widget app plus a way to call MCP tools against it."""
 
@@ -130,14 +113,13 @@ class RealApp:
 
     def stop(self) -> None:
         """Terminate the process, killing it if it does not exit."""
-        if self.proc.poll() is None:
-            self.proc.terminate()
+        self.proc.terminate()
 
-            try:
-                self.proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(timeout=10)
+        try:
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=10)
 
 
 class Harness:
@@ -165,6 +147,23 @@ class Harness:
         """Drop connections and stop the event loop."""
         self._portal.call(mcp_server.instance_manager.aclose)
         self._cm.__exit__(None, None, None)
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark this folder's tests as ``real``."""
+    for item in items:
+        if "tests/real" in item.nodeid.replace("\\", "/"):
+            item.add_marker(pytest.mark.real)
+
+
+def platform() -> str:
+    """Return the Qt platform that real apps run on."""
+    return os.environ.get("QTPY_MCP_REAL_PLATFORM", "offscreen")
+
+
+def os_input_allowed() -> bool:
+    """Return whether tests may send real OS input."""
+    return os.environ.get("QTPY_MCP_REAL_OS_INPUT") == "1" and platform() != "offscreen"
 
 
 def text_of(result: CallToolResult) -> str:
@@ -215,7 +214,9 @@ def real_app(
     app = RealApp(harness, _registry_env, tmp_path_factory.mktemp("app"))
 
     yield app
-    app.stop()
+
+    if app.proc.poll() is None:
+        app.stop()
 
 
 @pytest.fixture
@@ -225,5 +226,8 @@ def fresh_app(harness: Harness, tmp_path: Path, _registry_env: Path) -> Iterator
     app = RealApp(harness, _registry_env, tmp_path, block_seconds=2.0)
 
     yield app
-    app.stop()
+
+    if app.proc.poll() is None:
+        app.stop()
+
     harness.reset_connections()

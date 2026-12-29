@@ -88,6 +88,7 @@ def _transport_security(settings: config.Settings) -> TransportSecuritySettings 
 
 async def _serve(settings: config.Settings) -> None:
     """Run the MCP server on the configured transport until it ends."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.server import mcp_server
 
     async with anyio.create_task_group() as tasks:
@@ -125,6 +126,7 @@ def main(argv: list[str] | None = None) -> None:
     except config.ConfigError as exc:
         parser.error(str(exc))
 
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.server import mcp_server  # noqa: F401  (registers the tools)
 
     config.apply(settings)

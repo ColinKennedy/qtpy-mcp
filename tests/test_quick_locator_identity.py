@@ -46,5 +46,5 @@ def test_locator_walk_keeps_identity_stable_for_ephemeral_wrappers(
         "object_name": "target",
     }
     found = _quick_locators.matching(locator, visible_only=False)
-    assert len(found) == 1, f"visited {len(set(created))} distinct IDs for {len(created)} items"
-    assert found[0].objectName() == "target"
+    assert 1 == len(found), f"visited {len(set(created))} distinct IDs for {len(created)} items"
+    assert "target" == found[0].objectName()

@@ -36,8 +36,8 @@ def test_scene_snapshot_reports_simple_text_item_text(
     """Scene snapshot reports simple text item text."""
     items = SceneInspector(registry).scene_snapshot(registry.register(labelled_view))["items"]
 
-    assert [item.get("text") for item in items if item["class"] == "QGraphicsSimpleTextItem"] == [
-        "pCube1"
+    assert (["pCube1"]) == [
+        item.get("text") for item in items if item["class"] == "QGraphicsSimpleTextItem"
     ]
 
 
@@ -49,6 +49,6 @@ def test_graphics_click_finds_a_simple_text_item_by_text_and_selects_its_node(
         registry.register(labelled_view), "click", text="pCube1"
     )
 
-    assert reply["class"] == "QGraphicsSimpleTextItem"
+    assert "QGraphicsSimpleTextItem" == reply["class"]
     selected = labelled_view.scene().selectedItems()
-    assert [type(item).__name__ for item in selected] == ["QGraphicsRectItem"]
+    assert ["QGraphicsRectItem"] == [type(item).__name__ for item in selected]

@@ -12,14 +12,6 @@ import types
 CALLS: list[tuple[object, ...]] = []
 
 
-def _mod(name: str, **attrs: object) -> types.ModuleType:
-    module = types.ModuleType(name)
-    module.__dict__.update(attrs)
-    sys.modules[name] = module
-
-    return module
-
-
 class _Node:
     def __init__(self, name: str) -> None:
         self._name = name
@@ -45,6 +37,14 @@ class _Ops:
             return types.SimpleNamespace(primitive_cube_add=primitive_cube_add)
 
         raise AttributeError(name)
+
+
+def _mod(name: str, **attrs: object) -> types.ModuleType:
+    module = types.ModuleType(name)
+    module.__dict__.update(attrs)
+    sys.modules[name] = module
+
+    return module
 
 
 def _install_hou() -> list[str]:

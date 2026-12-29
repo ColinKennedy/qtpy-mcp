@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from qtpy_mcp.probe import install
 from qtpy_mcp.probe._qt import QtWidgets
 
 READ_CHUNK_SIZE = 65536
@@ -23,6 +24,101 @@ LIST_JOIN_TIMEOUT_SEC = 2
 
 _REF_PATTERN = re.compile(r"\[ref=([^\]]+)\]")
 pytestmark = pytest.mark.requires_socket
+
+
+class TestFullFlow:
+    """Simulate an MCP client: snapshot, click a button, verify the change."""
+
+    def test_snapshot_click_verify(self, qapp, sample_window):
+        """Snapshot click verify."""
+        port = _install_probe()
+
+        results = _run_client_flow(port, qapp)
+
+        _assert_flow_results(results)
+
+    def test_type_and_read_back(self, qapp, sample_window):
+        """Type text into search field and read it back."""
+        probe = install(port=0)
+
+        assert probe is not None
+        port = probe.port()
+
+        results = {}
+
+        def client_flow():
+            time.sleep(CLIENT_START_DELAY_SEC)
+
+            try:
+                resp = _rpc_call(port, "snapshot", {"max_depth": SNAPSHOT_DEPTH}, request_id=1)
+                tree = resp["result"]["tree"]
+                edit_ref = _find_ref_in_tree(tree, "SearchField")
+                assert edit_ref, "SearchField not found"
+
+                resp = _rpc_call(
+                    port,
+                    "type_text",
+                    {"ref": edit_ref, "text": "test query"},
+                    request_id=2,
+                )
+                assert resp["result"]["ok"]
+
+                time.sleep(TYPE_SETTLE_SEC)
+                resp = _rpc_call(port, "widget_details", {"ref": edit_ref}, request_id=3)
+                results["details"] = resp["result"]
+                results["ok"] = True
+
+            except Exception as exc:
+                results["error"] = str(exc)
+
+        t = threading.Thread(target=client_flow)
+        t.start()
+
+        deadline = time.time() + FLOW_TIMEOUT_SEC
+
+        while t.is_alive() and time.time() < deadline:
+            qapp.processEvents()
+            time.sleep(EVENT_LOOP_POLL_SEC)
+
+        t.join(timeout=FLOW_JOIN_TIMEOUT_SEC)
+
+        assert results.get("ok"), f"Failed: {results.get('error')}"
+        props = results["details"].get("properties", {})
+        assert "test query" == props.get("text")
+
+    def test_list_windows(self, qapp, sample_window):
+        """List windows via RPC."""
+        probe = install(port=0)
+
+        assert probe is not None
+        port = probe.port()
+
+        results = {}
+
+        def client_flow():
+            time.sleep(CLIENT_START_DELAY_SEC)
+
+            try:
+                resp = _rpc_call(port, "list_windows", {}, request_id=1)
+                results["windows"] = resp["result"]["windows"]
+                results["ok"] = True
+            except Exception as exc:
+                results["error"] = str(exc)
+
+        t = threading.Thread(target=client_flow)
+        t.start()
+
+        deadline = time.time() + LIST_TIMEOUT_SEC
+
+        while t.is_alive() and time.time() < deadline:
+            qapp.processEvents()
+            time.sleep(EVENT_LOOP_POLL_SEC)
+
+        t.join(timeout=LIST_JOIN_TIMEOUT_SEC)
+
+        assert results.get("ok"), f"Failed: {results.get('error')}"
+        windows = results["windows"]
+        assert any(w["objectName"] == "MainWindow" for w in windows)
 
 
 def _rpc_call(port, method, params=None, request_id=1, timeout=30):
@@ -64,8 +160,6 @@ def _find_ref_in_tree(tree_text, widget_name):
 
 def _install_probe() -> int:
     """Install the probe on a free port and return the port."""
-    from qtpy_mcp.probe import install
-
     probe = install(port=0)
     assert probe is not None
 
@@ -150,7 +244,7 @@ def _assert_render_results(results: dict[str, object]) -> None:
 
     if "scene" in results:
         items = results["scene"]["items"]
-        assert len(items) == 3
+        assert 3 == len(items)
 
 
 def _assert_flow_results(results: dict[str, object]) -> None:
@@ -160,102 +254,3 @@ def _assert_flow_results(results: dict[str, object]) -> None:
 
     _assert_click_results(results)
     _assert_render_results(results)
-
-
-class TestFullFlow:
-    """Simulate an MCP client: snapshot, click a button, verify the change."""
-
-    def test_snapshot_click_verify(self, qapp, sample_window):
-        """Snapshot click verify."""
-        port = _install_probe()
-
-        results = _run_client_flow(port, qapp)
-
-        _assert_flow_results(results)
-
-    def test_type_and_read_back(self, qapp, sample_window):
-        """Type text into search field and read it back."""
-        from qtpy_mcp.probe import install
-
-        probe = install(port=0)
-
-        assert probe is not None
-        port = probe.port()
-
-        results = {}
-
-        def client_flow():
-            time.sleep(CLIENT_START_DELAY_SEC)
-
-            try:
-                resp = _rpc_call(port, "snapshot", {"max_depth": SNAPSHOT_DEPTH}, request_id=1)
-                tree = resp["result"]["tree"]
-                edit_ref = _find_ref_in_tree(tree, "SearchField")
-                assert edit_ref, "SearchField not found"
-
-                resp = _rpc_call(
-                    port,
-                    "type_text",
-                    {"ref": edit_ref, "text": "test query"},
-                    request_id=2,
-                )
-                assert resp["result"]["ok"]
-
-                time.sleep(TYPE_SETTLE_SEC)
-                resp = _rpc_call(port, "widget_details", {"ref": edit_ref}, request_id=3)
-                results["details"] = resp["result"]
-                results["ok"] = True
-
-            except Exception as exc:
-                results["error"] = str(exc)
-
-        t = threading.Thread(target=client_flow)
-        t.start()
-
-        deadline = time.time() + FLOW_TIMEOUT_SEC
-
-        while t.is_alive() and time.time() < deadline:
-            qapp.processEvents()
-            time.sleep(EVENT_LOOP_POLL_SEC)
-
-        t.join(timeout=FLOW_JOIN_TIMEOUT_SEC)
-
-        assert results.get("ok"), f"Failed: {results.get('error')}"
-        props = results["details"].get("properties", {})
-        assert props.get("text") == "test query"
-
-    def test_list_windows(self, qapp, sample_window):
-        """List windows via RPC."""
-        from qtpy_mcp.probe import install
-
-        probe = install(port=0)
-
-        assert probe is not None
-        port = probe.port()
-
-        results = {}
-
-        def client_flow():
-            time.sleep(CLIENT_START_DELAY_SEC)
-
-            try:
-                resp = _rpc_call(port, "list_windows", {}, request_id=1)
-                results["windows"] = resp["result"]["windows"]
-                results["ok"] = True
-            except Exception as exc:
-                results["error"] = str(exc)
-
-        t = threading.Thread(target=client_flow)
-        t.start()
-
-        deadline = time.time() + LIST_TIMEOUT_SEC
-
-        while t.is_alive() and time.time() < deadline:
-            qapp.processEvents()
-            time.sleep(EVENT_LOOP_POLL_SEC)
-
-        t.join(timeout=LIST_JOIN_TIMEOUT_SEC)
-
-        assert results.get("ok"), f"Failed: {results.get('error')}"
-        windows = results["windows"]
-        assert any(w["objectName"] == "MainWindow" for w in windows)

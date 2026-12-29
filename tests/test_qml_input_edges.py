@@ -45,11 +45,11 @@ def test_focus_set_on_focus_scope_confirms_the_child(scene: Scene) -> None:
     """Focus set on focus scope confirms the child."""
     reply = scene.keyboard.focus(action="set", ref=scene.ref("second"))
     assert reply["focus_confirmed"] is True
-    assert reply["focus"]["object_name"] == "second"
+    assert "second" == reply["focus"]["object_name"]
 
 
 def test_focus_set_on_disabled_item_is_not_confirmed(scene: Scene) -> None:
     """Focus set on disabled item is not confirmed."""
     reply = scene.keyboard.focus(action="set", ref=scene.ref("locked"))
     assert reply["focus_confirmed"] is False
-    assert reply["requested"]["object_name"] == "locked"
+    assert "locked" == reply["requested"]["object_name"]

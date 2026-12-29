@@ -48,7 +48,7 @@ def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuic
     actor = Interactor(refs)
     shooter = Screenshotter(refs)
     screens = {screen.name(): screen for screen in app.screens()}
-    assert set(screens) == {"base", "fractional", "double"}
+    assert {"base", "fractional", "double"} == set(screens)
 
     transitions = (
         ("base", None),
@@ -84,11 +84,12 @@ def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuic
 
         capture = shooter.screenshot(target_ref)
         colors = _half_colors(capture, dpr, name)
-        assert colors == ("#2b70d8", "#22aa77"), (name, colors)
+        assert ("#2b70d8", "#22aa77") == colors, (name, colors)
 
 
 def _embed(view: QQuickView) -> QWidget:
     """Show the view inside a widget window container."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     host = QWidget()
     layout = QVBoxLayout(host)
     layout.setContentsMargins(0, 0, 0, 0)

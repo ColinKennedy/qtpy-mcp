@@ -62,6 +62,14 @@ class ArgumentError(ValueError):
     """A JSON argument cannot be converted to the declared parameter type."""
 
 
+class _Budget:
+    """What one :func:`to_json` call may still produce."""
+
+    def __init__(self) -> None:
+        self.nodes = _MAX_NODES
+        self.chars = _MAX_TOTAL_CHARS
+
+
 def _is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -118,7 +126,7 @@ def safe_repr(value: object) -> str:
     try:
         return repr(value)
     except (Exception, SystemExit, KeyboardInterrupt, GeneratorExit) as exc:
-        logger.warning("repr() of a %s raised %s", type(value).__name__, type(exc).__name__)
+        logger.warning("repr() of a '%s' raised '%s'", type(value).__name__, type(exc).__name__)
 
         return f"<{type(value).__name__}: repr() raised {type(exc).__name__}: {exc}>"
 
@@ -129,14 +137,6 @@ def limit_text(text: str, limit: int = _MAX_TEXT_CHARS) -> tuple[str, bool]:
         return text, False
 
     return f"{text[:limit]}\n<truncated: {len(text) - limit} more characters>", True
-
-
-class _Budget:
-    """What one :func:`to_json` call may still produce."""
-
-    def __init__(self) -> None:
-        self.nodes = _MAX_NODES
-        self.chars = _MAX_TOTAL_CHARS
 
 
 def to_json(

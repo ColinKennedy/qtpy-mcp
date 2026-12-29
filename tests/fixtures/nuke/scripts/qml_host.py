@@ -24,25 +24,6 @@ except ImportError:
 NODE = "qml_demo"
 
 
-def _demo_node():
-    """The ``qml_demo`` node, created once (a NoOp with an ``amount`` knob), in the root.
-
-    Nuke's current group differs inside a Qt callback (a timer, a slot): ``nuke.toNode`` finds
-    nothing there. So the node is created inside ``with nuke.root()`` and the object is kept.
-    """
-    with nuke.root():
-        node = nuke.toNode(NODE)
-
-        if node is None:
-            node = nuke.nodes.NoOp()
-            node.setName(NODE)  # a ``name=`` keyword does not register the name for toNode
-            knob = nuke.Double_Knob("amount", "amount")
-            knob.setRange(0, 100)
-            node.addKnob(knob)
-
-    return node
-
-
 class Bridge(QtCore.QObject):
     """The Python side of the QML app: it links the QML controls to the Nuke script."""
 
@@ -110,6 +91,25 @@ class Bridge(QtCore.QObject):
         self.drops.append(name)
 
 
+def _demo_node():
+    """The ``qml_demo`` node, created once (a NoOp with an ``amount`` knob), in the root.
+
+    Nuke's current group differs inside a Qt callback (a timer, a slot): ``nuke.toNode`` finds
+    nothing there. So the node is created inside ``with nuke.root()`` and the object is kept.
+    """
+    with nuke.root():
+        node = nuke.toNode(NODE)
+
+        if node is None:
+            node = nuke.nodes.NoOp()
+            node.setName(NODE)  # a ``name=`` keyword does not register the name for toNode
+            knob = nuke.Double_Knob("amount", "amount")
+            knob.setRange(0, 100)
+            node.addKnob(knob)
+
+    return node
+
+
 def open_demo(qml_file, imports, hosting):
     """Host the demo QML in the requested kind of window."""
     _demo_node()
@@ -117,6 +117,7 @@ def open_demo(qml_file, imports, hosting):
     url = QtCore.QUrl.fromLocalFile(qml_file)
 
     if hosting == "widget":
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         window = QtQuickWidgets.QQuickWidget()
         window.engine().addImportPath(imports)
         window.setResizeMode(QtQuickWidgets.QQuickWidget.ResizeMode.SizeRootObjectToView)
@@ -138,4 +139,5 @@ def open_demo(qml_file, imports, hosting):
     __main__.qtpy_mcp_test_windows = kept
 
 
-open_demo(QML_FILE, QML_IMPORTS, HOSTING)  # noqa: F821  (set by the test before this file runs)
+# Uses, or must run after, a definition above it, so it cannot move up.
+open_demo(QML_FILE, QML_IMPORTS, HOSTING)  # noqa: F821  (set by the test before this file runs)  # colint: ignore[STY-004]

@@ -89,6 +89,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[QtGui.QWindow]:
 @pytest.fixture
 def quick_widget(qapp: QtWidgets.QApplication) -> Iterator[_QuickHost]:
     """Show a QQuickWidget with the capture test scene."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     qw = native("QtQuickWidgets").QQuickWidget()
     qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
     qw.show()
@@ -145,7 +146,7 @@ def test_screenshot_default_target_is_quick_window(
     shot = Screenshotter(registry).screenshot()
     assert shot["width"] > 0
     shot = Screenshotter(registry).screenshot(full_window=True, format="jpeg")
-    assert shot["format"] == "jpeg"
+    assert "jpeg" == shot["format"]
 
 
 def test_screenshot_quick_widget_and_view(
@@ -190,7 +191,7 @@ def test_gif_frames_from_quick_item_show_animation(
     _pump(qapp, 400)
     result = mgr.record_stop(started["recording_id"])
     assert len(result["frames"]) >= 3
-    assert result["error"] == ""
+    assert "" == result["error"]
     frames = [
         Image.open(io.BytesIO(base64.b64decode(f["png"]))).convert("RGB") for f in result["frames"]
     ]
@@ -217,8 +218,8 @@ def test_highlight_quick_item_boxes_the_item(
     result = hl.highlight(ref, color="#00ff00", line_width=4, duration_ms=0)
     img = _decode(result)
     assert (img.width, img.height) == (100, 80)
-    assert img.getpixel((3, 40)) == (0, 255, 0)  # border drawn on the left edge
-    assert hl.highlight_stop(result["highlight_id"]) == {"ok": True}
+    assert (0, 255, 0) == img.getpixel((3, 40))  # border drawn on the left edge
+    assert {"ok": True} == hl.highlight_stop(result["highlight_id"])
 
 
 def test_highlight_quick_item_rejects_a_pen_qt_cannot_take(
@@ -272,7 +273,7 @@ def test_annotated_quick_widget_skips_hidden(
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated(ref=registry.register(quick_widget))
     names = {e["objectName"] for e in result["legend"]}
-    assert names == {"greenBox", "caption"}
+    assert {"greenBox", "caption"} == names
 
 
 def test_annotated_default_falls_back_to_quick_window(
@@ -281,7 +282,7 @@ def test_annotated_default_falls_back_to_quick_window(
     """Annotated default falls back to quick window."""
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated()
-    assert {e["objectName"] for e in result["legend"]} == {"greenBox", "caption"}
+    assert {"greenBox", "caption"} == {e["objectName"] for e in result["legend"]}
 
 
 @pytest.fixture(params=["view", "widget"])
@@ -295,6 +296,7 @@ def transformed(
         host = native("QtQuick").QQuickView()
         host.setSource(url)
     else:
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         host = native("QtQuickWidgets").QQuickWidget()
         host.setSource(url)
 
@@ -317,8 +319,8 @@ def test_screenshot_scaled_quick_item_covers_its_drawn_area(
     shot = Screenshotter(registry).screenshot(ref=ref)
     assert (shot["width"], shot["height"]) == (100, 100)
     img = _decode(shot)
-    assert img.getpixel((2, 2)) == (255, 0, 0)
-    assert img.getpixel((97, 97)) == (255, 0, 0)
+    assert (255, 0, 0) == img.getpixel((2, 2))
+    assert (255, 0, 0) == img.getpixel((97, 97))
 
 
 def test_screenshot_rotated_quick_item_follows_the_rotation(
@@ -330,7 +332,7 @@ def test_screenshot_rotated_quick_item_follows_the_rotation(
     ref = registry.register(_find(transformed.rootObject(), "rotatedBox"), "q")
     shot = Screenshotter(registry).screenshot(ref=ref)
     assert (shot["width"], shot["height"]) == (20, 100)
-    assert _center(_decode(shot)) == (0, 255, 0)
+    assert (0, 255, 0) == _center(_decode(shot))
 
 
 def test_recording_downscale_averages_pixels_instead_of_dropping_them(
@@ -350,7 +352,7 @@ def test_recording_downscale_averages_pixels_instead_of_dropping_them(
         view.close()
         view.deleteLater()
 
-    assert width == 100
+    assert 100 == width
     img = Image.open(io.BytesIO(png)).convert("RGB")
     greys = [img.getpixel((x, 5))[0] for x in range(10, 90)]
     assert all(60 < g < 200 for g in greys), greys

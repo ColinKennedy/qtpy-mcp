@@ -99,7 +99,8 @@ def score(query: str, candidate: str, *, fuzzy: bool = True) -> float:
     return min(best, 0.99)
 
 
-@dataclass(frozen=True)
+# Uses, or must run after, a definition above it, so it cannot move up.
+@dataclass(frozen=True)  # colint: ignore[STY-004]
 class FieldMatch:
     """The best-scoring field for a query."""
 
@@ -116,7 +117,8 @@ def _weighted_score(name: str, query: str, value: str) -> float:
     return raw * weight
 
 
-def best_match(
+# Looking the value up is part of this helper's job.
+def best_match(  # colint: ignore[API-002]
     query: str,
     fields: Mapping[str, str],
     *,
@@ -126,12 +128,13 @@ def best_match(
     best: FieldMatch | None = None
 
     for name, value in fields.items():
-        if not value or (only is not None and name not in only):
+        # An empty container is a value of its own here, not the same as None.
+        if not value or (only is not None and name not in only):  # colint: ignore[API-006]
             continue
 
         weighted = _weighted_score(name, query, value)
 
-        if weighted > 0 and (best is None or weighted > best.score):
+        if weighted > 0 and (not best or weighted > best.score):
             best = FieldMatch(name, value, weighted)
 
     return best

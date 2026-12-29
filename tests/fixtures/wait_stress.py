@@ -32,6 +32,20 @@ EXPECTED_FAILURES = (ValueError, RuntimeError, TimeoutError, AssertionError)
 logger = logging.getLogger(__name__)
 
 
+SCENARIOS: dict[str, Callable[[RefRegistry], str]] = {}
+
+
+_DELETERS = {
+    "PySide2": "shiboken2",
+    "PySide6": "shiboken6",
+    "PyQt5": "PyQt5.sip",
+    "PyQt6": "PyQt6.sip",
+}
+
+
+_VIEW: list[QuickViewLike] = []
+
+
 class QuickViewLike(Protocol):
     """The parts of a Qt Quick view that the scenarios use."""
 
@@ -48,21 +62,10 @@ class QuickViewLike(Protocol):
         ...
 
 
-SCENARIOS: dict[str, Callable[[RefRegistry], str]] = {}
-
-
 def _scenario(fn: Callable[[RefRegistry], str]) -> Callable[[RefRegistry], str]:
     SCENARIOS[fn.__name__] = fn
 
     return fn
-
-
-_DELETERS = {
-    "PySide2": "shiboken2",
-    "PySide6": "shiboken6",
-    "PyQt5": "PyQt5.sip",
-    "PyQt6": "PyQt6.sip",
-}
 
 
 def _delete(obj: QtCore.QObject) -> None:
@@ -79,7 +82,7 @@ def _outcome(call: Callable[[], object]) -> str:
     try:
         call()
     except EXPECTED_FAILURES as exc:
-        logger.debug("Wait operation %r ended after target destruction: %s", call, exc)
+        logger.debug("Wait operation %r ended after target destruction: '%s'", call, exc)
 
         return type(exc).__name__
 
@@ -88,6 +91,7 @@ def _outcome(call: Callable[[], object]) -> str:
 
 # --------------------------------------------------------------------------- widgets
 def _widget(registry: RefRegistry) -> tuple[QtWidgets.QPushButton, str]:
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("doomed")
     button.setObjectName("doomed")
     button.show()
@@ -284,9 +288,6 @@ def qml_auto_wait(registry: RefRegistry) -> str:
             "click", {"ref": ref, "wait_timeout_ms": TIMEOUT_MS}
         )
     )
-
-
-_VIEW: list[QuickViewLike] = []
 
 
 def _run_scenario(app: QtWidgets.QApplication, scenario: str) -> RefRegistry:

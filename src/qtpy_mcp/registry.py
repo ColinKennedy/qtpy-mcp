@@ -12,6 +12,7 @@ they contain the instance's auth token.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import ipaddress
 import json
 import logging
@@ -56,6 +57,56 @@ logger = logging.getLogger(__name__)
 MIN_TOKEN_LENGTH = 16
 
 
+_STALE_AFTER_SECONDS = 300.0
+
+
+@dataclass
+class InstanceInfo:
+    """Everything needed to find and talk to one running probe."""
+
+    id: str
+    name: str
+    pid: int
+    port: int
+    token: str = ""
+    host: str = "127.0.0.1"
+    binding: str = ""
+    qt_version: str = ""
+    python: str = ""
+    exe: str = ""
+    started_at: float = field(default_factory=time.time)
+    extra: JsonObject = field(default_factory=dict)
+
+    def to_json(self) -> str:
+        """Serialize the instance for its registry file."""
+        return json.dumps(asdict(self), indent=1)
+
+    @classmethod
+    # Looking the value up is part of this helper's job.
+    def from_dict(cls, data: JsonObject) -> InstanceInfo:  # colint: ignore[API-002]
+        """Build an instance from registry data, ignoring unknown keys."""
+        known = set(cls.__dataclass_fields__)
+        fields = {k: v for k, v in data.items() if k in known}
+
+        return cls(**fields)  # type: ignore[arg-type]  # fields come from a trusted registry file
+
+    def public(self) -> InstanceDescription:
+        """Dict safe to show to a model/user (no auth token)."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "pid": self.pid,
+            "port": self.port,
+            "host": self.host,
+            "binding": self.binding,
+            "qt_version": self.qt_version,
+            "python": self.python,
+            "exe": self.exe,
+            "started_at": self.started_at,
+            "extra": self.extra,
+        }
+
+
 def generate_token() -> str:
     """A fresh URL-safe token with 256 bits of randomness."""
     return secrets.token_urlsafe(32)
@@ -71,7 +122,7 @@ def resolve_token(environ: dict[str, str] | None = None) -> str:
 
     if len(supplied) < MIN_TOKEN_LENGTH:
         logger.warning(
-            "%s is shorter than %d characters; ignoring it and generating a random token",
+            "'%s' is shorter than %d characters; ignoring it and generating a random token",
             ENV_TOKEN,
             MIN_TOKEN_LENGTH,
         )
@@ -111,14 +162,14 @@ def _restrict_to_owner(path: Path) -> None:
         try:
             path.chmod(0o700)
         except OSError as exc:
-            logger.warning("could not restrict %s to its owner: %s", path, exc)
+            logger.warning("could not restrict '%s' to its owner: '%s'", path, exc)
 
         return
 
     user = os.environ.get("USERNAME")
 
     if not user:
-        logger.warning("could not restrict %s: USERNAME is not set", path)
+        logger.warning("could not restrict '%s': USERNAME is not set", path)
 
         return
 
@@ -127,7 +178,7 @@ def _restrict_to_owner(path: Path) -> None:
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError) as exc:
-        logger.warning("could not restrict %s to its owner with icacls: %s", path, exc)
+        logger.warning("could not restrict '%s' to its owner with icacls: '%s'", path, exc)
 
 
 def _owned_by_current_user(path: Path) -> bool:
@@ -178,52 +229,6 @@ def registry_dir() -> Path:
     return base
 
 
-@dataclass
-class InstanceInfo:
-    """Everything needed to find and talk to one running probe."""
-
-    id: str
-    name: str
-    pid: int
-    port: int
-    token: str = ""
-    host: str = "127.0.0.1"
-    binding: str = ""
-    qt_version: str = ""
-    python: str = ""
-    exe: str = ""
-    started_at: float = field(default_factory=time.time)
-    extra: JsonObject = field(default_factory=dict)
-
-    def to_json(self) -> str:
-        """Serialize the instance for its registry file."""
-        return json.dumps(asdict(self), indent=1)
-
-    @classmethod
-    def from_dict(cls, data: JsonObject) -> InstanceInfo:
-        """Build an instance from registry data, ignoring unknown keys."""
-        known = set(cls.__dataclass_fields__)
-        fields = {k: v for k, v in data.items() if k in known}
-
-        return cls(**fields)  # type: ignore[arg-type]  # fields come from a trusted registry file
-
-    def public(self) -> InstanceDescription:
-        """Dict safe to show to a model/user (no auth token)."""
-        return {
-            "id": self.id,
-            "name": self.name,
-            "pid": self.pid,
-            "port": self.port,
-            "host": self.host,
-            "binding": self.binding,
-            "qt_version": self.qt_version,
-            "python": self.python,
-            "exe": self.exe,
-            "started_at": self.started_at,
-            "extra": self.extra,
-        }
-
-
 def _path_for(instance_id: str) -> Path:
     safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in instance_id)
 
@@ -260,8 +265,6 @@ def unregister(instance_id: str) -> None:
 
 def _windows_pid_alive(pid: int) -> bool:
     """Ask Windows whether a process is still running."""
-    import ctypes
-
     kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
     handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
 
@@ -295,9 +298,6 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-_STALE_AFTER_SECONDS = 300.0
-
-
 def port_open(host: str, port: int, timeout: float = 1.0) -> bool:
     """Whether something accepts TCP connections on ``host:port``."""
     try:
@@ -316,7 +316,7 @@ def list_instances(
 
     for path in sorted(registry_dir().glob("*.json")):
         if not _owned_by_current_user(path):
-            logger.warning("ignoring registry entry %s: not private to the current user", path)
+            logger.warning("ignoring registry entry '%s': not private to the current user", path)
 
             continue
 
@@ -326,7 +326,7 @@ def list_instances(
             continue  # half-written or foreign file: leave it alone
 
         if not is_loopback(info.host):
-            logger.warning("ignoring registry entry %s: host %r is not loopback", path, info.host)
+            logger.warning("ignoring registry entry '%s': host %r is not loopback", path, info.host)
 
             continue
 

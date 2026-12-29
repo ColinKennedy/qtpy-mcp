@@ -25,7 +25,7 @@ def _call(probe: Probe, method: str, **params: object) -> dict[str, object]:
     try:
         result = probe._dispatch_guarded(method, params)
     except (AttributeError, KeyError, RuntimeError, TypeError, ValueError) as exc:
-        log.warning("%s failed: %s: %s", method, type(exc).__name__, exc)
+        log.warning("'%s' failed: '%s': '%s'", method, type(exc).__name__, exc)
 
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 

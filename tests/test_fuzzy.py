@@ -11,15 +11,15 @@ from qtpy_mcp.probe.fuzzy import best_match, normalize, score
 
 def test_normalize_strips_punctuation_and_camel_case() -> None:
     """Normalize strips punctuation and camel case."""
-    assert normalize("Name goes here:") == "name goes here"
-    assert normalize("nameEdit") == "name edit"
-    assert normalize("submit_button") == "submit button"
+    assert "name goes here" == normalize("Name goes here:")
+    assert "name edit" == normalize("nameEdit")
+    assert "submit button" == normalize("submit_button")
 
 
 def test_exact_match_beats_everything() -> None:
     """Exact match beats everything."""
-    assert score("Name goes here:", "Name goes here:") == 1.0
-    assert score("name goes here", "Name goes here:") == 1.0
+    assert 1.0 == score("Name goes here:", "Name goes here:")
+    assert 1.0 == score("name goes here", "Name goes here:")
 
 
 def test_substring_scores_high_and_prefers_tighter_fit() -> None:
@@ -41,9 +41,9 @@ def test_unrelated_text_scores_low() -> None:
 
 def test_empty_inputs_score_zero() -> None:
     """Empty inputs score zero."""
-    assert score("", "x") == 0.0
-    assert score("x", "") == 0.0
-    assert score("!!!", "???") == 0.0
+    assert 0.0 == score("", "x")
+    assert 0.0 == score("x", "")
+    assert 0.0 == score("!!!", "???")
 
 
 def test_best_match_picks_strongest_weighted_field() -> None:
@@ -51,7 +51,7 @@ def test_best_match_picks_strongest_weighted_field() -> None:
     fields = {"text": "Save", "tooltip": "Save the profile", "style_sheet": "color: red"}
     match = best_match("save the profile", fields)
     assert match is not None
-    assert match.field == "tooltip"
+    assert "tooltip" == match.field
 
 
 # wanna-split: ignore[WS204]
@@ -60,7 +60,7 @@ def test_best_match_weights_label_text_over_tooltip() -> None:
     fields = {"text": "Name goes here:", "tooltip": "Name goes here:"}
     match = best_match("Name goes here:", fields)
     assert match is not None
-    assert match.field == "text"
+    assert "text" == match.field
     assert match.score == pytest.approx(1.0)
 
 
@@ -71,7 +71,7 @@ def test_best_match_respects_only_filter() -> None:
     assert weak is None or weak.score < 0.5  # below the default min_score
     found = best_match("save profile", fields, only={"tooltip"})
     assert found is not None
-    assert found.field == "tooltip"
+    assert "tooltip" == found.field
 
 
 def test_style_sheet_is_searchable() -> None:

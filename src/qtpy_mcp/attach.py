@@ -12,6 +12,7 @@ import textwrap
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 from qtpy_mcp import audit
 
@@ -40,7 +41,7 @@ def _find_qt_py_file() -> Path | None:
     try:
         spec = importlib.util.find_spec("Qt")
     except (ImportError, ValueError) as exc:
-        logger.debug("could not look for a Qt.py to offer the target: %s", exc)
+        logger.debug("could not look for a Qt.py to offer the target: '%s'", exc)
 
         return None
 
@@ -177,7 +178,7 @@ def _bootstrap_source(
 
 def _with_error_report(body: str, error_path: Path | None) -> str:
     """Wrap ``body`` so a failure is written to ``error_path`` before it propagates."""
-    if error_path is None:
+    if not error_path:
         write = "    pass"
     else:
         write = (
@@ -248,6 +249,17 @@ def _with_target_traceback(message: str, error_path: Path) -> str:
     return f"{message}\n--- traceback from the target ---\n{detail}"
 
 
+def _import_frida() -> ModuleType:
+    """Import Frida, which only attaching needs."""
+    try:
+        # NOTE: optional dependency; the surrounding code handles it being absent.
+        import frida
+    except ImportError as exc:
+        raise AttachError('Frida support is not installed; install "qtpy-mcp[frida]"') from exc
+
+    return frida
+
+
 def attach(
     pid: int, *, package_root: Path | None = None, name: str | None = None, timeout: float = 10
 ) -> AttachResult:
@@ -255,11 +267,7 @@ def attach(
     if pid <= 0:
         raise AttachError("pid must be a positive integer")
 
-    try:
-        import frida
-    except ImportError as exc:
-        raise AttachError('Frida support is not installed; install "qtpy-mcp[frida]"') from exc
-
+    frida = _import_frida()
     events: queue.Queue[dict[str, str]] = queue.Queue()
 
     def on_message(message: Mapping[str, object], _data: bytes | None) -> None:

@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from qtpy_mcp.probe import install
 from qtpy_mcp.probe.rpc_server import _ERROR_INVALID_REQUEST
 
 READ_BUFFER_SIZE = 4096
@@ -46,8 +47,6 @@ def _send_raw(port, payload, timeout=5):
 
 def test_probe_install_and_ping(qapp, sample_window):
     """Install probe and verify ping/pong over JSON-RPC."""
-    from qtpy_mcp.probe import install
-
     probe = install(port=0)  # port=0 lets OS pick a free port
     assert probe is not None
     port = probe.port()
@@ -77,13 +76,11 @@ def test_probe_install_and_ping(qapp, sample_window):
     t.join(timeout=2)
 
     assert "error" not in result, result.get("error")
-    assert result["resp"]["result"] == "pong"
+    assert "pong" == result["resp"]["result"]
 
 
 def test_probe_idempotent(qapp, sample_window):
     """Second install() returns the same probe."""
-    from qtpy_mcp.probe import install
-
     p1 = install(port=0)
     p2 = install()
     assert p1 is p2
@@ -91,8 +88,6 @@ def test_probe_idempotent(qapp, sample_window):
 
 def _install_probe() -> int:
     """Install a probe on a free port and return the port."""
-    from qtpy_mcp.probe import install
-
     probe = install(port=0)
 
     assert probe is not None
@@ -134,8 +129,6 @@ def test_probe_snapshot_rpc(qapp, sample_window):
 
 def test_probe_unknown_method(qapp, sample_window):
     """Probe returns error for unknown methods."""
-    from qtpy_mcp.probe import install
-
     probe = install(port=0)
 
     assert probe is not None

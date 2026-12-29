@@ -64,8 +64,8 @@ def test_trace_capture_writes_screenshot_and_tree(
     """Trace capture writes screenshot and tree."""
     entry, trace_dir = _capture_before_click(registry)
     _expect_capture_files(entry, trace_dir)
-    assert entry["seq"] == 1
-    assert entry["phase"] == "before"
+    assert 1 == entry["seq"]
+    assert "before" == entry["phase"]
 
 
 def test_trace_capture_without_tree(
@@ -111,8 +111,8 @@ def test_trace_capture_increments_sequence(
     """Trace capture increments sequence."""
     first, second = _capture_two(registry)
 
-    assert first["seq"] == 1
-    assert second["seq"] == 2
+    assert 1 == first["seq"]
+    assert 2 == second["seq"]
 
 
 def test_trace_capture_invalid_phase_raises(
@@ -156,12 +156,12 @@ def test_trace_stop_writes_manifest_and_returns_summary(
     """Trace stop writes manifest and returns summary."""
     result = _record_one_step(registry)
 
-    assert result["entries"] == 1
+    assert 1 == result["entries"]
     manifest_path = Path(result["dir"]) / "manifest.json"
     assert manifest_path.is_file()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert len(manifest["entries"]) == 1
-    assert manifest["entries"][0]["label"] == "only-step"
+    assert 1 == len(manifest["entries"])
+    assert "only-step" == manifest["entries"][0]["label"]
 
 
 def test_trace_stop_unknown_trace_id_raises(registry: RefRegistry) -> None:

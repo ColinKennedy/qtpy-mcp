@@ -70,8 +70,8 @@ def test_a_pyside2_host_asks_shiboken2_even_when_shiboken6_imports(
     victim = object()
 
     _expect_dead_wrapper_handled(victim)
-    assert shiboken2.invalidated == [victim]
-    assert shiboken6.invalidated == []
+    assert [victim] == shiboken2.invalidated
+    assert [] == shiboken6.invalidated
 
 
 def test_a_pyside6_host_asks_shiboken6(

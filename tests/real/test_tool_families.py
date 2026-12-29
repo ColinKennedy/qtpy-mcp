@@ -148,11 +148,11 @@ def test_click_type_key_and_get_text(real_app: RealApp) -> None:
     assert after.startswith("Count:")
     edit = real_app.ref("nameEdit")
     real_app.text("qt_type", ref=edit, text="widget", clear_first=True)
-    assert label(real_app, "nameEdit") == "widget"
+    assert "widget" == label(real_app, "nameEdit")
     real_app.text("qt_keys", ref=real_app.ref("nameEdit"), keys="a")
     real_app.text("qt_keys", ref=real_app.ref("nameEdit"), keys="ctrl+a")
     real_app.text("qt_keys", ref=real_app.ref("nameEdit"), text="héllo 日本語", clear_first=True)
-    assert label(real_app, "nameEdit") == "héllo 日本語"
+    assert "héllo 日本語" == label(real_app, "nameEdit")
     real_app.text(
         "qt_type", ref=real_app.ref("nameEdit"), text="a\nb", use_clipboard=True, clear_first=True
     )
@@ -181,20 +181,20 @@ def test_property_slot_action_and_batch(real_app: RealApp) -> None:
         property_name="text",
         value="via property",
     )
-    assert label(real_app, "statusLabel") == "via property"
+    assert "via property" == label(real_app, "statusLabel")
     real_app.text("qt_click", ref=real_app.ref("incrementButton"))
     real_app.text("qt_invoke_slot", ref=real_app.ref("mainWindow"), method_name="reset_counter")
-    assert label(real_app, "counterLabel") == "Count: 0"
+    assert "Count: 0" == label(real_app, "counterLabel")
     real_app.text("qt_click", ref=real_app.ref("incrementButton"))
     real_app.text("qt_menu", path="File > Reset counter")
-    assert label(real_app, "counterLabel") == "Count: 0"
+    assert "Count: 0" == label(real_app, "counterLabel")
     button = real_app.ref("incrementButton")
     steps = [
         {"method": "click", "params": {"ref": button}},
         {"method": "click", "params": {"ref": button}},
     ]
     real_app.text("qt_batch", steps=steps)
-    assert label(real_app, "counterLabel") == "Count: 2"
+    assert "Count: 2" == label(real_app, "counterLabel")
     real_app.text("qt_invoke_slot", ref=real_app.ref("mainWindow"), method_name="reset_counter")
 
 
@@ -379,7 +379,7 @@ def test_menu_actions_and_dock_control(real_app: RealApp) -> None:
     assert any("Reset counter" in real_app.text("qt_menu_items", ref=r) for r in refs)
     real_app.text("qt_invoke_slot", ref=real_app.ref("mainWindow"), method_name="reset_counter")
     real_app.text("qt_trigger_action", ref=real_app.ref("mainToolbar"), action_text="Bump")
-    assert label(real_app, "counterLabel") == "Count: 1"
+    assert "Count: 1" == label(real_app, "counterLabel")
     real_app.text("qt_invoke_slot", ref=real_app.ref("mainWindow"), method_name="reset_counter")
     docks = real_app.text("qt_dock", action="list", ref=real_app.ref("mainWindow"))
     assert "Inspector" in docks

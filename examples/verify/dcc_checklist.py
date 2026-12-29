@@ -87,21 +87,29 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
 
     def host_info() -> ProbeResult:
         got = rpc(port, token, "host_info")
-        assert got["host"] == host, got
+
+        if got["host"] != host:
+            raise RuntimeError(f"check failed: {got!r}")
 
         return got
 
     def screenshot() -> str:
         target = rpc(port, token, "find_target", {"describe": "Render Queue"})
         shot = rpc(port, token, "screenshot", {"ref": target["ref"]})
-        assert shot["width"] > 0
-        assert shot["image"]
+
+        if shot["width"] <= 0:
+            raise RuntimeError("expected shot['width'] > 0")
+
+        if not shot["image"]:
+            raise RuntimeError("expected shot['image']")
 
         return f"{shot['width']}x{shot['height']}"
 
     def selection() -> list[object]:
         got = rpc(port, token, "host_selection", {"host": host})
-        assert isinstance(got["selection"], list), got
+
+        if not isinstance(got["selection"], list):
+            raise RuntimeError(f"check failed: {got!r}")
 
         return got["selection"]
 
@@ -114,7 +122,9 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
 
     def run() -> ProbeResult:
         got = rpc(port, token, "host_run", {"command": commands[host], "host": host})
-        assert got["host"] == host, got
+
+        if got["host"] != host:
+            raise RuntimeError(f"check failed: {got!r}")
 
         return got
 
@@ -130,6 +140,19 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
     step("qt_host run (read-only command)", run)
     step("qt_host selection", selection)
     step(f"qt_host open_panel ({panels[host]}) - opens a window in the host", open_panel)
+
+
+def _start_probe(host: str) -> registry.InstanceInfo:
+    """Install the probe in this process and return its registry entry."""
+    if install(name=host) is None:
+        raise RuntimeError("probe failed to start")
+
+    info = next((i for i in registry.list_instances() if i.pid == os.getpid()), None)
+
+    if info is None:
+        raise RuntimeError("probe did not register")
+
+    return info
 
 
 def main() -> None:
@@ -153,9 +176,8 @@ def main() -> None:
     os.environ["QTPY_MCP_REGISTRY_DIR"] = tempfile.mkdtemp(prefix="qtpy-mcp-verify-")
     window = build_window(TITLE)
     window.show()
-    assert install(name=host) is not None, "probe failed to start"
-    info = next((i for i in registry.list_instances() if i.pid == os.getpid()), None)
-    assert info is not None, "probe did not register"
+
+    info = _start_probe(host)
 
     # The probe answers on the GUI thread, so the checks run from a worker thread while the
     # host's own event loop keeps running. Results appear when the thread finishes.
@@ -181,4 +203,5 @@ def main() -> None:
     time.sleep(0)  # return to the host's event loop; the report prints when done
 
 
-main()
+# Uses, or must run after, a definition above it, so it cannot move up.
+main()  # colint: ignore[STY-004]

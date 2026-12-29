@@ -38,14 +38,6 @@ class _Trace:
         self.seq = itertools.count(1)
 
 
-def _new_trace_directory(name: str | None, trace_id: str) -> Path:
-    """Return the evidence folder for a new trace."""
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    folder = f"{stamp}-{slugify(name)}-{trace_id}" if name else f"{stamp}-{trace_id}"
-
-    return evidence_root() / "traces" / folder
-
-
 class TraceRecorder:
     """Starts a trace folder on disk and appends per-action evidence to it on demand."""
 
@@ -149,3 +141,11 @@ class TraceRecorder:
             json.dumps({"trace_id": trace.id, "entries": trace.entries}, indent=2),
             encoding="utf-8",
         )
+
+
+def _new_trace_directory(name: str | None, trace_id: str) -> Path:
+    """Return the evidence folder for a new trace."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    folder = f"{stamp}-{slugify(name)}-{trace_id}" if name else f"{stamp}-{trace_id}"
+
+    return evidence_root() / "traces" / folder

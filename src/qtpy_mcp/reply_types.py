@@ -162,6 +162,274 @@ __all__ = [
 ]
 
 
+ThreadWarning = TypedDict(
+    "ThreadWarning",
+    {"class": str, "object_name": str, "thread_name": str},
+)
+"""A widget that lives on a non-GUI thread (``class`` is a keyword, so the functional syntax)."""
+
+
+AnimationInfo = TypedDict(
+    "AnimationInfo",
+    {
+        "class": str,
+        "object_name": str,
+        "state": str,
+        "current_ms": int | None,
+        "total_ms": int,
+        "qml": bool,
+    },
+    total=False,
+)
+"""One animation; ``qml`` is true for a QML ``Animation`` (which has no ``current_ms``)."""
+
+
+_FoundWidgetBase = TypedDict(
+    "_FoundWidgetBase",
+    {
+        "ref": str,
+        "class": str,
+        "objectName": str,
+        "text": str | None,
+        "geometry": "Geometry",
+        "visible": bool,
+        "enabled": bool,
+    },
+)
+
+
+_ListedWindowBase = TypedDict(
+    "_ListedWindowBase",
+    {"class": str, "objectName": str, "size": str, "visible": bool},
+)
+
+
+_PopupSummaryBase = TypedDict(
+    "_PopupSummaryBase",
+    {"class": str, "objectName": str, "size": str},
+)
+
+
+ChildRef = TypedDict("ChildRef", {"ref": str, "class": str})
+
+
+_WidgetDetailsBase = TypedDict(
+    "_WidgetDetailsBase",
+    {"class": str, "objectName": str},
+    total=False,
+)
+
+_OcclusionBase = TypedDict("_OcclusionBase", {"ref": str, "class": str, "z_index": int})
+
+
+SignalsReply = TypedDict(
+    "SignalsReply",
+    {"class": str, "object_name": str, "signals": "list[SignalInfo]"},
+)
+"""``signals``: every signal of a QObject (``class`` is a keyword, so functional syntax)."""
+
+
+_SceneItemSummaryBase = TypedDict(
+    "_SceneItemSummaryBase",
+    {"class": str, "pos": list[float], "bounds": list[float], "z": float, "visible": bool},
+)
+
+
+_SceneItemDetailsBase = TypedDict(
+    "_SceneItemDetailsBase",
+    {
+        "class": str,
+        "pos": list[float],
+        "bounds": list[float],
+        "scene_bounds": list[float],
+        "z": float,
+        "visible": bool,
+        "enabled": bool,
+        "flags": int,
+        "child_count": int,
+    },
+)
+
+
+_VtkActorBase = TypedDict(
+    "_VtkActorBase",
+    {"class": str, "visibility": bool, "bounds": list[float]},
+)
+
+
+# ------------------------------------------------------------------ item views
+_TargetRequired = TypedDict("_TargetRequired", {"class": str})
+_TargetOptional = TypedDict(
+    "_TargetOptional",
+    {
+        "ref": str,
+        "object_name": str,
+        "text": str,
+        "point": list[float],
+        "global": list[int],
+    },
+    total=False,
+)
+
+
+_QmlViewCountBase = TypedDict(
+    "_QmlViewCountBase",
+    {"rows": int, "class": str, "qml": bool, "columns": int},
+)
+
+
+_InputOptional = TypedDict(
+    "_InputOptional",
+    {
+        "action": str,
+        "kind": str,
+        "input_mode": str,
+        "method": str,
+        "qml": bool,
+        "target": "TargetInfo",
+        "source": "TargetInfo",
+        "received_by": "TargetInfo",
+        "focus": "TargetInfo | None",
+        "active_window": str | None,
+        "focus_confirmed": bool,
+        "render_surface": str,
+        "host_window": "HostWindowInfo",
+        "requested": "TargetInfo",
+        "path": "list[TargetInfo]",
+        "forced_despite": list[str],
+        "chose": list[str],
+        "pending": bool,
+        "note": str,
+        "typed": int,
+        "keys": list[str],
+        "before": "FlickValues | None",
+        "after": "FlickValues | None",
+        "scrolled": bool,
+        "control": str,
+        "value_before": float,
+        "value_after": float,
+        "count": int,
+        "from": list[float],
+        "to": list[float],
+        "at": list[float],
+        "sizes": list[int],
+        "items": JsonObject,
+        "drag_started": bool | None,
+        "dropped": bool,
+        "accepted": bool,
+        "mime_formats": list[str],
+        "removed_source_rows": int,
+        "source_deleted": bool,
+        "target_deleted": bool,
+    },
+    total=False,
+)
+
+
+_PopupInfoBase = TypedDict(
+    "_PopupInfoBase",
+    {
+        "kind": str,
+        "ref": str,
+        "class": str,
+        "object_name": str,
+        "visible": bool,
+        "modal": bool,
+        "opened": bool,
+        "buttons": list[str],
+    },
+)
+
+
+_SetValueOptional = TypedDict(
+    "_SetValueOptional",
+    {
+        "class": str,
+        "old": JSON,
+        "new": JSON,
+        "min": int | float,
+        "max": int | float,
+        "index": int,
+        "checked": bool,
+        "text": str,
+        "current": int,
+        "value": JSON,
+        "qml": bool,
+    },
+    total=False,
+)
+
+
+_ContainerOptional = TypedDict(
+    "_ContainerOptional",
+    {
+        "ok": bool,
+        "class": str,
+        "tabs": list[str],
+        "pages": list[str],
+        "current": int,
+        "label": str,
+        "title": str,
+        "checkable": bool,
+        "checked": bool,
+        "h": "ScrollBarInfo",
+        "v": "ScrollBarInfo",
+        "x": float,
+        "y": float,
+        "max_x": float,
+        "max_y": float,
+        "count": int,
+        "qml": bool,
+    },
+    total=False,
+)
+
+
+_DialogRequired = TypedDict(
+    "_DialogRequired",
+    {
+        "kind": str,
+        "ref": str,
+        "class": str,
+        "title": str,
+        "modal": bool,
+        "visible": bool,
+    },
+)
+
+
+LegendEntry = TypedDict(
+    "LegendEntry",
+    {"n": int, "ref": str, "class": str, "objectName": str, "text": str},
+)
+"""One numbered box of an annotated screenshot."""
+
+
+GraphicsReply = TypedDict(
+    "GraphicsReply",
+    {"ok": bool, "class": str, "pos": list[float], "selected": bool},
+)
+
+_QmlItemBase = TypedDict(
+    "_QmlItemBase",
+    {
+        "ref": str,
+        "class": str,
+        "objectName": str,
+        "id": str | None,
+        "x": float,
+        "y": float,
+        "width": float,
+        "height": float,
+        "visible": bool,
+        "enabled": bool,
+    },
+)
+
+
+_QmlPropertyBase = TypedDict("_QmlPropertyBase", {"ref": str, "class": str})
+
+
 class _ScreenshotReplyRequired(TypedDict):
     image: str
     width: int
@@ -228,13 +496,6 @@ class RecordStopReply(TypedDict):
     fps: float
     truncated: bool
     error: str | None
-
-
-ThreadWarning = TypedDict(
-    "ThreadWarning",
-    {"class": str, "object_name": str, "thread_name": str},
-)
-"""A widget that lives on a non-GUI thread (``class`` is a keyword, so the functional syntax)."""
 
 
 class ThreadInfo(TypedDict):
@@ -347,21 +608,6 @@ class StubCallsReply(TypedDict):
     network: list[JSON]
 
 
-AnimationInfo = TypedDict(
-    "AnimationInfo",
-    {
-        "class": str,
-        "object_name": str,
-        "state": str,
-        "current_ms": int | None,
-        "total_ms": int,
-        "qml": bool,
-    },
-    total=False,
-)
-"""One animation; ``qml`` is true for a QML ``Animation`` (which has no ``current_ms``)."""
-
-
 class AnimationsReply(TypedDict):
     """``animations``: each entry describes one running animation (Qt or QML)."""
 
@@ -410,20 +656,6 @@ class ObjectTreeReply(TypedDict):
     count: int
 
 
-_FoundWidgetBase = TypedDict(
-    "_FoundWidgetBase",
-    {
-        "ref": str,
-        "class": str,
-        "objectName": str,
-        "text": str | None,
-        "geometry": Geometry,
-        "visible": bool,
-        "enabled": bool,
-    },
-)
-
-
 class FoundWidget(_FoundWidgetBase, RectFields, total=False):
     """One ``find_widget`` match. ``kind`` (``"item"``) and ``id`` are only set for QML items."""
 
@@ -447,6 +679,17 @@ class ScoredWidget(FoundWidget, RelationInfo, total=False):
     score: float
     matched_field: str
     matched_value: str
+
+
+# --------------------------------------------------------------------- spatial
+# Uses, or must run after, a definition above it, so it cannot move up.
+RelativeWidget = ScoredWidget  # colint: ignore[STY-004]
+# A ``find_relative`` match: a ``ScoredWidget`` with ``relation``, ``gap`` and so on filled in.
+
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+OccludingWidget = ScoredWidget  # colint: ignore[STY-004]
+# A widget that covers the one ``occlusion`` was asked about.
 
 
 class _FindReplyRequired(TypedDict):
@@ -485,12 +728,6 @@ class FindWidgetReply(_FindWidgetReplyRequired, total=False):
     truncated: bool
 
 
-_ListedWindowBase = TypedDict(
-    "_ListedWindowBase",
-    {"class": str, "objectName": str, "size": str, "visible": bool},
-)
-
-
 class ListedWindow(_ListedWindowBase, total=False):
     """A top-level window; ``title``, ``kind`` and ``ref`` are only set for Quick windows."""
 
@@ -503,12 +740,6 @@ class ListWindowsReply(TypedDict):
     """``list_windows``."""
 
     windows: list[ListedWindow]
-
-
-_PopupSummaryBase = TypedDict(
-    "_PopupSummaryBase",
-    {"class": str, "objectName": str, "size": str},
-)
 
 
 class PopupSummary(_PopupSummaryBase, total=False):
@@ -551,16 +782,6 @@ class _WindowRef(TypedDict):
     title: str
 
 
-ChildRef = TypedDict("ChildRef", {"ref": str, "class": str})
-
-
-_WidgetDetailsBase = TypedDict(
-    "_WidgetDetailsBase",
-    {"class": str, "objectName": str},
-    total=False,
-)
-
-
 class WidgetDetailsReply(_WidgetDetailsBase, RectFields, total=False):
     """``widget_details`` for a widget, a QML item or a QWindow.
 
@@ -595,11 +816,6 @@ class WidgetDetailsReply(_WidgetDetailsBase, RectFields, total=False):
     items: list[TreeItemInfo]
     signals: list[str]
     methods: list[str]
-
-
-# --------------------------------------------------------------------- spatial
-RelativeWidget = ScoredWidget
-"""A ``find_relative`` match: a ``ScoredWidget`` with ``relation``, ``gap`` and so on filled in."""
 
 
 class _FindRelativeReplyRequired(TypedDict):
@@ -650,12 +866,6 @@ class DescribeLayoutReply(TypedDict):
     widgets: int
     tab_order: list[str]
     buddies: list[BuddyPair]
-
-
-OccludingWidget = ScoredWidget
-"""A widget that covers the one ``occlusion`` was asked about."""
-
-_OcclusionBase = TypedDict("_OcclusionBase", {"ref": str, "class": str, "z_index": int})
 
 
 class OcclusionReply(_OcclusionBase, total=False):
@@ -831,13 +1041,6 @@ class SignalInfo(TypedDict):
     receiver_count: int | None
 
 
-SignalsReply = TypedDict(
-    "SignalsReply",
-    {"class": str, "object_name": str, "signals": list[SignalInfo]},
-)
-"""``signals``: every signal of a QObject (``class`` is a keyword, so functional syntax)."""
-
-
 class EnvironmentState(TypedDict):
     """``environment`` / ``set_environment``: the application's font, palette and locale."""
 
@@ -851,12 +1054,6 @@ class EnvironmentState(TypedDict):
     modified: bool
 
 
-_SceneItemSummaryBase = TypedDict(
-    "_SceneItemSummaryBase",
-    {"class": str, "pos": list[float], "bounds": list[float], "z": float, "visible": bool},
-)
-
-
 class SceneItemSummary(_SceneItemSummaryBase, total=False):
     """A ``QGraphicsItem`` in ``scene_snapshot``; ``text`` and ``data`` only when it has some."""
 
@@ -868,22 +1065,6 @@ class SceneSnapshotReply(TypedDict):
     """``scene_snapshot``."""
 
     items: list[SceneItemSummary]
-
-
-_SceneItemDetailsBase = TypedDict(
-    "_SceneItemDetailsBase",
-    {
-        "class": str,
-        "pos": list[float],
-        "bounds": list[float],
-        "scene_bounds": list[float],
-        "z": float,
-        "visible": bool,
-        "enabled": bool,
-        "flags": int,
-        "child_count": int,
-    },
-)
 
 
 class SceneItemDetails(_SceneItemDetailsBase, total=False):
@@ -903,12 +1084,6 @@ class VtkCameraInfo(TypedDict, total=False):
     focal_point: list[float]
     view_up: list[float]
     clipping_range: list[float]
-
-
-_VtkActorBase = TypedDict(
-    "_VtkActorBase",
-    {"class": str, "visibility": bool, "bounds": list[float]},
-)
 
 
 class VtkActorInfo(_VtkActorBase, total=False):
@@ -972,21 +1147,6 @@ class HostOpenPanelReply(TypedDict):
 
     host: str
     opened: str
-
-
-# ------------------------------------------------------------------ item views
-_TargetRequired = TypedDict("_TargetRequired", {"class": str})
-_TargetOptional = TypedDict(
-    "_TargetOptional",
-    {
-        "ref": str,
-        "object_name": str,
-        "text": str,
-        "point": list[float],
-        "global": list[int],
-    },
-    total=False,
-)
 
 
 class TargetInfo(_TargetRequired, _TargetOptional):
@@ -1077,12 +1237,6 @@ class ViewSortReply(TypedDict):
     first_values: list[JSON]
 
 
-_QmlViewCountBase = TypedDict(
-    "_QmlViewCountBase",
-    {"rows": int, "class": str, "qml": bool, "columns": int},
-)
-
-
 class QmlViewCountReply(_QmlViewCountBase):
     """``item_view`` ``count`` on a QML view."""
 
@@ -1170,7 +1324,8 @@ class QmlViewEditReply(TypedDict):
     qml: bool
 
 
-ItemViewReply = (
+# Uses, or must run after, a definition above it, so it cannot move up.
+ItemViewReply = (  # colint: ignore[STY-004]
     ViewCountReply
     | ViewReadReply
     | ViewFindReply
@@ -1186,7 +1341,8 @@ ItemViewReply = (
     | QmlViewSelectReply
     | QmlViewEditReply
 )
-"""Every reply ``item_view`` can give, by action and by widget or QML view."""
+# Uses, or must run after, a definition above it, so it cannot move up.
+# Every reply ``item_view`` can give, by action and by widget or QML view.
 
 
 class ScrollBarInfo(TypedDict):
@@ -1216,54 +1372,6 @@ class HostWindowInfo(TypedDict):
 
 class _InputRequired(TypedDict):
     ok: bool
-
-
-_InputOptional = TypedDict(
-    "_InputOptional",
-    {
-        "action": str,
-        "kind": str,
-        "input_mode": str,
-        "method": str,
-        "qml": bool,
-        "target": TargetInfo,
-        "source": TargetInfo,
-        "received_by": TargetInfo,
-        "focus": TargetInfo | None,
-        "active_window": str | None,
-        "focus_confirmed": bool,
-        "render_surface": str,
-        "host_window": HostWindowInfo,
-        "requested": TargetInfo,
-        "path": list[TargetInfo],
-        "forced_despite": list[str],
-        "chose": list[str],
-        "pending": bool,
-        "note": str,
-        "typed": int,
-        "keys": list[str],
-        "before": FlickValues | None,
-        "after": FlickValues | None,
-        "scrolled": bool,
-        "control": str,
-        "value_before": float,
-        "value_after": float,
-        "count": int,
-        "from": list[float],
-        "to": list[float],
-        "at": list[float],
-        "sizes": list[int],
-        "items": JsonObject,
-        "drag_started": bool | None,
-        "dropped": bool,
-        "accepted": bool,
-        "mime_formats": list[str],
-        "removed_source_rows": int,
-        "source_deleted": bool,
-        "target_deleted": bool,
-    },
-    total=False,
-)
 
 
 class InputReply(_InputRequired, _InputOptional):
@@ -1335,21 +1443,6 @@ class SetValueExtra(TypedDict, total=False):
     index: int
     min: int | float
     max: int | float
-
-
-_PopupInfoBase = TypedDict(
-    "_PopupInfoBase",
-    {
-        "kind": str,
-        "ref": str,
-        "class": str,
-        "object_name": str,
-        "visible": bool,
-        "modal": bool,
-        "opened": bool,
-        "buttons": list[str],
-    },
-)
 
 
 class PopupInfo(_PopupInfoBase, total=False):
@@ -1431,52 +1524,8 @@ class _SetValueRequired(TypedDict):
     ok: bool
 
 
-_SetValueOptional = TypedDict(
-    "_SetValueOptional",
-    {
-        "class": str,
-        "old": JSON,
-        "new": JSON,
-        "min": int | float,
-        "max": int | float,
-        "index": int,
-        "checked": bool,
-        "text": str,
-        "current": int,
-        "value": JSON,
-        "qml": bool,
-    },
-    total=False,
-)
-
-
 class SetValueReply(_SetValueRequired, _SetValueOptional):
     """``set_value``: what the control held before and after; the rest depends on the control."""
-
-
-_ContainerOptional = TypedDict(
-    "_ContainerOptional",
-    {
-        "ok": bool,
-        "class": str,
-        "tabs": list[str],
-        "pages": list[str],
-        "current": int,
-        "label": str,
-        "title": str,
-        "checkable": bool,
-        "checked": bool,
-        "h": ScrollBarInfo,
-        "v": ScrollBarInfo,
-        "x": float,
-        "y": float,
-        "max_x": float,
-        "max_y": float,
-        "count": int,
-        "qml": bool,
-    },
-    total=False,
-)
 
 
 class ContainerReply(_ContainerOptional):
@@ -1500,19 +1549,6 @@ class _DialogOptional(TypedDict, total=False):
     font_size: float
     label: str
     value: int | float | str
-
-
-_DialogRequired = TypedDict(
-    "_DialogRequired",
-    {
-        "kind": str,
-        "ref": str,
-        "class": str,
-        "title": str,
-        "modal": bool,
-        "visible": bool,
-    },
-)
 
 
 class DialogInfo(_DialogRequired, _DialogOptional):
@@ -1576,13 +1612,6 @@ class TraceCaptureReply(TraceEntry):
     """``trace_capture``: the new entry and the trace it belongs to."""
 
     trace_id: str
-
-
-LegendEntry = TypedDict(
-    "LegendEntry",
-    {"n": int, "ref": str, "class": str, "objectName": str, "text": str},
-)
-"""One numbered box of an annotated screenshot."""
 
 
 class _AnnotatedScreenshotRequired(ScreenshotReply):
@@ -1667,28 +1696,6 @@ class MethodInfo(TypedDict):
     return_type: str
 
 
-GraphicsReply = TypedDict(
-    "GraphicsReply",
-    {"ok": bool, "class": str, "pos": list[float], "selected": bool},
-)
-
-_QmlItemBase = TypedDict(
-    "_QmlItemBase",
-    {
-        "ref": str,
-        "class": str,
-        "objectName": str,
-        "id": str | None,
-        "x": float,
-        "y": float,
-        "width": float,
-        "height": float,
-        "visible": bool,
-        "enabled": bool,
-    },
-)
-
-
 class _QmlItemOptional(TypedDict, total=False):
     text: JSON
     source: JSON
@@ -1714,9 +1721,6 @@ class QmlItemsReply(_QmlItemsRequired, total=False):
     reason: str
     roots: list[QmlItem]
     truncated: bool
-
-
-_QmlPropertyBase = TypedDict("_QmlPropertyBase", {"ref": str, "class": str})
 
 
 class _QmlPropertyOptional(TypedDict, total=False):
@@ -1768,8 +1772,9 @@ class InstanceDescription(TypedDict, total=False):
     selected: bool
 
 
-InstanceInfoReply = InstanceDescription
-"""``instance_info``: the same description, without ``error`` and ``selected``."""
+# Uses, or must run after, a definition above it, so it cannot move up.
+InstanceInfoReply = InstanceDescription  # colint: ignore[STY-004]
+# ``instance_info``: the same description, without ``error`` and ``selected``.
 
 
 class QtMessage(TypedDict):
@@ -1814,8 +1819,9 @@ class _SettingsReadOptional(TypedDict, total=False):
     values: JsonObject
 
 
-SettingsReadReply = _SettingsReadOptional
-"""``settings_read``: ``key``/``exists``/``value`` for one key, ``file``/``values`` for all."""
+# Uses, or must run after, a definition above it, so it cannot move up.
+SettingsReadReply = _SettingsReadOptional  # colint: ignore[STY-004]
+# ``settings_read``: ``key``/``exists``/``value`` for one key, ``file``/``values`` for all.
 
 
 class StubDialogsReply(TypedDict):

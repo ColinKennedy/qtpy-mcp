@@ -8,7 +8,13 @@ from PySide2 import QtGui, QtQuick, QtQuickWidgets, QtWidgets
 lines = []
 
 
-def class_name(item):
+app = QtWidgets.QApplication.instance()
+hosts = {
+    id(w.quickWindow()): w for w in app.allWidgets() if isinstance(w, QtQuickWidgets.QQuickWidget)
+}
+
+
+def _class_name(item):
     """Return the Qt class name of ``item``."""
     return item.metaObject().className()
 
@@ -21,12 +27,8 @@ def tree(item, depth=0):
         yield from tree(child, depth + 1)
 
 
-app = QtWidgets.QApplication.instance()
-hosts = {
-    id(w.quickWindow()): w for w in app.allWidgets() if isinstance(w, QtQuickWidgets.QQuickWidget)
-}
-
-for window in QtGui.QGuiApplication.allWindows():
+# Uses, or must run after, a definition above it, so it cannot move up.
+for window in QtGui.QGuiApplication.allWindows():  # colint: ignore[STY-004]
     if not isinstance(window, QtQuick.QQuickWindow):
         continue
 
@@ -38,14 +40,17 @@ for window in QtGui.QGuiApplication.allWindows():
         name = item.objectName()
 
         if name in ("optionsPopup", "verboseCheck", "closeOptions", "optionsButton") or (
-            "PopupItem" in class_name(item)
+            "PopupItem" in _class_name(item)
         ):
-            lines.append(f"  {class_name(item)} {name!r} depth={depth} visible={item.isVisible()}")
+            lines.append(f"  {_class_name(item)} {name!r} depth={depth} visible={item.isVisible()}")
 
-            if "PopupItem" in class_name(item):
+            if "PopupItem" in _class_name(item):
                 lines.extend(
-                    f"      child {class_name(c)} {c.objectName()!r}" for c in item.childItems()
+                    f"      child {_class_name(c)} {c.objectName()!r}" for c in item.childItems()
                 )
 
-with open(__import__("hou").getenv("QTPY_OUT"), "w", encoding="utf-8") as out:
+# Uses, or must run after, a definition above it, so it cannot move up.
+with open(  # colint: ignore[STY-004]
+    __import__("hou").getenv("QTPY_OUT"), "w", encoding="utf-8"
+) as out:
     out.write("\n".join(lines) or "no quick windows")

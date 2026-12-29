@@ -20,7 +20,9 @@ def menu_window(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[tuple[QtWidgets.QWidget, QtWidgets.QMenu]]:
     """A window with a tool button menu."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     tool = QtWidgets.QToolButton(win)
     menu = QtWidgets.QMenu(tool)
     menu.addAction(QtGui.QAction("Do Thing", menu))

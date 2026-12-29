@@ -93,298 +93,6 @@ KEY_MAP: dict[str, int] = {
 }
 
 
-def _ref_condition(registry: RefRegistry, ref: str, condition: str) -> bool:
-    """``visible`` / ``enabled`` / ``exists`` for a widget or QQuickItem ref (False once gone)."""
-    obj = registry.resolve(ref)
-
-    if obj is None:
-        if condition == "exists":
-            return False
-
-        raise ValueError(f"Ref not found: {ref}")
-
-    if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and not _quick.is_alive(obj):
-        return False
-
-    if condition == "exists":
-        return True
-
-    if condition == "enabled":
-        if _quick.is_item(obj) or isinstance(obj, QtWidgets.QWidget):
-            return bool(obj.isEnabled())
-
-        raise ValueError(f"{type(obj).__name__} has no enabled state")
-
-    if _quick.is_item(obj):
-        return bool(_quick.effective_visible(obj))
-
-    if isinstance(obj, (QtWidgets.QWidget, QtGui.QWindow)):
-        return bool(obj.isVisible())
-
-    raise ValueError(f"{type(obj).__name__} has no visibility")
-
-
-def parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
-    """Combine modifier names into Qt's modifier flags."""
-    result = _Qt.KeyboardModifier.NoModifier
-
-    for m in modifiers or []:
-        mod = MODIFIER_MAP.get(m.lower())
-
-        if mod:
-            result = result | mod
-
-    return result
-
-
-def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
-    """Parse key string like 'Ctrl+S' into (qt_key, modifiers, text)."""
-    parts = key_str.split("+")
-    modifiers = _Qt.KeyboardModifier.NoModifier
-    key_part = parts[-1]
-
-    for mod_str in parts[:-1]:
-        mod = MODIFIER_MAP.get(mod_str.lower())
-
-        if mod:
-            modifiers = modifiers | mod
-
-    key_lower = key_part.lower()
-
-    if key_lower in KEY_MAP:
-        return KEY_MAP[key_lower], modifiers, ""
-
-    # Single character
-    if len(key_part) == 1:
-        char = key_part
-        qt_key = ord(char.upper())
-
-        return qt_key, modifiers, char
-
-    return 0, modifiers, key_part
-
-
-def _find_widget_by_name(name: str) -> _QWidget | None:
-    """Find a visible widget by objectName across all top-level widgets."""
-    app = running_app()
-
-    if app is None:
-        return None
-
-    for tlw in top_level_widgets(app):
-        if tlw.objectName() == name and tlw.isVisible():
-            return tlw
-
-        # The stubs say findChild() never returns None; it does when nothing matches.
-        found = optional(tlw.findChild(_QWidget, name))
-
-        if found is not None and found.isVisible():
-            return found
-
-    return None
-
-
-def _shown_window_count(app: QtCore.QCoreApplication) -> int:
-    """Shown top-level windows (widgets and Qt Quick); hidden or merely created ones do not count.
-
-    ``topLevelWidgets()`` also lists every hidden window, so a window that was only hidden went
-    unnoticed while the many transient top-level widgets of a big host (Maya) moved the count.
-    """
-    widgets = [w for w in top_level_widgets(app) if w.isWindow() and w.isVisible()]
-
-    return len(widgets) + _quick_widgets.window_count()
-
-
-def _select_and_make_delete(widget: QtWidgets.QWidget) -> QtGui.QKeyEvent:
-    """Select all text and build the Delete key press."""
-    ctrl = _Qt.KeyboardModifier.ControlModifier
-    no_mod = _Qt.KeyboardModifier.NoModifier
-    select_all = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_A, ctrl, "")
-    _QApplication.sendEvent(widget, select_all)
-
-    return _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Delete, no_mod, "")
-
-
-def _paste_text(text: str, widget: QtWidgets.QWidget) -> None:
-    """Type text by pasting it, then restore the clipboard."""
-    clipboard = _QApplication.clipboard()
-    previous = clipboard.text()
-
-    try:
-        clipboard.setText(text)
-        ctrl = _Qt.KeyboardModifier.ControlModifier
-        paste = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_V, ctrl, "")
-        paste_rel = _QKeyEvent(_QEvent.Type.KeyRelease, _Qt.Key.Key_V, ctrl, "")
-        _QApplication.sendEvent(widget, paste)
-        _QApplication.sendEvent(widget, paste_rel)
-        _QApplication.processEvents()
-    finally:
-        clipboard.setText(previous)  # always restore previous clipboard content
-
-
-def _type_characters(text: str, widget: QtWidgets.QWidget) -> None:
-    """Type text one key event at a time."""
-    for char in text:
-        key_press = _QKeyEvent(_QEvent.Type.KeyPress, 0, _Qt.KeyboardModifier.NoModifier, char)
-        key_release = _QKeyEvent(_QEvent.Type.KeyRelease, 0, _Qt.KeyboardModifier.NoModifier, char)
-        _QApplication.sendEvent(widget, key_press)
-        _QApplication.sendEvent(widget, key_release)
-
-
-def _press_and_make_release(key: str, widget: QtWidgets.QWidget) -> QtGui.QKeyEvent:
-    """Send the key press and build the matching release."""
-    qt_key, qt_mods, text = _parse_key(key)
-    press = _QKeyEvent(_QEvent.Type.KeyPress, qt_key, qt_mods, text)
-    release = _QKeyEvent(_QEvent.Type.KeyRelease, qt_key, qt_mods, text)
-    _QApplication.sendEvent(widget, press)
-
-    return release
-
-
-def _cut_qml_reply(obj: QtObjectLike, qml_text: str) -> GetTextReply:
-    """Fill the reply for a QML object's text, noting any cut."""
-    shown, cut = limit_text(qml_text)
-    qml_reply: GetTextReply = {
-        "text": shown,
-        "length": len(qml_text),
-        "line_count": qml_text.count(chr(10)) + 1,
-        "read_only": bool(obj.property("readOnly")),
-        "qml": True,
-    }
-
-    if cut:
-        qml_reply["truncated"] = True
-
-    return qml_reply
-
-
-def _qml_text_reply(obj: QtObjectLike) -> GetTextReply:
-    """Read a QML object's text into a reply."""
-    qml_text = _quick_widgets.read_text(obj)
-
-    return _cut_qml_reply(obj, qml_text)
-
-
-def _line_count(document: object, obj: object, full_text: str) -> int:
-    """Count lines with the widget's document when it has one."""
-    if document is None and hasattr(obj, "document"):
-        document = obj.document()
-
-    if document is not None and hasattr(document, "lineCount"):
-        lines: int = document.lineCount()
-
-        return lines
-    elif document is not None and hasattr(document, "blockCount"):
-        blocks: int = document.blockCount()
-
-        return blocks
-
-    return full_text.count("\n") + 1
-
-
-def _cut_text_reply(full_text: str) -> GetTextReply:
-    """Start a text reply with the text cut to the reply limit."""
-    text_value, cut = limit_text(full_text)
-    result: GetTextReply = {"text": text_value, "length": len(full_text), "line_count": 1}
-
-    if cut:
-        result["truncated"] = True
-
-    return result
-
-
-def _describe_text(document: object, obj: object, full_text: str) -> GetTextReply:
-    """Build the reply describing a widget's extracted text."""
-    result = _cut_text_reply(full_text)
-    result["line_count"] = _line_count(document, obj, full_text)
-
-    return result
-
-
-def _extract_text(obj: object) -> tuple[object, object]:
-    """Return the widget's text, and its document if that was needed to get it."""
-    text = None
-    document = None
-
-    if hasattr(obj, "toPlainText"):
-        text = obj.toPlainText()
-    elif hasattr(obj, "text") and callable(obj.text):
-        text = obj.text()
-    elif hasattr(obj, "currentText") and callable(obj.currentText):
-        text = obj.currentText()
-    elif hasattr(obj, "document"):
-        document = obj.document()
-
-        if document is not None and hasattr(document, "toPlainText"):
-            text = document.toPlainText()
-
-    if text is None:
-        raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
-
-    return text, document
-
-
-def _widget_text_reply(obj: object) -> GetTextReply:
-    """Read a widget's text into a reply."""
-    text, document = _extract_text(obj)
-
-    full_text = redact_text(obj, str(text))
-
-    return _describe_text(document, obj, full_text)
-
-
-def _require_actions(obj: object) -> list[QtGui.QAction]:
-    """Return the widget's actions, rejecting a widget without any."""
-    actions: list[QtGui.QAction] = obj.actions()  # type: ignore[attr-defined]  # caller checked
-
-    if not actions:
-        raise ValueError("Widget has no actions")
-
-    return actions
-
-
-def _pick_action(
-    action_index: int | None, action_text: str | None, actions: list[QtGui.QAction]
-) -> QtGui.QAction | None:
-    """Choose an action by index or text."""
-    target: QtGui.QAction | None = None
-
-    if action_index is not None:
-        if action_index < 0 or action_index >= len(actions):
-            raise ValueError(f"action_index {action_index} out of range (0..{len(actions) - 1})")
-
-        target = actions[action_index]
-    elif action_text is not None:
-        clean = action_text.replace("&", "").strip()
-
-        for action in actions:
-            if action.text().replace("&", "").strip() == clean:
-                target = action
-
-                break
-
-        if target is None:
-            available = [a.text() for a in actions if not a.isSeparator()]
-
-            raise ValueError(f"No action matching '{action_text}'. Available: {available}")
-
-    return target
-
-
-def _require_triggerable(target: QtGui.QAction | None) -> QtGui.QAction:
-    """Reject a missing, separator or disabled action."""
-    if target is None:
-        raise ValueError("Provide exactly one of action_text or action_index")
-
-    if target.isSeparator():
-        raise ValueError("Cannot trigger a separator")
-
-    if not target.isEnabled():
-        raise ValueError(f"Action '{target.text()}' is disabled")
-
-    return target
-
-
 class Interactor:
     """Synthesizes Qt events for widget interaction."""
 
@@ -661,7 +369,8 @@ class Interactor:
 
         actions = _require_actions(obj)
 
-        if (action_text is None) == (action_index is None):
+        # Zero, False and empty values differ from None here.
+        if (action_text is None) == (action_index is None):  # colint: ignore[API-006]
             raise ValueError("Provide exactly one of action_text or action_index")
 
         target = _pick_action(action_index, action_text, actions)
@@ -689,3 +398,296 @@ class Interactor:
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget")
 
         return obj
+
+
+def _ref_condition(registry: RefRegistry, ref: str, condition: str) -> bool:
+    """``visible`` / ``enabled`` / ``exists`` for a widget or QQuickItem ref (False once gone)."""
+    obj = registry.resolve(ref)
+
+    if obj is None:
+        if condition == "exists":
+            return False
+
+        raise ValueError(f"Ref not found: {ref}")
+
+    if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and not _quick.is_alive(obj):
+        return False
+
+    if condition == "exists":
+        return True
+
+    if condition == "enabled":
+        if _quick.is_item(obj) or isinstance(obj, QtWidgets.QWidget):
+            return bool(obj.isEnabled())
+
+        raise ValueError(f"{type(obj).__name__} has no enabled state")
+
+    if _quick.is_item(obj):
+        return bool(_quick.effective_visible(obj))
+
+    if isinstance(obj, (QtWidgets.QWidget, QtGui.QWindow)):
+        return bool(obj.isVisible())
+
+    raise ValueError(f"{type(obj).__name__} has no visibility")
+
+
+def parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
+    """Combine modifier names into Qt's modifier flags."""
+    result = _Qt.KeyboardModifier.NoModifier
+
+    for m in modifiers or []:
+        mod = MODIFIER_MAP.get(m.lower())
+
+        if mod:
+            result = result | mod
+
+    return result
+
+
+def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
+    """Parse key string like 'Ctrl+S' into (qt_key, modifiers, text)."""
+    parts = key_str.split("+")
+    modifiers = _Qt.KeyboardModifier.NoModifier
+    key_part = parts[-1]
+
+    for mod_str in parts[:-1]:
+        mod = MODIFIER_MAP.get(mod_str.lower())
+
+        if mod:
+            modifiers = modifiers | mod
+
+    key_lower = key_part.lower()
+
+    if key_lower in KEY_MAP:
+        return KEY_MAP[key_lower], modifiers, ""
+
+    # Single character
+    if len(key_part) == 1:
+        char = key_part
+        qt_key = ord(char.upper())
+
+        return qt_key, modifiers, char
+
+    return 0, modifiers, key_part
+
+
+def _find_widget_by_name(name: str) -> _QWidget | None:
+    """Find a visible widget by objectName across all top-level widgets."""
+    app = running_app()
+
+    if app is None:
+        return None
+
+    for tlw in top_level_widgets(app):
+        if tlw.objectName() == name and tlw.isVisible():
+            return tlw
+
+        # The stubs say findChild() never returns None; it does when nothing matches.
+        found = optional(tlw.findChild(_QWidget, name))
+
+        if found is not None and found.isVisible():
+            return found
+
+    return None
+
+
+def _shown_window_count(app: QtCore.QCoreApplication) -> int:
+    """Shown top-level windows (widgets and Qt Quick); hidden or merely created ones do not count.
+
+    ``topLevelWidgets()`` also lists every hidden window, so a window that was only hidden went
+    unnoticed while the many transient top-level widgets of a big host (Maya) moved the count.
+    """
+    widgets = [w for w in top_level_widgets(app) if w.isWindow() and w.isVisible()]
+
+    return len(widgets) + _quick_widgets.window_count()
+
+
+def _select_and_make_delete(widget: QtWidgets.QWidget) -> QtGui.QKeyEvent:
+    """Select all text and build the Delete key press."""
+    ctrl = _Qt.KeyboardModifier.ControlModifier
+    no_mod = _Qt.KeyboardModifier.NoModifier
+    select_all = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_A, ctrl, "")
+    _QApplication.sendEvent(widget, select_all)
+
+    return _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Delete, no_mod, "")
+
+
+def _paste_text(text: str, widget: QtWidgets.QWidget) -> None:
+    """Type text by pasting it, then restore the clipboard."""
+    clipboard = _QApplication.clipboard()
+    previous = clipboard.text()
+
+    try:
+        clipboard.setText(text)
+        ctrl = _Qt.KeyboardModifier.ControlModifier
+        paste = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_V, ctrl, "")
+        paste_rel = _QKeyEvent(_QEvent.Type.KeyRelease, _Qt.Key.Key_V, ctrl, "")
+        _QApplication.sendEvent(widget, paste)
+        _QApplication.sendEvent(widget, paste_rel)
+        _QApplication.processEvents()
+    finally:
+        clipboard.setText(previous)  # always restore previous clipboard content
+
+
+def _type_characters(text: str, widget: QtWidgets.QWidget) -> None:
+    """Type text one key event at a time."""
+    for char in text:
+        key_press = _QKeyEvent(_QEvent.Type.KeyPress, 0, _Qt.KeyboardModifier.NoModifier, char)
+        key_release = _QKeyEvent(_QEvent.Type.KeyRelease, 0, _Qt.KeyboardModifier.NoModifier, char)
+        _QApplication.sendEvent(widget, key_press)
+        _QApplication.sendEvent(widget, key_release)
+
+
+def _press_and_make_release(key: str, widget: QtWidgets.QWidget) -> QtGui.QKeyEvent:
+    """Send the key press and build the matching release."""
+    qt_key, qt_mods, text = _parse_key(key)
+    press = _QKeyEvent(_QEvent.Type.KeyPress, qt_key, qt_mods, text)
+    release = _QKeyEvent(_QEvent.Type.KeyRelease, qt_key, qt_mods, text)
+    _QApplication.sendEvent(widget, press)
+
+    return release
+
+
+def _cut_qml_reply(obj: QtObjectLike, qml_text: str) -> GetTextReply:
+    """Fill the reply for a QML object's text, noting any cut."""
+    shown, cut = limit_text(qml_text)
+    qml_reply: GetTextReply = {
+        "text": shown,
+        "length": len(qml_text),
+        "line_count": qml_text.count(chr(10)) + 1,
+        "read_only": bool(obj.property("readOnly")),
+        "qml": True,
+    }
+
+    if cut:
+        qml_reply["truncated"] = True
+
+    return qml_reply
+
+
+def _qml_text_reply(obj: QtObjectLike) -> GetTextReply:
+    """Read a QML object's text into a reply."""
+    qml_text = _quick_widgets.read_text(obj)
+
+    return _cut_qml_reply(obj, qml_text)
+
+
+def _line_count(document: object, obj: object, full_text: str) -> int:
+    """Count lines with the widget's document when it has one."""
+    if document is None and hasattr(obj, "document"):
+        document = obj.document()
+
+    if document is not None and hasattr(document, "lineCount"):
+        lines: int = document.lineCount()
+
+        return lines
+    elif document is not None and hasattr(document, "blockCount"):
+        blocks: int = document.blockCount()
+
+        return blocks
+
+    return full_text.count("\n") + 1
+
+
+def _cut_text_reply(full_text: str) -> GetTextReply:
+    """Start a text reply with the text cut to the reply limit."""
+    text_value, cut = limit_text(full_text)
+    result: GetTextReply = {"text": text_value, "length": len(full_text), "line_count": 1}
+
+    if cut:
+        result["truncated"] = True
+
+    return result
+
+
+def _describe_text(document: object, obj: object, full_text: str) -> GetTextReply:
+    """Build the reply describing a widget's extracted text."""
+    result = _cut_text_reply(full_text)
+    result["line_count"] = _line_count(document, obj, full_text)
+
+    return result
+
+
+def _extract_text(obj: object) -> tuple[object, object]:
+    """Return the widget's text, and its document if that was needed to get it."""
+    text = None
+    document = None
+
+    if hasattr(obj, "toPlainText"):
+        text = obj.toPlainText()
+    elif hasattr(obj, "text") and callable(obj.text):
+        text = obj.text()
+    elif hasattr(obj, "currentText") and callable(obj.currentText):
+        text = obj.currentText()
+    elif hasattr(obj, "document"):
+        document = obj.document()
+
+        if document is not None and hasattr(document, "toPlainText"):
+            text = document.toPlainText()
+
+    if text is None:
+        raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
+
+    return text, document
+
+
+def _widget_text_reply(obj: object) -> GetTextReply:
+    """Read a widget's text into a reply."""
+    text, document = _extract_text(obj)
+
+    full_text = redact_text(obj, str(text))
+
+    return _describe_text(document, obj, full_text)
+
+
+def _require_actions(obj: object) -> list[QtGui.QAction]:
+    """Return the widget's actions, rejecting a widget without any."""
+    actions: list[QtGui.QAction] = obj.actions()  # type: ignore[attr-defined]  # caller checked
+
+    if not actions:
+        raise ValueError("Widget has no actions")
+
+    return actions
+
+
+def _pick_action(
+    action_index: int | None, action_text: str | None, actions: list[QtGui.QAction]
+) -> QtGui.QAction | None:
+    """Choose an action by index or text."""
+    target: QtGui.QAction | None = None
+
+    # Zero is a valid value here, not the same as None.
+    if action_index is not None:  # colint: ignore[API-006]
+        if action_index < 0 or action_index >= len(actions):
+            raise ValueError(f"action_index {action_index} out of range (0..{len(actions) - 1})")
+
+        target = actions[action_index]
+    elif action_text is not None:  # colint: ignore[API-006]
+        clean = action_text.replace("&", "").strip()
+
+        for action in actions:
+            if action.text().replace("&", "").strip() == clean:
+                target = action
+
+                break
+
+        if not target:
+            available = [a.text() for a in actions if not a.isSeparator()]
+
+            raise ValueError(f"No action matching '{action_text}'. Available: {available}")
+
+    return target
+
+
+def _require_triggerable(target: QtGui.QAction | None) -> QtGui.QAction:
+    """Reject a missing, separator or disabled action."""
+    if not target:
+        raise ValueError("Provide exactly one of action_text or action_index")
+
+    if target.isSeparator():
+        raise ValueError("Cannot trigger a separator")
+
+    if not target.isEnabled():
+        raise ValueError(f"Action '{target.text()}' is disabled")
+
+    return target

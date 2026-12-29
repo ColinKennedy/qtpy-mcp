@@ -66,29 +66,6 @@ MAX_LINE_WIDTH_PX = 100
 MAX_DURATION_MS = 3_600_000
 
 
-def box_rect(
-    x: int, y: int, width: int, height: int, padding: int = _DEFAULT_PADDING_PX
-) -> tuple[int, int, int, int]:
-    """``(x, y, width, height)`` of a box padded around a widget's rect."""
-    return (x - padding, y - padding, width + 2 * padding, height + 2 * padding)
-
-
-def _require_color(color: str) -> QtGui.QColor:
-    """Parse a color name, rejecting an invalid one."""
-    qcolor = _QColor(color)
-
-    if not qcolor.isValid():
-        raise ValueError(f"Invalid color: {color!r}")
-
-    return qcolor
-
-
-def _parse_color(color: str) -> tuple[int, int, int]:
-    qcolor = _require_color(color)
-
-    return qcolor.red(), qcolor.green(), qcolor.blue()
-
-
 class _Overlay(_QWidget):
     """Frameless, click-through, translucent box drawn over a widget on screen."""
 
@@ -126,7 +103,7 @@ class _Overlay(_QWidget):
             try:
                 timer.timeout.disconnect()
             except (RuntimeError, TypeError) as exc:
-                logger.debug("Highlight expiry callback already disconnected: %s", exc)
+                logger.debug("Highlight expiry callback already disconnected: '%s'", exc)
 
             self._expiry = None
 
@@ -147,40 +124,6 @@ class _Overlay(_QWidget):
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         painter = self._paint_outline()
         painter.end()
-
-
-def _open_annotation_image(b64_png: str) -> tuple[ImageDraw.ImageDraw, Image.Image]:
-    """Decode a PNG and return a drawing context with its image."""
-    from PIL import Image, ImageDraw
-
-    image = Image.open(io.BytesIO(base64.b64decode(b64_png))).convert("RGB")
-    draw = ImageDraw.Draw(image)
-
-    return draw, image
-
-
-def _annotate_pillow(
-    b64_png: str, rgb: tuple[int, int, int], line_width: int
-) -> tuple[str, int, int]:
-    """The screenshot with a border drawn on it (Pillow), as a base64 PNG with its size."""
-    draw, image = _open_annotation_image(b64_png)
-    inset = max(0, line_width // 2)
-    draw.rectangle(
-        [inset, inset, image.width - 1 - inset, image.height - 1 - inset],
-        outline=rgb,
-        width=line_width,
-    )
-    buf = io.BytesIO()
-    image.save(buf, format="PNG")
-
-    return base64.b64encode(buf.getvalue()).decode("ascii"), image.width, image.height
-
-
-def _annotate_qt(b64_png: str, rgb: tuple[int, int, int], line_width: int) -> tuple[str, int, int]:
-    """:func:`_annotate_pillow` with Qt only, for applications that ship no Pillow (Nuke)."""
-    image = _qt_image.draw_border(_qt_image.decode_png(b64_png), rgb, line_width)
-
-    return _qt_image.encode_png(image), image.width(), image.height()
 
 
 class Highlighter:
@@ -236,6 +179,7 @@ class Highlighter:
 
         gx, gy, gw, gh = global_rect(widget)
         x, y, w, h = box_rect(gx, gy, gw, gh)
+        # NOTE: internal widget that no person hovers.
         overlay = _Overlay(_QRect(x, y, w, h), qcolor, line_width)
 
         with keep_active_window():
@@ -249,7 +193,7 @@ class Highlighter:
 
         result: HighlightReply = {"highlight_id": highlight_id, "ref": ref}
 
-        if annotated is not None:
+        if annotated:
             result["image"], result["width"], result["height"] = annotated
 
         return result
@@ -276,3 +220,61 @@ class Highlighter:
         overlay.dismiss()
 
         return {"ok": True}
+
+
+def box_rect(
+    x: int, y: int, width: int, height: int, padding: int = _DEFAULT_PADDING_PX
+) -> tuple[int, int, int, int]:
+    """``(x, y, width, height)`` of a box padded around a widget's rect."""
+    return (x - padding, y - padding, width + 2 * padding, height + 2 * padding)
+
+
+def _require_color(color: str) -> QtGui.QColor:
+    """Parse a color name, rejecting an invalid one."""
+    qcolor = _QColor(color)
+
+    if not qcolor.isValid():
+        raise ValueError(f"Invalid color: {color!r}")
+
+    return qcolor
+
+
+def _parse_color(color: str) -> tuple[int, int, int]:
+    qcolor = _require_color(color)
+
+    return qcolor.red(), qcolor.green(), qcolor.blue()
+
+
+def _open_annotation_image(b64_png: str) -> tuple[ImageDraw.ImageDraw, Image.Image]:
+    """Decode a PNG and return a drawing context with its image."""
+    # NOTE: Pillow may be missing in a host's Python; load it only when needed.
+    from PIL import Image, ImageDraw
+
+    image = Image.open(io.BytesIO(base64.b64decode(b64_png))).convert("RGB")
+    draw = ImageDraw.Draw(image)
+
+    return draw, image
+
+
+def _annotate_pillow(
+    b64_png: str, rgb: tuple[int, int, int], line_width: int
+) -> tuple[str, int, int]:
+    """The screenshot with a border drawn on it (Pillow), as a base64 PNG with its size."""
+    draw, image = _open_annotation_image(b64_png)
+    inset = max(0, line_width // 2)
+    draw.rectangle(
+        [inset, inset, image.width - 1 - inset, image.height - 1 - inset],
+        outline=rgb,
+        width=line_width,
+    )
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+
+    return base64.b64encode(buf.getvalue()).decode("ascii"), image.width, image.height
+
+
+def _annotate_qt(b64_png: str, rgb: tuple[int, int, int], line_width: int) -> tuple[str, int, int]:
+    """:func:`_annotate_pillow` with Qt only, for applications that ship no Pillow (Nuke)."""
+    image = _qt_image.draw_border(_qt_image.decode_png(b64_png), rgb, line_width)
+
+    return _qt_image.encode_png(image), image.width(), image.height()

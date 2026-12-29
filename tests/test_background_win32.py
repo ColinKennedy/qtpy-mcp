@@ -31,7 +31,7 @@ def _run(scenario: str, kind: str) -> dict[str, object]:
         timeout=90,
         check=False,
     )
-    assert done.returncode == 0, done.stderr
+    assert 0 == done.returncode, done.stderr
     parsed: dict[str, object] = json.loads(done.stdout.strip().splitlines()[-1])
 
     return parsed
@@ -44,8 +44,8 @@ def test_resizing_a_minimized_window_keeps_it_minimized(kind: str) -> None:
     out = _run("minimized_resize", kind)
 
     assert out["iconic"] is True
-    assert out["state"] == ["minimized"]
-    assert out["size"] == [350, 280]
+    assert ["minimized"] == out["state"]
+    assert [350, 280] == out["size"]
 
 
 def test_keys_to_a_widget_do_not_take_the_os_foreground() -> None:

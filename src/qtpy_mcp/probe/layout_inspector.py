@@ -41,54 +41,6 @@ _TEXT_WRAP_FLAGS = scoped(QtCore.Qt).TextFlag.TextWordWrap
 _ELIDE_NONE = scoped(QtCore.Qt).TextElideMode.ElideNone
 
 
-def _scan_cut(budget: Budget, issues: list[Issue]) -> bool:
-    """Whether the scan must stop: the issue cap is reached or the time budget is spent."""
-    if len(issues) >= MAX_ISSUES:
-        budget.truncated = True
-
-    return budget.spent()
-
-
-def _safe_text(widget: QWidget) -> str | None:
-    """Try to read displayable text from a widget."""
-    for attr in ("text", "toPlainText", "title"):
-        fn = getattr(widget, attr) if hasattr(widget, attr) else None
-
-        if fn is not None and callable(fn):
-            try:
-                val = fn()
-
-                if isinstance(val, str) and val:
-                    return val
-            except (RuntimeError, TypeError):
-                continue
-
-    return None
-
-
-def _report_elided_tabs(
-    fm: QtGui.QFontMetrics, report: Callable[[str, str], None], widget: QtWidgets.QTabBar
-) -> None:
-    """Report each tab label wider than its tab."""
-    for i in range(widget.count()):
-        label = widget.tabText(i)
-        avail = widget.tabRect(i).width() - _TAB_TEXT_PADDING
-
-        if label and fm.horizontalAdvance(label) > avail:
-            report(
-                "text_elided",
-                f'Tab {i} "{label}" is elided: needs '
-                f"{fm.horizontalAdvance(label)}px, has {max(avail, 0)}px",
-            )
-
-
-def _check_tab_text_fit(report: Callable[[str, str], None], widget: QtWidgets.QTabBar) -> None:
-    """Report tab labels that do not fit their tab."""
-    fm = widget.fontMetrics()
-
-    _report_elided_tabs(fm, report, widget)
-
-
 class LayoutInspector:
     """Walks visible widgets and reports layout issues."""
 
@@ -159,7 +111,7 @@ class LayoutInspector:
         scanned = 0
 
         for item in _quick.iter_items(root, include_root=False):
-            if budget is not None and _scan_cut(budget, issues):
+            if budget and _scan_cut(budget, issues):
                 break
 
             if not _quick.effective_visible(item):
@@ -230,7 +182,7 @@ class LayoutInspector:
         pending = [widget]
 
         while pending:
-            if budget is not None and _scan_cut(budget, issues):
+            if budget and _scan_cut(budget, issues):
                 break
 
             children = self._check_one(pending.pop(), issues)
@@ -341,6 +293,7 @@ class LayoutInspector:
                     }
                 )
         except RuntimeError:
+            # NOTE: the widget was deleted mid-check; report what was found so far.
             pass
 
         # Text truncation
@@ -365,6 +318,7 @@ class LayoutInspector:
                         }
                     )
             except (RuntimeError, AttributeError):
+                # NOTE: the widget was deleted mid-check; report what was found so far.
                 pass
 
         if not truncated:
@@ -452,3 +406,51 @@ class LayoutInspector:
                 return
 
             _check_tab_text_fit(report, widget)
+
+
+def _scan_cut(budget: Budget, issues: list[Issue]) -> bool:
+    """Whether the scan must stop: the issue cap is reached or the time budget is spent."""
+    if len(issues) >= MAX_ISSUES:
+        budget.truncated = True
+
+    return budget.spent()
+
+
+def _safe_text(widget: QWidget) -> str | None:
+    """Try to read displayable text from a widget."""
+    for attr in ("text", "toPlainText", "title"):
+        fn = getattr(widget, attr) if hasattr(widget, attr) else None
+
+        if fn is not None and callable(fn):
+            try:
+                val = fn()
+
+                if isinstance(val, str) and val:
+                    return val
+            except (RuntimeError, TypeError):
+                continue
+
+    return None
+
+
+def _report_elided_tabs(
+    fm: QtGui.QFontMetrics, report: Callable[[str, str], None], widget: QtWidgets.QTabBar
+) -> None:
+    """Report each tab label wider than its tab."""
+    for i in range(widget.count()):
+        label = widget.tabText(i)
+        avail = widget.tabRect(i).width() - _TAB_TEXT_PADDING
+
+        if label and fm.horizontalAdvance(label) > avail:
+            report(
+                "text_elided",
+                f'Tab {i} "{label}" is elided: needs '
+                f"{fm.horizontalAdvance(label)}px, has {max(avail, 0)}px",
+            )
+
+
+def _check_tab_text_fit(report: Callable[[str, str], None], widget: QtWidgets.QTabBar) -> None:
+    """Report tab labels that do not fit their tab."""
+    fm = widget.fontMetrics()
+
+    _report_elided_tabs(fm, report, widget)

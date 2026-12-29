@@ -25,19 +25,19 @@ def _png(color: tuple[int, int, int], size: tuple[int, int] = (64, 48)) -> bytes
 def _assert_animated_gif(gif: GifImageFile) -> None:
     """Assert the GIF has the three expected frames."""
     assert gif.is_animated
-    assert gif.n_frames == 3
-    assert gif.size == (64, 48)
+    assert 3 == gif.n_frames
+    assert (64, 48) == gif.size
 
 
 def test_encode_gif_produces_animated_gif() -> None:
     """The encoded GIF keeps frame size, per-frame delays and total duration."""
     frames = [(_png((255, 0, 0)), 0.0), (_png((0, 255, 0)), 0.1), (_png((0, 0, 255)), 0.2)]
     result = encode_gif(frames, last_frame_ms=100)
-    assert result.data[:6] == b"GIF89a"
+    assert b"GIF89a" == result.data[:6]
     assert (result.width, result.height) == (64, 48)
     gif = read_gif(result.data)
     _assert_animated_gif(gif)
-    assert gif.durations == [100, 100, 100]
+    assert [100, 100, 100] == gif.durations
     assert result.duration_s == pytest.approx(0.3)
 
 
@@ -52,8 +52,8 @@ def test_encode_gif_tolerates_frames_that_change_size() -> None:
     """A later, larger frame is fitted to the first frame's size."""
     frames = [(_png((255, 0, 0), (60, 40)), 0.0), (_png((0, 255, 0), (80, 50)), 0.1)]
     gif = read_gif(encode_gif(frames).data)
-    assert gif.size == (60, 40)
-    assert gif.n_frames == 2
+    assert (60, 40) == gif.size
+    assert 2 == gif.n_frames
 
 
 def test_encode_gif_requires_frames() -> None:
@@ -127,8 +127,8 @@ def test_encode_gif_scales_resized_frames_instead_of_padding_black() -> None:
     gif = Image.open(io.BytesIO(result.data))
     gif.seek(1)
     frame = gif.convert("RGB")
-    assert frame.getpixel((2, 2)) == (255, 255, 255)  # letterbox takes the background colour
-    assert frame.getpixel((50, 25)) == (255, 0, 0)  # content scaled, not cropped
+    assert (255, 255, 255) == frame.getpixel((2, 2))  # letterbox takes the background colour
+    assert (255, 0, 0) == frame.getpixel((50, 25))  # content scaled, not cropped
 
 
 def test_encode_gif_delays_do_not_drift_over_a_long_recording() -> None:

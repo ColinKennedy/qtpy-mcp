@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import logging
 import os
+import socket
 import subprocess
 import threading
 import time
@@ -16,7 +18,12 @@ import pytest
 from qtpy_mcp import audit, registry
 from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server.instances import InstanceManager
+from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 from tests.conftest import TEST_TOKEN
+
+# ---------------------------------------------------------------- RPC hardening
+
+pytestmark_socket = pytest.mark.requires_socket
 
 # ---------------------------------------------------------------- token and registry
 
@@ -65,7 +72,7 @@ def test_list_instances_skips_non_loopback_entries(
     registry.register(
         registry.InstanceInfo(id="evil", name="evil", pid=os.getpid(), port=1, host="10.9.8.7")
     )
-    assert registry.list_instances() == []
+    assert [] == registry.list_instances()
 
 
 def test_manual_instance_refuses_remote_host(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,8 +92,8 @@ def test_registry_dir_and_files_are_private(
     target = tmp_path / "reg"
     monkeypatch.setenv(registry._ENV_DIR, str(target))
     path = registry.register(registry.InstanceInfo(id="a", name="a", pid=1, port=2, token="t"))
-    assert (target.stat().st_mode & 0o077) == 0
-    assert (path.stat().st_mode & 0o077) == 0
+    assert 0 == (target.stat().st_mode & 0o077)
+    assert 0 == (path.stat().st_mode & 0o077)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
@@ -97,7 +104,7 @@ def test_group_readable_entry_is_ignored(tmp_path: Path, monkeypatch: pytest.Mon
         registry.InstanceInfo(id="a", name="a", pid=os.getpid(), port=1, token="t")
     )
     path.chmod(0o644)
-    assert registry.list_instances(prune=False) == []
+    assert [] == registry.list_instances(prune=False)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows ACLs")
@@ -118,13 +125,7 @@ def test_registry_dir_acl_is_owner_only_on_windows(
         assert broad not in lowered
 
 
-# ---------------------------------------------------------------- RPC hardening
-
-pytestmark_socket = pytest.mark.requires_socket
-
-
 def _exchange(port: int, payload: bytes, read_timeout: float = 5.0) -> bytes:
-    import socket
 
     with socket.create_connection(("127.0.0.1", port), timeout=read_timeout) as s:
         s.sendall(payload)
@@ -137,6 +138,8 @@ def _exchange(port: int, payload: bytes, read_timeout: float = 5.0) -> bytes:
 
 
 def _serve(qapp: object, work: list[bytes]) -> list[bytes]:
+
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe import install
 
     probe = install(port=0)
@@ -170,8 +173,8 @@ def test_non_ascii_token_is_rejected_not_crashing(qapp: object, sample_window: o
     req = json.dumps({"jsonrpc": "2.0", "method": "ping", "id": 1, "token": "tökén"}).encode()
     good = json.dumps({"jsonrpc": "2.0", "method": "ping", "id": 2, "token": TEST_TOKEN}).encode()
     bad_reply, good_reply = _serve(qapp, [req + b"\n", good + b"\n"])
-    assert json.loads(bad_reply)["error"]["message"] == "unauthorized"
-    assert json.loads(good_reply)["result"] == "pong"
+    assert "unauthorized" == json.loads(bad_reply)["error"]["message"]
+    assert "pong" == json.loads(good_reply)["result"]
 
 
 @pytest.mark.requires_socket
@@ -179,6 +182,7 @@ def test_oversized_request_is_refused_and_connection_dropped(
     qapp: object, sample_window: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Oversized request is refused and connection dropped."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe import rpc_server
 
     monkeypatch.setattr(rpc_server, "_MAX_REQUEST_BYTES", 1024)
@@ -198,8 +202,8 @@ def test_audit_is_off_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 def _expect_redacted_params(out: JsonObject) -> None:
     """Expect redacted params."""
-    assert out["ref"] == "w1"
-    assert out["text"] == "[7 chars]"
+    assert "w1" == out["ref"]
+    assert "[7 chars]" == out["text"]
     assert out["password"] == audit.REDACTED
 
 
@@ -210,7 +214,7 @@ def test_redact_params_hides_secrets_and_typed_text() -> None:
         {"ref": "w1", "text": "hunter2", "nested": {"api_key": "k", "ok": 1}, "password": "p"},
     )
     _expect_redacted_params(out)
-    assert out["nested"] == {"api_key": audit.REDACTED, "ok": 1}
+    assert {"api_key": audit.REDACTED, "ok": 1} == out["nested"]
     assert "hunter2" not in json.dumps(out)
 
 
@@ -223,22 +227,20 @@ def test_redact_params_truncates_long_strings() -> None:
 
 def _expect_failed_call_entry(entry: JsonObject) -> None:
     """Expect failed call entry."""
-    assert entry["event"] == "probe_call"
-    assert entry["method"] == "type_text"
-    assert entry["outcome"] == "error"
+    assert "probe_call" == entry["event"]
+    assert "type_text" == entry["method"]
+    assert "error" == entry["outcome"]
 
 
 def _expect_no_secrets(entry: JsonObject, raw: str) -> None:
     """Expect no secrets."""
-    assert entry["params"]["text"] == "[7 chars]"
+    assert "[7 chars]" == entry["params"]["text"]
     assert "hunter2" not in raw
     assert "secret-token-value" not in raw
 
 
 def test_probe_client_call_is_audited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Probe client call is audited."""
-    from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
-
     log = tmp_path / "audit.jsonl"
     monkeypatch.setenv(audit.ENV_AUDIT_LOG, str(log))
     client = ProbeClient(port=1234, token="secret-token-value")
@@ -264,8 +266,10 @@ def test_audit_unwritable_path_does_not_raise(
 
 
 def _password_window(qapp: object) -> tuple[object, object, object]:
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe._qt import QtWidgets, scoped
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     password = QtWidgets.QLineEdit("hunter2", win)
     password.setEchoMode(scoped(QtWidgets.QLineEdit).EchoMode.Password)
@@ -276,8 +280,10 @@ def _password_window(qapp: object) -> tuple[object, object, object]:
     return win, password, plain
 
 
+# wanna-split: ignore[WS204]
 def test_password_text_is_redacted_everywhere(qapp: object) -> None:
     """Password text is redacted everywhere."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe.expectations import Expectations, _ExpectationError
     from qtpy_mcp.probe.finder import _widget_fields
     from qtpy_mcp.probe.interactor import Interactor
@@ -288,8 +294,8 @@ def test_password_text_is_redacted_everywhere(qapp: object) -> None:
     reg = RefRegistry()
     pw_ref, plain_ref = reg.register(password), reg.register(plain)
 
-    assert Interactor(reg).get_text(pw_ref)["text"] == "[REDACTED]"
-    assert Interactor(reg).get_text(plain_ref)["text"] == "visible-text"
+    assert "[REDACTED]" == Interactor(reg).get_text(pw_ref)["text"]
+    assert "visible-text" == Interactor(reg).get_text(plain_ref)["text"]
 
     assert "hunter2" not in json.dumps(Introspector(reg).widget_details(pw_ref))
     assert "hunter2" not in json.dumps(_widget_fields(password))
@@ -316,6 +322,7 @@ def test_password_text_is_redacted_everywhere(qapp: object) -> None:
 
 def test_secret_property_marks_any_widget(qapp: object) -> None:
     """Secret property marks any widget."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe._qt import QtWidgets
     from qtpy_mcp.probe.redaction import SECRET_PROPERTY, is_secret
 
@@ -325,10 +332,10 @@ def test_secret_property_marks_any_widget(qapp: object) -> None:
     assert is_secret(edit)
 
 
+# wanna-split: ignore[WS201,WS209]
 def test_qml_password_field_text_is_redacted(qapp: object, tmp_path: Path) -> None:
     """QML password field text is redacted."""
-    import importlib
-
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe import _quick, _quick_widgets
     from qtpy_mcp.probe._qt import QT_BINDING, QtCore
     from qtpy_mcp.probe.interactor import Interactor
@@ -365,12 +372,12 @@ def test_qml_password_field_text_is_redacted(qapp: object, tmp_path: Path) -> No
         plain = root.findChild(QtCore.QObject, "plain")
         assert is_secret(password)
         assert not is_secret(plain)
-        assert _quick.item_text(password) == "[REDACTED]"
-        assert _quick_widgets.read_text(password) == "[REDACTED]"
+        assert "[REDACTED]" == _quick.item_text(password)
+        assert "[REDACTED]" == _quick_widgets.read_text(password)
         reg = RefRegistry()
         pw_ref, plain_ref = reg.register(password), reg.register(plain)
-        assert Interactor(reg).get_text(pw_ref)["text"] == "[REDACTED]"
-        assert Interactor(reg).get_text(plain_ref)["text"] == "visible-text"
+        assert "[REDACTED]" == Interactor(reg).get_text(pw_ref)["text"]
+        assert "visible-text" == Interactor(reg).get_text(plain_ref)["text"]
         assert "hunter2" not in json.dumps(_read_properties(password), default=str)
         assert "hunter2" not in json.dumps(Interactor(reg).set_property(pw_ref, "text", "x"))
     finally:
@@ -399,4 +406,4 @@ def test_fixed_port_mode_rejects_a_token_the_probe_would_ignore(
 def test_audit_reduces_typed_text_for_every_text_method(method: str, key: str) -> None:
     """Audit reduces typed text for every text method."""
     out = audit.redact_params(method, {"ref": "w1", key: "hunter2"})
-    assert out[key] == "[7 chars]"
+    assert "[7 chars]" == out[key]

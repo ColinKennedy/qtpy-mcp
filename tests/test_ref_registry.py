@@ -1,7 +1,12 @@
 """Tests for RefRegistry."""
 
+import importlib
+import weakref
+
 import pytest
 
+from qtpy_mcp.probe import ref_registry
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
 
@@ -10,7 +15,7 @@ def test_register_and_resolve():
     reg = RefRegistry()
     obj = object()
     ref = reg.register(obj)
-    assert ref == "w1"
+    assert "w1" == ref
     assert reg.resolve(ref) is obj
 
 
@@ -21,7 +26,7 @@ def test_idempotent_register():
     ref1 = reg.register(obj)
     ref2 = reg.register(obj)
     assert ref1 == ref2
-    assert len(reg) == 1
+    assert 1 == len(reg)
 
 
 def test_different_prefix():
@@ -29,7 +34,7 @@ def test_different_prefix():
     reg = RefRegistry()
     obj = object()
     ref = reg.register(obj, prefix="i")
-    assert ref == "i1"
+    assert "i1" == ref
 
 
 def test_clear():
@@ -37,9 +42,9 @@ def test_clear():
     reg = RefRegistry()
     reg.register(object())
     reg.register(object())
-    assert len(reg) == 2
+    assert 2 == len(reg)
     reg.clear()
-    assert len(reg) == 0
+    assert 0 == len(reg)
 
 
 def test_refs_from_before_a_clear_expire_instead_of_naming_new_objects():
@@ -63,17 +68,17 @@ def test_sequential_numbering():
     """Sequential numbering."""
     reg = RefRegistry()
     refs = [reg.register(object()) for _ in range(5)]
-    assert refs == ["w1", "w2", "w3", "w4", "w5"]
+    assert ["w1", "w2", "w3", "w4", "w5"] == refs
 
 
 def test_generation_increments_on_clear():
     """Generation increments on clear."""
     reg = RefRegistry()
-    assert reg.generation == 0
+    assert 0 == reg.generation
     reg.clear()
-    assert reg.generation == 1
+    assert 1 == reg.generation
     reg.clear()
-    assert reg.generation == 2
+    assert 2 == reg.generation
 
 
 def test_resolve_or_raise_found():
@@ -94,7 +99,6 @@ def test_resolve_or_raise_not_found():
 
 def test_repeated_holds_retain_one_reference_until_clear() -> None:
     """Repeated holds retain one reference until clear."""
-    import weakref
 
     class Owner:
         """A plain object that can be collected."""
@@ -110,7 +114,7 @@ def test_repeated_holds_retain_one_reference_until_clear() -> None:
 
     del owner
     assert weak() is not None
-    assert len(reg._held) == 1
+    assert 1 == len(reg._held)
     reg.clear()
     assert weak() is None
 
@@ -124,8 +128,6 @@ def _expect_bounded_registry(objects: list[object], refs: list[str], reg: RefReg
 
 def test_registry_evicts_oldest_refs_past_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     """Registry evicts oldest refs past the cap."""
-    from qtpy_mcp.probe import ref_registry
-
     monkeypatch.setattr(ref_registry, "_PRUNE_FLOOR", 10)
     monkeypatch.setattr(ref_registry, "_MAX_REFS", 20)
     reg = RefRegistry()
@@ -141,11 +143,6 @@ def test_registry_evicts_oldest_refs_past_the_cap(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.qt
 def test_registry_drops_refs_to_destroyed_objects(monkeypatch: pytest.MonkeyPatch) -> None:
     """Registry drops refs to destroyed objects."""
-    import importlib
-
-    from qtpy_mcp.probe import ref_registry
-    from qtpy_mcp.probe._qt import QT_BINDING, QtCore
-
     if QT_BINDING not in ("PySide2", "PySide6"):
         pytest.skip("validity of a deleted wrapper is only queryable under PySide")
 
@@ -164,5 +161,5 @@ def test_registry_drops_refs_to_destroyed_objects(monkeypatch: pytest.MonkeyPatc
         reg.register(obj)
 
     assert all(reg.resolve(ref) is None for ref in doomed_refs)
-    assert len(reg) == 20
-    assert len(reg._reverse) == 20
+    assert 20 == len(reg)
+    assert 20 == len(reg._reverse)

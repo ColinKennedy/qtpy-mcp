@@ -25,7 +25,7 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     return False
 
 
-def has_item(panel: QmlPanel, object_name: str) -> bool:
+def _has_item(panel: QmlPanel, object_name: str) -> bool:
     """Whether a QML item with this objectName exists (rows appear when Houdini nodes do)."""
     result = panel.call("qt_find_widget", object_name=object_name, visible_only=False)
 
@@ -71,7 +71,7 @@ def test_qml_button_creates_a_houdini_node(panel: QmlPanel) -> None:
     panel.text("qt_click", ref=panel.ref("createButton"))
 
     assert eventually(lambda: "alpha" in panel.app.children())
-    assert panel.label("statusLabel") == "created alpha"
+    assert "created alpha" == panel.label("statusLabel")
 
 
 def test_houdini_node_appears_in_the_qml_list(panel: QmlPanel) -> None:
@@ -82,7 +82,7 @@ def test_houdini_node_appears_in_the_qml_list(panel: QmlPanel) -> None:
     panel.show_page("tabNodes")
 
     assert eventually(lambda: "beta" in panel.app.children())
-    assert eventually(lambda: has_item(panel, "row_beta"))
+    assert eventually(lambda: _has_item(panel, "row_beta"))
 
 
 def test_drag_a_qml_row_onto_the_drop_area(panel: QmlPanel) -> None:
@@ -90,12 +90,12 @@ def test_drag_a_qml_row_onto_the_drop_area(panel: QmlPanel) -> None:
     panel.app.hscript("opcf /obj")
     panel.app.hscript("opadd geo gamma")
     panel.show_page("tabNodes")
-    assert eventually(lambda: has_item(panel, "row_gamma"))
+    assert eventually(lambda: _has_item(panel, "row_gamma"))
 
     panel.text("qt_drag", source=panel.ref("row_gamma"), target=panel.ref("dropArea"), steps=20)
 
     assert eventually(lambda: "gamma" in panel.label("droppedLabel"))
-    assert panel.label("statusLabel") == "dropped gamma"
+    assert "dropped gamma" == panel.label("statusLabel")
 
 
 def test_external_text_dropped_on_the_drop_area(panel: QmlPanel) -> None:

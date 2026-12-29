@@ -44,16 +44,16 @@ pytestmark = [
 ]
 
 
-def test_quick_is_installed() -> None:
-    """Quick is installed."""
-    assert has_quick(), "QtQuick, QtQml and QtQuickWidgets are required"
-
-
 class _Popup(Protocol):
     """The part of a QML ``Popup`` the tests call."""
 
     def open(self) -> None:
         """Open the popup."""
+
+
+def test_quick_is_installed() -> None:
+    """Quick is installed."""
+    assert has_quick(), "QtQuick, QtQml and QtQuickWidgets are required"
 
 
 @pytest.fixture
@@ -84,7 +84,7 @@ def registry() -> RefRegistry:
     return RefRegistry()
 
 
-def popup_of(view: LoadedView) -> _Popup:
+def _popup_of(view: LoadedView) -> _Popup:
     """The scene's confirmation popup."""
     root = view.rootObject()
     assert root is not None
@@ -105,8 +105,8 @@ def named(view: LoadedView, name: str) -> QuickItemLike:
 def _expect_quick_button(item: QuickItemLike, view: LoadedView) -> None:
     """Expect quick button."""
     assert _quick._is_quick_target(item) and _quick._is_quick_target(view)
-    assert _quick.item_class_name(item) == "Button"
-    assert _quick.item_id(item) == "saveButton"
+    assert "Button" == _quick.item_class_name(item)
+    assert "saveButton" == _quick.item_id(item)
 
 
 # ---------------------------------------------------------------- helper API
@@ -148,7 +148,7 @@ def test_item_id_falls_back_to_object_name_for_unexpected_context(
         lambda: SimpleNamespace(QQmlEngine=Engine),
     )
 
-    assert _quick.item_id(Item()) == "fallbackName"
+    assert "fallbackName" == _quick.item_id(Item())
 
 
 def test_item_geometry_matches_window_origin(view: LoadedView) -> None:
@@ -160,13 +160,13 @@ def test_item_geometry_matches_window_origin(view: LoadedView) -> None:
     origin = view.mapToGlobal(QtCore.QPoint(int(root.x()), int(root.y())))
     assert (sw, sh) == (w, h) > (0, 0)
     assert (sx - x, sy - y) == (origin.x(), origin.y()) or sx >= x
-    assert _rect_fields(item)["window_rect"] == {"x": x, "y": y, "width": w, "height": h}
+    assert {"x": x, "y": y, "width": w, "height": h} == _rect_fields(item)["window_rect"]
 
 
 def _expect_card_properties(card: QuickItemLike, view: LoadedView) -> None:
     """Expect card properties."""
-    assert _quick.read_property(card, "title") == "Beta"
-    assert _quick.write_property(card, "title", "Zed") == "Zed"
+    assert "Beta" == _quick.read_property(card, "title")
+    assert "Zed" == _quick.write_property(card, "title", "Zed")
     assert named(view, "cardTitle") is not None  # exists
 
 
@@ -190,8 +190,8 @@ def test_qml_property_tool(view: LoadedView, registry: RefRegistry) -> None:
     tree = actions.qml_items(max_depth=3)
     assert tree["available"] and tree["roots"]
     ref = registry.register(named(view, "card_2"), "q")
-    assert actions.qml_property(ref, "get", "title")["value"] == "Gamma"
-    assert actions.qml_property(ref, "set", "title", "Omega")["value"] == "Omega"
+    assert "Gamma" == actions.qml_property(ref, "get", "title")["value"]
+    assert "Omega" == actions.qml_property(ref, "set", "title", "Omega")["value"]
     listing = actions.qml_property(ref, "list")["properties"]
     assert {"title", "clicks"} <= {p["name"] for p in listing}
     assert any(m["name"] == "bump" for m in actions.qml_property(ref, "methods")["methods"])
@@ -209,8 +209,8 @@ def test_qml_function_call(view: LoadedView, registry: RefRegistry) -> None:
     actions = GraphicsQmlActions(registry)
     ref = registry.register(named(view, "card_0"), "q")
     out = actions.qml_property(ref, "call", "bump", args=[2])
-    assert out["result"] == 2
-    assert actions.qml_property(ref, "get", "clicks")["value"] == 2
+    assert 2 == out["result"]
+    assert 2 == actions.qml_property(ref, "get", "clicks")["value"]
 
     with pytest.raises(ValueError, match="no invokable method"):
         actions.qml_property(ref, "call", "missing")
@@ -225,8 +225,8 @@ def test_find_by_object_name_class_text_and_id(view: LoadedView, registry: RefRe
     by_class = finder.find(class_name="Button")["widgets"]
     assert {w["objectName"] for w in by_class} >= {"saveButton", "openPopup"}
     by_text = finder.find(describe="Open dialog")["widgets"][0]
-    assert by_text["objectName"] == "openPopup"
-    assert finder.find(describe="Your name")["widgets"][0]["objectName"] == "nameField"
+    assert "openPopup" == by_text["objectName"]
+    assert "nameField" == finder.find(describe="Your name")["widgets"][0]["objectName"]
     by_prop = finder.find(describe="Gamma")["widgets"]
     assert any(w["objectName"] in ("card_2", "cardTitle") for w in by_prop)
 
@@ -235,9 +235,9 @@ def test_find_target_and_root_scope(view: LoadedView, registry: RefRegistry) -> 
     """Find target and root scope."""
     finder = SemanticFinder(registry)
     target = finder.find_target(object_name="loadedText")
-    assert target["target"]["kind"] == "item"
+    assert "item" == target["target"]["kind"]
     parent = finder.find_target(object_name="loadedText", expand="parent")
-    assert parent["target"]["objectName"] == "loadedRect"
+    assert "loadedRect" == parent["target"]["objectName"]
     list_ref = finder.find(object_name="list")["widgets"][0]["ref"]
     rows = finder.find(object_name="rowText_*", root_ref=list_ref)["widgets"]
     assert len(rows) >= 2
@@ -245,8 +245,8 @@ def test_find_target_and_root_scope(view: LoadedView, registry: RefRegistry) -> 
 
 def _expect_loaded_items(finder: SemanticFinder) -> None:
     """Expect loaded items."""
-    assert finder.find(object_name="loadedRect")["count"] == 1
-    assert finder.find(object_name="card_*")["count"] == 3
+    assert 1 == finder.find(object_name="loadedRect")["count"]
+    assert 3 == finder.find(object_name="card_*")["count"]
     assert finder.find(object_name="row_*")["count"] >= 2
 
 
@@ -260,7 +260,7 @@ def test_find_in_quick_widget(host: LoadedQuickWidget, registry: RefRegistry) ->
     """Find in quick widget."""
     finder = SemanticFinder(registry)
     hit = finder.find(object_name="saveButton")["widgets"][0]
-    assert hit["kind"] == "item"
+    assert "item" == hit["kind"]
     item = registry.resolve(hit["ref"])
     assert _quick.quick_widget_for(item) == host
     sx, sy, _w, _h = _quick.item_screen_rect(item)
@@ -271,13 +271,13 @@ def test_find_in_quick_widget(host: LoadedQuickWidget, registry: RefRegistry) ->
 def test_popup_found_after_open(view: LoadedView, registry: RefRegistry) -> None:
     """Popup found after open."""
     finder = SemanticFinder(registry)
-    assert finder.find(object_name="popupOk")["count"] == 0  # closed popup is not visible
-    popup_of(view).open()
+    assert 0 == finder.find(object_name="popupOk")["count"]  # closed popup is not visible
+    _popup_of(view).open()
     pump(150)
     hits = finder.find(object_name="popupOk")["widgets"]
     assert hits and hits[0]["class"] == "Button"
     popup_hit = finder.find(object_name="confirmPopup")["widgets"][0]
-    assert popup_hit["class"] == "QQuickPopupItem"
+    assert "QQuickPopupItem" == popup_hit["class"]
 
 
 def _expect_snapshot_of_button(snap: SnapshotReply) -> None:
@@ -322,7 +322,7 @@ def test_widget_details_for_item_and_window(view: LoadedView, registry: RefRegis
     details = intro.widget_details(ref)
     assert details["kind"] == "item" and details["class"] == "Card"
     assert "QQuickRectangle" in details["class_chain"]
-    assert details["declared_properties"]["title"] == "Beta"
+    assert "Beta" == details["declared_properties"]["title"]
     assert any(s.startswith("activated") for s in details["signals"])
     assert any(m.startswith("bump") for m in details["methods"])
     assert details["window"]["ref"].startswith("q")
@@ -347,12 +347,12 @@ def test_find_widget_list_windows_object_tree(view: LoadedView, registry: RefReg
 def test_active_popup_reports_qml_popup(view: LoadedView, registry: RefRegistry) -> None:
     """Active popup reports QML popup."""
     intro = Introspector(registry)
-    assert intro.active_popup()["qml_popups"] == []
-    popup_of(view).open()
+    assert [] == intro.active_popup()["qml_popups"]
+    _popup_of(view).open()
     pump(150)
     result = intro.active_popup()
-    assert result["qml_popups"][0]["objectName"] == "confirmPopup"
-    assert result["popup"]["objectName"] == "confirmPopup"
+    assert "confirmPopup" == result["qml_popups"][0]["objectName"]
+    assert "confirmPopup" == result["popup"]["objectName"]
 
 
 # ------------------------------------------------------------------ spatial
@@ -365,9 +365,9 @@ def test_spatial_neighbors_relative_layout(view: LoadedView, registry: RefRegist
     below = spatial.find_relative("below", ref, max_results=3)["widgets"]
     assert below and below[0]["objectName"] == "openPopup"
     above = spatial.find_relative("above", ref, max_results=1)["widgets"]
-    assert above[0]["objectName"] == "nameField"
+    assert "nameField" == above[0]["objectName"]
     nb = spatial.neighbors(ref)
-    assert nb["below"]["objectName"] == "openPopup"
+    assert "openPopup" == nb["below"]["objectName"]
     layout = spatial.describe_layout(ref=ref)
     assert "saveButton" in layout["text"] and "(QML)" in layout["text"]
     # Qt's Quick Controls internals vary by binding/version; the stable contract is that

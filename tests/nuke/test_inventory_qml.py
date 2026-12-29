@@ -39,7 +39,7 @@ def test_qml_property_get_and_set(demo: QmlDemo) -> None:
     demo.text("qt_qml_property", ref=slider, action="set", name="value", value=12)
     got = json.loads(demo.text("qt_qml_property", ref=slider, action="get", name="value"))
 
-    assert got["value"] == 12
+    assert 12 == got["value"]
 
 
 def test_wait_for_a_qml_property(demo: QmlDemo) -> None:
@@ -104,7 +104,7 @@ def test_batch_drives_qml_in_one_round_trip(demo: QmlDemo) -> None:
     result = _batch_click_and_type(demo)
 
     assert not result.is_error, text_of(result)
-    assert demo.label("nameField") == "batched"
+    assert "batched" == demo.label("nameField")
 
 
 def test_emit_signal_and_signals_listing_on_a_qml_item(demo: QmlDemo) -> None:

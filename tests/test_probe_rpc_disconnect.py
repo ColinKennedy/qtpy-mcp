@@ -70,7 +70,7 @@ def test_reply_to_a_client_that_disconnected_mid_handler_is_dropped(
     server.deleteLater()
     qapp.processEvents()
 
-    assert ran == ["click"]
+    assert ["click"] == ran
     assert not errors, errors
     assert any("client disconnected" in rec.getMessage() for rec in caplog.records)
 

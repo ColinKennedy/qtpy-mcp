@@ -33,6 +33,13 @@ TITLE = "PIPE-1234 - Blender smoke"
 outcome: dict[str, object] = {}
 
 
+app = optional(QtWidgets.QApplication.instance()) or QtWidgets.QApplication(sys.argv[:1])
+window = build_window(TITLE)
+window.show()
+assert install(name="blender") is not None, "probe failed to start"
+print("blender", bpy.app.version_string, "- probe installed")
+
+
 def rpc(port: int, token: str, method: str, params: dict[str, object] | None = None) -> ProbeResult:
     """Send one JSON-RPC request to the probe and return its result."""
     with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
@@ -100,7 +107,7 @@ def client() -> None:
         assert shot["image"], "empty screenshot"
         # qt_host against the real bpy: identify the host, run an operator, read the selection.
         host = rpc(info.port, info.token, "host_info")
-        assert host["host"] == "blender", host
+        assert "blender" == host["host"], host
         selection = _add_cube(info)
         print("blender selection after host_run:", selection["selection"])
         outcome["ok"] = True
@@ -108,22 +115,20 @@ def client() -> None:
         outcome["error"] = repr(exc)
 
 
-app = optional(QtWidgets.QApplication.instance()) or QtWidgets.QApplication(sys.argv[:1])
-window = build_window(TITLE)
-window.show()
-assert install(name="blender") is not None, "probe failed to start"
-print("blender", bpy.app.version_string, "- probe installed")
+# Uses, or must run after, a definition above it, so it cannot move up.
+thread = threading.Thread(target=client, daemon=True)  # colint: ignore[STY-004]
+thread.start()  # colint: ignore[STY-004]
+end = time.monotonic() + 60  # colint: ignore[STY-004]
 
-thread = threading.Thread(target=client, daemon=True)
-thread.start()
-end = time.monotonic() + 60
-
-while thread.is_alive() and time.monotonic() < end:
+# Uses, or must run after, a definition above it, so it cannot move up.
+while thread.is_alive() and time.monotonic() < end:  # colint: ignore[STY-004]
     app.processEvents()  # the probe lives on this thread's event loop
     time.sleep(0.005)
 
-if not outcome.get("ok"):
+# Uses, or must run after, a definition above it, so it cannot move up.
+if not outcome.get("ok"):  # colint: ignore[STY-004]
     print("SMOKE TEST FAILED:", outcome.get("error", "timeout"))
     sys.exit(1)
 
-print("SMOKE TEST OK")
+# Uses, or must run after, a definition above it, so it cannot move up.
+print("SMOKE TEST OK")  # colint: ignore[STY-004]

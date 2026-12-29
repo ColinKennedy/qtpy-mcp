@@ -39,36 +39,6 @@ class QmlRig:
         return self.scene.window.findChild(QtQuick.QQuickItem, name).property(prop)
 
 
-@pytest.fixture
-def rig(qapp: QtWidgets.QApplication) -> Iterator[QmlRig]:
-    """Show the background test windows and connect a client."""
-    scene = Scene(qapp, "input_basic.qml")
-    requests: list[str] = []
-
-    def spy() -> None:
-        requests.append("requestActivate")
-
-    # Spy on this one window object. Patching the Qt class itself (``type(window)``) changes a
-    # built-in shiboken type for the whole process and made later, unrelated tests segfault.
-    scene.window.requestActivate = spy
-
-    holder = QtWidgets.QWidget()
-    holder.show()
-    holder.activateWindow()
-
-    for _ in range(30):
-        qapp.processEvents()
-
-    assert holder.isActiveWindow()
-    assert not scene.window.isActive()
-    qt = InProcessQtClient.create()
-
-    yield QmlRig(qt, scene, holder, requests)
-    qt.close()
-    holder.close()
-    _destroy(qapp, scene.window, scene.engine)
-
-
 @dataclass(frozen=True)
 class Case:
     """One row of the test table."""
@@ -79,7 +49,8 @@ class Case:
     check: Callable[[QmlRig], bool] | None = None
 
 
-CASES = [
+# Uses, or must run after, a definition above it, so it cannot move up.
+CASES = [  # colint: ignore[STY-004]
     Case(
         "qt_click",
         "click",
@@ -111,13 +82,44 @@ CASES = [
 ]
 
 
+@pytest.fixture
+def rig(qapp: QtWidgets.QApplication) -> Iterator[QmlRig]:
+    """Show the background test windows and connect a client."""
+    scene = Scene(qapp, "input_basic.qml")
+    requests: list[str] = []
+
+    def spy() -> None:
+        requests.append("requestActivate")
+
+    # Spy on this one window object. Patching the Qt class itself (``type(window)``) changes a
+    # built-in shiboken type for the whole process and made later, unrelated tests segfault.
+    scene.window.requestActivate = spy
+
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
+    holder = QtWidgets.QWidget()
+    holder.show()
+    holder.activateWindow()
+
+    for _ in range(30):
+        qapp.processEvents()
+
+    assert holder.isActiveWindow()
+    assert not scene.window.isActive()
+    qt = InProcessQtClient.create()
+
+    yield QmlRig(qt, scene, holder, requests)
+    qt.close()
+    holder.close()
+    _destroy(qapp, scene.window, scene.engine)
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c.tool}:{c.method}")
 # wanna-split: ignore[WS204]
 def test_qml_tool_works_with_its_window_in_the_background(rig: QmlRig, case: Case) -> None:
     """QML tool works with its window in the background."""
     rig.qt.call(case.method, **case.params(rig))
 
-    assert rig.requests == [], f"{case.tool} called requestActivate()"
+    assert [] == rig.requests, f"{case.tool} called requestActivate()"
     assert rig.holder.isActiveWindow(), f"{case.tool} changed the active window"
 
     if case.check is not None:

@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from qtpy_mcp.probe import Probe
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
@@ -45,12 +46,15 @@ def control() -> tuple[RefRegistry, WindowControl, LayoutInspector]:
 @pytest.fixture
 def form(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QWidget]:
     """A window whose label and button need a minimum width to avoid clipping."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.setWindowTitle("Form")
     lay = QVBoxLayout(w)
     lay.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetNoConstraint)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("A fairly long label that needs room")
     label.setObjectName("Long")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QPushButton("Press this long button")
     lay.addWidget(label)
     lay.addWidget(button)
@@ -72,8 +76,10 @@ def main_window(
     """A main window with two docks and a toolbar."""
     mw = QMainWindow()
     mw.setCentralWidget(QLabel("centre"))
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     d1 = QDockWidget("One", mw)
     d1.setObjectName("dock_one")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     d2 = QDockWidget("Two", mw)
     d2.setObjectName("dock_two")
     mw.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, d1)
@@ -117,7 +123,7 @@ def test_resize_and_move(
 def _expect_window_states(ref: str, wc: WindowControl) -> None:
     """Expect window states."""
     assert "maximized" in wc.window("maximize", ref=ref)["state"]
-    assert wc.window("restore", ref=ref)["state"] == ["normal"]
+    assert ["normal"] == wc.window("restore", ref=ref)["state"]
     assert "fullscreen" in wc.window("fullscreen", ref=ref)["state"]
 
 
@@ -139,6 +145,7 @@ def test_close(
 ) -> None:
     """Close."""
     registry, wc, _ = control
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.show()
     qapp.processEvents()
@@ -172,7 +179,7 @@ def _sweep_two_sizes(
 
 def _expect_only_small_clipped(big: SweepPoint, small: SweepPoint) -> None:
     """Expect only small clipped."""
-    assert big["clipping"] == 0
+    assert 0 == big["clipping"]
     assert small["clipping"] > 0
     assert big["screenshot"]["image"]
 
@@ -266,8 +273,10 @@ def test_find_min_size(
 
 def test_text_overflow_wrapped_label(qapp: QtWidgets.QApplication) -> None:
     """Text overflow wrapped label."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     lay = QVBoxLayout(w)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("word " * 60)
     label.setWordWrap(True)
     label.setFixedSize(100, 20)
@@ -281,8 +290,10 @@ def test_text_overflow_wrapped_label(qapp: QtWidgets.QApplication) -> None:
 
 def _build_clipped_widgets() -> QtWidgets.QWidget:
     """Build clipped widgets."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     lay = QVBoxLayout(w)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QPushButton("A very long button caption")
     button.setFixedWidth(button.fontMetrics().horizontalAdvance("A very long button caption") + 2)
     tabs = QTabBar()
@@ -341,7 +352,7 @@ def test_dock_float_dock_tab(
     assert moved["floating"]
     docked = wc.dock("dock", ref1, area="bottom")
     assert docked["floating"] is False
-    assert docked["area"] == "bottom"
+    assert "bottom" == docked["area"]
     tabbed = wc.dock("tab", ref2, other_ref=ref1)
     assert "One" in tabbed["tabbed_with"]
 
@@ -414,10 +425,10 @@ def test_toolbar_move_and_listing(
     """Toolbar move and listing."""
     registry, wc, _ = control
     info, mw = _move_toolbar_to_bottom(main_window, registry, wc)
-    assert info["area"] == "bottom"
+    assert "bottom" == info["area"]
     listing = wc.dock("list", registry.register(mw))
     kinds = sorted(i["kind"] for i in listing["items"])
-    assert kinds == ["dock", "dock", "toolbar"]
+    assert ["dock", "dock", "toolbar"] == kinds
 
 
 def test_save_restore_state(
@@ -452,11 +463,11 @@ def _apply_environment_changes(
         assert env.set_environment(palette="light")["window_lightness"] > 200
 
         rtl = env.set_environment(direction="rtl")
-        assert rtl["direction"] == "rtl"
+        assert "rtl" == rtl["direction"]
         assert form.layoutDirection() == Qt.LayoutDirection.RightToLeft
 
         loc = env.set_environment(locale="de_DE")
-        assert loc["locale"] == "de_DE"
+        assert "de_DE" == loc["locale"]
 
         big = env.set_environment(font_size=10, scale=2)
         assert big["font_point_size"] == pytest.approx(20)
@@ -526,9 +537,8 @@ def test_font_size_larger_causes_clipping(
 
 def test_dispatch_wiring(qapp: QtWidgets.QApplication) -> None:
     """Dispatch wiring."""
-    from qtpy_mcp.probe import Probe
-
     probe = Probe(qapp)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.show()
     qapp.processEvents()
@@ -548,6 +558,7 @@ def test_constrained_window_reports_layout_minimum(
 ) -> None:
     """Constrained window reports layout minimum."""
     registry, wc, _ = control
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     lay = QVBoxLayout(w)
     lay.addWidget(QLabel("A fairly long label that needs room"))
@@ -562,12 +573,13 @@ def test_constrained_window_reports_layout_minimum(
 
 def test_environment_refreshes_item_views(qapp: QtWidgets.QApplication) -> None:
     """Item views (and their headers) overload ``update``; the refresh must not trip on them."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     table = QtWidgets.QTableWidget(2, 2)
     table.show()
     env = EnvironmentSimulator()
 
     try:
-        assert env.set_environment(font_size=13.0)["font_point_size"] == 13.0
+        assert 13.0 == env.set_environment(font_size=13.0)["font_point_size"]
     finally:
         env.set_environment(reset=True)
         table.close()
@@ -587,6 +599,7 @@ def test_close_reports_a_window_that_deletes_itself_on_close(
             QtCore.QTimer.singleShot(0, self.deleteLater)
 
     registry, wc, _ = control
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = SelfDeleting()
     w.setWindowTitle("Doomed")
     w.show()
@@ -594,4 +607,4 @@ def test_close_reports_a_window_that_deletes_itself_on_close(
 
     result = wc.window("close", ref=registry.register(w))
 
-    assert result == {"closed": True, "title": "Doomed"}
+    assert {"closed": True, "title": "Doomed"} == result

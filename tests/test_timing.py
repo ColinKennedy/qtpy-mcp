@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.timing import MAX_SAMPLES, TimingProbe
 from qtpy_mcp.reply_types import PaintTimeReply, StatsReply
@@ -12,8 +13,8 @@ from qtpy_mcp.reply_types import PaintTimeReply, StatsReply
 
 def _expect_three_samples(result: StatsReply) -> None:
     """Expect three samples."""
-    assert result["iterations"] == 3
-    assert len(result["samples_ms"]) == 3
+    assert 3 == result["iterations"]
+    assert 3 == len(result["samples_ms"])
     assert result["avg_ms"] >= 0.0
 
 
@@ -96,8 +97,6 @@ def test_paint_time_rejects_non_widget_ref(registry: RefRegistry) -> None:
 
 def _increment_button(sample_window: QtWidgets.QMainWindow) -> QtCore.QObject:
     """The sample window's ``IncrementButton``."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QPushButton = _QtWidgets.QPushButton
 
     return sample_window.findChild(QPushButton, "IncrementButton")

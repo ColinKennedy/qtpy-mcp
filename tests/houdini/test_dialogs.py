@@ -32,7 +32,7 @@ def wait_for(check: Callable[[], bool], seconds: float = 10.0) -> bool:
     return False
 
 
-def dialog_is_open(houdini: HoudiniApp) -> bool:
+def _dialog_is_open(houdini: HoudiniApp) -> bool:
     """Return whether the Qt test dialog is visible."""
     result = houdini.call("qt_find_widget", object_name="houdiniQtDialog", visible_only=True)
 
@@ -42,11 +42,11 @@ def dialog_is_open(houdini: HoudiniApp) -> bool:
 def test_modal_qt_dialog_is_answered_with_a_click(houdini: HoudiniApp) -> None:
     """Modal Qt dialog is answered with a click."""
     houdini.run_script(FIXTURES / "scripts" / "open_qt_dialog.py")
-    assert wait_for(lambda: dialog_is_open(houdini)), "the dialog never appeared"
+    assert wait_for(lambda: _dialog_is_open(houdini)), "the dialog never appeared"
 
     houdini.text("qt_click", ref=houdini.ref(class_name="QPushButton", text="Yes"))
 
-    assert wait_for(lambda: not dialog_is_open(houdini)), "the dialog stayed open"
+    assert wait_for(lambda: not _dialog_is_open(houdini)), "the dialog stayed open"
     assert stored_answer(houdini) == str(YES_BUTTON_RESULT)
 
 
@@ -59,7 +59,7 @@ def stored_answer(houdini: HoudiniApp) -> str:
     return out.read_text(encoding="utf-8")
 
 
-def houdini_box(houdini: HoudiniApp) -> str | None:
+def _houdini_box(houdini: HoudiniApp) -> str | None:
     """Ref of the small ``RE_Window`` that is Houdini's message box, if one is open."""
     found = houdini.text("qt_find_widget", object_name="RE_Window", visible_only=True)
 
@@ -75,7 +75,7 @@ def open_houdini_box(houdini: HoudiniApp) -> Path:
     answer = Path(tempfile.mkdtemp()) / "answer.txt"
     houdini.hscript(f"setenv QTPY_OUT = {answer.as_posix()}")
     houdini.run_script(FIXTURES / "scripts" / "open_houdini_message.py")
-    assert wait_for(lambda: houdini_box(houdini) is not None), "Houdini's box never appeared"
+    assert wait_for(lambda: _houdini_box(houdini) is not None), "Houdini's box never appeared"
 
     return answer
 
@@ -88,7 +88,7 @@ def press_until_answered(houdini: HoudiniApp, answer: Path, keys: str) -> bool:
         if answer.exists():
             return True
 
-        box = houdini_box(houdini)
+        box = _houdini_box(houdini)
 
         if box is not None:
             houdini.call("qt_keys", ref=box, keys=keys)
@@ -103,7 +103,7 @@ def test_houdinis_own_message_box_takes_return_for_its_default(houdini: HoudiniA
     answer = open_houdini_box(houdini)
 
     assert press_until_answered(houdini, answer, "Return"), "the box was not answered"
-    assert answer.read_text(encoding="utf-8") == "0"
+    assert "0" == answer.read_text(encoding="utf-8")
 
 
 def test_houdinis_own_message_box_takes_escape_for_its_close_choice(houdini: HoudiniApp) -> None:
@@ -111,4 +111,4 @@ def test_houdinis_own_message_box_takes_escape_for_its_close_choice(houdini: Hou
     answer = open_houdini_box(houdini)
 
     assert press_until_answered(houdini, answer, "Escape"), "the box was not answered"
-    assert answer.read_text(encoding="utf-8") == "1"
+    assert "1" == answer.read_text(encoding="utf-8")

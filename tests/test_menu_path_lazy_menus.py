@@ -31,7 +31,7 @@ def lazy_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QMainWindow]
     edit.aboutToShow.connect(fill)
     window.show()
     qapp.processEvents()
-    assert edit.actions() == []
+    assert [] == edit.actions()
 
     yield window
     window.close()
@@ -43,7 +43,7 @@ def test_menu_path_triggers_an_item_of_a_menu_that_was_never_opened(
     """``menu_path`` fills a lazy menu before triggering its item."""
     WidgetActions(registry).menu_path("Edit > Select All")
 
-    assert lazy_window.triggered_names == ["select all"]  # type: ignore[attr-defined]
+    assert ["select all"] == lazy_window.triggered_names  # type: ignore[attr-defined]
 
 
 def test_menu_path_lists_a_menu_that_was_never_opened(
@@ -52,4 +52,4 @@ def test_menu_path_lists_a_menu_that_was_never_opened(
     """Listing a lazy menu fills it first."""
     listing = WidgetActions(registry).menu_path("Edit", action="list")
 
-    assert [item["text"] for item in listing["items"]] == ["Select All"]
+    assert ["Select All"] == [item["text"] for item in listing["items"]]

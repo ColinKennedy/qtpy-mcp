@@ -16,15 +16,15 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_headless_sets_the_offscreen_platform() -> None:
     """Asking for headless sets the offscreen platform; not asking adds nothing."""
-    assert headless_env(True) == {"QT_QPA_PLATFORM": "offscreen"}
-    assert headless_env(False) == {}
+    assert {"QT_QPA_PLATFORM": "offscreen"} == headless_env(True)
+    assert {} == headless_env(False)
 
 
 def test_an_explicit_platform_is_respected(monkeypatch: pytest.MonkeyPatch) -> None:
     """A platform given by the caller or the environment is never overwritten."""
-    assert headless_env(True, {"QT_QPA_PLATFORM": "xcb"}) == {"QT_QPA_PLATFORM": "xcb"}
+    assert {"QT_QPA_PLATFORM": "xcb"} == headless_env(True, {"QT_QPA_PLATFORM": "xcb"})
     monkeypatch.setenv("QT_QPA_PLATFORM", "wayland")
-    assert headless_env(True) == {}
+    assert {} == headless_env(True)
 
 
 @pytest.mark.parametrize(
@@ -48,9 +48,9 @@ def test_unset_env_uses_the_fallback() -> None:
 def test_qt_launch_keeps_windows_unless_asked(monkeypatch: pytest.MonkeyPatch) -> None:
     """``build_env`` goes offscreen only when asked, by argument or environment."""
     assert "QT_QPA_PLATFORM" not in build_env(None, None, False)
-    assert build_env(None, None, True)["QT_QPA_PLATFORM"] == "offscreen"
+    assert "offscreen" == build_env(None, None, True)["QT_QPA_PLATFORM"]
     monkeypatch.setenv("QTPY_MCP_HEADLESS", "1")
-    assert build_env(None, None, False)["QT_QPA_PLATFORM"] == "offscreen"
+    assert "offscreen" == build_env(None, None, False)["QT_QPA_PLATFORM"]
     # an explicit offscreen=True beats QTPY_MCP_HEADLESS=0
     monkeypatch.setenv("QTPY_MCP_HEADLESS", "0")
-    assert build_env(None, None, True)["QT_QPA_PLATFORM"] == "offscreen"
+    assert "offscreen" == build_env(None, None, True)["QT_QPA_PLATFORM"]

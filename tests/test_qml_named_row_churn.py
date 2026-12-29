@@ -41,12 +41,13 @@ class Mutation(QtCore.QObject):
 @pytest.mark.parametrize("change", ["sort", "remove", "insert"])
 def test_select_named_record_during_model_change(qapp: QtWidgets.QApplication, change: str) -> None:
     """Select named record during model change."""
-    source = QtGui.QStandardItemModel()
+    owner = QtCore.QObject()
+    source = QtGui.QStandardItemModel(owner)
 
     for number in range(120):
         source.appendRow(QtGui.QStandardItem(f"record-{number:03d}"))
 
-    proxy = QtCore.QSortFilterProxyModel()
+    proxy = QtCore.QSortFilterProxyModel(owner)
     proxy.setSourceModel(source)
     proxy.sort(0)
     mutation = Mutation(proxy, change == "remove")
@@ -67,7 +68,7 @@ def test_select_named_record_during_model_change(qapp: QtWidgets.QApplication, c
         if change == "insert":
             proxy.sort(0, QtCore.Qt.SortOrder.DescendingOrder)
             actor.item_view(records, "select", text="record-080")
-            assert root.property("clickedKey") == "record-080"
+            assert "record-080" == root.property("clickedKey")
             source.insertRow(0, QtGui.QStandardItem("record-added"))
             assert root.setProperty("clickedKey", "")
         else:
@@ -77,10 +78,10 @@ def test_select_named_record_during_model_change(qapp: QtWidgets.QApplication, c
             with pytest.raises(ValueError, match="no longer contains"):
                 actor.item_view(records, "select", text="record-080")
 
-            assert root.property("clickedKey") == ""
+            assert "" == root.property("clickedKey")
         else:
             actor.item_view(records, "select", text="record-080")
-            assert root.property("clickedKey") == "record-080"
+            assert "record-080" == root.property("clickedKey")
 
         assert mutation.calls == int(change != "insert")
     finally:

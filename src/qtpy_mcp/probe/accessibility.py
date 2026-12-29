@@ -53,81 +53,7 @@ _MAX_TAB_CHAIN_STEPS = 500
 """Hard cap on focus-chain traversal so a broken chain can't loop forever."""
 
 
-def _is_visible_widget(widget: _QWidget) -> bool:
-    try:
-        return widget.isVisible()
-    except RuntimeError:
-        logger.debug("Widget was deleted while walking for focusable widgets", exc_info=True)
-
-        return False
-
-
-def _is_focusable_widget(widget: _QWidget) -> bool:
-    try:
-        return widget.isEnabled() and widget.focusPolicy() != _Qt.FocusPolicy.NoFocus
-    except RuntimeError:
-        logger.debug("Widget was deleted while checking its focus policy", exc_info=True)
-
-        return False
-
-
-def _safe_text(widget: QtCore.QObject) -> str:
-    for attr in ("text", "toPlainText", "title"):
-        fn = getattr(widget, attr) if hasattr(widget, attr) else None
-
-        if fn is not None and callable(fn):
-            try:
-                val = fn()
-
-                if isinstance(val, str) and val:
-                    return redact_text(widget, val)
-            except (RuntimeError, TypeError):
-                continue
-
-    return ""
-
-
 _ACCESSIBLE_ATTACHED = "QQuickAccessibleAttached"
-
-
-def _attached_accessible_name(item: QuickItemLike) -> str:
-    """``Accessible.name`` of a QML item, read from its attached object (``""`` if none).
-
-    Evaluating ``Accessible.name`` through a ``QQmlExpression`` leaks about 2 KB inside Qt per
-    call, which adds up over an audit of a big scene. The attached object only exists when the
-    QML declared an ``Accessible.*`` property, and it is a plain child of the item.
-    """
-    for child in item.children():
-        if _quick.text_of(child.metaObject().className()) == _ACCESSIBLE_ATTACHED:
-            return str(child.property("name") or "")
-
-    return ""
-
-
-def _relative_luminance(color: QtGui.QColor) -> float:
-    def channel(value: int) -> float:
-        c = value / 255.0
-
-        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
-
-    r, g, b = channel(color.red()), channel(color.green()), channel(color.blue())
-
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def _order_luminance(a: QtGui.QColor, b: QtGui.QColor) -> tuple[float, float]:
-    """Return the two colors' luminances as darker then lighter."""
-    la, lb = _relative_luminance(a), _relative_luminance(b)
-    lighter, darker = max(la, lb), min(la, lb)
-
-    return darker, lighter
-
-
-def _wcag_contrast_ratio(a: QtGui.QColor, b: QtGui.QColor) -> float:
-    """WCAG 2.x contrast ratio between two ``QColor``s: 1.0 (none) to 21.0 (max)."""
-    darker, lighter = _order_luminance(a, b)
-
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 class AccessibilityAuditor:
@@ -411,7 +337,7 @@ class AccessibilityAuditor:
         try:
             return bool(widget.isEnabled())
         except RuntimeError:
-            logger.debug("Skipping contrast check for deleted widget %s", ref, exc_info=True)
+            logger.debug("Skipping contrast check for deleted widget '%s'", ref, exc_info=True)
 
             return False
 
@@ -421,7 +347,7 @@ class AccessibilityAuditor:
         try:
             palette = widget.palette()
         except RuntimeError:
-            logger.debug("Could not read palette for widget %s", ref, exc_info=True)
+            logger.debug("Could not read palette for widget '%s'", ref, exc_info=True)
 
             return None
 
@@ -429,7 +355,7 @@ class AccessibilityAuditor:
             foreground = palette.color(_QPalette.ColorRole.WindowText)
             background = palette.color(_QPalette.ColorRole.Window)
         except (RuntimeError, AttributeError):
-            logger.debug("Could not read palette colors for widget %s", ref, exc_info=True)
+            logger.debug("Could not read palette colors for widget '%s'", ref, exc_info=True)
 
             return None
 
@@ -512,3 +438,77 @@ class AccessibilityAuditor:
             pending.extend(reversed(children))
 
         return result
+
+
+def _is_visible_widget(widget: _QWidget) -> bool:
+    try:
+        return widget.isVisible()
+    except RuntimeError:
+        logger.debug("Widget was deleted while walking for focusable widgets", exc_info=True)
+
+        return False
+
+
+def _is_focusable_widget(widget: _QWidget) -> bool:
+    try:
+        return widget.isEnabled() and widget.focusPolicy() != _Qt.FocusPolicy.NoFocus
+    except RuntimeError:
+        logger.debug("Widget was deleted while checking its focus policy", exc_info=True)
+
+        return False
+
+
+def _safe_text(widget: QtCore.QObject) -> str:
+    for attr in ("text", "toPlainText", "title"):
+        fn = getattr(widget, attr) if hasattr(widget, attr) else None
+
+        if fn is not None and callable(fn):
+            try:
+                val = fn()
+
+                if isinstance(val, str) and val:
+                    return redact_text(widget, val)
+            except (RuntimeError, TypeError):
+                continue
+
+    return ""  # colint: ignore[API-004]
+
+
+def _attached_accessible_name(item: QuickItemLike) -> str:
+    """``Accessible.name`` of a QML item, read from its attached object (``""`` if none).
+
+    Evaluating ``Accessible.name`` through a ``QQmlExpression`` leaks about 2 KB inside Qt per
+    call, which adds up over an audit of a big scene. The attached object only exists when the
+    QML declared an ``Accessible.*`` property, and it is a plain child of the item.
+    """
+    for child in item.children():
+        if _quick.text_of(child.metaObject().className()) == _ACCESSIBLE_ATTACHED:
+            return str(child.property("name") or "")
+
+    return ""  # colint: ignore[API-004]
+
+
+def _relative_luminance(color: QtGui.QColor) -> float:
+    def channel(value: int) -> float:
+        c = value / 255.0
+
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = channel(color.red()), channel(color.green()), channel(color.blue())
+
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _order_luminance(a: QtGui.QColor, b: QtGui.QColor) -> tuple[float, float]:
+    """Return the two colors' luminances as darker then lighter."""
+    la, lb = _relative_luminance(a), _relative_luminance(b)
+    lighter, darker = max(la, lb), min(la, lb)
+
+    return darker, lighter
+
+
+def _wcag_contrast_ratio(a: QtGui.QColor, b: QtGui.QColor) -> float:
+    """WCAG 2.x contrast ratio between two ``QColor``s: 1.0 (none) to 21.0 (max)."""
+    darker, lighter = _order_luminance(a, b)
+
+    return (lighter + 0.05) / (darker + 0.05)

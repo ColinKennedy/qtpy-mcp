@@ -9,14 +9,6 @@ import time
 MAX_STEPS = 1000
 
 
-def check_steps(steps: int, name: str = "steps") -> int:
-    """``steps`` when it is 1 to :data:`MAX_STEPS`; otherwise a ``ValueError`` naming it."""
-    if not 1 <= steps <= MAX_STEPS:
-        raise ValueError(f"{name} must be between 1 and {MAX_STEPS}, got {steps}")
-
-    return steps
-
-
 #: Wall-clock budget of one whole-scene walk (snapshot, find, relations, annotated screenshot,
 #: layout check). A 70k-item scene took 4 to 17 s per call and froze the host's UI; past the
 #: budget the walk stops and the reply says ``truncated``. Tests lower it to force the cut.
@@ -40,3 +32,11 @@ class Budget:
             self.truncated = True
 
         return self.truncated
+
+
+def check_steps(steps: int, name: str = "steps") -> int:
+    """``steps`` when it is 1 to :data:`MAX_STEPS`; otherwise a ``ValueError`` naming it."""
+    if not 1 <= steps <= MAX_STEPS:
+        raise ValueError(f"{name} must be between 1 and {MAX_STEPS}, got {steps}")
+
+    return steps

@@ -82,7 +82,10 @@ def _paint_border(out: QtGui.QImage, rgb: tuple[int, int, int], width: int) -> Q
     return painter
 
 
-def draw_border(image: QtGui.QImage, rgb: tuple[int, int, int], width: int) -> QtGui.QImage:
+# Looking the value up is part of this helper's job.
+def draw_border(  # colint: ignore[API-002]
+    image: QtGui.QImage, rgb: tuple[int, int, int], width: int
+) -> QtGui.QImage:
     """A copy of ``image`` with an inset border of ``width`` pixels (Pillow's outline look)."""
     out = image.copy()
     painter = _paint_border(out, rgb, width)

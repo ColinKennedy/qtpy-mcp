@@ -57,7 +57,7 @@ def capture_window(pid: int, width: tuple[int, int], height: tuple[int, int]) ->
     ]
 
     if not candidates:
-        logger.debug("no window of pid %s with size in %s x %s", pid, width, height)
+        logger.debug("no window of pid '%s' with size in '%s' x '%s'", pid, width, height)
 
         return None
 

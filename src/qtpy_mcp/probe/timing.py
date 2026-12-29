@@ -36,27 +36,6 @@ DEFAULT_TIMEOUT_MS = 1000
 MAX_SAMPLES = 1000
 
 
-@contextlib.contextmanager
-def _connected(signal: SignalLike, slot: AnyCallable) -> Iterator[None]:
-    """Keep ``slot`` connected to ``signal`` for the duration of the block."""
-    signal.connect(slot)
-
-    try:
-        yield
-    finally:
-        signal.disconnect(slot)
-
-
-def _frame_swapped(window: object, name: str = "frameSwapped") -> SignalLike:
-    """A frame signal (``frameSwapped``, or ``afterRendering``) of a ``QQuickWindow``."""
-    signal = getattr(window, name) if hasattr(window, name) else None
-
-    if not isinstance(signal, SignalLike):
-        raise ValueError(f"{type(window).__name__} has no {name} signal")
-
-    return signal
-
-
 class _SwapWatcher(_QObject):
     """Records when a Quick window swaps a rendered frame (its equivalent of a paint)."""
 
@@ -234,6 +213,27 @@ class TimingProbe:
             }
 
         return _paint_reply(ref, samples_ms, qml=True)
+
+
+@contextlib.contextmanager
+def _connected(signal: SignalLike, slot: AnyCallable) -> Iterator[None]:
+    """Keep ``slot`` connected to ``signal`` for the duration of the block."""
+    signal.connect(slot)
+
+    try:
+        yield
+    finally:
+        signal.disconnect(slot)
+
+
+def _frame_swapped(window: object, name: str = "frameSwapped") -> SignalLike:
+    """A frame signal (``frameSwapped``, or ``afterRendering``) of a ``QQuickWindow``."""
+    signal = getattr(window, name) if hasattr(window, name) else None
+
+    if not isinstance(signal, SignalLike):
+        raise ValueError(f"{type(window).__name__} has no {name} signal")
+
+    return signal
 
 
 def _paint_reply(ref: str, samples_ms: list[float], *, qml: bool) -> PaintTimeReply:

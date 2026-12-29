@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from typing import TypedDict
+from unittest.mock import patch
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
 from qtpy_mcp.probe.expectations import (
     AutoWaiter,
     Expectations,
@@ -35,17 +36,18 @@ class _Ui(TypedDict):
 @pytest.fixture
 def ui(qapp: QtWidgets.QApplication) -> Iterator[_Ui]:
     """Show a window with widgets to assert on."""
-    from qtpy_mcp.probe._qt import QtWidgets
-
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     win.setWindowTitle("Expect Test")
     layout = QtWidgets.QVBoxLayout(win)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("Click me")
     button.setObjectName("theButton")
     check = QtWidgets.QCheckBox("Check me")
     check.setObjectName("theCheck")
     line = QtWidgets.QLineEdit("hello")
     line.setObjectName("theLine")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     combo = QtWidgets.QComboBox()
     combo.addItems(["a", "b", "c"])
     combo.setObjectName("theCombo")
@@ -114,8 +116,6 @@ def test_auto_wait_succeeds_once_widget_becomes_visible(
     qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
     """Auto wait succeeds once widget becomes visible."""
-    from qtpy_mcp.probe._qt import QtCore
-
     ui["button"].hide()
     qapp.processEvents()
     ref = registry.register(ui["button"])
@@ -168,7 +168,7 @@ def test_expect_text_equals(ui: _Ui, registry: RefRegistry) -> None:
     """Expect text equals."""
     ref = registry.register(ui["line"])
     result = Expectations(registry).expect(ref, "text", expected="hello")
-    assert result == {"ok": True, "ref": ref, "kind": "text", "actual": "hello"}
+    assert {"ok": True, "ref": ref, "kind": "text", "actual": "hello"} == result
 
 
 def test_expect_text_contains(ui: _Ui, registry: RefRegistry) -> None:
@@ -257,8 +257,6 @@ def test_expect_retries_until_match_or_timeout(
     qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry
 ) -> None:
     """Expect retries until match or timeout."""
-    from qtpy_mcp.probe._qt import QtCore
-
     ui["check"].setChecked(False)
     QtCore.QTimer.singleShot(40, lambda: ui["check"].setChecked(True))
     ref = registry.register(ui["check"])
@@ -291,8 +289,6 @@ def test_expect_property_requires_property_name(ui: _Ui, registry: RefRegistry) 
 # wanna-split: ignore[WS201]
 def test_expect_visible_wrong_object_type(registry: RefRegistry) -> None:
     """Expect visible wrong object type."""
-    from qtpy_mcp.probe._qt import QtCore
-
     obj = QtCore.QObject()
     ref = registry.register(obj)
 
@@ -313,7 +309,6 @@ def test_wait_until_no_qapplication_rejected() -> None:
     """Wait until no qapplication rejected."""
     # Fresh registry with no Qt call made; QApplication.instance() still exists in-process
     # during the suite, so cover the explicit guard directly instead.
-    from unittest.mock import patch
 
     with (
         patch("qtpy_mcp.probe.expectations._QApplication.instance", return_value=None),
@@ -325,8 +320,7 @@ def test_wait_until_no_qapplication_rejected() -> None:
 # wanna-split: ignore[WS201]
 def test_wait_until_window_appears(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Wait until window appears."""
-    from qtpy_mcp.probe._qt import QtCore, QtWidgets
-
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     win.setWindowTitle("Appears Later")
     QtCore.QTimer.singleShot(40, win.show)
@@ -344,8 +338,7 @@ def test_wait_until_window_appears(qapp: QtWidgets.QApplication, registry: RefRe
 
 def test_wait_until_window_closes(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Wait until window closes."""
-    from qtpy_mcp.probe._qt import QtCore, QtWidgets
-
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     win.setWindowTitle("Closes Later")
     win.show()
@@ -361,8 +354,7 @@ def test_wait_until_dialog_appears_ignores_plain_windows(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Wait until dialog appears ignores plain windows."""
-    from qtpy_mcp.probe._qt import QtWidgets
-
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     win.setWindowTitle("Plain Window")
     win.show()
@@ -381,8 +373,6 @@ def test_wait_until_dialog_appears_ignores_plain_windows(
 # wanna-split: ignore[WS201]
 def test_wait_until_busy_cursor_ends(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Wait until busy cursor ends."""
-    from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
-
     QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor())
     QtCore.QTimer.singleShot(40, QtWidgets.QApplication.restoreOverrideCursor)
 
@@ -397,8 +387,6 @@ def test_wait_until_busy_cursor_ends(qapp: QtWidgets.QApplication, registry: Ref
 # wanna-split: ignore[WS201]
 def test_wait_until_animation_finished(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Wait until animation finished."""
-    from qtpy_mcp.probe._qt import QtCore
-
     anim = QtCore.QVariantAnimation()
     anim.setDuration(60)
     anim.setStartValue(0)
@@ -425,8 +413,6 @@ def test_wait_until_signal_emitted(
     qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry
 ) -> None:
     """Wait until signal emitted."""
-    from qtpy_mcp.probe._qt import QtCore
-
     ref = registry.register(ui["button"])
     QtCore.QTimer.singleShot(40, ui["button"].click)
     result = Waiter(registry).wait_until(

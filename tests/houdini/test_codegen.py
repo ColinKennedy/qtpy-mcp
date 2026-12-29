@@ -65,4 +65,4 @@ def test_recorded_script_replays_against_the_live_panel(panel: QmlPanel, tmp_pat
         expected=33,
         timeout_ms=3000,
     )
-    assert panel.label("nameField") == "recorded"
+    assert "recorded" == panel.label("nameField")

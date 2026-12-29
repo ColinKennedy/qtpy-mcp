@@ -87,13 +87,13 @@ def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destro
         with pytest.raises(ValueError, match=r"drag.*(hidden|destroyed)"):
             actor.drag({"ref": original_ref}, None, [80, 20], "left", None, 5, 5)
 
-        assert interrupted == [True]
-        assert replacement.property("clicks") == 0
-        assert observer.buttons == []
+        assert [True] == interrupted
+        assert 0 == replacement.property("clicks")
+        assert [] == observer.buttons
         actor.mouse(replacement_ref, "move", position=[43 + int(destroy), 45])
-        assert observer.buttons == [QtCore.Qt.MouseButton.NoButton]
+        assert [QtCore.Qt.MouseButton.NoButton] == observer.buttons
         actor.mouse(replacement_ref, "click")
-        assert replacement.property("clicks") == 1
+        assert 1 == replacement.property("clicks")
     finally:
         refs.clear()
 
@@ -117,7 +117,7 @@ def _shutdown_with_button_held(
         assert root.property("pointerDown") is True
         old.shutdown()
         assert root.property("pointerDown") is False
-        assert root.property("clicks") == 0
+        assert 0 == root.property("clicks")
     finally:
         old.shutdown()
         delete(original)
@@ -148,8 +148,8 @@ def test_probe_restart_with_an_embedded_button_held(
             probe._dispatch_guarded("mouse", {"ref": ref, "action": "move", "position": [31, 42]})
 
         probe._dispatch_guarded("mouse", {"ref": new_ref, "action": "move", "position": [30, 40]})
-        assert observer.buttons == [QtCore.Qt.MouseButton.NoButton]
-        assert new_root.property("clicks") == 0
+        assert [QtCore.Qt.MouseButton.NoButton] == observer.buttons
+        assert 0 == new_root.property("clicks")
     finally:
         probe.shutdown()
         delete(replacement)

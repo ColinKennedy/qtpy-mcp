@@ -213,15 +213,18 @@ class AsyncQtClient:
         self, ref: str, action_text: str | None = None, action_index: int | None = None
     ) -> TriggerActionReply:
         """Trigger a menu/toolbar action on ``ref`` by its text or index."""
-        if (action_text is None) == (action_index is None):
+        # Zero, False and empty values differ from None here.
+        if (action_text is None) == (action_index is None):  # colint: ignore[API-006]
             raise QtClientError("Provide exactly one of action_text or action_index")
 
         params: JsonObject = {"ref": ref}
 
-        if action_text is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if action_text is not None:  # colint: ignore[API-006]
             params["action_text"] = action_text
 
-        if action_index is not None:
+        # Zero is a valid value here, not the same as None.
+        if action_index is not None:  # colint: ignore[API-006]
             params["action_index"] = action_index
 
         return await self._call_typed(TriggerActionReply, "trigger_action", **params)

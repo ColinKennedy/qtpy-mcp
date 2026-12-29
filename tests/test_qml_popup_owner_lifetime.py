@@ -44,7 +44,7 @@ def _expect_popup_found_repeatedly(
 
     for iteration in range(20):
         result = finder.find(object_name="confirmPopup")
-        assert result["count"] == 1
+        assert 1 == result["count"]
         item = registry.resolve_or_raise(result["widgets"][0]["ref"])
         assert _quick.is_item(item)
         gc.collect()

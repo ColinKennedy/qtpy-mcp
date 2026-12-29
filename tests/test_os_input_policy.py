@@ -70,14 +70,14 @@ def test_off_allows_no_tool() -> None:
 def test_minimal_keeps_only_the_tools_that_need_os() -> None:
     """``minimal`` allows OS input for drag and keys only."""
     allowed = {name for name in INPUT_TOOLS if os_input._allows(name, "minimal")}
-    assert allowed == {"qt_drag", "qt_keys"}
+    assert {"qt_drag", "qt_keys"} == allowed
 
 
 def test_marked_text_is_kept_or_dropped() -> None:
     """``<os>`` markers keep or drop the enclosed text."""
     text = "Click<os>, or use input_mode='os'</os>."
-    assert os_input._render_text(text, visible=True) == "Click, or use input_mode='os'."
-    assert os_input._render_text(text, visible=False) == "Click."
+    assert "Click, or use input_mode='os'." == os_input._render_text(text, visible=True)
+    assert "Click." == os_input._render_text(text, visible=False)
 
 
 def test_refusal_names_the_other_mode() -> None:
@@ -116,7 +116,7 @@ def test_minimal_shows_it_on_drag_and_keys_only() -> None:
     """Only drag and keys expose ``input_mode`` under ``minimal``."""
     _use("minimal")
     shown = {n for n, t in _tools().items() if "input_mode" in _properties(t)}
-    assert shown == {"qt_drag", "qt_keys"}
+    assert {"qt_drag", "qt_keys"} == shown
 
 
 def test_on_shows_it_on_every_input_tool() -> None:
@@ -219,13 +219,13 @@ def test_batch_refuses_an_os_step() -> None:
 
 def test_default_is_minimal() -> None:
     """With nothing configured the policy is ``minimal``."""
-    assert config.resolve({}, {}).os_input == "minimal"
+    assert "minimal" == config.resolve({}, {}).os_input
 
 
 def test_env_and_cli_choose_the_policy() -> None:
     """The environment sets the policy and the CLI overrides it."""
-    assert config.resolve({}, {"QTPY_MCP_OS_INPUT": "on"}).os_input == "on"
-    assert config.resolve({"os_input": "off"}, {"QTPY_MCP_OS_INPUT": "minimal"}).os_input == "off"
+    assert "on" == config.resolve({}, {"QTPY_MCP_OS_INPUT": "on"}).os_input
+    assert "off" == config.resolve({"os_input": "off"}, {"QTPY_MCP_OS_INPUT": "minimal"}).os_input
 
 
 def test_bad_value_is_a_config_error() -> None:

@@ -144,47 +144,12 @@ _DURATION_PARAMS = (
 )
 
 
-def _check_duration(name: str, value: JSON) -> None:
-    """Raise ``ValueError`` when a number ``value`` is not a usable wait (see ``_MAX_WAIT_MS``)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return
-
-    if not math.isfinite(value) or not 0 <= value <= _MAX_WAIT_MS:
-        raise ValueError(f"{name} must be between 0 and {_MAX_WAIT_MS} ms, got {value}")
-
-
-def _check_durations(params: JsonObject) -> None:
-    """Apply the wait policy to every wait or delay parameter of a call."""
-    for name in _DURATION_PARAMS:
-        _check_duration(name, params.get(name))
-
-
 _DCC_METHODS = {
     "host_info": "_host_info",
     "host_run": "_run_command",
     "host_selection": "_read_selection",
     "host_open_panel": "_open_panel",
 }
-
-
-def _referenced_refs(method: str, params: JsonObject) -> list[str]:
-    """Collect every widget ref that the parameters name."""
-    refs: list[str] = []
-
-    for key in REF_PARAM_KEYS:
-        ref = params.get(key)
-
-        if isinstance(ref, str) and ref:
-            refs.append(ref)
-
-    for key in DRAG_TARGET_KEYS if method in ("drag", "drop") else ():
-        target = params.get(key)
-        ref = target.get(REF_KEY) if isinstance(target, dict) else target
-
-        if isinstance(ref, str) and ref:
-            refs.append(ref)
-
-    return refs
 
 
 class Probe(QObject):
@@ -316,7 +281,7 @@ class Probe(QObject):
         try:
             registry.register(self._info)
         except OSError:
-            logger.debug("could not register probe %s; use its port", self._info.id)
+            logger.debug("could not register probe '%s'; use its port", self._info.id)
 
             return  # the probe still works when addressed by port
 
@@ -327,7 +292,7 @@ class Probe(QObject):
         try:
             self._shutdown(at_exit=True)
         except RuntimeError as exc:  # Qt already deleted the probe's C++ objects
-            logger.debug("probe %s shutdown at exit: %s", self.instance_id, exc)
+            logger.debug("probe '%s' shutdown at exit: '%s'", self.instance_id, exc)
 
     @property
     def is_down(self) -> bool:
@@ -620,7 +585,9 @@ class Probe(QObject):
         except (RuntimeError, TimeoutError) as exc:
             # A wait or input loop spins the event loop and a timer can destroy the target
             # mid-call; Qt then reports "C++ object already deleted" or a plain timeout.
-            logger.debug("%s failed (%s); checking whether its refs were destroyed", method, exc)
+            logger.debug(
+                "'%s' failed ('%s'); checking whether its refs were destroyed", method, exc
+            )
             self._require_live_refs(method, params, cause=exc)
 
             raise
@@ -685,6 +652,41 @@ class Probe(QObject):
         return {"results": results, "completed": len(steps), "failed_at": None}
 
 
+def _check_duration(name: str, value: JSON) -> None:
+    """Raise ``ValueError`` when a number ``value`` is not a usable wait (see ``_MAX_WAIT_MS``)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return
+
+    if not math.isfinite(value) or not 0 <= value <= _MAX_WAIT_MS:
+        raise ValueError(f"{name} must be between 0 and {_MAX_WAIT_MS} ms, got {value}")
+
+
+def _check_durations(params: JsonObject) -> None:
+    """Apply the wait policy to every wait or delay parameter of a call."""
+    for name in _DURATION_PARAMS:
+        _check_duration(name, params.get(name))
+
+
+def _referenced_refs(method: str, params: JsonObject) -> list[str]:
+    """Collect every widget ref that the parameters name."""
+    refs: list[str] = []
+
+    for key in REF_PARAM_KEYS:
+        ref = params.get(key)
+
+        if isinstance(ref, str) and ref:
+            refs.append(ref)
+
+    for key in DRAG_TARGET_KEYS if method in ("drag", "drop") else ():
+        target = params.get(key)
+        ref = target.get(REF_KEY) if isinstance(target, dict) else target
+
+        if isinstance(ref, str) and ref:
+            refs.append(ref)
+
+    return refs
+
+
 def _process_events_for(ms: int) -> None:
     """Process Qt events for the given number of milliseconds."""
     app = running_app()
@@ -732,7 +734,8 @@ def install(port: int | None = None, name: str | None = None) -> Probe | None:
     if app is None:
         return None
 
-    if port is None:
+    # Zero is a valid value here, not the same as None.
+    if port is None:  # colint: ignore[API-006]
         port = int(os.environ.get("QTPY_MCP_PORT", str(_DEFAULT_PORT)))
 
     for child in app.children():
@@ -764,9 +767,7 @@ def install(port: int | None = None, name: str | None = None) -> Probe | None:
 
 def _auto_hook() -> None:
     """If QTPY_MCP_PROBE=1, patch QApplication to auto-install probe on creation."""
-    import os as _os
-
-    if _os.environ.get("QTPY_MCP_PROBE") != "1":
+    if os.environ.get("QTPY_MCP_PROBE") != "1":
         return
 
     hook_flag = "_qtpy_mcp_probe_hooked"
@@ -788,4 +789,5 @@ def _auto_hook() -> None:
         install()
 
 
-_auto_hook()
+# Uses, or must run after, a definition above it, so it cannot move up.
+_auto_hook()  # colint: ignore[STY-004]

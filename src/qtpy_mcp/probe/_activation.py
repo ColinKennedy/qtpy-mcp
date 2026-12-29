@@ -75,7 +75,7 @@ def qt_active_window(window: QtWidgets.QWidget | None) -> Iterator[None]:
     No OS call is made, so the real foreground window never changes. When ``window`` is
     already active (or there is none) the block just runs.
     """
-    if window is None or not isinstance(QtWidgets.QApplication.instance(), QtWidgets.QApplication):
+    if not window or not isinstance(QtWidgets.QApplication.instance(), QtWidgets.QApplication):
         yield
 
         return
@@ -126,7 +126,8 @@ def activate_quick_window(window: QuickWindowLike | None) -> None:
     The focus-in is what the scene would receive once the OS activated the window; it gives
     the content item its focus so ``forceActiveFocus()`` and key events reach the right item.
     """
-    if window is None:
+    # Safe to call in any state is this function's contract.
+    if not window:  # colint: ignore[API-001]
         return
 
     event = QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn, _Qt.FocusReason.ActiveWindowFocusReason)

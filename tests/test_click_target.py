@@ -21,6 +21,7 @@ pytestmark = pytest.mark.qt
 @pytest.fixture
 def wide_checkbox(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QCheckBox]:
     """Show a checkbox much wider than its clickable area."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     host = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(host)
     box = QtWidgets.QCheckBox("I agree")
@@ -51,6 +52,7 @@ def test_click_without_position_toggles_a_wide_checkbox(wide_checkbox: QtWidgets
 
 def test_push_button_still_clicks_at_its_center(qapp: QtWidgets.QApplication) -> None:
     """Push button still clicks at its center."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("Go")
     button.resize(100, 30)
     assert default_point(button) == button.rect().center()

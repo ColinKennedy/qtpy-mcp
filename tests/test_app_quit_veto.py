@@ -58,10 +58,11 @@ def test_vetoing_widget_gets_one_close_event_and_stays_open(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Vetoing widget gets one close event and stays open."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = _Widget(accept=False)
     widget.show()
     _run_quit(qapp, monkeypatch)
-    assert widget.close_events == 1
+    assert 1 == widget.close_events
     assert widget.isVisible()
     widget.accept_close = True
     widget.close()
@@ -74,7 +75,7 @@ def test_vetoing_qwindow_gets_one_close_event_and_stays_open(
     window = _Window(accept=False)
     window.show()
     _run_quit(qapp, monkeypatch)
-    assert window.close_events == 1
+    assert 1 == window.close_events
     assert window.isVisible()
     window.accept_close = True
     window.close()
@@ -84,10 +85,11 @@ def test_accepting_widget_is_closed_once(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Accepting widget is closed once."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = _Widget(accept=True)
     widget.show()
     _run_quit(qapp, monkeypatch)
-    assert widget.close_events == 1
+    assert 1 == widget.close_events
     assert not widget.isVisible()
 
 
@@ -98,12 +100,13 @@ def test_accepting_qwindow_is_closed_once(
     window = _Window(accept=True)
     window.show()
     _run_quit(qapp, monkeypatch)
-    assert window.close_events == 1
+    assert 1 == window.close_events
     assert not window.isVisible()
 
 
 def test_close_window_reports_a_veto(qapp: QtWidgets.QApplication) -> None:
     """Close window reports a veto."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = _Widget(accept=False)
     widget.show()
     assert _close_window(widget) is False

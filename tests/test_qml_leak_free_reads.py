@@ -34,7 +34,7 @@ def test_list_property_count_avoids_qml_expressions(
     holder = root.findChild(QtCore.QObject, "parent")
     assert holder is not None
     _forbid_expressions(monkeypatch)
-    assert _quick.read_value(holder, "children") == "<list property: 3 items>"
+    assert "<list property: 3 items>" == _quick.read_value(holder, "children")
 
 
 def test_echo_mode_avoids_qml_expressions(

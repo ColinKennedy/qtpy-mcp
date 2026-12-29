@@ -22,6 +22,7 @@ except ImportError:
 
 
 def _widget(qml_file, imports):
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = QtQuickWidgets.QQuickWidget()
     widget.engine().addImportPath(imports)
     widget.setResizeMode(QtQuickWidgets.QQuickWidget.ResizeMode.SizeRootObjectToView)
@@ -51,6 +52,7 @@ def _engine(qml_file, imports):
 
 
 def _panel(qml_file, imports, tag):
+    # NOTE: this module only exists inside the host application.
     from nukescripts import panels
 
     class StressPanel(QtWidgets.QWidget):
@@ -128,4 +130,5 @@ def open_stress(qml_file, imports, hosting, tag):
         raise ValueError(hosting)
 
 
-open_stress(QML_FILE, QML_IMPORTS, HOSTING, TAG)  # noqa: F821  (set by the caller)
+# Uses, or must run after, a definition above it, so it cannot move up.
+open_stress(QML_FILE, QML_IMPORTS, HOSTING, TAG)  # noqa: F821  (set by the caller)  # colint: ignore[STY-004]

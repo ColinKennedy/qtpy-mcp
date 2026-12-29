@@ -53,7 +53,7 @@ def test_attach_to_a_missing_pid_reports_why(nuke: NukeApp) -> None:
 
 def test_probe_started_without_pillow(nuke: NukeApp) -> None:
     """Nuke has no Pillow, yet the probe runs and image diffs fall back to Qt's QImage."""
-    assert nuke.py("__import__('importlib.util').util.find_spec('PIL') is None") == "True"
+    assert "True" == nuke.py("__import__('importlib.util').util.find_spec('PIL') is None")
 
     result = nuke.call("qt_visual_diff", ref=nuke.ref(object_name="NukeMainWindow"), name="x")
 

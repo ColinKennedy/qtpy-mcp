@@ -63,5 +63,5 @@ def test_gui_thread_object_remains_mutable(qapp: QtWidgets.QApplication) -> None
     actor = Interactor(registry)
     assert actor.set_property(ref, "objectName", "first")["ok"]
     actor.invoke_slot(ref, "rename", ["second"])
-    assert worker.objectName() == "second"
-    assert _quick.write_property(worker, "objectName", "third") == "third"
+    assert "second" == worker.objectName()
+    assert "third" == _quick.write_property(worker, "objectName", "third")

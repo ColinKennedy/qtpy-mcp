@@ -30,6 +30,12 @@ from qtpy_mcp.probe.screenshotter import Screenshotter
 FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
 
+needs_quick = pytest.mark.skipif(
+    quick_module() is None or QT_BINDING == "PySide2",
+    reason="QtQuick is not installed (or PySide2 offscreen Quick grabs abort)",
+)
+
+
 @pytest.fixture
 def no_pillow(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make Pillow look unavailable."""
@@ -82,8 +88,8 @@ def test_qt_diff_counts_changed_pixels_like_pillow(qapp: QtWidgets.QApplication)
     assert result["diff_ratio"] == reference["diff_ratio"]
     assert result["match"] is False
     overlay = _png(result["diff_image"])
-    assert overlay.getpixel((0, 0)) == (255, 0, 0)
-    assert overlay.getpixel((9, 9)) == (0, 0, 0)
+    assert (255, 0, 0) == overlay.getpixel((0, 0))
+    assert (0, 0, 0) == overlay.getpixel((9, 9))
 
 
 def test_qt_diff_ignore_regions_threshold_and_size(qapp: QtWidgets.QApplication) -> None:
@@ -91,9 +97,9 @@ def test_qt_diff_ignore_regions_threshold_and_size(qapp: QtWidgets.QApplication)
     base = _qimage(10, 10, (0, 0, 0))
     changed = _paint(base, 0, 0, 3, 3, (255, 255, 255))
 
-    assert _diff(base, changed, ignore_regions=[[0, 0, 5, 5]])["diff_pixel_count"] == 0
+    assert 0 == _diff(base, changed, ignore_regions=[[0, 0, 5, 5]])["diff_pixel_count"]
     faint = _paint(base, 0, 0, 3, 3, (5, 5, 5))
-    assert _diff(base, faint)["diff_pixel_count"] == 0
+    assert 0 == _diff(base, faint)["diff_pixel_count"]
     assert _diff(base, _qimage(20, 10, (0, 0, 0)))["error"].startswith("size mismatch")
 
     with pytest.raises(ValueError, match="ignore_regions"):
@@ -106,10 +112,10 @@ def test_qt_border_matches_pillow_outline(qapp: QtWidgets.QApplication) -> None:
     out = _qt_image.draw_border(_qimage(20, 12, (255, 255, 255)), (255, 0, 0), 2)
     image = _png(_qt_image.encode_png(out))
 
-    assert image.getpixel((0, 0)) == (255, 0, 0)
-    assert image.getpixel((19, 11)) == (255, 0, 0)
-    assert image.getpixel((1, 5)) == (255, 0, 0)
-    assert image.getpixel((10, 6)) == (255, 255, 255)
+    assert (255, 0, 0) == image.getpixel((0, 0))
+    assert (255, 0, 0) == image.getpixel((19, 11))
+    assert (255, 0, 0) == image.getpixel((1, 5))
+    assert (255, 255, 255) == image.getpixel((10, 6))
 
 
 # wanna-split: ignore[WS204]
@@ -128,7 +134,7 @@ def test_widget_visual_diff_without_pillow(
 
     assert first["baseline_created"] is True
     assert second["match"] is True
-    assert second["diff_ratio"] == 0.0
+    assert 0.0 == second["diff_ratio"]
     assert Path(first["baseline_path"]).is_file()
 
 
@@ -146,15 +152,9 @@ def test_widget_highlight_without_pillow(
     result = highlighter.highlight(ref, color="#ff0000", line_width=1, duration_ms=0, capture=True)
 
     image = _png(result["image"])
-    assert image.size == (result["width"], result["height"])
-    assert image.getpixel((0, 0)) == (255, 0, 0)
+    assert (result["width"], result["height"]) == image.size
+    assert (255, 0, 0) == image.getpixel((0, 0))
     highlighter.highlight_stop(result["highlight_id"])
-
-
-needs_quick = pytest.mark.skipif(
-    quick_module() is None or QT_BINDING == "PySide2",
-    reason="QtQuick is not installed (or PySide2 offscreen Quick grabs abort)",
-)
 
 
 def _pump(qapp: QtWidgets.QApplication, ms: int = 150) -> None:
@@ -169,6 +169,7 @@ def test_qml_item_diff_and_highlight_without_pillow(
     qapp: QtWidgets.QApplication, registry: RefRegistry, evidence_dir: Path, no_pillow: None
 ) -> None:
     """QML item diff and highlight without Pillow."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = native("QtQuickWidgets").QQuickWidget()
     widget.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
     widget.show()
@@ -190,7 +191,7 @@ def test_qml_item_diff_and_highlight_without_pillow(
         result = Highlighter(registry, Screenshotter(registry)).highlight(
             ref, color="#0000ff", line_width=1, duration_ms=0, capture=True
         )
-        assert _png(result["image"]).getpixel((0, 0)) == (0, 0, 255)
+        assert (0, 0, 255) == _png(result["image"]).getpixel((0, 0))
     finally:
         widget.close()
         widget.deleteLater()

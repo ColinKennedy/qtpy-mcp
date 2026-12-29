@@ -29,6 +29,11 @@ from mcp import Client
 from qtpy_mcp.server import capabilities, mcp_server
 from tests.fakes import run
 
+BEHAVIOUR_FILE = Path(__file__).parent / "test_qml_current_behaviour.py"
+
+# Parameter names that carry a reference to a UI object.
+_REF_LIKE = ("ref", "source", "target")
+
 
 class Status(enum.Enum):
     """How a tool treats Qt Quick refs."""
@@ -37,6 +42,15 @@ class Status(enum.Enum):
     REJECTS = "rejects Quick refs with a documented error"
     NOT_REF_BASED = "not ref-based"
     UNSUPPORTED = "unsupported yet"
+
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+H, R, N, U = (  # colint: ignore[STY-004]
+    Status.HANDLES,
+    Status.REJECTS,
+    Status.NOT_REF_BASED,
+    Status.UNSUPPORTED,
+)
 
 
 class Declaration(NamedTuple):
@@ -48,11 +62,8 @@ class Declaration(NamedTuple):
     test: str | None = None
 
 
-BEHAVIOUR_FILE = Path(__file__).parent / "test_qml_current_behaviour.py"
-
-H, R, N, U = Status.HANDLES, Status.REJECTS, Status.NOT_REF_BASED, Status.UNSUPPORTED
-
-DECLARATIONS: dict[str, Declaration] = {
+# Uses, or must run after, a definition above it, so it cannot move up.
+DECLARATIONS: dict[str, Declaration] = {  # colint: ignore[STY-004]
     "qt_attach": Declaration(N, "attaches to a process"),
     "qt_list_instances": Declaration(N, "lists running apps"),
     "qt_select_instance": Declaration(N, "picks an app"),
@@ -284,9 +295,6 @@ DECLARATIONS: dict[str, Declaration] = {
     ),
 }
 
-# Parameter names that carry a reference to a UI object.
-_REF_LIKE = ("ref", "source", "target")
-
 
 def _registered_tools() -> dict[str, frozenset[str]]:
     """Tool name -> parameter names, read from the live MCP server with every group but eval on."""
@@ -304,6 +312,10 @@ def _registered_tools() -> dict[str, frozenset[str]]:
         return run(main)
     finally:
         capabilities.apply(before)
+
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+TOOLS = _registered_tools()  # colint: ignore[STY-004]
 
 
 def _tests_in(path: Path) -> set[str]:
@@ -329,9 +341,6 @@ def _proof_exists(proof: str) -> bool:
 
 def _is_ref_like(param: str) -> bool:
     return any(part in param for part in _REF_LIKE)
-
-
-TOOLS = _registered_tools()
 
 
 def test_every_tool_is_declared() -> None:

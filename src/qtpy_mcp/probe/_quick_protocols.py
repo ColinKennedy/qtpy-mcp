@@ -12,6 +12,11 @@ from typing import Protocol, TypeAlias, runtime_checkable
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
 from qtpy_mcp.untyped import AnyCallable
 
+# What the spatial and layout tools handle: a widget or a QML item.
+SceneObject: TypeAlias = "QtWidgets.QWidget | QuickItemLike"
+# Anything with a rectangle on screen: a widget, a QML item or a (Quick) window.
+Scene: TypeAlias = "QtWidgets.QWidget | QuickItemLike | WindowLike"
+
 
 @runtime_checkable
 class RectLike(Protocol):
@@ -165,12 +170,6 @@ class QuickWidgetLike(QtObjectLike, Protocol):
     def grab(self) -> QtGui.QPixmap: ...
     def update(self) -> None: ...
     def window(self) -> QtWidgets.QWidget: ...
-
-
-# What the spatial and layout tools handle: a widget or a QML item.
-SceneObject: TypeAlias = "QtWidgets.QWidget | QuickItemLike"
-# Anything with a rectangle on screen: a widget, a QML item or a (Quick) window.
-Scene: TypeAlias = "QtWidgets.QWidget | QuickItemLike | WindowLike"
 
 
 @runtime_checkable

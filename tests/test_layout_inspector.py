@@ -44,7 +44,7 @@ def test_layout_check_no_layout_warning(qapp, sample_window):
     """NoLayoutContainer in sample_app should trigger a no_layout warning."""
     no_layout_issues = _no_layout_issues()
     assert len(no_layout_issues) >= 1
-    assert no_layout_issues[0]["severity"] == "warning"
+    assert "warning" == no_layout_issues[0]["severity"]
 
 
 def _overlap_issues() -> list[Issue]:
@@ -76,6 +76,7 @@ def _zero_size_issues() -> list[Issue]:
 
 def test_layout_check_zero_size(qapp):
     """A visible widget with 0x0 geometry should be flagged."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.setObjectName("ZeroWidget")
     w.setFixedSize(0, 0)
@@ -83,8 +84,8 @@ def test_layout_check_zero_size(qapp):
     qapp.processEvents()
 
     zero_issues = _zero_size_issues()
-    assert len(zero_issues) == 1
-    assert zero_issues[0]["severity"] == "error"
+    assert 1 == len(zero_issues)
+    assert "error" == zero_issues[0]["severity"]
 
     w.close()
     qapp.processEvents()
@@ -102,10 +103,12 @@ def _healthy_widget_issues() -> list[Issue]:
 
 def _show_healthy_widget() -> QWidget:
     """Show a widget with a label in a layout."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.setObjectName("HealthyWidget")
     layout = QVBoxLayout()
     w.setLayout(layout)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("Hello")
     label.setObjectName("HealthyLabel")
     layout.addWidget(label)
@@ -121,7 +124,7 @@ def test_layout_check_healthy_layout(qapp):
     qapp.processEvents()
 
     our_issues = _healthy_widget_issues()
-    assert our_issues == []
+    assert [] == our_issues
 
     w.close()
     qapp.processEvents()
@@ -142,6 +145,7 @@ def _truncation_issues() -> list[Issue]:
 
 def test_layout_check_text_truncation(qapp):
     """A label with text wider than its width should be flagged."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("A" * 200)  # Very long text
     label.setObjectName("TruncatedLabel")
     label.setFixedWidth(20)  # Very narrow
@@ -149,8 +153,8 @@ def test_layout_check_text_truncation(qapp):
     qapp.processEvents()
 
     truncated = _truncation_issues()
-    assert len(truncated) == 1
-    assert truncated[0]["severity"] == "warning"
+    assert 1 == len(truncated)
+    assert "warning" == truncated[0]["severity"]
 
     label.close()
     qapp.processEvents()
@@ -167,13 +171,14 @@ def _hidden_parent_issues() -> list[Issue]:
 
 def test_layout_check_skips_hidden(qapp):
     """Hidden widgets should not be scanned."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.setObjectName("HiddenParent")
     w.hide()
     qapp.processEvents()
 
     our_issues = _hidden_parent_issues()
-    assert our_issues == []
+    assert [] == our_issues
 
     w.close()
     qapp.processEvents()

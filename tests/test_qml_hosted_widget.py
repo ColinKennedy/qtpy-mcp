@@ -68,7 +68,7 @@ def items(walked: list[QuickItemLike]) -> dict[str, QuickItemLike]:
     return {item.objectName(): item for item in walked if item.objectName()}
 
 
-def ref_of(registry: RefRegistry, items: dict[str, QuickItemLike], name: str) -> str:
+def _ref_of(registry: RefRegistry, items: dict[str, QuickItemLike], name: str) -> str:
     """Register the named object and return its ref."""
     return registry.register(items[name], "q")
 
@@ -79,9 +79,9 @@ def test_typed_text_reaches_a_field_in_a_background_host(
     """Typed text reaches a field in a background host."""
     quick = _quick_input.QuickInput(registry)
 
-    quick.keys(ref_of(registry, items, "field"), None, "press", "abc", "type", False, 0)
+    quick.keys(_ref_of(registry, items, "field"), None, "press", "abc", "type", False, 0)
 
-    assert items["field"].property("text") == "abc"
+    assert "abc" == items["field"].property("text")
 
 
 def test_arrow_key_moves_a_slider_in_a_background_host(
@@ -90,9 +90,9 @@ def test_arrow_key_moves_a_slider_in_a_background_host(
     """Arrow key moves a slider in a background host."""
     quick = _quick_input.QuickInput(registry)
 
-    quick.keys(ref_of(registry, items, "slider"), "Right", "press", None, "type", False, 0)
+    quick.keys(_ref_of(registry, items, "slider"), "Right", "press", None, "type", False, 0)
 
-    assert items["slider"].property("value") == 11
+    assert 11 == items["slider"].property("value")
 
 
 def test_drag_onto_a_drop_area_drops_the_source(
@@ -102,8 +102,8 @@ def test_drag_onto_a_drop_area_drops_the_source(
     quick = _quick_input.QuickInput(registry)
 
     quick.drag(
-        {"ref": ref_of(registry, items, "row")},
-        {"ref": ref_of(registry, items, "zone")},
+        {"ref": _ref_of(registry, items, "row")},
+        {"ref": _ref_of(registry, items, "zone")},
         None,
         "left",
         None,
@@ -112,7 +112,7 @@ def test_drag_onto_a_drop_area_drops_the_source(
     )
     pump(50)
 
-    assert host.rootObject().property("dropped") == "row"
+    assert "row" == host.rootObject().property("dropped")
 
 
 def test_manual_press_move_release_drags_the_item(
@@ -120,7 +120,7 @@ def test_manual_press_move_release_drags_the_item(
 ) -> None:
     """Manual press move release drags the item."""
     quick = _quick_input.QuickInput(registry)
-    row, zone = ref_of(registry, items, "row"), ref_of(registry, items, "zone")
+    row, zone = _ref_of(registry, items, "row"), _ref_of(registry, items, "zone")
     start_x = items["row"].x()
 
     quick.mouse(row, "press")
@@ -141,12 +141,12 @@ def test_finder_sees_inside_an_open_popup_of_a_hosted_scene(
 ) -> None:
     """Finder sees inside an open popup of a hosted scene."""
     quick = _quick_input.QuickInput(registry)
-    quick.mouse(ref_of(registry, items, "openButton"), "click")
+    quick.mouse(_ref_of(registry, items, "openButton"), "click")
     pump(150)
 
     found = Introspector(registry).find_widget(object_name="verboseCheck", visible_only=False)
 
-    assert [w["objectName"] for w in found["widgets"]] == ["verboseCheck"]
+    assert ["verboseCheck"] == [w["objectName"] for w in found["widgets"]]
 
 
 def _find_after_collections(registry: RefRegistry) -> FindWidgetReply:
@@ -169,7 +169,7 @@ def test_popup_content_survives_garbage_collection_between_finds(
     a parent wrapper could go before its children's and PySide then deleted the real QML items.
     """
     quick = _quick_input.QuickInput(registry)
-    quick.mouse(ref_of(registry, items, "openButton"), "click")
+    quick.mouse(_ref_of(registry, items, "openButton"), "click")
     pump(150)
     found = _find_after_collections(registry)
-    assert [w["objectName"] for w in found["widgets"]] == ["verboseCheck"]
+    assert ["verboseCheck"] == [w["objectName"] for w in found["widgets"]]

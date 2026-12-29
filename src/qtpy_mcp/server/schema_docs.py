@@ -53,7 +53,7 @@ def _entries(block: list[str]) -> dict[str, str]:
 
             for name in re.split(r"\s*[,/]\s*", match.group("names")):
                 described[name] = current
-        elif current is not None:
+        elif current is not None:  # colint: ignore[API-006]
             current.append(line.strip())
 
     return {name: " ".join(part for part in parts if part) for name, parts in described.items()}

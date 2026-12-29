@@ -51,12 +51,12 @@ def grade(nuke: NukeApp) -> Iterator[str]:
     nuke.py_exec("[nuke.delete(n) for n in nuke.allNodes('Grade')]")
 
 
-def knob(app: NukeApp, name: str) -> str:
+def _knob(app: NukeApp, name: str) -> str:
     """Return a knob value of the test Grade node."""
     return app.py(f"nuke.toNode('native_grade')['{name}'].value()")
 
 
-def field_refs(app: NukeApp, text: str) -> list[str]:
+def _field_refs(app: NukeApp, text: str) -> list[str]:
     """Refs of the float entry fields (QLineEdit) currently showing exactly ``text``."""
     out = app.text("qt_find_widget", class_name="QLineEdit")
     pattern = r"\[ref=(w\d+)\][^\n]*text=\"" + re.escape(text) + r"\""
@@ -75,11 +75,11 @@ def test_properties_panel_widgets_are_found(nuke: NukeApp, grade: str) -> None:
 
 def test_clicking_a_checkbox_sets_the_knob(nuke: NukeApp, grade: str) -> None:
     """Clicking a checkbox sets the knob."""
-    assert knob(nuke, "reverse") == "False"
+    assert "False" == _knob(nuke, "reverse")
 
     nuke.text("qt_click", ref=nuke.ref(object_name="reverse"))
 
-    assert eventually(lambda: knob(nuke, "reverse") == "True")
+    assert eventually(lambda: _knob(nuke, "reverse") == "True")
     nuke.text("qt_expect", ref=nuke.ref(object_name="reverse"), kind="checked", expected=True)
 
 
@@ -87,11 +87,11 @@ def test_set_value_toggles_a_checkbox_both_ways(nuke: NukeApp, grade: str) -> No
     """Set value toggles a checkbox both ways."""
     box = nuke.ref(object_name="black_clamp")
     nuke.text("qt_set_value", ref=box, value=False)
-    assert eventually(lambda: knob(nuke, "black_clamp") == "False")
+    assert eventually(lambda: _knob(nuke, "black_clamp") == "False")
 
     nuke.text("qt_set_value", ref=box, value=True)
 
-    assert eventually(lambda: knob(nuke, "black_clamp") == "True")
+    assert eventually(lambda: _knob(nuke, "black_clamp") == "True")
 
 
 def test_python_knob_change_shows_in_the_checkbox(nuke: NukeApp, grade: str) -> None:
@@ -108,24 +108,24 @@ def test_python_knob_change_shows_in_the_float_field(nuke: NukeApp, grade: str) 
     """Python knob change shows in the float field."""
     nuke.py("nuke.toNode('native_grade')['multiply'].setValue(2.5)")
 
-    assert eventually(lambda: bool(field_refs(nuke, "2.5")))
+    assert eventually(lambda: bool(_field_refs(nuke, "2.5")))
 
 
 def test_typing_in_a_float_field_sets_the_knob(nuke: NukeApp, grade: str) -> None:
     """Typing in a float field sets the knob."""
     nuke.py("nuke.toNode('native_grade')['multiply'].setValue(2.5)")
-    assert eventually(lambda: bool(field_refs(nuke, "2.5")))
-    field = field_refs(nuke, "2.5")[0]
+    assert eventually(lambda: bool(_field_refs(nuke, "2.5")))
+    field = _field_refs(nuke, "2.5")[0]
 
     nuke.text("qt_type", ref=field, text="3.75", clear_first=True)
     nuke.text("qt_keys", ref=field, keys="Return")
 
-    assert eventually(lambda: float(knob(nuke, "multiply")) == 3.75)
+    assert eventually(lambda: float(_knob(nuke, "multiply")) == 3.75)
 
 
 def test_the_node_name_field_renames_the_node(nuke: NukeApp, grade: str) -> None:
     """The node name field renames the node."""
-    field = field_refs(nuke, "native_grade")
+    field = _field_refs(nuke, "native_grade")
     assert field, "the name field of the panel"
 
     nuke.text("qt_type", ref=field[0], text="renamed_grade", clear_first=True)

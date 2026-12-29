@@ -117,12 +117,16 @@ class InProcessQtClient(QtClient):
         call has to create the ``QApplication``: it then uses the ``offscreen`` platform
         unless ``QT_QPA_PLATFORM`` is already set.
         """
+        # NOTE: Qt is optional; this module must load without it.
         from qtpy_mcp.probe import Probe, QtWidgets, running_app
 
         app = running_app()
 
         if app is None:
-            if (headless_default(True) if headless is None else headless) and (
+            # False is a valid value here, not the same as None.
+            if (
+                headless_default(True) if headless is None else headless  # colint: ignore[API-006]
+            ) and (  # colint: ignore[API-006]
                 "QT_QPA_PLATFORM" not in os.environ
             ):
                 os.environ["QT_QPA_PLATFORM"] = "offscreen"

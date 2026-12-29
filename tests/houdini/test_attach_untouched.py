@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from qtpy_mcp import registry
 from tests.houdini.conftest import HoudiniApp, houdini_root
 from tests.real.conftest import text_of
 
@@ -15,11 +16,9 @@ def test_houdini_install_has_no_qtpy_mcp() -> None:
 
 def test_attach_registers_a_pyside2_houdini(houdini: HoudiniApp) -> None:
     """Attach registers a PySide2 Houdini."""
-    from qtpy_mcp import registry
-
     info = next(i for i in registry.list_instances() if i.pid == houdini.pid)
 
-    assert info.binding == "PySide2"
+    assert "PySide2" == info.binding
     assert info.python.startswith("3.11")
     assert info.exe.lower().endswith("happrentice.exe")
     assert info.qt_version.startswith("5.15")
@@ -35,12 +34,10 @@ def test_list_instances_tool_shows_houdini(houdini: HoudiniApp) -> None:
 
 def test_attach_twice_is_safe(houdini: HoudiniApp) -> None:
     """Attach twice is safe."""
-    from qtpy_mcp import registry
-
     result = houdini.harness.drive("qt_attach", {"pid": houdini.pid, "timeout": 20})
 
     assert houdini.alive()
-    assert len([i for i in registry.list_instances() if i.pid == houdini.pid]) == 1, text_of(result)
+    assert 1 == len([i for i in registry.list_instances() if i.pid == houdini.pid]), text_of(result)
     windows = text_of(houdini.harness.drive("qt_list_windows", {"instance": houdini.pid}))
     assert "RE_Window" in windows
 

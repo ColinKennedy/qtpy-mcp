@@ -12,6 +12,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import anyio
 import pytest
 
 from qtpy_mcp import registry
@@ -56,7 +57,7 @@ def test_launch_attaches_with_no_code_change_in_the_target(running_app: QtClient
 def test_find_widget_returns_a_usable_ref(running_app: QtClient) -> None:
     """Find widget returns a usable ref."""
     found = running_app.find_widget(object_name="IncrementButton")
-    assert found["count"] == 1
+    assert 1 == found["count"]
     assert found["widgets"][0]["ref"]
 
 
@@ -64,19 +65,19 @@ def test_click_updates_the_label(running_app: QtClient) -> None:
     """Click updates the label."""
     button = running_app.find_widget(object_name="IncrementButton")["widgets"][0]["ref"]
     label = running_app.find_widget(object_name="CounterLabel")["widgets"][0]["ref"]
-    assert running_app.get_text(label)["text"] == "Count: 0"
+    assert "Count: 0" == running_app.get_text(label)["text"]
 
     running_app.click(button)
     running_app.click(button)
 
-    assert running_app.get_text(label)["text"] == "Count: 2"
+    assert "Count: 2" == running_app.get_text(label)["text"]
 
 
 def test_type_text_writes_into_a_line_edit(running_app: QtClient) -> None:
     """Type text writes into a line edit."""
     edit = running_app.find_widget(object_name="NameEdit")["widgets"][0]["ref"]
     running_app.type_text(edit, "hello qtpy-mcp")
-    assert running_app.get_text(edit)["text"] == "hello qtpy-mcp"
+    assert "hello qtpy-mcp" == running_app.get_text(edit)["text"]
 
 
 # wanna-split: ignore[WS204]
@@ -97,7 +98,7 @@ def test_screenshot_returns_decoded_image_bytes(running_app: QtClient) -> None:
 def test_generic_call_reaches_the_same_probe_methods(running_app: QtClient) -> None:
     """Generic call reaches the same probe methods."""
     pong = running_app.call("ping")
-    assert pong == "pong"
+    assert "pong" == pong
 
 
 def test_unknown_instance_raises_qt_client_error() -> None:
@@ -109,7 +110,6 @@ def test_unknown_instance_raises_qt_client_error() -> None:
 @flaky.WINDOWS_INSTANCE_DISCOVERY
 def test_async_client_drives_the_same_app() -> None:
     """Async client drives the same app."""
-    import anyio
 
     async def run() -> None:
         result = launch_and_wait(
@@ -121,10 +121,10 @@ def test_async_client_drives_the_same_app() -> None:
 
             try:
                 found = await client.find_widget(object_name="IncrementButton")
-                assert found["count"] == 1
+                assert 1 == found["count"]
                 await client.click(found["widgets"][0]["ref"])
                 label = (await client.find_widget(object_name="CounterLabel"))["widgets"][0]["ref"]
-                assert (await client.get_text(label))["text"] == "Count: 1"
+                assert "Count: 1" == (await client.get_text(label))["text"]
             finally:
                 await client.close()
         finally:

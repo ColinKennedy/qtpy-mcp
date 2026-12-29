@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
 from qtpy_mcp.probe.finder import SemanticFinder
 from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -16,13 +16,13 @@ pytestmark = pytest.mark.qt
 @pytest.fixture
 def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, QtWidgets.QWidget]]:
     """Show a window with widgets to search."""
-    from qtpy_mcp.probe._qt import QtCore, QtWidgets, scoped
-
     win = QtWidgets.QMainWindow()
     win.setWindowTitle("PIPE-1234 - Asset Publisher")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     body = QtWidgets.QWidget()
     form = QtWidgets.QFormLayout(body)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     name_label = QtWidgets.QLabel("Name goes here:")
     name_edit = QtWidgets.QLineEdit()
     name_edit.setObjectName("assetNameField")
@@ -39,6 +39,7 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, QtWidgets.QWidget]]:
     form.addRow(publish)
 
     win.setCentralWidget(body)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     dock = QtWidgets.QDockWidget("Render Queue", win)
     dock.setObjectName("renderQueueDock")
     dock.setWidget(QtWidgets.QListWidget())
@@ -109,7 +110,7 @@ def test_find_reports_which_field_matched(ui: dict[str, QtWidgets.QWidget]) -> N
     """Find reports which field matched."""
     finder, _ = _finder()
     top = finder.find(describe="Push to production")["widgets"][0]
-    assert top["matched_field"] == "status_tip"
+    assert "status_tip" == top["matched_field"]
     assert top["score"] > 0.5
 
 
@@ -134,7 +135,7 @@ def test_find_by_class_name(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Find by class name."""
     finder, reg = _finder()
     hits = finder.find(class_name="QDockWidget")["widgets"]
-    assert [reg.resolve_or_raise(h["ref"]) for h in hits] == [ui["dock"]]
+    assert [ui["dock"]] == [reg.resolve_or_raise(h["ref"]) for h in hits]
 
 
 def test_dock_is_found_by_its_title_and_window_title_scopes_the_search(

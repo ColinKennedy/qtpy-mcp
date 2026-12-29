@@ -53,7 +53,7 @@ def test_os_keys_type_into_the_focused_field(real_app: RealApp) -> None:
     while time.monotonic() < deadline and _text(real_app, "nameEdit") != "osinput":
         time.sleep(0.1)
 
-    assert _text(real_app, "nameEdit") == "osinput"
+    assert "osinput" == _text(real_app, "nameEdit")
 
 
 def test_os_scroll_moves_a_list(real_app: RealApp) -> None:

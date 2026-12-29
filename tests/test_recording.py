@@ -13,8 +13,9 @@ from collections.abc import Iterator
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtWidgets
-from qtpy_mcp.probe.recording import RecordingManager
+from qtpy_mcp.probe._qt import QtCore, QtWidgets
+from qtpy_mcp.probe.recording import RecordingManager, _grab_png
+from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import RecordStartReply, RecordStopReply
 from qtpy_mcp.server.gif import encode_gif
 from tests.gif_util import GifInfo, read_gif
@@ -25,8 +26,7 @@ pytestmark = pytest.mark.qt
 @pytest.fixture
 def animated(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
     """A shown label that keeps changing colour."""
-    from qtpy_mcp.probe._qt import QtCore, QtWidgets
-
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QtWidgets.QLabel("animated")
     label.resize(160, 90)
     label.show()
@@ -62,8 +62,6 @@ def test_grab_png_returns_a_png_of_the_widget(
     qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
 ) -> None:
     """Grab PNG returns a PNG of the widget."""
-    from qtpy_mcp.probe.recording import _grab_png
-
     png, width, height = _grab_png(animated)
     assert png.startswith(b"\x89PNG")
     assert (width, height) == (160, 90)
@@ -71,9 +69,6 @@ def test_grab_png_returns_a_png_of_the_widget(
 
 def _register_with_manager(widget: QtWidgets.QLabel) -> tuple[RecordingManager, str]:
     """A new recording manager and the ref of ``widget`` in its registry."""
-    from qtpy_mcp.probe.recording import RecordingManager
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
     reg = RefRegistry()
     manager = RecordingManager(reg)
 
@@ -100,8 +95,8 @@ def _expect_animated_gif(frames: list[tuple[bytes, float]], gif: GifInfo) -> Non
 
 def _expect_looping_full_size(gif: GifInfo) -> None:
     """Expect looping full size."""
-    assert gif.size == (160, 90)
-    assert gif.loop == 0
+    assert (160, 90) == gif.size
+    assert 0 == gif.loop
     assert len(set(gif.frames)) >= 2, "all frames identical: nothing was animating"
 
 
@@ -113,14 +108,14 @@ def test_record_a_widget_and_encode_a_real_gif(
     _pump(qapp, 0.5)
     result = manager.record_stop(started["recording_id"])
 
-    assert result["error"] == ""
+    assert "" == result["error"]
     frames = [(base64.b64decode(f["png"]), float(f["t"])) for f in result["frames"]]
     assert len(frames) >= 4
     times = [t for _, t in frames]
     assert times == sorted(times)
 
     encoded = encode_gif(frames, max_width=None)
-    assert encoded.data[:3] == b"GIF"
+    assert b"GIF" == encoded.data[:3]
     gif = read_gif(encoded.data)
     _expect_animated_gif(frames, gif)
     _expect_looping_full_size(gif)
@@ -128,9 +123,6 @@ def test_record_a_widget_and_encode_a_real_gif(
 
 def _build_recording_manager() -> RecordingManager:
     """Build recording manager."""
-    from qtpy_mcp.probe.recording import RecordingManager
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
     return RecordingManager(RefRegistry())
 
 
@@ -177,17 +169,11 @@ def test_record_start_validates_limits(
     qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel, fps: float, seconds: float
 ) -> None:
     """Record start validates limits."""
-    from qtpy_mcp.probe.recording import RecordingManager
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
     with pytest.raises(ValueError, match=r"must be (in|between)"):
         RecordingManager(RefRegistry()).record_start(fps=fps, max_seconds=seconds)
 
 
 def test_stopping_an_unknown_recording_is_an_error(qapp: QtWidgets.QApplication) -> None:
     """Stopping an unknown recording is an error."""
-    from qtpy_mcp.probe.recording import RecordingManager
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
     with pytest.raises(ValueError, match="Unknown recording"):
         RecordingManager(RefRegistry()).record_stop("r999")

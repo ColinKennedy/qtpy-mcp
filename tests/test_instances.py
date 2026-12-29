@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -9,9 +10,21 @@ from mcp import Client
 
 from qtpy_mcp import registry
 from qtpy_mcp.client import AsyncQtClient, QtClientError
+from qtpy_mcp.server import instances as instances_module
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceError, InstanceManager
+from qtpy_mcp.server.probe_client import ProbeClient
 from tests.fakes import call, probes, run
+
+# ------------------------------------------- one client, many apps (the real use)
+
+
+PIPELINE = (
+    ("houdini", 1252151, ("PIPE-1234 - Houdini FX", "Foo bar")),
+    ("houdini", 1252999, ("DEV-1515 - Houdini FX",)),
+    ("blender", 777001, ("Blender [layout.blend]",)),
+    ("maya", 888002, ("Autodesk Maya 2026: shot_010.ma",)),
+)
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +47,7 @@ def test_single_instance_needs_no_selection() -> None:
         async with probes(("houdini", 111)):
             return (await InstanceManager().resolve()).id
 
-    assert run(main) == "houdini-111"
+    assert "houdini-111" == run(main)
 
 
 def test_no_instances_gives_actionable_error() -> None:
@@ -70,7 +83,7 @@ def test_explicit_instance_by_id_name_pid_and_prefix() -> None:
 
             return [(await mgr.resolve(q)).id for q in ("blender-222", "maya", "111", "hou")]
 
-    assert run(main) == ["blender-222", "maya-333", "houdini-111", "houdini-111"]
+    assert ["blender-222", "maya-333", "houdini-111", "houdini-111"] == run(main)
 
 
 def test_two_of_the_same_app_are_distinguished_by_pid() -> None:
@@ -85,7 +98,7 @@ def test_two_of_the_same_app_are_distinguished_by_pid() -> None:
 
             return (await mgr.resolve("111")).id, (await mgr.resolve("houdini-222")).id
 
-    assert run(main) == ("houdini-111", "houdini-222")
+    assert ("houdini-111", "houdini-222") == run(main)
 
 
 def test_selected_default_is_used_and_cleared_when_it_exits() -> None:
@@ -102,7 +115,7 @@ def test_selected_default_is_used_and_cleared_when_it_exits() -> None:
 
             return first, second
 
-    assert run(main) == ("blender-222", "houdini-111")
+    assert ("blender-222", "houdini-111") == run(main)
 
 
 def test_connections_are_cached_per_instance_with_correct_token() -> None:
@@ -120,7 +133,7 @@ def test_connections_are_cached_per_instance_with_correct_token() -> None:
 
             return a["tree"], c["tree"], len(h.requests), len(b.requests)
 
-    assert run(main) == ("TREE-OF-houdini", "TREE-OF-blender", 1, 1)
+    assert ("TREE-OF-houdini", "TREE-OF-blender", 1, 1) == run(main)
 
 
 def test_connected_client_keeps_working_when_discovery_cannot_open_another_socket(
@@ -136,8 +149,8 @@ def test_connected_client_keeps_working_when_discovery_cannot_open_another_socke
                 # The app still answers RPCs on the established connection. Only opening a
                 # new socket for the registry's port check fails.
                 monkeypatch.setattr(registry, "port_open", lambda host, port: False)
-                assert (await client.snapshot())["tree"] == "TREE-OF-houdini"
-                assert len(app.requests) == 1
+                assert "TREE-OF-houdini" == (await client.snapshot())["tree"]
+                assert 1 == len(app.requests)
                 await manager.drop(client.instance_id)
 
                 with pytest.raises(QtClientError, match="No running instance matches"):
@@ -209,7 +222,7 @@ def test_requests_are_routed_to_the_instance_argument() -> None:
     a, c, counts = run(main)
     assert "TREE-OF-houdini" in a
     assert "TREE-OF-blender" in c
-    assert counts == [1, 1]
+    assert [1, 1] == counts
 
 
 def test_ambiguity_surfaces_as_a_tool_error_listing_choices() -> None:
@@ -279,18 +292,7 @@ def test_every_tool_accepts_an_instance_argument() -> None:
                 and "instance" not in (t.input_schema.get("properties") or {})
             ]
 
-    assert run(main) == []
-
-
-# ------------------------------------------- one client, many apps (the real use)
-
-
-PIPELINE = (
-    ("houdini", 1252151, ("PIPE-1234 - Houdini FX", "Foo bar")),
-    ("houdini", 1252999, ("DEV-1515 - Houdini FX",)),
-    ("blender", 777001, ("Blender [layout.blend]",)),
-    ("maya", 888002, ("Autodesk Maya 2026: shot_010.ma",)),
-)
+    assert [] == run(main)
 
 
 def test_route_by_window_title_then_switch_apps_in_one_conversation() -> None:
@@ -303,9 +305,9 @@ def test_route_by_window_title_then_switch_apps_in_one_conversation() -> None:
             return [(await call("qt_snapshot", {"instance": ref}))[0] for ref in order]
 
     out = run(main)
-    assert [o.split("TREE-OF-")[1].split()[0] for o in out] == [
+    assert ([
         "houdini", "houdini", "houdini", "blender", "maya",
-    ]  # fmt: skip
+    ]) == [o.split("TREE-OF-")[1].split()[0] for o in out]  # fmt: skip
 
 
 def test_the_two_houdinis_are_told_apart_by_title_not_just_name() -> None:
@@ -320,7 +322,7 @@ def test_the_two_houdinis_are_told_apart_by_title_not_just_name() -> None:
 
             return str(a), str(b)
 
-    assert run(main) == ("1252151", "1252999")
+    assert ("1252151", "1252999") == run(main)
 
 
 @pytest.mark.parametrize(
@@ -337,7 +339,7 @@ def test_route_by_process_id_in_every_spelling(ref: str | int) -> None:
 
             return pid
 
-    assert run(main) == 1252151
+    assert 1252151 == run(main)
 
 
 def test_pid_routes_the_request_to_that_process_only() -> None:
@@ -351,7 +353,7 @@ def test_pid_routes_the_request_to_that_process_only() -> None:
             return hit, text
 
     hit, text = run(main)
-    assert hit == [0, 1, 0, 0]
+    assert [0, 1, 0, 0] == hit
     assert "TREE-OF-houdini" in text
 
 
@@ -424,12 +426,6 @@ def test_apps_that_start_and_stop_mid_conversation_are_tracked() -> None:
 
 def test_simultaneous_first_calls_share_one_connection(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two tools hitting the same new app at once must not each open a connection."""
-    import asyncio
-
-    from qtpy_mcp import registry
-    from qtpy_mcp.server import instances as instances_module
-    from qtpy_mcp.server.probe_client import ProbeClient
-
     info = registry.InstanceInfo(id="a-1", name="a", pid=1, port=5001, host="127.0.0.1", token="")
     manager = instances_module.InstanceManager()
     opened: list[int] = []
@@ -452,4 +448,4 @@ def test_simultaneous_first_calls_share_one_connection(monkeypatch: pytest.Monke
     first, second = asyncio.run(both())
 
     assert first is second
-    assert len(opened) == 1
+    assert 1 == len(opened)

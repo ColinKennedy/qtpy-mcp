@@ -23,6 +23,13 @@ if TYPE_CHECKING:
     from qtpy_mcp.json_types import JsonObject
 
 
+class _Focusable(Protocol):
+    """An item that reports whether it holds the focus."""
+
+    def hasFocus(self) -> bool:
+        """Return whether the item has the focus."""
+
+
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     """Load the QML scene used by these tests."""
@@ -35,6 +42,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 @pytest.fixture
 def holder(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWidget]:
     """Show a widget that holds the focus instead of the QML window."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = QtWidgets.QWidget()
     widget.show()
     widget.activateWindow()
@@ -59,24 +67,17 @@ def test_qml_keys_type_into_a_background_window_without_foreground(
     scene.keyboard.keys(ref=scene.ref("field"), text="abc", method="keys")
 
     field = scene.window.findChild(QtQuick.QQuickItem, "field")
-    assert field.property("text") == "abc"
-    assert requests == []  # never asked the OS for the foreground
+    assert "abc" == field.property("text")
+    assert [] == requests  # never asked the OS for the foreground
     assert holder.isActiveWindow()
     assert not scene.window.isActive()
-
-
-class _Focusable(Protocol):
-    """An item that reports whether it holds the focus."""
-
-    def hasFocus(self) -> bool:
-        """Return whether the item has the focus."""
 
 
 def _assert_unconfirmed_focus(field: _Focusable, reply: JsonObject) -> None:
     """Assert the field has focus and the reply does not claim it is confirmed."""
     assert field.hasFocus()
     assert reply["focus_confirmed"] is False
-    assert reply["requested"]["object_name"] == "field"
+    assert "field" == reply["requested"]["object_name"]
 
 
 def test_qml_focus_set_does_not_take_the_foreground(

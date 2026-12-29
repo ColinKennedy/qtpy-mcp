@@ -51,18 +51,18 @@ _FILENAME = "<qt_eval>"
 _REFIRE_S = 0.005
 
 
+#: Process-control exceptions the evaluated code can raise. They are not ``Exception``
+#: subclasses, so without a catch they leave the RPC boundary and end the host application
+#: (``raise SystemExit`` inside a Qt slot exits the process).
+_CODE_EXITS = (SystemExit, KeyboardInterrupt, GeneratorExit)
+
+
 class _EvalDisabledError(PermissionError):
     """Evaluation was requested but the probe has not been told to allow it."""
 
 
 class _EvalTimeout(BaseException):
     """Raised inside the evaluated code when it runs past its time limit."""
-
-
-#: Process-control exceptions the evaluated code can raise. They are not ``Exception``
-#: subclasses, so without a catch they leave the RPC boundary and end the host application
-#: (``raise SystemExit`` inside a Qt slot exits the process).
-_CODE_EXITS = (SystemExit, KeyboardInterrupt, GeneratorExit)
 
 
 class EvalResult(TypedDict):
@@ -80,10 +80,6 @@ class EvalResult(TypedDict):
     #: True when the value, output or traceback was cut to fit the limit.
     truncated: bool
     elapsed_ms: int
-
-
-def _eval_allowed() -> bool:
-    return os.environ.get(_ENV_ALLOW_EVAL, "").strip() == "1"
 
 
 class _CappedBuffer(io.TextIOBase):
@@ -112,50 +108,6 @@ class _CappedBuffer(io.TextIOBase):
 
     def getvalue(self) -> str:
         return "".join(self._parts)
-
-
-def _cut(text: str, limit: int) -> tuple[str, bool]:
-    if len(text) <= limit:
-        return text, False
-
-    return text[:limit] + f"\n... ({len(text) - limit} more characters)", True
-
-
-def _raise_in_thread(thread_id: int, exc_type: type[BaseException] | None) -> None:
-    """Schedule ``exc_type`` in another thread (``None`` cancels a pending one)."""
-    payload = ctypes.py_object(exc_type) if exc_type is not None else None
-    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread_id), payload)
-
-
-@contextlib.contextmanager
-def _ignore_timeout_in_slots() -> Iterator[None]:
-    """Keep a timeout that lands inside a Qt-called slot from aborting the host.
-
-    PyQt5 and PyQt6 call ``qFatal`` when a slot raises and ``sys.excepthook`` is the default,
-    so the deadline's interrupt would kill the process. Route just that exception to the log
-    and leave every other one to the previous hook. The deadline keeps re-sending the interrupt
-    until it lands in the evaluated code itself.
-    """
-    previous = sys.excepthook
-
-    def hook(
-        exc_type: type[BaseException],
-        exc: BaseException,
-        tb: TracebackType | None,
-    ) -> None:
-        if issubclass(exc_type, _EvalTimeout):
-            _log.debug("qt_eval timeout interrupted a Qt-called slot")
-
-            return
-
-        previous(exc_type, exc, tb)
-
-    sys.excepthook = hook
-
-    try:
-        yield
-    finally:
-        sys.excepthook = previous
 
 
 class _Deadline:
@@ -196,16 +148,6 @@ class _Deadline:
                 _raise_in_thread(self._thread_id, None)
 
 
-def _compile(code: str) -> tuple[CodeType, bool]:
-    """``(code_object, is_expression)``: an expression if the text is one, else statements."""
-    try:
-        return compile(code, _FILENAME, "eval"), True
-    except SyntaxError:
-        _log.debug("qt_eval: not an expression, compiling as statements")
-
-    return compile(code, _FILENAME, "exec"), False
-
-
 class Evaluator:
     """Runs snippets with ``widget``, ``app`` and the Qt modules in scope."""
 
@@ -242,7 +184,8 @@ class Evaluator:
 
         target = None
 
-        if ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is not None:  # colint: ignore[API-006]
             target = self._registry.resolve_or_raise(ref)
 
         namespace: dict[str, object] = {
@@ -254,7 +197,7 @@ class Evaluator:
             "QtGui": QtGui,
             "QtWidgets": QtWidgets,
         }
-        _log.warning("qt_eval running %d characters of code (ref=%s)", len(code), ref)
+        _log.warning("qt_eval running %d characters of code (ref='%s')", len(code), ref)
 
         output = _CappedBuffer(limit)
         error: str | None = None
@@ -311,7 +254,8 @@ class Evaluator:
             json_value = None
             truncated = True
 
-        if error is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if error is not None:  # colint: ignore[API-006]
             error, cut = _cut(error, limit)
             truncated = truncated or cut
 
@@ -324,3 +268,61 @@ class Evaluator:
             "truncated": truncated,
             "elapsed_ms": int((time.monotonic() - started) * 1000),
         }
+
+
+def _eval_allowed() -> bool:
+    return os.environ.get(_ENV_ALLOW_EVAL, "").strip() == "1"
+
+
+def _cut(text: str, limit: int) -> tuple[str, bool]:
+    if len(text) <= limit:
+        return text, False
+
+    return text[:limit] + f"\n... ({len(text) - limit} more characters)", True
+
+
+def _raise_in_thread(thread_id: int, exc_type: type[BaseException] | None) -> None:
+    """Schedule ``exc_type`` in another thread (``None`` cancels a pending one)."""
+    payload = ctypes.py_object(exc_type) if exc_type is not None else None
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread_id), payload)
+
+
+@contextlib.contextmanager
+def _ignore_timeout_in_slots() -> Iterator[None]:
+    """Keep a timeout that lands inside a Qt-called slot from aborting the host.
+
+    PyQt5 and PyQt6 call ``qFatal`` when a slot raises and ``sys.excepthook`` is the default,
+    so the deadline's interrupt would kill the process. Route just that exception to the log
+    and leave every other one to the previous hook. The deadline keeps re-sending the interrupt
+    until it lands in the evaluated code itself.
+    """
+    previous = sys.excepthook
+
+    def hook(
+        exc_type: type[BaseException],
+        exc: BaseException,
+        tb: TracebackType | None,
+    ) -> None:
+        if issubclass(exc_type, _EvalTimeout):
+            _log.debug("qt_eval timeout interrupted a Qt-called slot")
+
+            return
+
+        previous(exc_type, exc, tb)
+
+    sys.excepthook = hook
+
+    try:
+        yield
+    finally:
+        sys.excepthook = previous
+
+
+def _compile(code: str) -> tuple[CodeType, bool]:
+    """``(code_object, is_expression)``: an expression if the text is one, else statements."""
+    try:
+        return compile(code, _FILENAME, "eval"), True
+    except SyntaxError:
+        _log.debug("qt_eval: not an expression, compiling as statements")
+
+    return compile(code, _FILENAME, "exec"), False

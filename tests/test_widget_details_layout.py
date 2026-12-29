@@ -12,8 +12,10 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import WidgetDetailsReply
 
 
+# wanna-split: ignore[WS201]
 def _show_labelled_widget() -> QtWidgets.QWidget:
     """Show labelled widget."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.setObjectName("LayoutTestWidget")
     layout = QVBoxLayout()
@@ -28,7 +30,7 @@ def _expect_size_hint(details: WidgetDetailsReply) -> None:
     """Expect size hint."""
     assert "size_hint" in details
     assert isinstance(details["size_hint"], tuple)
-    assert len(details["size_hint"]) == 2
+    assert 2 == len(details["size_hint"])
 
 
 def _expect_policy_and_layout(details: WidgetDetailsReply) -> None:
@@ -36,14 +38,14 @@ def _expect_policy_and_layout(details: WidgetDetailsReply) -> None:
     assert "size_policy" in details
     assert "x" in details["size_policy"]  # e.g. "PreferredxPreferred"
 
-    assert details["layout"] == "QVBoxLayout"
+    assert "QVBoxLayout" == details["layout"]
 
 
 def _expect_margins(details: WidgetDetailsReply) -> None:
     """Expect margins."""
     assert "margins" in details
     assert isinstance(details["margins"], tuple)
-    assert len(details["margins"]) == 4
+    assert 4 == len(details["margins"])
 
 
 def test_widget_details_has_layout_fields(qapp):
@@ -72,6 +74,7 @@ def test_widget_details_no_layout(qapp):
     registry = RefRegistry()
     introspector = Introspector(registry)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = QWidget()
     w.setObjectName("NoLayoutWidget")
     w.show()
@@ -80,7 +83,7 @@ def test_widget_details_no_layout(qapp):
     ref = registry.register(w, prefix="w")
     details = introspector.widget_details(ref)
 
-    assert details["layout"] == "none"
+    assert "none" == details["layout"]
 
     w.close()
     qapp.processEvents()
@@ -91,6 +94,7 @@ def test_widget_details_min_size_hint(qapp):
     registry = RefRegistry()
     introspector = Introspector(registry)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("Hello World")
     label.setObjectName("HintLabel")
     label.show()

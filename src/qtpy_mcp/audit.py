@@ -130,4 +130,4 @@ def record(event: str, **fields: JsonValue) -> None:
     except OSError as exc:
         if not _warned:
             _warned = True
-            logger.warning("cannot write audit log %s: %s", path, exc)
+            logger.warning("cannot write audit log '%s': '%s'", path, exc)

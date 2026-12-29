@@ -27,50 +27,6 @@ _ColorGroup = scoped(_QPalette).ColorGroup
 _PALETTES = ("light", "dark")
 
 
-def _build_palette(kind: str) -> _QPalette:
-    p = _QPalette()
-
-    if kind == "dark":
-        window, base, text, button = "#353535", "#232323", "#e6e6e6", "#454545"
-        highlight, disabled = "#2a82da", "#7f7f7f"
-    else:
-        window, base, text, button = "#f0f0f0", "#ffffff", "#000000", "#e8e8e8"
-        highlight, disabled = "#308cc6", "#a0a0a0"
-
-    for role, colour in (
-        (_ColorRole.Window, window),
-        (_ColorRole.WindowText, text),
-        (_ColorRole.Base, base),
-        (_ColorRole.AlternateBase, window),
-        (_ColorRole.Text, text),
-        (_ColorRole.Button, button),
-        (_ColorRole.ButtonText, text),
-        (_ColorRole.ToolTipBase, base),
-        (_ColorRole.ToolTipText, text),
-        (_ColorRole.Highlight, highlight),
-        (_ColorRole.HighlightedText, "#ffffff"),
-    ):
-        p.setColor(role, _QColor(colour))
-
-    for role in (_ColorRole.Text, _ColorRole.WindowText, _ColorRole.ButtonText):
-        p.setColor(_ColorGroup.Disabled, role, _QColor(disabled))
-
-    return p
-
-
-def _notify_quick_windows(app: QtWidgets.QApplication) -> None:
-    """Tell Quick windows the app palette changed.
-
-    Quick items follow a new palette on their own, but stay on the old one when the palette is
-    put back to the value the app started with (``reset=True``). The event makes them re-read it.
-    Fonts are not refreshed this way: live Quick items keep the font they were created with.
-    """
-    for window in _quick.quick_windows():
-        app.sendEvent(
-            _quick.as_qobject(window), QtCore.QEvent(QtCore.QEvent.Type.ApplicationPaletteChange)
-        )
-
-
 @dataclass
 class _OriginalEnvironment:
     """The application settings captured before the first change, for ``reset``."""
@@ -79,30 +35,6 @@ class _OriginalEnvironment:
     palette: QtGui.QPalette
     direction: QtCore.Qt.LayoutDirection
     locale: QtCore.QLocale
-
-
-def _check_environment(
-    app: QtWidgets.QApplication, direction: str | None, palette: str | None
-) -> None:
-    """Reject a missing application or unknown palette or direction."""
-    if app is None:
-        raise ValueError("No QApplication running")
-
-    if palette is not None and palette not in _PALETTES:
-        raise ValueError(f"palette must be one of {', '.join(_PALETTES)}")
-
-    if direction is not None and direction not in ("ltr", "rtl"):
-        raise ValueError("direction must be 'ltr' or 'rtl'")
-
-
-def _require_locale(locale: str) -> QtCore.QLocale:
-    """Build a locale, rejecting an unknown name."""
-    loc = _QLocale(locale)
-
-    if loc.name() == "C" and locale not in ("C", "c"):
-        raise ValueError(f"Unknown locale {locale!r} (try e.g. de_DE, ar_SA, ja_JP)")
-
-    return loc
 
 
 class EnvironmentSimulator:
@@ -159,10 +91,12 @@ class EnvironmentSimulator:
 
         _check_environment(app, direction, palette)
 
-        if scale is not None and not 0.25 <= scale <= 8:
+        # Zero is a valid value here, not the same as None.
+        if scale is not None and not 0.25 <= scale <= 8:  # colint: ignore[API-006]
             raise ValueError("scale must be between 0.25 and 8")
 
-        if font_size is not None and font_size <= 0:
+        # Zero is a valid value here, not the same as None.
+        if font_size is not None and font_size <= 0:  # colint: ignore[API-006]
             raise ValueError("font_size must be positive")
 
         if reset:
@@ -174,12 +108,21 @@ class EnvironmentSimulator:
                 self._original = None
         else:
             self._remember(app)
-            assert self._original is not None
 
-            if font_family is not None or font_size is not None or scale is not None:
+            if self._original is None:
+                raise RuntimeError("expected self._original is not None")
+
+            # Zero, False and empty values differ from None here.
+            # Zero is a valid value here, not the same as None.
+            if (
+                font_family is not None  # colint: ignore[API-006]
+                or font_size is not None  # colint: ignore[API-006]
+                or scale is not None  # colint: ignore[API-006]
+            ):
                 font = _QFont(self._original.font)
 
-                if font_family is not None:
+                # An empty string is a value of its own here, not the same as None.
+                if font_family is not None:  # colint: ignore[API-006]
                     font.setFamily(font_family)
 
                 size = font_size if font_size is not None else font.pointSizeF()
@@ -187,23 +130,27 @@ class EnvironmentSimulator:
                 if size <= 0:
                     size = 9.0
 
-                if scale is not None:
+                # Zero is a valid value here, not the same as None.
+                if scale is not None:  # colint: ignore[API-006]
                     size *= scale
 
                 font.setPointSizeF(size)
                 app.setFont(font)
 
-            if palette is not None:
+            # An empty string is a value of its own here, not the same as None.
+            if palette is not None:  # colint: ignore[API-006]
                 app.setPalette(_build_palette(palette))
 
-            if direction is not None:
+            # An empty string is a value of its own here, not the same as None.
+            if direction is not None:  # colint: ignore[API-006]
                 app.setLayoutDirection(
                     _Qt.LayoutDirection.RightToLeft
                     if direction == "rtl"
                     else _Qt.LayoutDirection.LeftToRight
                 )
 
-            if locale is not None:
+            # An empty string is a value of its own here, not the same as None.
+            if locale is not None:  # colint: ignore[API-006]
                 loc = _require_locale(locale)
 
                 _QLocale.setDefault(loc)
@@ -222,3 +169,73 @@ class EnvironmentSimulator:
         app.processEvents()
 
         return self.state()
+
+
+def _build_palette(kind: str) -> _QPalette:
+    p = _QPalette()
+
+    if kind == "dark":
+        window, base, text, button = "#353535", "#232323", "#e6e6e6", "#454545"
+        highlight, disabled = "#2a82da", "#7f7f7f"
+    else:
+        window, base, text, button = "#f0f0f0", "#ffffff", "#000000", "#e8e8e8"
+        highlight, disabled = "#308cc6", "#a0a0a0"
+
+    for role, colour in (
+        (_ColorRole.Window, window),
+        (_ColorRole.WindowText, text),
+        (_ColorRole.Base, base),
+        (_ColorRole.AlternateBase, window),
+        (_ColorRole.Text, text),
+        (_ColorRole.Button, button),
+        (_ColorRole.ButtonText, text),
+        (_ColorRole.ToolTipBase, base),
+        (_ColorRole.ToolTipText, text),
+        (_ColorRole.Highlight, highlight),
+        (_ColorRole.HighlightedText, "#ffffff"),
+    ):
+        p.setColor(role, _QColor(colour))
+
+    for role in (_ColorRole.Text, _ColorRole.WindowText, _ColorRole.ButtonText):
+        p.setColor(_ColorGroup.Disabled, role, _QColor(disabled))
+
+    return p
+
+
+def _notify_quick_windows(app: QtWidgets.QApplication) -> None:
+    """Tell Quick windows the app palette changed.
+
+    Quick items follow a new palette on their own, but stay on the old one when the palette is
+    put back to the value the app started with (``reset=True``). The event makes them re-read it.
+    Fonts are not refreshed this way: live Quick items keep the font they were created with.
+    """
+    for window in _quick.quick_windows():
+        app.sendEvent(
+            _quick.as_qobject(window), QtCore.QEvent(QtCore.QEvent.Type.ApplicationPaletteChange)
+        )
+
+
+def _check_environment(
+    app: QtWidgets.QApplication, direction: str | None, palette: str | None
+) -> None:
+    """Reject a missing application or unknown palette or direction."""
+    if app is None:
+        raise ValueError("No QApplication running")
+
+    # An empty string is a value of its own here, not the same as None.
+    if palette is not None and palette not in _PALETTES:  # colint: ignore[API-006]
+        raise ValueError(f"palette must be one of {', '.join(_PALETTES)}")
+
+    # An empty string is a value of its own here, not the same as None.
+    if direction is not None and direction not in ("ltr", "rtl"):  # colint: ignore[API-006]
+        raise ValueError("direction must be 'ltr' or 'rtl'")
+
+
+def _require_locale(locale: str) -> QtCore.QLocale:
+    """Build a locale, rejecting an unknown name."""
+    loc = _QLocale(locale)
+
+    if loc.name() == "C" and locale not in ("C", "c"):
+        raise ValueError(f"Unknown locale {locale!r} (try e.g. de_DE, ar_SA, ja_JP)")
+
+    return loc

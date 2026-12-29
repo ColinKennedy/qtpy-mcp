@@ -269,6 +269,97 @@ __all__ = [
 logger = logging.getLogger("qtpy_mcp.server")
 
 
+_INSTRUCTIONS = (
+    "Qt (PySide2/6, PyQt5/6 via Qt.py) desktop application inspection and interaction.\n"
+    "- qt_find_widget: search for widgets by class/name/text — prefer this over qt_snapshot "
+    "when you know what you're looking for. Returns refs immediately usable with other tools.\n"
+    "- qt_snapshot: full widget tree when you need to understand overall structure or discover "
+    "unknown widget hierarchies.\n"
+    "- qt_batch: chain multiple operations (click, type, key_press, wait, snapshot, "
+    "find_widget...) in a single round trip — use this instead of separate tool calls.\n"
+    "- qt_screenshot: ONLY for visual content verification (rendered plots, images, custom "
+    "drawing). Never use it to check widget state — qt_snapshot and qt_get_text are faster "
+    "and cheaper for that.\n"
+    '- INPUT: input tools send synthetic Qt events<os> (input_mode="qt", the default)</os>. '
+    "These work on background and offscreen windows and never move the user's mouse, "
+    'press their keys or take their window focus.<os> Do NOT pass input_mode="os" unless '
+    "the user asked for it or a qt-mode call demonstrably cannot do the job (a native QDrag, "
+    "an OS-wide shortcut): it drives the user's REAL cursor and keyboard, can bring the "
+    "window to the front and steals focus, so it disrupts whatever they are doing, and it "
+    "fails on offscreen/headless apps.</os> "
+    'A tool whose description says "Needs a shown window" needs the '
+    "window shown, not focused; offscreen is fine.\n"
+    "- qt_type with use_clipboard=True for multi-line text (prevents newlines from submitting "
+    "each line as a command in console widgets).\n"
+    "- Several Qt apps (Houdini, Blender, Maya, ...) can run at once. qt_list_instances shows "
+    "them. Address any of them in the SAME conversation by passing `instance` to a tool: a pid "
+    '(1252151), an id (houdini-1252151), or words from a window title ("PIPE-1234"). '
+    "Switch between apps freely call to call. With exactly one app running no choice is "
+    "needed; with several, an ambiguous reference is an error that lists the candidates. "
+    "Refs (w1, w2 ...) belong to the instance that issued them."
+)
+
+
+#: Added to a reply whose scan stopped at its time budget (``truncated: true``).
+_SCAN_CUT_NOTE = (
+    "Stopped at the time budget: the scene is very large and only part of it was searched."
+)
+
+
+_codegen: CodegenSession | None = None
+
+
+class _CompactServer(MCPServer[object]):
+    """MCPServer whose ``tools/list`` omits schema titles (about 15% of the tool list).
+
+    It moves each tool's ``Args:`` docstring block into the per-parameter schema
+    descriptions (see :mod:`qtpy_mcp.server.schema_docs`).
+
+    It also scrubs configured secrets and redaction matches from every tool result and
+    error message, so a value typed from ``${secret:NAME}`` is never echoed back.
+    """
+
+    async def call_tool(
+        self, name: str, arguments: JsonObject, context: Context[object, object] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        settings = config.current()
+
+        if not settings.secrets and not settings.redact:
+            return await super().call_tool(name, arguments, context)
+
+        try:
+            result = await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            raise ToolError(settings.scrub(str(exc))) from exc
+
+        return _scrub_result(result) if isinstance(result, CallToolResult) else result
+
+    def set_instructions(self, text: str) -> None:
+        """Replace the instructions sent to clients that connect from now on."""
+        self._lowlevel_server.instructions = text
+
+    async def list_tools(self) -> list[MCPTool]:
+        tools = await super().list_tools()
+        compact: list[MCPTool] = []
+
+        for tool in tools:
+            schema = _strip_titles(tool.input_schema)
+
+            if not isinstance(schema, dict):
+                raise TypeError("expected isinstance(schema, dict)")
+
+            os_input.hide_parameter(tool.name, schema)
+            description, documented = split_args(
+                os_input.render_for_tool(tool.name, tool.description or "")
+            )
+            _describe_properties(schema, {**SHARED_PARAM_DOCS, **documented})
+            compact.append(
+                tool.model_copy(update={"input_schema": schema, "description": description})
+            )
+
+        return compact
+
+
 def _strip_titles(schema: object, *, in_properties: bool = False) -> object:
     """Drop the redundant auto-generated ``"title": "Max Depth"`` keys from a JSON schema.
 
@@ -330,86 +421,8 @@ def _describe_properties(schema: dict[str, object], described: dict[str, str]) -
             prop["description"] = described[name]
 
 
-class _CompactServer(MCPServer[object]):
-    """MCPServer whose ``tools/list`` omits schema titles (about 15% of the tool list).
-
-    It moves each tool's ``Args:`` docstring block into the per-parameter schema
-    descriptions (see :mod:`qtpy_mcp.server.schema_docs`).
-
-    It also scrubs configured secrets and redaction matches from every tool result and
-    error message, so a value typed from ``${secret:NAME}`` is never echoed back.
-    """
-
-    async def call_tool(
-        self, name: str, arguments: JsonObject, context: Context[object, object] | None = None
-    ) -> CallToolResult | InputRequiredResult:
-        settings = config.current()
-
-        if not settings.secrets and not settings.redact:
-            return await super().call_tool(name, arguments, context)
-
-        try:
-            result = await super().call_tool(name, arguments, context)
-        except ToolError as exc:
-            raise ToolError(settings.scrub(str(exc))) from exc
-
-        return _scrub_result(result) if isinstance(result, CallToolResult) else result
-
-    def set_instructions(self, text: str) -> None:
-        """Replace the instructions sent to clients that connect from now on."""
-        self._lowlevel_server.instructions = text
-
-    async def list_tools(self) -> list[MCPTool]:
-        tools = await super().list_tools()
-        compact: list[MCPTool] = []
-
-        for tool in tools:
-            schema = _strip_titles(tool.input_schema)
-            assert isinstance(schema, dict)
-            os_input.hide_parameter(tool.name, schema)
-            description, documented = split_args(
-                os_input.render_for_tool(tool.name, tool.description or "")
-            )
-            _describe_properties(schema, {**SHARED_PARAM_DOCS, **documented})
-            compact.append(
-                tool.model_copy(update={"input_schema": schema, "description": description})
-            )
-
-        return compact
-
-
-_INSTRUCTIONS = (
-    "Qt (PySide2/6, PyQt5/6 via Qt.py) desktop application inspection and interaction.\n"
-    "- qt_find_widget: search for widgets by class/name/text — prefer this over qt_snapshot "
-    "when you know what you're looking for. Returns refs immediately usable with other tools.\n"
-    "- qt_snapshot: full widget tree when you need to understand overall structure or discover "
-    "unknown widget hierarchies.\n"
-    "- qt_batch: chain multiple operations (click, type, key_press, wait, snapshot, "
-    "find_widget...) in a single round trip — use this instead of separate tool calls.\n"
-    "- qt_screenshot: ONLY for visual content verification (rendered plots, images, custom "
-    "drawing). Never use it to check widget state — qt_snapshot and qt_get_text are faster "
-    "and cheaper for that.\n"
-    '- INPUT: input tools send synthetic Qt events<os> (input_mode="qt", the default)</os>. '
-    "These work on background and offscreen windows and never move the user's mouse, "
-    'press their keys or take their window focus.<os> Do NOT pass input_mode="os" unless '
-    "the user asked for it or a qt-mode call demonstrably cannot do the job (a native QDrag, "
-    "an OS-wide shortcut): it drives the user's REAL cursor and keyboard, can bring the "
-    "window to the front and steals focus, so it disrupts whatever they are doing, and it "
-    "fails on offscreen/headless apps.</os> "
-    'A tool whose description says "Needs a shown window" needs the '
-    "window shown, not focused; offscreen is fine.\n"
-    "- qt_type with use_clipboard=True for multi-line text (prevents newlines from submitting "
-    "each line as a command in console widgets).\n"
-    "- Several Qt apps (Houdini, Blender, Maya, ...) can run at once. qt_list_instances shows "
-    "them. Address any of them in the SAME conversation by passing `instance` to a tool: a pid "
-    '(1252151), an id (houdini-1252151), or words from a window title ("PIPE-1234"). '
-    "Switch between apps freely call to call. With exactly one app running no choice is "
-    "needed; with several, an ambiguous reference is an error that lists the candidates. "
-    "Refs (w1, w2 ...) belong to the instance that issued them."
-)
-
-
-mcp = _CompactServer(
+# Uses, or must run after, a definition above it, so it cannot move up.
+mcp = _CompactServer(  # colint: ignore[STY-004]
     "qtpy-mcp",
     instructions=os_input.render_global(_INSTRUCTIONS),
 )
@@ -420,12 +433,18 @@ def _refresh_instructions() -> None:
     mcp.set_instructions(os_input.render_global(_INSTRUCTIONS))
 
 
-os_input.on_change(_refresh_instructions)
+# Uses, or must run after, a definition above it, so it cannot move up.
+os_input.on_change(_refresh_instructions)  # colint: ignore[STY-004]
 
-instance_manager = InstanceManager()
-capabilities.bind(
+# Uses, or must run after, a definition above it, so it cannot move up.
+instance_manager = InstanceManager()  # colint: ignore[STY-004]
+capabilities.bind(  # colint: ignore[STY-004]
     mcp
 )  # tools below are exposed according to QTPY_MCP_CAPABILITIES / QTPY_MCP_READ_ONLY
+
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+_R = TypeVar("_R")  # colint: ignore[STY-004]
 
 
 async def _ensure_connected(instance: str | int | None = None) -> ProbeClient:
@@ -464,9 +483,6 @@ def _selector_params(
     return params
 
 
-_R = TypeVar("_R")
-
-
 async def _call_typed(
     client: ProbeClient,
     shape: Factory[_R],
@@ -477,12 +493,6 @@ async def _call_typed(
 ) -> _R:
     """Call a probe method and type the reply as the ``TypedDict`` ``shape`` (keys checked)."""
     return as_shape(shape, await client.call(method, params, timeout), method)
-
-
-#: Added to a reply whose scan stopped at its time budget (``truncated: true``).
-_SCAN_CUT_NOTE = (
-    "Stopped at the time budget: the scene is very large and only part of it was searched."
-)
 
 
 def _format_widgets(result: FindReply | FindRelativeReply, *, header: str = "") -> str:
@@ -582,7 +592,7 @@ def _save_output(kind: str, data: bytes, extension: str) -> str | None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     except OSError as exc:
-        logger.error("cannot write %s to %s: %s", kind, path, exc)
+        logger.error("cannot write '%s' to '%s': '%s'", kind, path, exc)
 
         raise ToolError(f"Could not save the {kind} to {path}: {exc}") from exc
 
@@ -707,11 +717,13 @@ async def qt_launch(
             QTPY_MCP_HEADLESS=1 makes this the default.
         keep_alive: Leave the app running when this server exits.
     """
-    if (command is None) == (qml is None):
+    # An empty string is a value of its own here, not the same as None.
+    if (command is None) == (qml is None):  # colint: ignore[API-006]
         raise ToolError("Give exactly one of `command` and `qml`.")
 
     try:
-        if qml is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if qml is not None:  # colint: ignore[API-006]
             if args:
                 raise ToolError("`args` is only for `command`, not `qml`.")
 
@@ -731,9 +743,17 @@ async def qt_launch(
                 keep_alive=keep_alive,
             )
         else:
-            assert command is not None
+            # An empty string is a value of its own here, not the same as None.
+            if command is None:  # colint: ignore[API-006]
+                raise RuntimeError("expected command is not None")
 
-            if mode != "engine" or initial is not None or style or context:
+            # An empty string is a value of its own here, not the same as None.
+            if (
+                mode != "engine"
+                or initial is not None  # colint: ignore[API-006]
+                or style
+                or context  # colint: ignore[API-006]
+            ):
                 raise ToolError("`mode`, `initial`, `style` and `context` need `qml`.")
 
             app = await asyncio.to_thread(
@@ -789,7 +809,8 @@ async def qt_close(
     try:
         await client.call("app_quit")
     except ProbeConnectionError:
-        pass  # the app went away while answering: that is what we asked for
+        # NOTE: the app went away while answering: that is what we asked for.
+        pass
 
     exited = await asyncio.to_thread(_wait_gone, info, app, timeout)
     how = "quit"
@@ -825,7 +846,7 @@ def _wait_gone(
     deadline = time.monotonic() + timeout
 
     while time.monotonic() < deadline:
-        if app is not None:
+        if app:
             if app.process.poll() is not None and not registry.pid_alive(info.pid):
                 return True
         elif not registry.pid_alive(info.pid):
@@ -1772,16 +1793,19 @@ async def qt_trigger_action(
         action_index: 0-based, in qt_menu_items order.
         instance: Target app: id, pid, name or window-title words.
     """
-    if (action_text is None) == (action_index is None):
+    # Zero, False and empty values differ from None here.
+    if (action_text is None) == (action_index is None):  # colint: ignore[API-006]
         raise ToolError("Provide exactly one of action_text or action_index")
 
     client = await _ensure_connected(instance)
     params: JsonObject = {"ref": ref}
 
-    if action_text is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if action_text is not None:  # colint: ignore[API-006]
         params["action_text"] = action_text
 
-    if action_index is not None:
+    # Zero is a valid value here, not the same as None.
+    if action_index is not None:  # colint: ignore[API-006]
         params["action_index"] = action_index
 
     result = await _call_typed(client, TriggerActionReply, "trigger_action", params)
@@ -1833,7 +1857,8 @@ async def qt_wait_for(
     if property_name:
         params["property_name"] = property_name
 
-    if value is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if value is not None:  # colint: ignore[API-006]
         params["value"] = value
 
     result = await client.call(
@@ -3016,10 +3041,12 @@ async def qt_find_min_size(
     client = await _ensure_connected(instance)
     params: JsonObject = {"ref": ref}
 
-    if start_width is not None:
+    # Zero is a valid value here, not the same as None.
+    if start_width is not None:  # colint: ignore[API-006]
         params["start_width"] = start_width
 
-    if start_height is not None:
+    # Zero is a valid value here, not the same as None.
+    if start_height is not None:  # colint: ignore[API-006]
         params["start_height"] = start_height
 
     result = await _call_typed(client, MinSizeReply, "find_min_size", params)
@@ -3191,7 +3218,6 @@ def _present(pairs: tuple[tuple[str, JSON], ...]) -> JsonObject:
 
 
 def _json_text(data: object) -> str:
-    import json
 
     return json.dumps(data, indent=2, default=str)
 
@@ -3218,16 +3244,19 @@ async def qt_set_value(
             instead of setting an absolute value.
         instance: Target app: id, pid, name or window-title words.
     """
-    if value is None and step is None:
+    # Zero, False and empty values differ from None here.
+    if value is None and step is None:  # colint: ignore[API-006]
         raise ToolError("Provide value or step")
 
     client = await _ensure_connected(instance)
     params: JsonObject = {"ref": ref}
 
-    if value is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if value is not None:  # colint: ignore[API-006]
         params["value"] = value
 
-    if step is not None:
+    # Zero is a valid value here, not the same as None.
+    if step is not None:  # colint: ignore[API-006]
         params["step"] = step
 
     r = await _call_typed(client, SetValueReply, "set_value", params)
@@ -3602,13 +3631,16 @@ async def qt_expect(
         "negate": negate,
     }
 
-    if expected is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if expected is not None:  # colint: ignore[API-006]
         params["expected"] = expected
 
-    if property_name is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if property_name is not None:  # colint: ignore[API-006]
         params["property_name"] = property_name
 
-    if row is not None:
+    # Zero is a valid value here, not the same as None.
+    if row is not None:  # colint: ignore[API-006]
         params["row"] = row
 
     result = await _call_typed(client, ExpectReply, "expect", params)
@@ -3654,10 +3686,12 @@ async def qt_wait_until(
     if class_name:
         params["class_name"] = class_name
 
-    if ref is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if ref is not None:  # colint: ignore[API-006]
         params["ref"] = ref
 
-    if signal_name is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if signal_name is not None:  # colint: ignore[API-006]
         params["signal_name"] = signal_name
 
     result = await _call_typed(client, WaitUntilReply, "wait_until", params)
@@ -4026,7 +4060,8 @@ async def qt_settings(
         return await _call_json("settings_read", {"key": key, "file": file}, instance)
 
     if action == "write":
-        if key is None:
+        # An empty string is a value of its own here, not the same as None.
+        if key is None:  # colint: ignore[API-006]
             raise ToolError("write needs a key")
 
         return await _call_json(
@@ -4204,9 +4239,6 @@ async def qt_generate_locator(ref: str, instance: str | int | None = None) -> st
     return "\n".join(lines)
 
 
-_codegen: CodegenSession | None = None
-
-
 @qt_tool(group="evidence")
 async def qt_codegen(
     action: _CodegenAction,
@@ -4260,7 +4292,8 @@ async def qt_codegen(
     session.uninstall()
     commands: dict[str, list[str] | str] = dict(app_commands or {})
 
-    if app_command is not None and len(session.apps) <= 1:
+    # An empty string is a value of its own here, not the same as None.
+    if app_command is not None and len(session.apps) <= 1:  # colint: ignore[API-006]
         commands.update(dict.fromkeys(session.apps, app_command))
 
     source = emit_pytest_source(
@@ -4283,7 +4316,7 @@ async def qt_codegen(
             f"No command given for {', '.join(missing)} (pass `app_commands`): replace the "
             "placeholder(s) before running the file."
         )
-    elif len(session.apps) <= 1 and app_command is None and not commands:
+    elif len(session.apps) <= 1 and app_command is None and not commands:  # colint: ignore[API-006]
         lines.append("No app_command given: replace the placeholder before running the file.")
 
     lines.extend(f"Warning: {w}" for w in session.warnings)

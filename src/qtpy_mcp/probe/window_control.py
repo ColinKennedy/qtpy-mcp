@@ -71,66 +71,6 @@ _TOOLBAR_AREAS = {
 }
 
 
-def _is_visible(window: _TopLevel) -> bool:
-    """Whether ``window`` is still shown; a window deleted by its own close is not."""
-    try:
-        return bool(window.isVisible())
-    except RuntimeError:
-        logger.debug("window %r was deleted by its own close", window)
-
-        return False
-
-
-def _pump(app: QtWidgets.QApplication | None, rounds: int = 3) -> None:
-    if app is None:
-        return
-
-    for _ in range(rounds):
-        app.processEvents()
-
-
-def _check_dimensions(width: int, height: int) -> None:
-    if width < 1 or height < 1:
-        raise ValueError("width and height must be positive")
-
-    if width > _MAX_WINDOW_DIMENSION or height > _MAX_WINDOW_DIMENSION:
-        raise ValueError(
-            f"width and height must be at most {_MAX_WINDOW_DIMENSION} pixels, got {width}x{height}"
-        )
-
-
-def _states(window: _TopLevel) -> list[str]:
-    out: list[str] = []
-
-    if window.isMinimized():
-        out.append("minimized")
-
-    if window.isMaximized():
-        out.append("maximized")
-
-    if window.isFullScreen():
-        out.append("fullscreen")
-
-    return out or ["normal"]
-
-
-def _visibility(name: str) -> QtGui.QWindow.Visibility:
-    if not hasattr(QtGui.QWindow.Visibility, name):
-        raise ValueError(f"QWindow.Visibility has no {name!r}")
-
-    visibility: QtGui.QWindow.Visibility = getattr(QtGui.QWindow.Visibility, name)
-
-    return visibility
-
-
-def _unwrapped_main_window(widget: _QWidget) -> ValueError:
-    return ValueError(
-        f"{widget.metaObject().className()} is a QMainWindow whose Python wrapper is a plain "
-        "QWidget (the host's own C++ subclass has no PySide type), so its dock and toolbar API "
-        "is not reachable from Python; its menu bar still works with qt_menu."
-    )
-
-
 class _TopLevel(Protocol):
     """The window calls this module makes; a ``QWidget`` window or :class:`_QuickWindow`."""
 
@@ -209,35 +149,6 @@ class _QuickWindow:
 
     def isFullScreen(self) -> bool:
         return bool(self.raw.visibility() == _visibility("FullScreen"))
-
-
-def _raw(window: _TopLevel) -> object:
-    """The object behind ``window`` (the wrapped ``QWindow`` for a Quick window)."""
-    return window.raw if isinstance(window, _QuickWindow) else window
-
-
-def _close_window(app: QtWidgets.QApplication, window: _TopLevel) -> WindowInfo | WindowClosedReply:
-    """Close a window and report whether it went away."""
-    title = window.windowTitle()
-    closed = window.close()
-    _pump(app)
-
-    return {"closed": bool(closed) and not _is_visible(window), "title": title}
-
-
-def _check_sizes(sizes: list[list[int]]) -> None:
-    """Reject an empty, oversized or non-positive list of sizes."""
-    if not sizes:
-        raise ValueError("sizes must not be empty")
-
-    if len(sizes) > _MAX_SWEEP_SIZES:
-        raise ValueError(f"At most {_MAX_SWEEP_SIZES} sizes per sweep")
-
-    for size in sizes:
-        if len(size) != 2 or size[0] < 1 or size[1] < 1:
-            raise ValueError(f"Bad size {size!r}; expected [width, height]")
-
-        _check_dimensions(size[0], size[1])
 
 
 class WindowControl:
@@ -365,13 +276,15 @@ class WindowControl:
         app = _QApplication.instance()
 
         if action == "resize":
-            if width is None or height is None:
+            # Zero is a valid value here, not the same as None.
+            if width is None or height is None:  # colint: ignore[API-006]
                 raise ValueError("resize needs width and height")
 
             _check_dimensions(width, height)
             self._set_size(window, width, height)
         elif action == "move":
-            if x is None or y is None:
+            # Zero is a valid value here, not the same as None.
+            if x is None or y is None:  # colint: ignore[API-006]
                 raise ValueError("move needs x and y")
 
             window.move(x, y)
@@ -675,7 +588,8 @@ class WindowControl:
             dock.show()
             dock.raise_()
         elif action == "move":
-            if x is None or y is None:
+            # Zero is a valid value here, not the same as None.
+            if x is None or y is None:  # colint: ignore[API-006]
                 raise ValueError("move needs x and y (the dock must be floating)")
 
             if not dock.isFloating():
@@ -683,16 +597,19 @@ class WindowControl:
 
             dock.move(x, y)
         elif action == "resize":
-            if width is None and height is None:
+            # Zero is a valid value here, not the same as None.
+            if width is None and height is None:  # colint: ignore[API-006]
                 raise ValueError("resize needs width and/or height")
 
             if dock.isFloating():
                 dock.resize(width or dock.width(), height or dock.height())
             else:
-                if width is not None:
+                # Zero is a valid value here, not the same as None.
+                if width is not None:  # colint: ignore[API-006]
                     mw.resizeDocks([dock], [width], _Qt.Orientation.Horizontal)
 
-                if height is not None:
+                # Zero is a valid value here, not the same as None.
+                if height is not None:  # colint: ignore[API-006]
                     mw.resizeDocks([dock], [height], _Qt.Orientation.Vertical)
         else:
             raise ValueError(f"Action {action!r} does not apply to a dock widget")
@@ -706,16 +623,111 @@ class WindowControl:
         x: int | None,
         y: int | None,
     ) -> None:
-        if action in ("dock", "move") and area is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if action in ("dock", "move") and area is not None:  # colint: ignore[API-006]
             if area not in _TOOLBAR_AREAS:
                 raise ValueError("area must be left, right, top or bottom")
 
             mw.addToolBar(_TOOLBAR_AREAS[area], bar)
             bar.show()
-        elif action == "move" and x is not None and y is not None and bar.isFloating():
+        elif (
+            action == "move"
+            and x is not None  # colint: ignore[API-006]
+            and y is not None  # colint: ignore[API-006]
+            and bar.isFloating()  # colint: ignore[API-006]
+        ):
             bar.move(x, y)
         else:
             raise ValueError(
                 f"Action {action!r} does not apply to a toolbar here; "
                 "use dock or move with area (Qt cannot float a toolbar programmatically)"
             )
+
+
+def _is_visible(window: _TopLevel) -> bool:
+    """Whether ``window`` is still shown; a window deleted by its own close is not."""
+    try:
+        return bool(window.isVisible())
+    except RuntimeError:
+        logger.debug("window %r was deleted by its own close", window)
+
+        return False
+
+
+def _pump(app: QtWidgets.QApplication | None, rounds: int = 3) -> None:
+    if not app:
+        return
+
+    for _ in range(rounds):
+        app.processEvents()
+
+
+def _check_dimensions(width: int, height: int) -> None:
+    if width < 1 or height < 1:
+        raise ValueError("width and height must be positive")
+
+    if width > _MAX_WINDOW_DIMENSION or height > _MAX_WINDOW_DIMENSION:
+        raise ValueError(
+            f"width and height must be at most {_MAX_WINDOW_DIMENSION} pixels, got {width}x{height}"
+        )
+
+
+def _states(window: _TopLevel) -> list[str]:
+    out: list[str] = []
+
+    if window.isMinimized():
+        out.append("minimized")
+
+    if window.isMaximized():
+        out.append("maximized")
+
+    if window.isFullScreen():
+        out.append("fullscreen")
+
+    return out or ["normal"]
+
+
+def _visibility(name: str) -> QtGui.QWindow.Visibility:
+    if not hasattr(QtGui.QWindow.Visibility, name):
+        raise ValueError(f"QWindow.Visibility has no {name!r}")
+
+    visibility: QtGui.QWindow.Visibility = getattr(QtGui.QWindow.Visibility, name)
+
+    return visibility
+
+
+def _unwrapped_main_window(widget: _QWidget) -> ValueError:
+    return ValueError(
+        f"{widget.metaObject().className()} is a QMainWindow whose Python wrapper is a plain "
+        "QWidget (the host's own C++ subclass has no PySide type), so its dock and toolbar API "
+        "is not reachable from Python; its menu bar still works with qt_menu."
+    )
+
+
+def _raw(window: _TopLevel) -> object:
+    """The object behind ``window`` (the wrapped ``QWindow`` for a Quick window)."""
+    return window.raw if isinstance(window, _QuickWindow) else window
+
+
+def _close_window(app: QtWidgets.QApplication, window: _TopLevel) -> WindowInfo | WindowClosedReply:
+    """Close a window and report whether it went away."""
+    title = window.windowTitle()
+    closed = window.close()
+    _pump(app)
+
+    return {"closed": bool(closed) and not _is_visible(window), "title": title}
+
+
+def _check_sizes(sizes: list[list[int]]) -> None:
+    """Reject an empty, oversized or non-positive list of sizes."""
+    if not sizes:
+        raise ValueError("sizes must not be empty")
+
+    if len(sizes) > _MAX_SWEEP_SIZES:
+        raise ValueError(f"At most {_MAX_SWEEP_SIZES} sizes per sweep")
+
+    for size in sizes:
+        if len(size) != 2 or size[0] < 1 or size[1] < 1:
+            raise ValueError(f"Bad size {size!r}; expected [width, height]")
+
+        _check_dimensions(size[0], size[1])

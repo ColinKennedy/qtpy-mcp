@@ -39,7 +39,7 @@ def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
     pump(20)
 
 
-def build_deep(view: _QuickViewLike) -> None:
+def _build_deep(view: _QuickViewLike) -> None:
     """Grow the scene to ``LEVELS`` nested items."""
     root = view.rootObject()
     assert root is not None
@@ -49,14 +49,14 @@ def build_deep(view: _QuickViewLike) -> None:
 
 def test_find_reaches_the_bottom_of_a_very_deep_tree(view: _QuickViewLike) -> None:
     """Find reaches the bottom of a very deep tree."""
-    build_deep(view)
+    _build_deep(view)
 
     found = Introspector(RefRegistry()).find_widget(
         object_name=f"deep{LEVELS - 1}", visible_only=False
     )
 
-    assert found["count"] == 1
-    assert found["widgets"][0]["objectName"] == f"deep{LEVELS - 1}"
+    assert 1 == found["count"]
+    assert f"deep{LEVELS - 1}" == found["widgets"][0]["objectName"]
 
 
 def _expect_depth_limit_note(text: str) -> None:
@@ -68,7 +68,7 @@ def _expect_depth_limit_note(text: str) -> None:
 
 def _introspector_of_deep(view: _QuickViewLike) -> Introspector:
     """Build the very deep tree in ``view`` and return a fresh introspector."""
-    build_deep(view)
+    _build_deep(view)
 
     return Introspector(RefRegistry())
 

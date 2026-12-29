@@ -71,9 +71,9 @@ def test_embedded_view_is_not_grabbed_with_grab_window(qapp: QtWidgets.QApplicat
 
     image = grab_window_image(view)
 
-    assert grab_calls == []
+    assert [] == grab_calls
     assert not image.isNull()
-    assert image.pixelColor(image.width() // 2, image.height() // 2).name() == "#3366cc"
+    assert "#3366cc" == image.pixelColor(image.width() // 2, image.height() // 2).name()
     dialog.close()
     dialog.deleteLater()
     _pump(qapp)
@@ -91,7 +91,7 @@ def test_top_level_view_still_uses_grab_window(qapp: QtWidgets.QApplication) -> 
 
     # Qt 5's software backend returns a null image, so grab_window_image retries the call.
     assert grab_calls
-    assert set(grab_calls) == {"grabWindow"}
+    assert {"grabWindow"} == set(grab_calls)
     view.close()  # type: ignore[attr-defined]
     view.deleteLater()  # type: ignore[attr-defined]
     _pump(qapp)
@@ -130,7 +130,7 @@ def test_pending_content_grab_stops_when_window_is_destroyed(
     QtCore.QTimer.singleShot(0, lambda: module.delete(view))
     image = _grab_embedded_content(view, 1000)
     assert image.isNull()
-    assert destroyed == [True]
+    assert [True] == destroyed
 
 
 def test_content_grab_waits_for_ready_even_when_image_is_already_non_null(
@@ -161,7 +161,7 @@ def test_content_grab_waits_for_ready_even_when_image_is_already_non_null(
     monkeypatch.setattr(view, "contentItem", lambda: Item())
     QtCore.QTimer.singleShot(20, result.ready.emit)
     image = _grab_embedded_content(view, 500)
-    assert observed == [True], "image became available before the completion event was delivered"
+    assert [True] == observed, "image became available before the completion event was delivered"
     assert not image.isNull()
     view.close()
     view.deleteLater()

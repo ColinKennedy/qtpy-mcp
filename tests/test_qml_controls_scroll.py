@@ -42,15 +42,15 @@ def _expect_two_notches(name: str, reply: InputReply, scene: Scene) -> None:
     """Expect two notches."""
     assert reply["ok"] and reply["scrolled"]
     assert reply["value_before"] == 0 and reply["value_after"] == 2
-    assert _prop(scene, name, "currentIndex") == 2
+    assert 2 == _prop(scene, name, "currentIndex")
 
 
 def _expect_index_steps_both_ways(name: str, ref: str, scene: Scene) -> None:
     """Expect index steps both ways."""
-    assert scene.mouse.scroll(ref, dy=-1)["value_after"] == 1
-    assert _prop(scene, name, "currentIndex") == 1
+    assert 1 == scene.mouse.scroll(ref, dy=-1)["value_after"]
+    assert 1 == _prop(scene, name, "currentIndex")
     # Horizontal notches step too (dx > 0 is forward).
-    assert scene.mouse.scroll(ref, dx=1)["value_after"] == 2
+    assert 2 == scene.mouse.scroll(ref, dx=1)["value_after"]
 
 
 @pytest.mark.parametrize("name", ["path", "swipe", "tumbler", "wrapTumbler"])
@@ -68,7 +68,7 @@ def test_to_end_and_back_to_start(scene: Scene, name: str, last: int) -> None:
     ref = scene.ref(name)
     assert scene.mouse.scroll(ref, to="bottom")["value_after"] == last
     assert _prop(scene, name, "currentIndex") == last
-    assert scene.mouse.scroll(ref, to="top")["value_after"] == 0
+    assert 0 == scene.mouse.scroll(ref, to="top")["value_after"]
 
 
 def test_swipe_view_stops_at_its_last_page_and_says_so(scene: Scene) -> None:
@@ -83,15 +83,15 @@ def test_swipe_view_stops_at_its_last_page_and_says_so(scene: Scene) -> None:
 
 def test_path_view_and_wrapping_tumbler_loop_but_plain_tumbler_clamps(scene: Scene) -> None:
     """Path view and wrapping tumbler loop but plain tumbler clamps."""
-    assert scene.mouse.scroll(scene.ref("path"), dy=-1)["value_after"] == 7
-    assert scene.mouse.scroll(scene.ref("wrapTumbler"), dy=-1)["value_after"] == 4
+    assert 7 == scene.mouse.scroll(scene.ref("path"), dy=-1)["value_after"]
+    assert 4 == scene.mouse.scroll(scene.ref("wrapTumbler"), dy=-1)["value_after"]
     assert scene.mouse.scroll(scene.ref("tumbler"), dy=-1)["scrolled"] is False
 
 
 def test_row_jumps_to_an_index_and_rejects_a_missing_one(scene: Scene) -> None:
     """Row jumps to an index and rejects a missing one."""
     ref = scene.ref("path")
-    assert scene.mouse.scroll(ref, row=5)["value_after"] == 5
+    assert 5 == scene.mouse.scroll(ref, row=5)["value_after"]
 
     with pytest.raises(ValueError, match="out of range"):
         scene.mouse.scroll(ref, row=99)
@@ -117,7 +117,7 @@ def test_scroll_bar_moves_its_position_and_clamps(scene: Scene) -> None:
     """Scroll bar moves its position and clamps."""
     ref = scene.ref("bar")  # size 0.2, so position runs 0..0.8, default step 0.1
     _expect_position_clamped(ref, scene)
-    assert scene.mouse.scroll(ref, to="top")["value_after"] == 0
+    assert 0 == scene.mouse.scroll(ref, to="top")["value_after"]
     assert scene.mouse.scroll(ref, to="end")["value_after"] == pytest.approx(0.8)
 
 
@@ -149,7 +149,7 @@ def test_an_inner_item_scrolls_its_control_not_the_list_inside_it(scene: Scene, 
     """An inner item scrolls its control not the list inside it."""
     reply = _scroll_inner_leaf(name, scene)
     assert reply["control"] == _quick.qml_type(scene.window.findChild(QtCore.QObject, name))
-    assert _prop(scene, name, "currentIndex") == 1
+    assert 1 == _prop(scene, name, "currentIndex")
 
 
 def test_a_list_view_still_scrolls_with_the_wheel(scene: Scene) -> None:

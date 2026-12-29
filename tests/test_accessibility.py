@@ -26,13 +26,13 @@ def _auditor(registry: RefRegistry) -> AccessibilityAuditor:
 def test_contrast_ratio_black_on_white_is_max() -> None:
     """Contrast ratio black on white is max."""
     ratio = _wcag_contrast_ratio(QColor(0, 0, 0), QColor(255, 255, 255))
-    assert round(ratio, 1) == 21.0
+    assert 21.0 == round(ratio, 1)
 
 
 def test_contrast_ratio_identical_colors_is_one() -> None:
     """Contrast ratio identical colors is one."""
     ratio = _wcag_contrast_ratio(QColor(128, 128, 128), QColor(128, 128, 128))
-    assert round(ratio, 2) == 1.0
+    assert 1.0 == round(ratio, 2)
 
 
 def test_contrast_ratio_is_symmetric() -> None:
@@ -46,10 +46,12 @@ def test_contrast_ratio_is_symmetric() -> None:
 
 def test_audit_flags_unlabeled_button(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Audit flags unlabeled button."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("UnlabeledWindow")
     layout = QVBoxLayout()
     win.setLayout(layout)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QPushButton("")  # no text, no accessibleName
     button.setObjectName("IconOnlyButton")
     layout.addWidget(button)
@@ -63,8 +65,8 @@ def test_audit_flags_unlabeled_button(qapp: QtWidgets.QApplication, registry: Re
             for i in result["issues"]
             if i["type"] == "missing_accessible_name" and i["object_name"] == "IconOnlyButton"
         ]
-        assert len(missing) == 1
-        assert missing[0]["severity"] == "warning"
+        assert 1 == len(missing)
+        assert "warning" == missing[0]["severity"]
     finally:
         win.close()
         qapp.processEvents()
@@ -74,10 +76,12 @@ def test_audit_does_not_flag_button_with_text(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Audit does not flag button with text."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("LabeledWindow")
     layout = QVBoxLayout()
     win.setLayout(layout)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QPushButton("Save")
     button.setObjectName("SaveButton")
     layout.addWidget(button)
@@ -87,7 +91,7 @@ def test_audit_does_not_flag_button_with_text(
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "SaveButton"]
-        assert missing == []
+        assert [] == missing
     finally:
         win.close()
         qapp.processEvents()
@@ -98,10 +102,12 @@ def test_audit_does_not_flag_line_edit_with_buddy_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Audit does not flag line edit with buddy label."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("BuddyWindow")
     layout = QHBoxLayout()
     win.setLayout(layout)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("&Name:")
     edit = QLineEdit()
     edit.setObjectName("NameField")
@@ -114,7 +120,7 @@ def test_audit_does_not_flag_line_edit_with_buddy_label(
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "NameField"]
-        assert missing == []
+        assert [] == missing
     finally:
         win.close()
         qapp.processEvents()
@@ -124,6 +130,7 @@ def test_audit_flags_line_edit_without_buddy(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Audit flags line edit without buddy."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("NoBuddyWindow")
     layout = QVBoxLayout()
@@ -137,8 +144,8 @@ def test_audit_flags_line_edit_without_buddy(
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "OrphanField"]
-        assert len(missing) == 1
-        assert missing[0]["type"] == "missing_accessible_name"
+        assert 1 == len(missing)
+        assert "missing_accessible_name" == missing[0]["type"]
     finally:
         win.close()
         qapp.processEvents()
@@ -152,10 +159,12 @@ def test_audit_flags_low_contrast_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Audit flags low contrast label."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("LowContrastWindow")
     layout = QVBoxLayout()
     win.setLayout(layout)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("Barely visible")
     label.setObjectName("FaintLabel")
     palette = label.palette()
@@ -170,9 +179,9 @@ def test_audit_flags_low_contrast_label(
     try:
         result = _auditor(registry).audit()
         low_contrast = [i for i in result["issues"] if i["object_name"] == "FaintLabel"]
-        assert len(low_contrast) == 1
-        assert low_contrast[0]["type"] == "low_contrast"
-        assert low_contrast[0]["severity"] == "error"
+        assert 1 == len(low_contrast)
+        assert "low_contrast" == low_contrast[0]["type"]
+        assert "error" == low_contrast[0]["severity"]
     finally:
         win.close()
         qapp.processEvents()
@@ -183,10 +192,12 @@ def test_audit_does_not_flag_high_contrast_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Audit does not flag high contrast label."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("HighContrastWindow")
     layout = QVBoxLayout()
     win.setLayout(layout)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QLabel("Very readable")
     label.setObjectName("ClearLabel")
     palette = label.palette()
@@ -201,7 +212,7 @@ def test_audit_does_not_flag_high_contrast_label(
     try:
         result = _auditor(registry).audit()
         low_contrast = [i for i in result["issues"] if i["object_name"] == "ClearLabel"]
-        assert low_contrast == []
+        assert [] == low_contrast
     finally:
         win.close()
         qapp.processEvents()
@@ -215,6 +226,7 @@ def test_audit_flags_reversed_tab_order(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Audit flags reversed tab order."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("BadTabOrderWindow")
     top = QLineEdit(win)
@@ -248,6 +260,7 @@ def test_audit_no_tab_order_issue_for_natural_order(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Audit no tab order issue for natural order."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QWidget()
     win.setObjectName("GoodTabOrderWindow")
     layout = QVBoxLayout()
@@ -272,7 +285,7 @@ def test_audit_no_tab_order_issue_for_natural_order(
             if i["type"] == "tab_order"
             and i["object_name"] in ("GoodTop", "GoodMiddle", "GoodBottom")
         ]
-        assert tab_issues == []
+        assert [] == tab_issues
     finally:
         win.close()
         qapp.processEvents()

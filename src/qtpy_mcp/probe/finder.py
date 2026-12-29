@@ -32,259 +32,9 @@ _EXPAND_MODES = ("auto", "self", "parent", "buddy", "window")
 _TAGS = re.compile(r"<[^>]+>")
 
 
-def _plain(text: str) -> str:
-    if "<" in text:
-        text = html.unescape(_TAGS.sub(" ", text))
-
-    return text.strip()
-
-
-def _call_str(widget: object, method: str) -> str:
-    if not hasattr(widget, method):
-        return ""
-
-    fn = getattr(widget, method)
-
-    if not callable(fn):
-        return ""
-
-    try:
-        value = fn()
-    except Exception:
-        return ""
-
-    return value if isinstance(value, str) else ""
-
-
-def _dynamic_properties(widget: QtCore.QObject) -> str:
-    parts: list[str] = []
-
-    try:
-        names = widget.dynamicPropertyNames()
-    except Exception:
-        return ""
-
-    for raw in names:
-        try:
-            key = bytes(raw).decode("utf-8", "ignore")
-            value = widget.property(key)
-        except Exception:
-            continue
-
-        if isinstance(value, str | int | float | bool):
-            parts.append(f"{key} {value}")
-
-    return " | ".join(parts)
-
-
-def _widget_fields(widget: QtWidgets.QWidget) -> dict[str, str]:
-    """Every searchable description of ``widget`` (keys match ``fuzzy.FIELD_WEIGHTS``)."""
-    text = ""
-
-    for method in ("text", "currentText", "toPlainText"):
-        text = _plain(_call_str(widget, method))
-
-        if text:
-            break
-
-    text = redact_text(widget, text)
-    tabs = ""
-
-    if hasattr(widget, "tabText") and hasattr(widget, "count"):
-        try:
-            tabs = " | ".join(str(widget.tabText(i)) for i in range(int(widget.count())))
-        except Exception:
-            tabs = ""
-
-    is_window = bool(widget.isWindow())
-    own_title = _call_str(widget, "windowTitle")
-
-    return {
-        "text": text[:500],
-        # QGroupBox.title(), or a QDockWidget's/QMdiSubWindow's window title
-        "title": _call_str(widget, "title") or ("" if is_window else own_title),
-        "window_title": own_title if is_window else "",
-        "placeholder": _call_str(widget, "placeholderText"),
-        "tooltip": _plain(_call_str(widget, "toolTip")),
-        "whats_this": _plain(_call_str(widget, "whatsThis")),
-        "status_tip": _call_str(widget, "statusTip"),
-        "accessible_name": _call_str(widget, "accessibleName"),
-        "accessible_description": _call_str(widget, "accessibleDescription"),
-        "object_name": _call_str(widget, "objectName"),
-        "tab_text": tabs,
-        "properties": _dynamic_properties(widget),
-        "class_name": type(widget).__name__,
-        "style_sheet": _call_str(widget, "styleSheet"),
-    }
-
-
-def _owner_name(item: QuickItemLike, registry: RefRegistry) -> str:
-    popup = _quick.popup_object(item)
-
-    if popup is not None:
-        # PySide ties the visual item's wrapper to this temporary QObject wrapper.
-        # Keep the owner for as long as the item's ref can be used.
-        registry.hold(popup)
-
-    return str(popup.objectName()) if popup is not None else ""
-
-
-def _item_fields(item: QuickItemLike, registry: RefRegistry) -> dict[str, str]:
-    """Searchable descriptions of a QML item (same keys as :func:`widget_fields`)."""
-    declared = _quick.declared_properties(item)
-    props = [f"{k} {v}" for k, v in declared.items() if isinstance(v, str | int | float | bool)]
-    qml_id = _quick.item_id(item)
-
-    if qml_id:
-        props.insert(0, f"id {qml_id}")
-
-    prop = _quick.read_property
-    text = ""
-
-    for name in ("text", "currentText"):
-        if _quick.has_property(item, name):
-            text = _plain(str(prop(item, name) or ""))
-
-            if text:
-                break
-
-    return {
-        "text": text[:500],
-        "title": str(prop(item, "title") or "") if _quick.has_property(item, "title") else "",
-        "window_title": "",
-        "placeholder": str(prop(item, "placeholderText") or "")
-        if _quick.has_property(item, "placeholderText")
-        else "",
-        "tooltip": "",
-        "whats_this": "",
-        "status_tip": "",
-        "accessible_name": "",
-        "accessible_description": "",
-        "object_name": item.objectName() or _owner_name(item, registry) or qml_id,
-        "tab_text": "",
-        "properties": " | ".join(props),
-        "class_name": _quick.item_class_name(item),
-        "style_sheet": "",
-    }
-
-
-def _inside_widget_window(root: QuickItemLike) -> bool:
-    """True for QQuickWidget roots: their widget is already searched as a widget."""
-    return _quick.quick_widget_for(root) is not None
-
-
-def _window_title(win: SceneObject) -> str:
-    if isinstance(win, QtWidgets.QWidget):
-        return _call_str(win, "windowTitle")
-
-    window = win.window()
-
-    return str(window.title()) if window is not None else ""
-
-
-def _name_matches(widget: SceneObject, pattern: str, registry: RefRegistry) -> bool:
-    """ObjectName glob; a QML item also matches by its ``id``."""
-    if fnmatch.fnmatchcase(_call_str(widget, "objectName"), pattern):
-        return True
-
-    if isinstance(widget, QtWidgets.QWidget):
-        return False
-
-    return fnmatch.fnmatchcase(_quick.item_id(widget), pattern) or fnmatch.fnmatchcase(
-        _owner_name(widget, registry), pattern
-    )
-
-
-def _class_matches(widget: SceneObject, wanted: str) -> bool:
-    if not isinstance(widget, QtWidgets.QWidget):
-        return _quick.class_matches(widget, wanted)
-
-    name = wanted.casefold()
-
-    return any(c.__name__.casefold() == name for c in type(widget).__mro__)
-
-
-def _item_summary(ref: str, item: QuickItemLike) -> ScoredWidget:
-    window = _quick.window_of(item)
-    summary: ScoredWidget = {
-        "ref": ref,
-        "kind": "item",
-        "class": _quick.item_class_name(item),
-        "objectName": item.objectName(),
-        "id": _quick.item_id(item),
-        "text": _quick.item_text(item) or None,
-        "geometry": _quick.item_geometry(item),
-        "visible": _quick.effective_visible(item),
-        "enabled": item.isEnabled(),
-        "window": window.title() if window is not None else "",
-    }
-    add_rect_fields(item, summary)
-
-    return summary
-
-
-def summarize_match(ref: str, widget: SceneObject) -> ScoredWidget:
-    """Describe a search hit and register its ref."""
-    if not isinstance(widget, QtWidgets.QWidget):
-        return _item_summary(ref, widget)
-
-    g = widget.geometry()
-    summary: ScoredWidget = {
-        "ref": ref,
-        "class": type(widget).__name__,
-        "objectName": widget.objectName(),
-        "text": redact_text(widget, _plain(_call_str(widget, "text")))
-        or _call_str(widget, "title")
-        or None,
-        "geometry": {"x": g.x(), "y": g.y(), "width": g.width(), "height": g.height()},
-        "visible": widget.isVisible(),
-        "enabled": widget.isEnabled(),
-    }
-    add_rect_fields(widget, summary)
-
-    return summary
-
-
-def _scored(summary: ScoredWidget, score: float) -> ScoredWidget:
-    summary["score"] = round(score, 3)
-
-    return summary
-
-
 #: Wall-clock budget of one search. A 70k-item scene took 15 s and froze the host's UI; past
 #: the budget the search stops and the reply says ``truncated``.
 _SEARCH_BUDGET_SECONDS = 8.0
-
-
-def _require_fields(search_fields: list[str]) -> set[str]:
-    """Validate the names of the fields to search."""
-    only = set(search_fields)
-    unknown = only - set(FIELD_WEIGHTS)
-
-    if unknown:
-        raise ValueError(f"Unknown search_fields {sorted(unknown)}; valid: {sorted(FIELD_WEIGHTS)}")
-
-    return only
-
-
-def _parent_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
-    """Widen the match to its parent, or keep it with a note."""
-    parent = widget.parentWidget()
-
-    if parent is None:
-        return widget, "Matched widget has no parent; captured it directly."
-
-    return parent, ""
-
-
-def _buddy_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
-    """Switch the match to its buddy, or keep it with a note."""
-    buddy = widget.buddy() if isinstance(widget, _QLabel) else None
-
-    if buddy is None:
-        return widget, "Matched widget has no buddy; captured it directly."
-
-    return buddy, ""
 
 
 class SemanticFinder:
@@ -481,7 +231,7 @@ class SemanticFinder:
 
         for widget, sc, field, value in hits:
             ref = self._registry.register(widget, prefix=_quick.ref_prefix(widget))
-            item: ScoredWidget = summarize_match(ref, widget)
+            item = summarize_match(ref, widget)
             item["score"] = round(sc, 3)
 
             if field:
@@ -608,3 +358,253 @@ class SemanticFinder:
                 for w, s, _f, _v in others[:4]
             ],
         }
+
+
+def _plain(text: str) -> str:
+    if "<" in text:
+        text = html.unescape(_TAGS.sub(" ", text))
+
+    return text.strip()
+
+
+def _call_str(widget: object, method: str) -> str:
+    if not hasattr(widget, method):
+        return ""  # colint: ignore[API-004]
+
+    fn = getattr(widget, method)
+
+    if not callable(fn):
+        return ""  # colint: ignore[API-004]
+
+    try:
+        value = fn()
+    except Exception:
+        return ""  # colint: ignore[API-004]
+
+    return value if isinstance(value, str) else ""
+
+
+def _dynamic_properties(widget: QtCore.QObject) -> str:
+    parts: list[str] = []
+
+    try:
+        names = widget.dynamicPropertyNames()
+    except Exception:
+        return ""  # colint: ignore[API-004]
+
+    for raw in names:
+        try:
+            key = bytes(raw).decode("utf-8", "ignore")
+            value = widget.property(key)
+        except Exception:
+            continue
+
+        if isinstance(value, str | int | float | bool):
+            parts.append(f"{key} {value}")
+
+    return " | ".join(parts)
+
+
+def _widget_fields(widget: QtWidgets.QWidget) -> dict[str, str]:
+    """Every searchable description of ``widget`` (keys match ``fuzzy.FIELD_WEIGHTS``)."""
+    text = ""
+
+    for method in ("text", "currentText", "toPlainText"):
+        text = _plain(_call_str(widget, method))
+
+        if text:
+            break
+
+    text = redact_text(widget, text)
+    tabs = ""
+
+    if hasattr(widget, "tabText") and hasattr(widget, "count"):
+        try:
+            tabs = " | ".join(str(widget.tabText(i)) for i in range(int(widget.count())))
+        except Exception:
+            tabs = ""
+
+    is_window = bool(widget.isWindow())
+    own_title = _call_str(widget, "windowTitle")
+
+    return {
+        "text": text[:500],
+        # QGroupBox.title(), or a QDockWidget's/QMdiSubWindow's window title
+        "title": _call_str(widget, "title") or ("" if is_window else own_title),
+        "window_title": own_title if is_window else "",
+        "placeholder": _call_str(widget, "placeholderText"),
+        "tooltip": _plain(_call_str(widget, "toolTip")),
+        "whats_this": _plain(_call_str(widget, "whatsThis")),
+        "status_tip": _call_str(widget, "statusTip"),
+        "accessible_name": _call_str(widget, "accessibleName"),
+        "accessible_description": _call_str(widget, "accessibleDescription"),
+        "object_name": _call_str(widget, "objectName"),
+        "tab_text": tabs,
+        "properties": _dynamic_properties(widget),
+        "class_name": type(widget).__name__,
+        "style_sheet": _call_str(widget, "styleSheet"),
+    }
+
+
+def _owner_name(item: QuickItemLike, registry: RefRegistry) -> str:
+    popup = _quick.popup_object(item)
+
+    if popup is not None:
+        # PySide ties the visual item's wrapper to this temporary QObject wrapper.
+        # Keep the owner for as long as the item's ref can be used.
+        registry.hold(popup)
+
+    return str(popup.objectName()) if popup is not None else ""
+
+
+def _item_fields(item: QuickItemLike, registry: RefRegistry) -> dict[str, str]:
+    """Searchable descriptions of a QML item (same keys as :func:`widget_fields`)."""
+    declared = _quick.declared_properties(item)
+    props = [f"{k} {v}" for k, v in declared.items() if isinstance(v, str | int | float | bool)]
+    qml_id = _quick.item_id(item)
+
+    if qml_id:
+        props.insert(0, f"id {qml_id}")
+
+    prop = _quick.read_property
+    text = ""
+
+    for name in ("text", "currentText"):
+        if _quick.has_property(item, name):
+            text = _plain(str(prop(item, name) or ""))
+
+            if text:
+                break
+
+    return {
+        "text": text[:500],
+        "title": str(prop(item, "title") or "") if _quick.has_property(item, "title") else "",
+        "window_title": "",
+        "placeholder": str(prop(item, "placeholderText") or "")
+        if _quick.has_property(item, "placeholderText")
+        else "",
+        "tooltip": "",
+        "whats_this": "",
+        "status_tip": "",
+        "accessible_name": "",
+        "accessible_description": "",
+        "object_name": item.objectName() or _owner_name(item, registry) or qml_id,
+        "tab_text": "",
+        "properties": " | ".join(props),
+        "class_name": _quick.item_class_name(item),
+        "style_sheet": "",
+    }
+
+
+def _inside_widget_window(root: QuickItemLike) -> bool:
+    """True for QQuickWidget roots: their widget is already searched as a widget."""
+    return _quick.quick_widget_for(root) is not None
+
+
+def _window_title(win: SceneObject) -> str:
+    if isinstance(win, QtWidgets.QWidget):
+        return _call_str(win, "windowTitle")
+
+    window = win.window()
+
+    return str(window.title()) if window is not None else ""
+
+
+def _name_matches(widget: SceneObject, pattern: str, registry: RefRegistry) -> bool:
+    """ObjectName glob; a QML item also matches by its ``id``."""
+    if fnmatch.fnmatchcase(_call_str(widget, "objectName"), pattern):
+        return True
+
+    if isinstance(widget, QtWidgets.QWidget):
+        return False
+
+    return fnmatch.fnmatchcase(_quick.item_id(widget), pattern) or fnmatch.fnmatchcase(
+        _owner_name(widget, registry), pattern
+    )
+
+
+def _class_matches(widget: SceneObject, wanted: str) -> bool:
+    if not isinstance(widget, QtWidgets.QWidget):
+        return _quick.class_matches(widget, wanted)
+
+    name = wanted.casefold()
+
+    return any(c.__name__.casefold() == name for c in type(widget).__mro__)
+
+
+def _item_summary(ref: str, item: QuickItemLike) -> ScoredWidget:
+    window = _quick.window_of(item)
+    summary: ScoredWidget = {
+        "ref": ref,
+        "kind": "item",
+        "class": _quick.item_class_name(item),
+        "objectName": item.objectName(),
+        "id": _quick.item_id(item),
+        "text": _quick.item_text(item) or None,
+        "geometry": _quick.item_geometry(item),
+        "visible": _quick.effective_visible(item),
+        "enabled": item.isEnabled(),
+        "window": window.title() if window is not None else "",
+    }
+    add_rect_fields(item, summary)
+
+    return summary
+
+
+def summarize_match(ref: str, widget: SceneObject) -> ScoredWidget:
+    """Describe a search hit and register its ref."""
+    if not isinstance(widget, QtWidgets.QWidget):
+        return _item_summary(ref, widget)
+
+    g = widget.geometry()
+    summary: ScoredWidget = {
+        "ref": ref,
+        "class": type(widget).__name__,
+        "objectName": widget.objectName(),
+        "text": redact_text(widget, _plain(_call_str(widget, "text")))
+        or _call_str(widget, "title")
+        or None,
+        "geometry": {"x": g.x(), "y": g.y(), "width": g.width(), "height": g.height()},
+        "visible": widget.isVisible(),
+        "enabled": widget.isEnabled(),
+    }
+    add_rect_fields(widget, summary)
+
+    return summary
+
+
+def _scored(summary: ScoredWidget, score: float) -> ScoredWidget:
+    summary["score"] = round(score, 3)
+
+    return summary
+
+
+def _require_fields(search_fields: list[str]) -> set[str]:
+    """Validate the names of the fields to search."""
+    only = set(search_fields)
+    unknown = only - set(FIELD_WEIGHTS)
+
+    if unknown:
+        raise ValueError(f"Unknown search_fields {sorted(unknown)}; valid: {sorted(FIELD_WEIGHTS)}")
+
+    return only
+
+
+def _parent_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
+    """Widen the match to its parent, or keep it with a note."""
+    parent = widget.parentWidget()
+
+    if parent is None:
+        return widget, "Matched widget has no parent; captured it directly."
+
+    return parent, ""
+
+
+def _buddy_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
+    """Switch the match to its buddy, or keep it with a note."""
+    buddy = widget.buddy() if isinstance(widget, _QLabel) else None
+
+    if buddy is None:
+        return widget, "Matched widget has no buddy; captured it directly."
+
+    return buddy, ""

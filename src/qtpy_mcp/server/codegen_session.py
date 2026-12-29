@@ -88,7 +88,8 @@ class CodegenSession:
 
     def uninstall(self) -> None:
         """Stop observing probe calls."""
-        if ProbeClient.observer is self:
+        # Safe to call in any state is this function's contract.
+        if ProbeClient.observer is self:  # colint: ignore[API-001]
             ProbeClient.observer = None
 
     async def _locator_for(self, client: ProbeClient, ref: str) -> tuple[Locator, str] | None:
@@ -186,7 +187,8 @@ class CodegenSession:
             else:
                 step_result = _batch_step_result(result, item.step)
 
-            if step_result is None:
+            # An empty container is a value of its own here, not the same as None.
+            if step_result is None:  # colint: ignore[API-006]
                 continue  # batch step did not run or failed
 
             if item.call.method in _ASSERTED_READS:

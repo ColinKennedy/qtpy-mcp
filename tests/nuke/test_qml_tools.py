@@ -25,7 +25,7 @@ def expect_property(demo: QmlDemo, name: str, prop: str, expected: object) -> No
     )  # fmt: skip
 
 
-def has_visible(demo: QmlDemo, object_name: str) -> bool:
+def _has_visible(demo: QmlDemo, object_name: str) -> bool:
     """Whether the delegate exists (a ListView only creates the rows near the viewport)."""
     deadline = time.monotonic() + 5
 
@@ -86,7 +86,7 @@ def test_create_button_follows_the_name_field(demo: QmlDemo) -> None:
     demo.text("qt_type", ref=field, text="alpha")
 
     demo.text("qt_expect", ref=button, kind="enabled", expected=True, timeout_ms=3000)
-    assert demo.label("nameField") == "alpha"
+    assert "alpha" == demo.label("nameField")
 
 
 def test_disabled_control_refuses_a_click(demo: QmlDemo) -> None:
@@ -104,7 +104,7 @@ def test_clear_first_replaces_the_text(demo: QmlDemo) -> None:
 
     demo.text("qt_type", ref=field, text="second", clear_first=True)
 
-    assert demo.label("nameField") == "second"
+    assert "second" == demo.label("nameField")
 
 
 def test_set_value_on_slider_and_checkbox(demo: QmlDemo) -> None:
@@ -249,7 +249,7 @@ def test_input_method_text_reaches_the_field(demo: QmlDemo) -> None:
 
     demo.text("qt_keys", ref=field, text="EF", method="ime")
 
-    assert demo.label("nameField") == "EF"
+    assert "EF" == demo.label("nameField")
 
 
 def test_wheel_scrolls_a_qml_list(demo: QmlDemo) -> None:
@@ -270,4 +270,4 @@ def test_scroll_to_the_bottom_of_a_qml_list(demo: QmlDemo) -> None:
 
     demo.text("qt_scroll", ref=demo.ref("logList"), to="bottom")
 
-    assert has_visible(demo, "log_79")
+    assert _has_visible(demo, "log_79")

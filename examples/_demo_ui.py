@@ -8,6 +8,7 @@ from Qt import QtCore, QtWidgets
 def _name_form(body: QtWidgets.QWidget) -> QtWidgets.QFormLayout:
     """Give the body a form with the asset name field."""
     form = QtWidgets.QFormLayout(body)
+    # NOTE: demo widget for the tools to inspect; a tooltip would add noise to replies.
     label = QtWidgets.QLabel("Name goes here:")
     field = QtWidgets.QLineEdit()
     field.setObjectName("assetNameField")
@@ -20,6 +21,7 @@ def _name_form(body: QtWidgets.QWidget) -> QtWidgets.QFormLayout:
 
 def _publish_form() -> QtWidgets.QWidget:
     """Build the asset name field and publish button."""
+    # NOTE: demo widget for the tools to inspect; a tooltip would add noise to replies.
     body = QtWidgets.QWidget()
     form = _name_form(body)
 
@@ -41,8 +43,10 @@ def build_window(title: str) -> QtWidgets.QMainWindow:
     body = _publish_form()
     window.setCentralWidget(body)
 
+    # NOTE: demo widget for the tools to inspect; a tooltip would add noise to replies.
     dock = QtWidgets.QDockWidget("Render Queue", window)
     dock.setObjectName("renderQueueDock")
+    # NOTE: demo widget for the tools to inspect; a tooltip would add noise to replies.
     queue = QtWidgets.QListWidget()
     queue.addItems(["shot_010 - waiting", "shot_020 - rendering", "shot_030 - done"])
     dock.setWidget(queue)

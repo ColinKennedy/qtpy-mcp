@@ -128,6 +128,7 @@ def load_view(name: str = "core_main.qml", *, show: bool = True) -> LoadedView:
 def load_quick_widget(name: str = "core_main.qml") -> LoadedQuickWidget:
     """A shown ``QQuickWidget`` for the fixture; raises if the QML has errors."""
     qw = importlib.import_module(f"{QT_BINDING}.QtQuickWidgets")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = qw.QQuickWidget()
     widget.setResizeMode(qw.QQuickWidget.ResizeMode.SizeRootObjectToView)
     widget.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / name)))

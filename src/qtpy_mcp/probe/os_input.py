@@ -16,13 +16,10 @@ Keys use the same names as the Qt-synthesized path (``"return"``, ``"ctrl"``, ``
 from __future__ import annotations
 
 import ctypes
+import ctypes.util
+import ctypes.wintypes
 import sys
 import time
-
-
-class _OsInputError(RuntimeError):
-    """Real OS input is unavailable here (no display, unsupported platform, no permission)."""
-
 
 # Names shared by all backends; each backend maps them to its own codes.
 _NAMED = [
@@ -48,6 +45,13 @@ _NAMED = [
     "alt",
     "meta",
 ] + [f"f{i}" for i in range(1, 13)]
+
+
+_backend: OsBackend | None = None
+
+
+class _OsInputError(RuntimeError):
+    """Real OS input is unavailable here (no display, unsupported platform, no permission)."""
 
 
 class OsBackend:
@@ -80,19 +84,6 @@ class OsBackend:
         raise NotImplementedError
 
 
-def _assign_fields(fields: dict[str, int], target: object) -> None:
-    """Set each field on the structure."""
-    for name, value in fields.items():
-        setattr(target, name, value)
-
-
-def _set_input_fields(fields: dict[str, int], inp: ctypes.Structure, kind: int) -> None:
-    """Write the fields into the mouse or keyboard part of an input record."""
-    target = inp.u.mi if kind == 0 else inp.u.ki
-
-    _assign_fields(fields, target)
-
-
 # ---------------------------------------------------------------------------------- Windows
 class _WindowsBackend(OsBackend):
     name = "windows"
@@ -106,8 +97,6 @@ class _WindowsBackend(OsBackend):
     }  # fmt: skip
 
     def __init__(self) -> None:
-        import ctypes
-        import ctypes.wintypes
 
         self._ct = ctypes
 
@@ -205,12 +194,6 @@ class _WindowsBackend(OsBackend):
                 self._send(1, wScan=unit, dwFlags=4 | 2)
 
 
-def _utf16_units(char: str) -> list[int]:
-    data = char.encode("utf-16-le")
-
-    return [int.from_bytes(data[i : i + 2], "little") for i in range(0, len(data), 2)]
-
-
 # ------------------------------------------------------------------------------------ X11
 class _X11Backend(OsBackend):
     name = "x11"
@@ -225,8 +208,6 @@ class _X11Backend(OsBackend):
     }  # fmt: skip
 
     def __init__(self) -> None:
-        import ctypes
-        import ctypes.util
 
         x11_name = ctypes.util.find_library("X11")
         xtst_name = ctypes.util.find_library("Xtst")
@@ -327,8 +308,6 @@ class _MacBackend(OsBackend):
     }  # fmt: skip
 
     def __init__(self) -> None:
-        import ctypes
-        import ctypes.util
 
         path = ctypes.util.find_library("ApplicationServices")
 
@@ -411,7 +390,23 @@ class _MacBackend(OsBackend):
             self._post(event)
 
 
-_backend: OsBackend | None = None
+def _assign_fields(fields: dict[str, int], target: object) -> None:
+    """Set each field on the structure."""
+    for name, value in fields.items():
+        setattr(target, name, value)
+
+
+def _set_input_fields(fields: dict[str, int], inp: ctypes.Structure, kind: int) -> None:
+    """Write the fields into the mouse or keyboard part of an input record."""
+    target = inp.u.mi if kind == 0 else inp.u.ki
+
+    _assign_fields(fields, target)
+
+
+def _utf16_units(char: str) -> list[int]:
+    data = char.encode("utf-16-le")
+
+    return [int.from_bytes(data[i : i + 2], "little") for i in range(0, len(data), 2)]
 
 
 def get_backend() -> OsBackend:
@@ -422,6 +417,7 @@ def get_backend() -> OsBackend:
         return _backend
 
     try:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe._qt import QtGui
 
         platform = str(QtGui.QGuiApplication.platformName()).lower()
@@ -454,6 +450,7 @@ def _set_backend(backend: OsBackend | None) -> None:
 
 def pause(seconds: float) -> None:
     """Let real input reach the application (Qt must keep running its event loop)."""
+    # NOTE: a module-level import would be circular.
     from qtpy_mcp.probe._qt import running_app
 
     app = running_app()

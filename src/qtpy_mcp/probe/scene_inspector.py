@@ -15,6 +15,51 @@ _QGraphicsSimpleTextItem = QtWidgets.QGraphicsSimpleTextItem
 logger = logging.getLogger(__name__)
 
 
+class SceneInspector:
+    """Inspects QGraphicsView scenes and their items."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
+        self._registry = registry
+
+    def scene_snapshot(self, ref: str) -> SceneSnapshotReply:
+        """Get all items in a QGraphicsScene."""
+        obj = self._registry.resolve_or_raise(ref)
+        _quick.reject_quick(
+            obj, ref, "a QGraphicsView", "Inspect Quick items with qt_qml or qt_snapshot."
+        )
+
+        if not isinstance(obj, _QGraphicsView):
+            raise ValueError(f"Ref {ref} is not a QGraphicsView")
+
+        # The stubs say scene() is never None; a view without a scene returns None.
+        scene = optional(obj.scene())
+
+        if scene is None:
+            return {"items": []}
+
+        items = _scene_summaries(scene)
+
+        return {"items": items}
+
+    def _require_graphics_view(self, ref: str) -> QtWidgets.QGraphicsView:
+        """Resolve a ref that must name a QGraphicsView."""
+        obj = self._registry.resolve_or_raise(ref)
+
+        if not isinstance(obj, _QGraphicsView):
+            raise ValueError(f"Ref {ref} is not a QGraphicsView")
+
+        return obj
+
+    def scene_item_details(self, ref: str, item_index: int) -> SceneItemDetails:
+        """Get details of a specific scene item by index."""
+        obj = self._require_graphics_view(ref)
+
+        scene = _require_scene(obj)
+
+        return _scene_item_reply(item_index, scene)
+
+
 def item_text(item: QtWidgets.QGraphicsItem) -> str | None:
     """The text of a scene text item, or ``None`` for an item without text.
 
@@ -30,9 +75,9 @@ def item_text(item: QtWidgets.QGraphicsItem) -> str | None:
     try:
         return str(item.toPlainText())
     except (RuntimeError, TypeError):
-        logger.debug("toPlainText failed on %s", type(item).__name__, exc_info=True)
+        logger.debug("toPlainText failed on '%s'", type(item).__name__, exc_info=True)
 
-        return ""
+        return ""  # colint: ignore[API-004]
 
 
 def _item_summary(item: QtWidgets.QGraphicsItem) -> SceneItemSummary:
@@ -146,48 +191,3 @@ def _scene_summaries(scene: QtWidgets.QGraphicsScene) -> list[SceneItemSummary]:
         items.append(info)
 
     return items
-
-
-class SceneInspector:
-    """Inspects QGraphicsView scenes and their items."""
-
-    def __init__(self, registry: RefRegistry) -> None:
-        """Resolve refs through the given registry."""
-        self._registry = registry
-
-    def scene_snapshot(self, ref: str) -> SceneSnapshotReply:
-        """Get all items in a QGraphicsScene."""
-        obj = self._registry.resolve_or_raise(ref)
-        _quick.reject_quick(
-            obj, ref, "a QGraphicsView", "Inspect Quick items with qt_qml or qt_snapshot."
-        )
-
-        if not isinstance(obj, _QGraphicsView):
-            raise ValueError(f"Ref {ref} is not a QGraphicsView")
-
-        # The stubs say scene() is never None; a view without a scene returns None.
-        scene = optional(obj.scene())
-
-        if scene is None:
-            return {"items": []}
-
-        items = _scene_summaries(scene)
-
-        return {"items": items}
-
-    def _require_graphics_view(self, ref: str) -> QtWidgets.QGraphicsView:
-        """Resolve a ref that must name a QGraphicsView."""
-        obj = self._registry.resolve_or_raise(ref)
-
-        if not isinstance(obj, _QGraphicsView):
-            raise ValueError(f"Ref {ref} is not a QGraphicsView")
-
-        return obj
-
-    def scene_item_details(self, ref: str, item_index: int) -> SceneItemDetails:
-        """Get details of a specific scene item by index."""
-        obj = self._require_graphics_view(ref)
-
-        scene = _require_scene(obj)
-
-        return _scene_item_reply(item_index, scene)

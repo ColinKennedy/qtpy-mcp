@@ -28,14 +28,14 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     return False
 
 
-def distinct_colours(image: object) -> int:
+def _distinct_colours(image: object) -> int:
     """Count the colours in the image, capped at one million."""
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
 
     return len(colours) if colours is not None else 1_000_000
 
 
-def main_window(app: NukeApp) -> str:
+def _main_window(app: NukeApp) -> str:
     """Return the ref of Nuke's main window."""
     return app.ref(object_name="NukeMainWindow")
 
@@ -49,14 +49,14 @@ def test_the_main_window_is_listed(nuke: NukeApp) -> None:
 
 def test_window_geometry_is_readable(nuke: NukeApp) -> None:
     """Window geometry is readable."""
-    out = nuke.text("qt_window", action="get", ref=main_window(nuke))
+    out = nuke.text("qt_window", action="get", ref=_main_window(nuke))
 
     assert re.search(r"\d+", out)
 
 
 def test_object_tree_reaches_the_properties_bin(nuke: NukeApp) -> None:
     """Object tree reaches the properties bin."""
-    tree = nuke.text("qt_object_tree", root_ref=main_window(nuke), max_depth=6)
+    tree = nuke.text("qt_object_tree", root_ref=_main_window(nuke), max_depth=6)
 
     assert "QSplitter" in tree
     assert "QTabBar" in tree
@@ -64,7 +64,7 @@ def test_object_tree_reaches_the_properties_bin(nuke: NukeApp) -> None:
 
 def test_snapshot_lists_menu_bar_and_status_widgets(nuke: NukeApp) -> None:
     """Snapshot lists menu bar and status widgets."""
-    snap = nuke.text("qt_snapshot", root_ref=main_window(nuke), max_depth=4)
+    snap = nuke.text("qt_snapshot", root_ref=_main_window(nuke), max_depth=4)
 
     assert "QMenuBar" in snap
 
@@ -85,7 +85,7 @@ def _assert_layout_reported(nuke: NukeApp, ref: str) -> None:
 
 def test_layout_tools_on_the_main_window(nuke: NukeApp) -> None:
     """Layout tools on the main window."""
-    ref = main_window(nuke)
+    ref = _main_window(nuke)
 
     _assert_layout_reported(nuke, ref)
     assert nuke.text("qt_layout_check")
@@ -102,7 +102,7 @@ def _assert_widget_painted(image: Image.Image) -> None:
     """The image is widget-sized and not a flat colour."""
     assert image.width > 300
     assert image.height > 10
-    assert distinct_colours(image) >= 2
+    assert _distinct_colours(image) >= 2
 
 
 def test_screenshot_of_a_native_widget_has_pixels(nuke: NukeApp) -> None:
@@ -117,13 +117,13 @@ def _assert_window_painted(image: Image.Image) -> None:
     """The image is window-sized and shows real content."""
     assert image.width >= 800
     assert image.height >= 400
-    assert distinct_colours(image) >= 8
+    assert _distinct_colours(image) >= 8
 
 
 def test_screenshot_of_the_main_window_is_large(nuke: NukeApp) -> None:
     """Screenshot of the main window is large."""
     image = png_of(
-        nuke.call("qt_screenshot", ref=main_window(nuke), full_window=True, max_width=1200)
+        nuke.call("qt_screenshot", ref=_main_window(nuke), full_window=True, max_width=1200)
     )
 
     _assert_window_painted(image)

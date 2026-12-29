@@ -58,181 +58,6 @@ _QHelpEvent = QtGui.QHelpEvent
 _Qt = scoped(QtCore.Qt)
 
 
-def _clean(text: str) -> str:
-    return text.replace("&", "").strip()
-
-
-def _norm(text: str) -> str:
-    return _clean(text).casefold()
-
-
-def _is_main_window(obj: object) -> TypeGuard[_QWidget]:
-    """Whether ``obj`` is a ``QMainWindow``, even when its Python wrapper is a plain ``QWidget``.
-
-    Maya's main window is a C++ ``TmainWindow`` (a ``QMainWindow``) that PySide has no type for, so
-    shiboken hands out a ``QWidget`` wrapper and ``isinstance(obj, QMainWindow)`` is false. Qt's
-    own meta object still knows the class chain.
-    """
-    if isinstance(obj, _QMainWindow):
-        return True
-
-    return isinstance(obj, _QWidget) and obj.inherits("QMainWindow")
-
-
-def _main_window_menu_bar(window: _QWidget) -> _QMenuBar | None:
-    """The menu bar of a main window (a direct child when the wrapper lacks ``menuBar()``)."""
-    if isinstance(window, _QMainWindow):
-        return window.menuBar()
-
-    for child in window.children():
-        if isinstance(child, _QMenuBar):
-            return child
-
-    return None
-
-
-def _main_window_status_bar(window: _QWidget) -> QtWidgets.QStatusBar | None:
-    """The status bar of a main window (a direct child when the wrapper lacks ``statusBar()``)."""
-    if isinstance(window, _QMainWindow):
-        return window.statusBar()
-
-    for child in window.children():
-        if isinstance(child, QtWidgets.QStatusBar):
-            return child
-
-    return None
-
-
-def _page_names(stack: QtWidgets.QStackedWidget) -> list[str]:
-    """``objectName`` of every page of a stacked widget (empty string for a missing page)."""
-    pages = (stack.widget(i) for i in range(stack.count()))
-
-    return [page.objectName() if page is not None else "" for page in pages]
-
-
-def _require_combo_count(widget: QtWidgets.QComboBox) -> int:
-    """Return the combo box's item count, rejecting an empty one."""
-    count = widget.count()
-
-    if count == 0:
-        raise ValueError("Combo box has no items")
-
-    return count
-
-
-def _require_flickable(obj: QuickItemLike | QuickWindowLike) -> QuickItemLike:
-    """Return the Flickable behind a QML object."""
-    flick = _quick_widgets.flickable_of(obj)
-
-    if flick is None:
-        raise ValueError(f"{_quick.qml_type(obj)} is not a Flickable/ListView")
-
-    return flick
-
-
-def _scroll_area_info(cls: str, widget: QtWidgets.QAbstractScrollArea) -> ContainerReply:
-    """Describe the scroll bars of a scroll area."""
-    h, v = widget.horizontalScrollBar(), widget.verticalScrollBar()
-
-    return {
-        "class": cls,
-        "h": {"value": h.value(), "min": h.minimum(), "max": h.maximum()},
-        "v": {"value": v.value(), "min": v.minimum(), "max": v.maximum()},
-    }
-
-
-def _index_of_label(labels: list[str], target: bool | str) -> int:
-    """Return the index of the matching label, or -1."""
-    wanted = _norm(str(target))
-    matches = [i for i, t in enumerate(labels) if _norm(t) == wanted]
-
-    return matches[0] if matches else -1
-
-
-def _container_index(labels: list[str], target: int | str) -> int:
-    """Turn a label or index into an index, or -1 for no match."""
-    if isinstance(target, int) and not isinstance(target, bool):
-        index = target
-    else:
-        index = _index_of_label(labels, target)
-
-    return index
-
-
-def _main_windows() -> list[QtWidgets.QWidget]:
-    """Return the main windows, the active one first."""
-    app = running_app()
-    active = active_window(app) if app is not None else None
-    windows = [active] if _is_main_window(active) else []
-
-    if app is not None:
-        windows += [w for w in top_level_widgets(app) if _is_main_window(w)]
-
-    return windows
-
-
-def _first_menu_bar(windows: list[QtWidgets.QWidget]) -> _QMenu | _QMenuBar:
-    """Return the menu bar of the first visible main window."""
-    for window in windows:
-        bar = _main_window_menu_bar(window) if window.isVisible() else None
-
-        if bar is not None:
-            return bar
-
-    raise ValueError("No visible main window with a menu bar; pass ref")
-
-
-def _require_status_bar(window: QtWidgets.QWidget) -> QtWidgets.QStatusBar:
-    """Return the window's status bar."""
-    bar = _main_window_status_bar(window) if _is_main_window(window) else None
-
-    if bar is None:
-        raise ValueError("Window has no status bar")
-
-    return bar
-
-
-def _flick_reply(flick: QuickItemLike) -> ContainerReply:
-    """Report the Flickable's scroll position."""
-    reply: ContainerReply = {"ok": True, "qml": True}
-    values = _quick_widgets.flick_values(flick)
-
-    if values is not None:
-        reply["x"] = values["x"]
-        reply["y"] = values["y"]
-        reply["max_x"] = values["max_x"]
-        reply["max_y"] = values["max_y"]
-
-    return reply
-
-
-def _require_page_index(labels: list[str], target: int | str) -> int:
-    """Return the page index, rejecting an unknown page."""
-    index = _container_index(labels, target)
-
-    if index < 0 or index >= len(labels):
-        raise ValueError(f"No page {target!r}. Pages: {labels}")
-
-    return index
-
-
-def _show_tooltip(widget: QtWidgets.QWidget) -> str:
-    """Trigger the widget's tooltip event and read the shown text."""
-    shown = ""
-
-    try:
-        pos = widget.rect().center()
-        event = _QHelpEvent(_QEvent.Type.ToolTip, pos, widget.mapToGlobal(pos))
-        _QApplication.sendEvent(widget, event)
-        _QApplication.processEvents()
-        shown = _QToolTip.text() if hasattr(_QToolTip, "text") else ""
-        _QToolTip.hideText()
-    except (RuntimeError, TypeError):
-        pass
-
-    return shown
-
-
 class WidgetActions:
     """Higher-level actions that know about specific Qt widget classes."""
 
@@ -261,7 +86,8 @@ class WidgetActions:
         (``2024-05-01``, ``13:45:00``, ``2024-05-01T13:45:00``); check boxes a bool.
         ``step`` instead moves relative to the current value by that many steps.
         """
-        if value is None and step is None:
+        # Zero is a valid value here, not the same as None.
+        if value is None and step is None:  # colint: ignore[API-006]
             raise ValueError("Provide value or step")
 
         if self._quick.wants(ref):
@@ -277,7 +103,8 @@ class WidgetActions:
         if isinstance(widget, _QComboBox):
             old = widget.currentText()
 
-            if step is not None and value is None:
+            # Zero is a valid value here, not the same as None.
+            if step is not None and value is None:  # colint: ignore[API-006]
                 count = _require_combo_count(widget)
 
                 widget.setCurrentIndex(max(0, min(count - 1, widget.currentIndex() + int(step))))
@@ -472,7 +299,8 @@ class WidgetActions:
         if action == "scroll":
             flick = _require_flickable(obj)
 
-            if child_ref is not None:
+            # An empty string is a value of its own here, not the same as None.
+            if child_ref is not None:  # colint: ignore[API-006]
                 child = self._require_child_item(child_ref)
 
                 _quick_widgets.flick_into_view(flick, child, None, None)
@@ -531,7 +359,8 @@ class WidgetActions:
         raise ValueError(f"{cls} is not a tab/stack/toolbox/group box/scroll area")
 
     def _container_select(self, widget: _QWidget, target: int | str | None) -> ContainerReply:
-        if target is None:
+        # An empty string is a value of its own here, not the same as None.
+        if target is None:  # colint: ignore[API-006]
             raise ValueError("select needs target (text, index or objectName)")
 
         if isinstance(widget, (_QTabWidget, _QTabBar)):
@@ -556,7 +385,8 @@ class WidgetActions:
         if not isinstance(widget, _QAbstractScrollArea):
             raise ValueError(f"scroll needs a scroll area, got {type(widget).__name__}")
 
-        if child_ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if child_ref is not None:  # colint: ignore[API-006]
             child = self._widget(child_ref)
 
             if isinstance(widget, _QScrollArea):
@@ -564,10 +394,12 @@ class WidgetActions:
             else:
                 raise ValueError("child_ref needs a QScrollArea; use x/y instead")
 
-        if x is not None:
+        # Zero is a valid value here, not the same as None.
+        if x is not None:  # colint: ignore[API-006]
             widget.horizontalScrollBar().setValue(int(x))
 
-        if y is not None:
+        # Zero is a valid value here, not the same as None.
+        if y is not None:  # colint: ignore[API-006]
             widget.verticalScrollBar().setValue(int(y))
 
         _QApplication.processEvents()
@@ -660,7 +492,8 @@ class WidgetActions:
 
     def _quick_menu_wanted(self, ref: str | None) -> bool:
         """Whether ``qt_menu`` should walk QML menus: a Quick ref, or no ref and no widget menu."""
-        if ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is not None:  # colint: ignore[API-006]
             obj = self._registry.resolve(ref)
 
             return (
@@ -713,7 +546,8 @@ class WidgetActions:
         raise ValueError(f"{type(obj).__name__} is not a window, menu bar, menu or tool button")
 
     def _menu_root(self, ref: str | None) -> _QMenu | _QMenuBar:
-        if ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is not None:  # colint: ignore[API-006]
             return self._menu_bar_of_ref(ref)
 
         windows = _main_windows()
@@ -752,7 +586,8 @@ class WidgetActions:
 
     def _read_tooltip(self, ref: str | None) -> StatusReply | TooltipReply:
         """Read the tooltip of a widget or QML object."""
-        if ref is None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is None:  # colint: ignore[API-006]
             raise ValueError("tooltip needs ref")
 
         if self._quick.wants(ref):
@@ -798,6 +633,182 @@ class WidgetActions:
                 return w
 
         raise ValueError("No visible main window; pass ref")
+
+
+def _clean(text: str) -> str:
+    return text.replace("&", "").strip()
+
+
+def _norm(text: str) -> str:
+    return _clean(text).casefold()
+
+
+def _is_main_window(obj: object) -> TypeGuard[_QWidget]:
+    """Whether ``obj`` is a ``QMainWindow``, even when its Python wrapper is a plain ``QWidget``.
+
+    Maya's main window is a C++ ``TmainWindow`` (a ``QMainWindow``) that PySide has no type for, so
+    shiboken hands out a ``QWidget`` wrapper and ``isinstance(obj, QMainWindow)`` is false. Qt's
+    own meta object still knows the class chain.
+    """
+    if isinstance(obj, _QMainWindow):
+        return True
+
+    return isinstance(obj, _QWidget) and obj.inherits("QMainWindow")
+
+
+def _main_window_menu_bar(window: _QWidget) -> _QMenuBar | None:
+    """The menu bar of a main window (a direct child when the wrapper lacks ``menuBar()``)."""
+    if isinstance(window, _QMainWindow):
+        return window.menuBar()
+
+    for child in window.children():
+        if isinstance(child, _QMenuBar):
+            return child
+
+    return None
+
+
+def _main_window_status_bar(window: _QWidget) -> QtWidgets.QStatusBar | None:
+    """The status bar of a main window (a direct child when the wrapper lacks ``statusBar()``)."""
+    if isinstance(window, _QMainWindow):
+        return window.statusBar()
+
+    for child in window.children():
+        if isinstance(child, QtWidgets.QStatusBar):
+            return child
+
+    return None
+
+
+def _page_names(stack: QtWidgets.QStackedWidget) -> list[str]:
+    """``objectName`` of every page of a stacked widget (empty string for a missing page)."""
+    pages = (stack.widget(i) for i in range(stack.count()))
+
+    return [page.objectName() if page is not None else "" for page in pages]
+
+
+def _require_combo_count(widget: QtWidgets.QComboBox) -> int:
+    """Return the combo box's item count, rejecting an empty one."""
+    count = widget.count()
+
+    if count == 0:
+        raise ValueError("Combo box has no items")
+
+    return count
+
+
+def _require_flickable(obj: QuickItemLike | QuickWindowLike) -> QuickItemLike:
+    """Return the Flickable behind a QML object."""
+    flick = _quick_widgets.flickable_of(obj)
+
+    if flick is None:
+        raise ValueError(f"{_quick.qml_type(obj)} is not a Flickable/ListView")
+
+    return flick
+
+
+def _scroll_area_info(cls: str, widget: QtWidgets.QAbstractScrollArea) -> ContainerReply:
+    """Describe the scroll bars of a scroll area."""
+    h, v = widget.horizontalScrollBar(), widget.verticalScrollBar()
+
+    return {
+        "class": cls,
+        "h": {"value": h.value(), "min": h.minimum(), "max": h.maximum()},
+        "v": {"value": v.value(), "min": v.minimum(), "max": v.maximum()},
+    }
+
+
+def _index_of_label(labels: list[str], target: bool | str) -> int:
+    """Return the index of the matching label, or -1."""
+    wanted = _norm(str(target))
+    matches = [i for i, t in enumerate(labels) if _norm(t) == wanted]
+
+    return matches[0] if matches else -1
+
+
+def _container_index(labels: list[str], target: int | str) -> int:
+    """Turn a label or index into an index, or -1 for no match."""
+    if isinstance(target, int) and not isinstance(target, bool):
+        index = target
+    else:
+        index = _index_of_label(labels, target)
+
+    return index
+
+
+def _main_windows() -> list[QtWidgets.QWidget]:
+    """Return the main windows, the active one first."""
+    app = running_app()
+    active = active_window(app) if app is not None else None
+    windows = [active] if _is_main_window(active) else []
+
+    if app is not None:
+        windows += [w for w in top_level_widgets(app) if _is_main_window(w)]
+
+    return windows
+
+
+def _first_menu_bar(windows: list[QtWidgets.QWidget]) -> _QMenu | _QMenuBar:
+    """Return the menu bar of the first visible main window."""
+    for window in windows:
+        bar = _main_window_menu_bar(window) if window.isVisible() else None
+
+        if bar is not None:
+            return bar
+
+    raise ValueError("No visible main window with a menu bar; pass ref")
+
+
+def _require_status_bar(window: QtWidgets.QWidget) -> QtWidgets.QStatusBar:
+    """Return the window's status bar."""
+    bar = _main_window_status_bar(window) if _is_main_window(window) else None
+
+    if bar is None:
+        raise ValueError("Window has no status bar")
+
+    return bar
+
+
+def _flick_reply(flick: QuickItemLike) -> ContainerReply:
+    """Report the Flickable's scroll position."""
+    reply: ContainerReply = {"ok": True, "qml": True}
+    values = _quick_widgets.flick_values(flick)
+
+    if values is not None:
+        reply["x"] = values["x"]
+        reply["y"] = values["y"]
+        reply["max_x"] = values["max_x"]
+        reply["max_y"] = values["max_y"]
+
+    return reply
+
+
+def _require_page_index(labels: list[str], target: int | str) -> int:
+    """Return the page index, rejecting an unknown page."""
+    index = _container_index(labels, target)
+
+    if index < 0 or index >= len(labels):
+        raise ValueError(f"No page {target!r}. Pages: {labels}")
+
+    return index
+
+
+def _show_tooltip(widget: QtWidgets.QWidget) -> str:
+    """Trigger the widget's tooltip event and read the shown text."""
+    shown = ""
+
+    try:
+        pos = widget.rect().center()
+        event = _QHelpEvent(_QEvent.Type.ToolTip, pos, widget.mapToGlobal(pos))
+        _QApplication.sendEvent(widget, event)
+        _QApplication.processEvents()
+        shown = _QToolTip.text() if hasattr(_QToolTip, "text") else ""
+        _QToolTip.hideText()
+    except (RuntimeError, TypeError):
+        # NOTE: the tooltip could not be shown; report what is known without it.
+        pass
+
+    return shown
 
 
 def _plain(value: object) -> JSON:

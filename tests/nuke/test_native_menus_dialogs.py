@@ -25,7 +25,7 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     return False
 
 
-def menu_items(app: NukeApp, path: str = "") -> dict[str, bool]:
+def _menu_items(app: NukeApp, path: str = "") -> dict[str, bool]:
     """Map each entry of a menu to whether it is enabled."""
     result = app.call("qt_menu", path=path, action="list")
     assert not result.is_error, text_of(result)
@@ -47,14 +47,14 @@ def three_nodes(nuke: NukeApp) -> Iterator[None]:
     nuke.py_exec("[nuke.delete(n) for n in nuke.allNodes() if n.Class() in ('Blur', 'Grade')]")
 
 
-def selected(app: NukeApp) -> str:
+def _selected(app: NukeApp) -> str:
     """Return the names of the selected nodes."""
     return app.py("sorted(n.name() for n in nuke.selectedNodes())")
 
 
 def test_menu_bar_lists_nukes_menus(nuke: NukeApp) -> None:
     """Menu bar lists Nuke's menus."""
-    root = menu_items(nuke)
+    root = _menu_items(nuke)
 
     for name in ("File", "Edit", "Render", "Help"):
         assert name in root
@@ -62,7 +62,7 @@ def test_menu_bar_lists_nukes_menus(nuke: NukeApp) -> None:
 
 def test_nested_menu_lists_actions_and_state(nuke: NukeApp) -> None:
     """Nested menu lists actions and state."""
-    items = menu_items(nuke, "Edit > Node")
+    items = _menu_items(nuke, "Edit > Node")
 
     assert items["Disable/Enable"] is True
 
@@ -72,7 +72,7 @@ def test_trigger_select_all_selects_the_nodes(nuke: NukeApp, three_nodes: None) 
     result = nuke.call("qt_menu", path="Edit > Select All", action="trigger")
     assert not result.is_error, text_of(result)
 
-    assert eventually(lambda: "menu_blur" in selected(nuke) and "menu_grade" in selected(nuke))
+    assert eventually(lambda: "menu_blur" in _selected(nuke) and "menu_grade" in _selected(nuke))
 
 
 def test_trigger_disable_toggles_the_selected_node(nuke: NukeApp, three_nodes: None) -> None:
@@ -100,7 +100,7 @@ def test_menu_actions_are_found_by_qt_trigger_action(nuke: NukeApp, three_nodes:
     nuke.text("qt_trigger_action", ref=bar, action_text="Edit")
     nuke.text("qt_menu", path="Edit > Select All", action="trigger")
 
-    assert eventually(lambda: "menu_blur" in selected(nuke))
+    assert eventually(lambda: "menu_blur" in _selected(nuke))
 
 
 def show_later(app: NukeApp, statements: str) -> None:
@@ -122,7 +122,7 @@ def _qt_module(app: NukeApp) -> str:
     )
 
 
-def dialog_result(app: NukeApp) -> str:
+def _dialog_result(app: NukeApp) -> str:
     """Return the answer the Nuke dialog recorded."""
     return app.py("__import__('__main__').qtpy_dialog_result")
 
@@ -135,7 +135,7 @@ def test_message_box_is_detected_and_accepted(nuke: NukeApp) -> None:
     nuke.text("qt_dialog", action="accept")
 
     assert eventually(lambda: nuke.call("qt_dialog", action="detect").is_error)
-    assert dialog_result(nuke) == "None"
+    assert "None" == _dialog_result(nuke)
 
 
 def test_question_answer_reaches_nuke(nuke: NukeApp) -> None:
@@ -145,7 +145,7 @@ def test_question_answer_reaches_nuke(nuke: NukeApp) -> None:
 
     nuke.text("qt_dialog", action="accept", button="Yes")
 
-    assert eventually(lambda: dialog_result(nuke) == "True")
+    assert eventually(lambda: _dialog_result(nuke) == "True")
 
 
 def test_question_can_be_refused(nuke: NukeApp) -> None:
@@ -155,7 +155,7 @@ def test_question_can_be_refused(nuke: NukeApp) -> None:
 
     nuke.text("qt_dialog", action="accept", button="No")
 
-    assert eventually(lambda: dialog_result(nuke) == "False")
+    assert eventually(lambda: _dialog_result(nuke) == "False")
 
 
 def test_getinput_dialog_is_a_plain_dialog_driven_by_widget_tools(nuke: NukeApp) -> None:
@@ -167,4 +167,4 @@ def test_getinput_dialog_is_a_plain_dialog_driven_by_widget_tools(nuke: NukeApp)
     nuke.text("qt_type", ref=field, text="typed through the tool", clear_first=True)
     nuke.text("qt_dialog", action="accept")
 
-    assert eventually(lambda: dialog_result(nuke) == "typed through the tool")
+    assert eventually(lambda: _dialog_result(nuke) == "typed through the tool")

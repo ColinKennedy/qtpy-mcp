@@ -21,7 +21,7 @@ def test_thread_check_basic(qapp, sample_window):
     assert main["object_count"] > 0
 
     # No warnings expected — all widgets should be on GUI thread
-    assert result["warnings"] == []
+    assert [] == result["warnings"]
 
 
 def test_thread_check_finds_qthread(qapp, sample_window):
@@ -72,7 +72,7 @@ def test_thread_check_running_qthread(qapp, sample_window):
     qapp.processEvents()
 
     running = _find_running_thread()
-    assert len(running) == 1
+    assert 1 == len(running)
     assert running[0]["running"] is True
 
     thread.quit()

@@ -78,13 +78,13 @@ def test_batch_refuses_an_unusable_wait_without_waiting(qapp: QtWidgets.QApplica
             },
         )
         assert isinstance(reply, dict)
-        assert reply["failed_at"] == 0
+        assert 0 == reply["failed_at"]
         assert "ms must be between 0 and" in str(reply["results"])
         step_reply = probe._dispatch_guarded(
             "batch", {"steps": [{"method": "ping", "wait_ms": float("nan")}]}
         )
         assert isinstance(step_reply, dict)
-        assert step_reply["failed_at"] == 0
+        assert 0 == step_reply["failed_at"]
         assert time.monotonic() - started < 2
     finally:
         probe.shutdown()

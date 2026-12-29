@@ -97,14 +97,14 @@ def test_generated_test_replays_unmodified_and_after_a_ui_change(
     plain = tmp_path / "test_generated.py"
     plain.write_text(source, encoding="utf-8")
     first = _run_generated(plain, tmp_path)
-    assert first.returncode == 0, first.stdout + first.stderr
+    assert 0 == first.returncode, first.stdout + first.stderr
 
     moved_source = source.replace("'--serve'", "'--serve', '--rearranged'")
     assert moved_source != source
     moved = tmp_path / "test_generated_moved.py"
     moved.write_text(moved_source, encoding="utf-8")
     second = _run_generated(moved, tmp_path)
-    assert second.returncode == 0, second.stdout + second.stderr
+    assert 0 == second.returncode, second.stdout + second.stderr
 
 
 async def _record_two_apps(first: str, second: str) -> str:
@@ -158,4 +158,4 @@ def test_one_recording_spans_two_apps_and_replays(
     generated = tmp_path / "test_generated.py"
     generated.write_text(source, encoding="utf-8")
     result = _run_generated(generated, tmp_path)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert 0 == result.returncode, result.stdout + result.stderr
