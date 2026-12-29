@@ -74,6 +74,7 @@ class _Main(_Spied, QtWidgets.QMainWindow):
     def _add(layout: QtWidgets.QLayout, widget: _W, name: str) -> _W:
         widget.setObjectName(name)
         layout.addWidget(widget)
+
         return widget
 
 
@@ -107,6 +108,7 @@ class Rig:
     def ref(self, name: str) -> str:
         if name not in self.refs:
             self.refs[name] = self.qt.find_widget(object_name=name)["widgets"][0]["ref"]
+
         return self.refs[name]
 
 
@@ -126,11 +128,14 @@ def rig(qapp: QtWidgets.QApplication, tmp_path: pytest.TempPathFactory) -> Itera
     assert holder.isActiveWindow(), "test rig could not make the holder window active"
     target.os_requests = holder.os_requests = dialog.os_requests = 0
     qt = InProcessQtClient.create()
+
     yield Rig(qt, target, holder, dialog)
     qt.close()
+
     for w in (target, dialog, holder):
         w.close()
         w.deleteLater()
+
     # The windows and the QAction lambda form reference cycles; destroy them here, not whenever
     # the cyclic GC next runs (that was inside a later, unrelated test, and segfaulted on Linux).
     qapp.sendPostedEvents(None, int(QtCore.QEvent.Type.DeferredDelete))
@@ -241,6 +246,7 @@ def test_tool_works_with_its_window_in_the_background(
     assert QtWidgets.QApplication.activeWindow() is rig.holder, (
         f"{case.tool} changed the active window"
     )
+
     if case.check is not None:
         assert case.check(rig), f"{case.tool} did not have its effect"
 
@@ -256,8 +262,10 @@ def test_every_window_tool_is_in_the_matrix() -> None:
 
 def test_recording_a_gif_works_in_the_background(rig: Rig) -> None:
     started = rig.qt.call("record_start", ref=rig.ref("button"))
+
     for _ in range(5):
         QtWidgets.QApplication.processEvents()
+
     rig.qt.call("record_stop", recording_id=started["recording_id"])
     assert rig.target.os_requests == 0
     assert QtWidgets.QApplication.activeWindow() is rig.holder

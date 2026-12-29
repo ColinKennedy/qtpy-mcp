@@ -70,9 +70,11 @@ class RealWindow(QtWidgets.QMainWindow):
         self.table = QtWidgets.QTableWidget(3, 2)
         self.table.setObjectName("dataTable")
         self.table.setHorizontalHeaderLabels(["Part", "Qty"])
+
         for row, (part, qty) in enumerate([("bolt", "10"), ("nut", "20"), ("washer", "30")]):
             self.table.setItem(row, 0, QtWidgets.QTableWidgetItem(part))
             self.table.setItem(row, 1, QtWidgets.QTableWidgetItem(qty))
+
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setObjectName("partTree")
         self.tree.setHeaderLabels(["Group"])
@@ -127,6 +129,7 @@ class RealWindow(QtWidgets.QMainWindow):
             self.die_button,
             self.open_button,
         ]
+
         for i, w in enumerate(widgets):
             grid.addWidget(w, i // 2, i % 2)
 
@@ -208,6 +211,7 @@ def main() -> int:
     window.show()
     Path(args.pid_file).write_text(str(os.getpid()), encoding="utf-8")
     install(name=args.name)
+
     return int(app.exec() if hasattr(app, "exec") else app.exec_())
 
 

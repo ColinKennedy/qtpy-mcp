@@ -28,6 +28,7 @@ _INF = float("inf")
 @pytest.fixture
 def probe(qapp: QtWidgets.QApplication) -> Iterator[Probe]:
     instance = Probe(qapp)
+
     yield instance
     instance.shutdown()
     instance.setParent(None)
@@ -42,6 +43,7 @@ def button_ref(probe: Probe, qapp: QtWidgets.QApplication) -> Iterator[str]:
     button.setObjectName("numericAbuseButton")
     button.show()
     qapp.processEvents()
+
     yield _first_ref(probe, "numericAbuseButton")
     button.close()
     button.deleteLater()
@@ -55,6 +57,7 @@ def _first_ref(probe: Probe, object_name: str) -> str:
     assert isinstance(widgets, list)
     first = widgets[0]
     assert isinstance(first, dict)
+
     return str(first["ref"])
 
 
@@ -92,6 +95,7 @@ def test_an_int_parameter_refuses_everything_that_is_not_a_usable_whole_number(
 def test_an_int_parameter_takes_whole_numbers_even_as_floats() -> None:
     assert call_with_params(_numbers, {"count": 3.0}) == "3xNone"
     assert call_with_params(_numbers, {"count": -4}) == "-4xNone"
+
     with pytest.raises(ValueError, match="whole number"):
         call_with_params(_numbers, {"count": 2.5})
 
@@ -118,16 +122,20 @@ def test_a_list_of_numbers_parameter_refuses_bad_elements(value: object) -> None
 def test_nested_lists_and_dicts_are_checked_recursively() -> None:
     with pytest.raises(ValueError, match=r"regions\[1\]\[0\]"):
         call_with_params(_rows, {"regions": [[1, 2], [_NAN, 4]]})
+
     with pytest.raises(ValueError, match="mime"):
         call_with_params(_rows, {"mime": {"text/plain": 5}})
+
     reply = call_with_params(_rows, {"regions": [[1, 2]], "mime": {"a": "b"}})
     assert reply == "[[1, 2]]{'a': 'b'}"
 
 
 def test_none_is_only_accepted_where_the_annotation_allows_it() -> None:
     assert call_with_params(_optional, {"count": None, "names": None}) == "NoneNone"
+
     with pytest.raises(ValueError, match="names"):
         call_with_params(_optional, {"names": [1, 2]})
+
     with pytest.raises(ValueError, match="name must be a string"):
         call_with_params(_text, {"name": 5})
 
@@ -135,6 +143,7 @@ def test_none_is_only_accepted_where_the_annotation_allows_it() -> None:
 def test_unknown_and_missing_parameters_are_named() -> None:
     with pytest.raises(ValueError, match=r"unknown parameter 'bogus' \(accepted: count, label"):
         call_with_params(_numbers, {"count": 1, "bogus": 1})
+
     with pytest.raises(ValueError, match=r"missing required parameter.*count"):
         call_with_params(_numbers, {})
 
@@ -158,8 +167,10 @@ def test_probe_dispatch_gives_a_value_error_not_a_type_error(probe: Probe) -> No
 def test_a_wait_over_the_limit_is_rejected_everywhere(probe: Probe, value: float) -> None:
     """One policy: reject, never clamp (a clamped 'infinite' wait still froze the GUI 120 s)."""
     started = time.monotonic()
+
     with pytest.raises(ValueError, match="between 0 and 120000"):
         probe._dispatch_guarded("wait_for", {"condition": "exists", "timeout_ms": value})
+
     reply = probe._dispatch_guarded(
         "batch", {"steps": [{"method": "wait", "params": {"ms": value}}]}
     )
@@ -173,11 +184,13 @@ def test_a_wait_over_the_limit_is_rejected_everywhere(probe: Probe, value: float
 
 def test_drag_steps_are_capped(probe: Probe, button_ref: str) -> None:
     started = time.monotonic()
+
     for steps in (0, -3, MAX_STEPS + 1, 10**9):
         with pytest.raises(ValueError, match="steps must be between 1 and"):
             probe._dispatch_guarded(
                 "drag", {"source": button_ref, "target": button_ref, "steps": steps}
             )
+
     assert time.monotonic() - started < 2
 
 
@@ -192,8 +205,10 @@ def test_find_min_size_refuses_a_giant_start_size(
     window = QtWidgets.QWidget()
     window.setObjectName("minSizeWindow")
     window.show()
+
     try:
         ref = _first_ref(probe, "minSizeWindow")
+
         for start in (10**9, -5):
             with pytest.raises(ValueError, match="width and height"):
                 probe._dispatch_guarded("find_min_size", {"ref": ref, "start_width": start})
@@ -227,6 +242,7 @@ def test_screenshot_refuses_a_non_positive_size(probe: Probe, size: int) -> None
 def test_screenshot_accepts_jpg_as_jpeg(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     window = QtWidgets.QLabel("shot")
     window.show()
+
     try:
         shot = probe._dispatch_guarded("screenshot", {"full_window": True, "format": "jpg"})
         assert isinstance(shot, dict)
@@ -242,12 +258,16 @@ def test_qml_screenshot_validates_arguments_before_grabbing(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
     view = load_view("basic.qml")
+
     try:
         ref = _first_ref(probe, "box")
+
         with pytest.raises(ValueError, match="format must be"):
             probe._dispatch_guarded("screenshot", {"ref": ref, "format": "bogus"})
+
         with pytest.raises(ValueError, match="quality must be"):
             probe._dispatch_guarded("screenshot", {"ref": ref, "format": "jpeg", "quality": 500})
+
         shot = probe._dispatch_guarded("screenshot", {"ref": ref, "format": "jpeg", "quality": 90})
         assert isinstance(shot, dict)
         assert shot["format"] == "jpeg"
@@ -264,8 +284,10 @@ def test_highlight_stop_without_an_id_says_what_is_needed(probe: Probe) -> None:
     for params in ({}, {"highlight_id": None}, {"highlight_id": ""}):
         with pytest.raises(ValueError, match="needs the highlight_id"):
             probe._dispatch_guarded("highlight_stop", params)
+
     with pytest.raises(ValueError, match="highlight_id must be a string"):
         probe._dispatch_guarded("highlight_stop", {"highlight_id": 7})
+
     assert probe._dispatch_guarded("highlight_stop", {"highlight_id": "h99"}) == {
         "ok": False,
         "error": "Unknown highlight_id 'h99'",
@@ -281,6 +303,7 @@ def test_get_text_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, pro
     # Short lines: showing one 1M-character line hangs the layout on PyQt5 and Windows PyQt6.
     edit.setPlainText(("x" * 99 + "\n") * ((_MAX_TEXT_CHARS + 5000) // 100))
     edit.show()
+
     try:
         reply = probe._dispatch_guarded("get_text", {"ref": _first_ref(probe, "big")})
         assert isinstance(reply, dict)
@@ -300,6 +323,7 @@ def test_get_text_of_a_short_text_has_no_truncated_marker(
     field = QtWidgets.QLineEdit("hello")
     field.setObjectName("small")
     field.show()
+
     try:
         reply = probe._dispatch_guarded("get_text", {"ref": _first_ref(probe, "small")})
         assert isinstance(reply, dict)
@@ -313,6 +337,7 @@ def test_get_text_of_a_short_text_has_no_truncated_marker(
 
 def test_clipboard_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     big = "y" * (_MAX_TEXT_CHARS + 10)
+
     try:
         reply = probe._dispatch_guarded("clipboard", {"text": big})
         assert isinstance(reply, dict)
@@ -364,15 +389,18 @@ def deep_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QWidget]:
     top = QtWidgets.QWidget()
     top.resize(300, 300)
     parent = top
+
     for index in range(DEPTH):
         child = QtWidgets.QWidget(parent)
         child.setObjectName(f"deepw{index}")
         child.resize(250, 250)
         parent = child
+
     label = QtWidgets.QLabel("deep label", parent)
     label.setObjectName("deepLabel")
     top.show()
     qapp.processEvents()
+
     yield top
     top.close()
     top.deleteLater()
@@ -401,6 +429,7 @@ def test_qml_annotation_and_hit_scan_survive_a_very_deep_item_tree(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
     view = load_view("deep_tree.qml")
+
     try:
         root = view.rootObject()
         assert root is not None
@@ -429,6 +458,7 @@ def test_destroyed_qml_item_gives_a_clear_error_from_every_capture_entry_point(
     qapp: QtWidgets.QApplication, probe: Probe, method: str
 ) -> None:
     view = load_view("deep_tree.qml")
+
     try:
         ref = _first_ref(probe, "loaded")
         root = view.rootObject()
@@ -457,11 +487,14 @@ def test_set_value_refuses_unusable_numbers_for_spin_boxes_and_sliders(
     spin = QtWidgets.QSpinBox()
     spin.setObjectName("sweepSpin")
     spin.show()
+
     try:
         ref = _first_ref(probe, "sweepSpin")
+
         for value in (_NAN, _INF, 1e308, "abc", "1e999", 2**31):
             with pytest.raises(ValueError, match=r"value|number"):
                 probe._dispatch_guarded("set_value", {"ref": ref, "value": value})
+
         probe._dispatch_guarded("set_value", {"ref": ref, "value": 7})
         assert spin.value() == 7
     finally:
@@ -488,12 +521,15 @@ def test_an_integer_too_large_for_qt_is_refused_before_it_reaches_the_binding(
     label = QtWidgets.QLabel("x")
     label.setObjectName("bigInt")
     label.show()
+
     try:
         ref = _first_ref(probe, "bigInt")
+
         with pytest.raises(ValueError, match="too large for Qt"):
             probe._dispatch_guarded(
                 "set_property", {"ref": ref, "property_name": "x", "value": 10**30}
             )
+
         with pytest.raises(ValueError, match="too large for Qt"):
             probe._dispatch_guarded("settings_write", {"key": "k", "value": [1, {"a": 10**30}]})
     finally:

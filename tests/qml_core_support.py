@@ -17,6 +17,7 @@ def has_quick() -> bool:
             importlib.import_module(f"{QT_BINDING}.{name}")
         except ImportError:
             return False
+
     return True
 
 
@@ -34,17 +35,24 @@ def load_view(name: str = "core_main.qml", *, show: bool = True) -> Any:
     view = quick.QQuickView()
     view.setResizeMode(quick.QQuickView.ResizeMode.SizeRootObjectToView)
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / name)))
+
     if view.status() != quick.QQuickView.Status.Ready:
         errors = "; ".join(e.toString() for e in view.errors())
+
         raise RuntimeError(f"QML failed to load: {errors}")
+
     view.resize(500, 740)
+
     if show:
         view.show()
         pump(100)
+
         for _ in range(60):  # a loaded machine can take a while to expose the window
             if view.isExposed():
                 break
+
             pump(50)
+
     return view
 
 
@@ -53,10 +61,14 @@ def load_quick_widget(name: str = "core_main.qml") -> Any:
     widget = qw.QQuickWidget()
     widget.setResizeMode(qw.QQuickWidget.ResizeMode.SizeRootObjectToView)
     widget.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / name)))
+
     if widget.status() != qw.QQuickWidget.Status.Ready:
         errors = "; ".join(e.toString() for e in widget.errors())
+
         raise RuntimeError(f"QML failed to load: {errors}")
+
     widget.resize(500, 740)
     widget.show()
     pump(150)
+
     return widget

@@ -23,12 +23,16 @@ class StubClient:
 
     async def call(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
         self.calls.append((method, params))
+
         if method == "expect":
             if params.get("expected") == "fail-me":
                 raise ProbeError(DIFF)
+
             return {"ok": True, "ref": params["ref"], "kind": params["kind"], "actual": "hello"}
+
         if method == "wait_until":
             return {"ok": True, "elapsed_ms": 12, "ref": "w3"}
+
         raise AssertionError(method)
 
 
@@ -40,6 +44,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
         return client
 
     monkeypatch.setattr(mcp_server, "_ensure_connected", connected)
+
     return client
 
 

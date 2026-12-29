@@ -26,6 +26,7 @@ def closed(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s.window.close()
     qapp.processEvents()
     assert not s.window.isVisible()
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -37,22 +38,27 @@ def _text(scene: Scene) -> object:
 def test_click_on_closed_window_is_rejected(closed: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         closed.mouse.mouse(closed.ref("button"))
+
     assert closed.prop("clicks") == 0
 
 
 def test_hover_move_and_window_ref_are_rejected(closed: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         closed.mouse.mouse(closed.ref("button"), action="move")
+
     with pytest.raises(ValueError, match="not visible"):
         closed.mouse.mouse(closed.reg.register(closed.window), position=[5, 5])
+
     assert closed.prop("clicks") == 0
 
 
 def test_keys_and_focus_on_closed_window_are_rejected(closed: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         closed.keyboard.keys(ref=closed.ref("field"), text="abc")
+
     with pytest.raises(ValueError, match="not visible"):
         closed.keyboard.focus(ref=closed.ref("field"))
+
     assert _text(closed) == ""
 
 
@@ -69,6 +75,7 @@ def test_force_still_sends_to_a_closed_window(closed: Scene) -> None:
 
 def test_auto_wait_times_out_on_closed_window(closed: Scene) -> None:
     params = {"ref": closed.ref("button"), "wait_timeout_ms": 100}
+
     with pytest.raises(_AutoWaitTimeout, match="not visible"):
         closed.auto_wait.ensure_ready("mouse", params)
 

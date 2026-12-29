@@ -42,6 +42,7 @@ def test_worker_object_rejects_mutation_from_gui_thread(
         "qml_property": lambda: _quick.write_property(worker, "objectName", "changed"),
         "invoke": lambda: invoke(worker, "rename", ["changed"]),
     }
+
     try:
         _assert_refused(calls[operation])
     finally:

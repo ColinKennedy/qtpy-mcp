@@ -38,6 +38,7 @@ def test_event_loop_latency_rejects_a_sample_count_that_would_freeze_the_gui(
 ) -> None:
     with pytest.raises(ValueError, match="iterations must be between"):
         TimingProbe(registry).event_loop_latency(iterations=MAX_SAMPLES + 1)
+
     with pytest.raises(ValueError, match="iterations must be between"):
         TimingProbe(registry).event_loop_latency(iterations=float("nan"))
 
@@ -64,6 +65,7 @@ def test_paint_time_returns_stats_or_note(
     result = probe.paint_time(ref, repaints=2, timeout_ms=1000)
 
     assert result["ref"] == ref
+
     if result["samples_ms"]:
         assert result["avg_ms"] >= 0.0
         assert "note" not in result
@@ -89,5 +91,6 @@ def test_paint_time_rejects_zero_repaints(
     ref = registry.register(button, prefix="w")
 
     probe = TimingProbe(registry)
+
     with pytest.raises(ValueError, match="repaints"):
         probe.paint_time(ref, repaints=0)

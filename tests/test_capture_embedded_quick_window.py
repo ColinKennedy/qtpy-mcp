@@ -43,6 +43,7 @@ def _make_view(grab_calls: list[str]) -> object:
     class SpyView(quick.QQuickView):  # type: ignore[name-defined]
         def grabWindow(self):  # type: ignore[no-untyped-def]
             grab_calls.append("grabWindow")
+
             return super().grabWindow()
 
     return SpyView()
@@ -142,6 +143,7 @@ def test_content_grab_waits_for_ready_even_when_image_is_already_non_null(
         def image(self) -> QtGui.QImage:
             image = QtGui.QImage(10, 10, QtGui.QImage.Format.Format_RGB32)
             image.fill(QtGui.QColor("magenta"))
+
             return image
 
     result = EarlyImage()
@@ -184,12 +186,15 @@ def test_timed_out_grab_is_retained_until_safe_release(
     monkeypatch.setattr(view, "contentItem", lambda: Item())
     assert _grab_embedded_content(view, 0).isNull()
     assert any(id(grab) == id(result) for grab in _quick._PENDING_ITEM_GRABS.values())
+
     if completion == "ready":
         result.ready.emit()
     else:
         view.deleteLater()
+
     _pump(qapp)
     assert all(id(grab) != id(result) for grab in _quick._PENDING_ITEM_GRABS.values())
+
     if completion == "ready":
         view.close()
         view.deleteLater()

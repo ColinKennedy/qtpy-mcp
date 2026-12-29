@@ -28,17 +28,22 @@ def _windows_of(pid: int) -> list[tuple[int, int, int]]:
     def visit(hwnd: int, _lparam: int) -> bool:
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+
         if owner.value != pid or not user32.IsWindowVisible(hwnd):
             return True
+
         if not user32.GetWindowTextLengthW(hwnd):
             return True
+
         rect = wintypes.RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(rect))
         found.append((hwnd, rect.right - rect.left, rect.bottom - rect.top))
+
         return True
 
     each = _ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(visit)
     user32.EnumWindows(each, 0)
+
     return found
 
 
@@ -49,9 +54,12 @@ def capture_window(pid: int, width: tuple[int, int], height: tuple[int, int]) ->
         for hwnd, w, h in _windows_of(pid)
         if width[0] <= w <= width[1] and height[0] <= h <= height[1]
     ]
+
     if not candidates:
         logger.debug("no window of pid %s with size in %s x %s", pid, width, height)
+
         return None
+
     hwnd, w, h = candidates[0]
     user32, gdi32 = _ctypes.windll.user32, _ctypes.windll.gdi32
     screen = user32.GetDC(0)
@@ -65,4 +73,5 @@ def capture_window(pid: int, width: tuple[int, int], height: tuple[int, int]) ->
     gdi32.DeleteObject(bitmap)
     gdi32.DeleteDC(memory)
     user32.ReleaseDC(0, screen)
+
     return Image.frombuffer("RGBA", (w, h), bytes(buffer), "raw", "BGRA", 0, 1).convert("RGB")

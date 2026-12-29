@@ -78,6 +78,7 @@ def coerce_arg(value: JsonValue, type_name: str) -> object:
     elif type_name in _INT_TYPES:
         if isinstance(value, int) and not isinstance(value, bool):
             return value
+
         if isinstance(value, float) and value.is_integer():
             return int(value)
     elif type_name in _FLOAT_TYPES:
@@ -103,6 +104,7 @@ def coerce_arg(value: JsonValue, type_name: str) -> object:
             "(supported: bool, integers, double/float, QString, QStringList, QVariantList, "
             "QVariantMap, QVariant)"
         )
+
     raise ArgumentError(f"expected {type_name}, got {type(value).__name__}: {value!r}")
 
 
@@ -117,6 +119,7 @@ def safe_repr(value: object) -> str:
         return repr(value)
     except (Exception, SystemExit, KeyboardInterrupt, GeneratorExit) as exc:
         logger.warning("repr() of a %s raised %s", type(value).__name__, type(exc).__name__)
+
         return f"<{type(value).__name__}: repr() raised {type(exc).__name__}: {exc}>"
 
 
@@ -124,6 +127,7 @@ def limit_text(text: str, limit: int = _MAX_TEXT_CHARS) -> tuple[str, bool]:
     """``(text, truncated)``: ``text`` cut to ``limit`` characters, with a marker when it was."""
     if len(text) <= limit:
         return text, False
+
     return f"{text[:limit]}\n<truncated: {len(text) - limit} more characters>", True
 
 
@@ -146,36 +150,51 @@ def to_json(
     """
     budget = _budget or _Budget()
     budget.nodes -= 1
+
     if budget.nodes < 0 or budget.chars <= 0:
         return _TRUNCATED, False
+
     if isinstance(value, str):
         budget.chars -= len(value)
+
         if len(value) > _MAX_TEXT_CHARS:
             return limit_text(value)[0], False
+
         return value, True
+
     if value is None or isinstance(value, (bool, int)):
         return value, True
+
     if isinstance(value, float):
         if math.isfinite(value):
             return value, True
+
         return safe_repr(value), False
+
     if _depth >= _MAX_DEPTH:
         return safe_repr(value), False
+
     if isinstance(value, (list, tuple, set, frozenset)):
         items = list(value)
         exact = len(items) <= _MAX_ITEMS
         out: list[JsonValue] = []
+
         for item in items[:_MAX_ITEMS]:
             converted, item_exact = to_json(item, _depth + 1, budget)
             out.append(converted)
             exact = exact and item_exact
+
         return out, exact
+
     if isinstance(value, dict):
         exact = len(value) <= _MAX_ITEMS
         mapping: dict[str, JsonValue] = {}
+
         for key, item in list(value.items())[:_MAX_ITEMS]:
             converted, item_exact = to_json(item, _depth + 1, budget)
             mapping[key if isinstance(key, str) else safe_repr(key)] = converted
             exact = exact and item_exact and isinstance(key, str)
+
         return mapping, exact
+
     return safe_repr(value), False

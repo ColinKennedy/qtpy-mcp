@@ -13,12 +13,14 @@ TEST_NAME = "test_recorded_in_houdini"
 def record_session(panel: QmlPanel, saved: Path) -> str:
     """Drive the QML panel while ``qt_codegen`` records, and return the generated script."""
     panel.text("qt_codegen", action="start")
+
     try:
         panel.text("qt_set_value", ref=panel.ref("amountSlider"), value=33)
         panel.text("qt_click", ref=panel.ref("nameField"))
         panel.text("qt_type", ref=panel.ref("nameField"), text="recorded")
     finally:
         panel.text("qt_codegen", action="stop", test_name=TEST_NAME, path=str(saved))
+
     return saved.read_text(encoding="utf-8")
 
 

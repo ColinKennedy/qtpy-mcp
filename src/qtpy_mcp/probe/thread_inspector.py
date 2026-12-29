@@ -18,6 +18,7 @@ def _children_of(obj: QtCore.QObject) -> list[QtCore.QObject]:
         return list(obj.children())
     except RuntimeError:
         logger.debug("thread check: %s was deleted while listing its children", type(obj).__name__)
+
         return []
 
 
@@ -42,6 +43,7 @@ class ThreadInspector:
 
     def thread_check(self) -> ThreadCheckReply:
         app = running_app()
+
         if app is None:
             return {
                 "gui_thread": None,
@@ -54,8 +56,10 @@ class ThreadInspector:
 
         # Collect all QObjects by walking top-level widgets + app children
         all_objects: list[_QObject] = []
+
         for widget in top_level_widgets(app):
             self._collect_objects(widget, all_objects)
+
         for child in app.children():
             self._collect_objects(child, all_objects)
 
@@ -68,8 +72,10 @@ class ThreadInspector:
             try:
                 # The stubs say thread() is never None; a thread-less QObject returns None.
                 obj_thread = optional(obj.thread())
+
                 if obj_thread is None:
                     continue
+
                 tid = id(obj_thread)
             except RuntimeError:
                 continue  # C++ object deleted
@@ -80,8 +86,10 @@ class ThreadInspector:
                 thread_map[tid] = _ThreadInfo(name=thread_name, id=tid)
 
             thread_map[tid].object_count += 1
+
             if isinstance(obj, _QWidget):
                 thread_map[tid].widget_count += 1
+
                 # Flag widgets on non-GUI threads
                 if obj_thread is not gui_thread:
                     try:
@@ -128,6 +136,7 @@ class ThreadInspector:
     def _collect_objects(self, obj: _QObject, result: list[_QObject]) -> None:
         """Collect ``obj`` and every descendant (iterative: trees may be thousands deep)."""
         pending = [obj]
+
         while pending:
             current = pending.pop()
             result.append(current)

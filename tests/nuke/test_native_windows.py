@@ -15,15 +15,19 @@ from tests.real.conftest import png_of, text_of
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
 def distinct_colours(image: object) -> int:
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
+
     return len(colours) if colours is not None else 1_000_000
 
 

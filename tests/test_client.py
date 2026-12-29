@@ -39,6 +39,7 @@ def running_app() -> Iterator[QtClient]:
         [sys.executable, str(CLIENT_APP)], name="client-test-app", timeout=STARTUP_TIMEOUT
     )
     client = QtClient.connect(result.instance.id)
+
     try:
         yield client
     finally:
@@ -104,8 +105,10 @@ def test_async_client_drives_the_same_app() -> None:
         result = launch_and_wait(
             [sys.executable, str(CLIENT_APP)], name="client-test-app-async", timeout=STARTUP_TIMEOUT
         )
+
         try:
             client = await AsyncQtClient.connect(result.instance.id)
+
             try:
                 found = await client.find_widget(object_name="IncrementButton")
                 assert found["count"] == 1

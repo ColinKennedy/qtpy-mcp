@@ -35,6 +35,7 @@ class ParityScene(Scene):
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[ParityScene]:
     s = ParityScene(qapp)
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -71,8 +72,10 @@ def test_menu_path_walks_a_menu_bar(scene: ParityScene) -> None:
 def test_menu_path_lists_and_rejects(scene: ParityScene) -> None:
     listing = scene.actions.menu_path("File", action="list")
     assert "Open" in [i["text"] for i in listing["items"]]
+
     with pytest.raises(ValueError, match="No menu item 'Nope'"):
         scene.actions.menu_path("File > Nope")
+
     with pytest.raises(ValueError, match="disabled"):
         scene.actions.menu_path("File > Disabled")
 
@@ -82,8 +85,10 @@ def test_trigger_action_on_menu_action_and_control(scene: ParityScene) -> None:
     assert scene.prop("status") == "open"
     scene.interactor.trigger_action(scene.ref("saveButton"), action_text="Save")
     assert scene.prop("status") == "saved"
+
     with pytest.raises(ValueError, match="disabled"):
         scene.trigger(scene.ref("fileMenu"), action_text="Disabled")
+
     with pytest.raises(ValueError, match="No action matching"):
         scene.trigger(scene.ref("fileMenu"), action_text="Nope")
 
@@ -124,6 +129,7 @@ def test_window_ref_survives_a_locator_resolve(scene: ParityScene) -> None:
 
     window_ref = scene.reg.register(scene.window)
     service = LocatorService(scene.reg)
+
     for _ in range(2):
         found = service.resolve_locator(
             {"version": 1, "kind": "quick", "strategy": "object_name", "object_name": "saveButton"}
@@ -140,6 +146,7 @@ def test_qml_eval_keeps_the_scope_wrapper_valid(scene: ParityScene) -> None:
 
     menu = scene.window.findChild(QtCore.QObject, "fileMenu")
     assert menu is not None
+
     for _ in range(2):
         assert _quick.qml_eval(menu, "count") == 4
         gc.collect()

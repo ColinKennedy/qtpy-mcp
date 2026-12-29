@@ -28,6 +28,7 @@ def _ref_of(probe: Probe, object_name: str) -> str:
     assert isinstance(widgets, list) and widgets
     ref = widgets[0]["ref"]
     assert isinstance(ref, str)
+
     return ref
 
 
@@ -55,9 +56,11 @@ def test_widget_deleted_during_a_wait_reports_a_stale_ref(
     button.setObjectName("victim")
     button.setEnabled(False)
     window.show()
+
     try:
         ref = _ref_of(probe, "victim")
         QtCore.QTimer.singleShot(100, button.deleteLater)
+
         with pytest.raises(ValueError, match=_STALE):
             probe._dispatch_guarded(method, {"ref": ref, **params})
     finally:
@@ -79,11 +82,13 @@ def test_quick_item_destroyed_during_a_wait_reports_a_stale_ref(
 ) -> None:
     probe = Probe(qapp)
     view = load_view("destroyed_target.qml")
+
     try:
         ref = _ref_of(probe, "victim")
         loader = view.rootObject().findChild(QtCore.QObject, "loader")
         assert loader is not None
         QtCore.QTimer.singleShot(100, lambda: loader.setProperty("active", False))
+
         with pytest.raises(ValueError, match=_STALE):
             probe._dispatch_guarded(method, {"ref": ref, **params})
     finally:

@@ -23,6 +23,7 @@ def field(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLineEdit]:
     edit = QtWidgets.QLineEdit()
     edit.show()
     qapp.processEvents()
+
     yield edit
     edit.close()
     qapp.processEvents()
@@ -39,6 +40,7 @@ class _FakeClient:
         reply = self._interactor.set_property(
             str(params["ref"]), str(params["property_name"]), params["value"]
         )
+
         return dict(reply)
 
 
@@ -49,6 +51,7 @@ def _tool_text(
         return _FakeClient(interactor)
 
     monkeypatch.setattr(mcp_server, "_ensure_connected", connected)
+
     return asyncio.run(mcp_server.qt_set_property(ref, name, value))
 
 

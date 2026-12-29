@@ -46,6 +46,7 @@ def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> Any:
 
     image = QtGui.QImage(width, height, QtGui.QImage.Format.Format_RGB32)
     image.fill(QtGui.QColor(*colour))
+
     return image
 
 
@@ -56,12 +57,14 @@ def _paint(image: Any, x: int, y: int, w: int, h: int, colour: tuple[int, int, i
     painter = QtGui.QPainter(out)
     painter.fillRect(x, y, w, h, QtGui.QColor(*colour))
     painter.end()
+
     return out
 
 
 def _diff(a: Any, b: Any, **kwargs: Any) -> DiffReply:
     args: dict[str, Any] = {"tolerance": 0.0, "pixel_threshold": 30, "ignore_regions": None}
     args.update(kwargs)
+
     return _qt_image.diff_images(a, b, **args)
 
 
@@ -90,6 +93,7 @@ def test_qt_diff_ignore_regions_threshold_and_size(qapp: Any) -> None:
     faint = _paint(base, 0, 0, 3, 3, (5, 5, 5))
     assert _diff(base, faint)["diff_pixel_count"] == 0
     assert _diff(base, _qimage(20, 10, (0, 0, 0)))["error"].startswith("size mismatch")
+
     with pytest.raises(ValueError, match="ignore_regions"):
         _diff(base, changed, ignore_regions=[[1, 2]])
 
@@ -156,6 +160,7 @@ def test_qml_item_diff_and_highlight_without_pillow(
     widget.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
     widget.show()
     _pump(qapp)
+
     try:
         box = widget.rootObject().findChild(QtCore.QObject, "greenBox")
         ref = registry.register(box, "q")

@@ -40,6 +40,7 @@ def animated(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     timer.timeout.connect(step)
     timer.start(30)
     qapp.processEvents()
+
     yield label
     timer.stop()
     label.close()
@@ -48,6 +49,7 @@ def animated(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 
 def _pump(qapp: QtWidgets.QApplication, seconds: float) -> None:
     end = time.monotonic() + seconds
+
     while time.monotonic() < end:
         qapp.processEvents()
         time.sleep(0.005)

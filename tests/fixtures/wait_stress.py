@@ -45,6 +45,7 @@ SCENARIOS: dict[str, Callable[[RefRegistry], str]] = {}
 
 def _scenario(fn: Callable[[RefRegistry], str]) -> Callable[[RefRegistry], str]:
     SCENARIOS[fn.__name__] = fn
+
     return fn
 
 
@@ -71,7 +72,9 @@ def _outcome(call: Callable[[], object]) -> str:
         call()
     except EXPECTED_FAILURES as exc:
         logger.debug("Wait operation %r ended after target destruction: %s", call, exc)
+
         return type(exc).__name__
+
     return "ok"
 
 
@@ -84,6 +87,7 @@ def _widget(registry: RefRegistry) -> tuple[QtWidgets.QPushButton, str]:
     ref = registry.register(button)
     registry.hold(button)
     _doom(button)
+
     return button, ref
 
 
@@ -91,6 +95,7 @@ def _widget(registry: RefRegistry) -> tuple[QtWidgets.QPushButton, str]:
 def widget_wait_for_enabled(registry: RefRegistry) -> str:
     button, ref = _widget(registry)
     button.setEnabled(False)  # never true, so the wait polls until the widget is deleted
+
     return _outcome(
         lambda: Interactor(registry).wait_for("enabled", ref=ref, timeout_ms=TIMEOUT_MS)
     )
@@ -99,6 +104,7 @@ def widget_wait_for_enabled(registry: RefRegistry) -> str:
 @_scenario
 def widget_wait_for_property(registry: RefRegistry) -> str:
     _button, ref = _widget(registry)
+
     return _outcome(
         lambda: Interactor(registry).wait_for(
             "property_equals", ref=ref, property_name="text", value="never", timeout_ms=TIMEOUT_MS
@@ -109,6 +115,7 @@ def widget_wait_for_property(registry: RefRegistry) -> str:
 @_scenario
 def widget_expect_text(registry: RefRegistry) -> str:
     _button, ref = _widget(registry)
+
     return _outcome(
         lambda: Expectations(registry).expect(ref, "text", "never", timeout_ms=TIMEOUT_MS)
     )
@@ -117,6 +124,7 @@ def widget_expect_text(registry: RefRegistry) -> str:
 @_scenario
 def widget_expect_property(registry: RefRegistry) -> str:
     _button, ref = _widget(registry)
+
     return _outcome(
         lambda: Expectations(registry).expect(
             ref, "property", "never", property_name="text", timeout_ms=TIMEOUT_MS
@@ -127,6 +135,7 @@ def widget_expect_property(registry: RefRegistry) -> str:
 @_scenario
 def widget_wait_until_signal(registry: RefRegistry) -> str:
     _button, ref = _widget(registry)
+
     return _outcome(
         lambda: Waiter(registry).wait_until(
             "signal_emitted", ref=ref, signal_name="clicked", timeout_ms=TIMEOUT_MS
@@ -143,6 +152,7 @@ def widget_wait_until_animation(registry: RefRegistry) -> str:
     animation.start()
     registry.hold(animation)
     ref = registry.register(animation)
+
     # The animation dies with its target when the button is deleted.
     return _outcome(
         lambda: Waiter(registry).wait_until("animation_finished", ref=ref, timeout_ms=TIMEOUT_MS)
@@ -153,6 +163,7 @@ def widget_wait_until_animation(registry: RefRegistry) -> str:
 def widget_auto_wait(registry: RefRegistry) -> str:
     button, ref = _widget(registry)
     button.setEnabled(False)  # never ready, so the auto-wait polls until the widget is gone
+
     return _outcome(
         lambda: AutoWaiter(registry, Screenshotter(registry)).ensure_ready(
             "click", {"ref": ref, "wait_timeout_ms": TIMEOUT_MS}
@@ -165,12 +176,14 @@ def _qml_item(registry: RefRegistry, name: str) -> tuple[str, QtCore.QObject]:
     item = _VIEW[0].rootObject().findChild(QtCore.QObject, name)
     assert item is not None, f"{name} not found in {QML.name}"
     registry.hold(item)
+
     return registry.register(item, prefix="i"), item
 
 
 @_scenario
 def qml_wait_for_exists(registry: RefRegistry) -> str:
     ref, _item = _qml_item(registry, "doomed")
+
     return _outcome(
         lambda: Interactor(registry).wait_for("visible", ref=ref, timeout_ms=TIMEOUT_MS)
     )
@@ -179,6 +192,7 @@ def qml_wait_for_exists(registry: RefRegistry) -> str:
 @_scenario
 def qml_wait_for_property(registry: RefRegistry) -> str:
     ref, _item = _qml_item(registry, "doomed")
+
     return _outcome(
         lambda: Interactor(registry).wait_for(
             "property_equals", ref=ref, property_name="value", value=-1, timeout_ms=TIMEOUT_MS
@@ -189,6 +203,7 @@ def qml_wait_for_property(registry: RefRegistry) -> str:
 @_scenario
 def qml_expect_property(registry: RefRegistry) -> str:
     ref, _item = _qml_item(registry, "doomed")
+
     return _outcome(
         lambda: Expectations(registry).expect(
             ref, "property", -1, property_name="value", timeout_ms=TIMEOUT_MS
@@ -199,6 +214,7 @@ def qml_expect_property(registry: RefRegistry) -> str:
 @_scenario
 def qml_expect_text(registry: RefRegistry) -> str:
     ref, _item = _qml_item(registry, "doomed_text")
+
     return _outcome(
         lambda: Expectations(registry).expect(ref, "text", "never", timeout_ms=TIMEOUT_MS)
     )
@@ -207,6 +223,7 @@ def qml_expect_text(registry: RefRegistry) -> str:
 @_scenario
 def qml_expect_visible(registry: RefRegistry) -> str:
     ref, _item = _qml_item(registry, "doomed")
+
     return _outcome(
         lambda: Expectations(registry).expect(
             ref, "visible", True, negate=True, timeout_ms=TIMEOUT_MS
@@ -217,6 +234,7 @@ def qml_expect_visible(registry: RefRegistry) -> str:
 @_scenario
 def qml_wait_until_animation(registry: RefRegistry) -> str:
     ref, _item = _qml_item(registry, "doomed_anim")
+
     return _outcome(
         lambda: Waiter(registry).wait_until("animation_finished", ref=ref, timeout_ms=TIMEOUT_MS)
     )
@@ -225,6 +243,7 @@ def qml_wait_until_animation(registry: RefRegistry) -> str:
 @_scenario
 def qml_wait_until_signal(registry: RefRegistry) -> str:
     ref, _item = _qml_item(registry, "doomed")
+
     return _outcome(
         lambda: Waiter(registry).wait_until(
             "signal_emitted", ref=ref, signal_name="colorChanged", timeout_ms=TIMEOUT_MS
@@ -236,6 +255,7 @@ def qml_wait_until_signal(registry: RefRegistry) -> str:
 def qml_auto_wait(registry: RefRegistry) -> str:
     ref, item = _qml_item(registry, "doomed")
     item.setProperty("opacity", 0.0)  # never ready: polls until QML destroys the item
+
     return _outcome(
         lambda: AutoWaiter(registry, Screenshotter(registry)).ensure_ready(
             "click", {"ref": ref, "wait_timeout_ms": TIMEOUT_MS}
@@ -248,26 +268,32 @@ _VIEW: list[QuickViewLike] = []
 
 def main(scenario: str) -> None:
     faulthandler.enable()
+
     if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
         faulthandler.dump_traceback_later(float(stack_after))
+
     app = QtWidgets.QApplication(sys.argv)
     is_qml = scenario.startswith("qml_")
+
     if is_qml:
         view = native("QtQuick").QQuickView()
         view.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
         view.show()
         _VIEW.append(view)
         QtWidgets.QApplication.processEvents()
+
     registry = RefRegistry()
     outcome = SCENARIOS[scenario](registry)
     print(json.dumps({"scenario": scenario, "outcome": outcome}), flush=True)
     app.processEvents()
+
     if is_qml and "normal" not in sys.argv[2:]:
         # Interpreter teardown with live QML wrappers is a separate, known shutdown fault; the
         # wait result is already printed.
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(0)
+
     _tear_down_view(registry)
 
 
@@ -278,11 +304,13 @@ def _tear_down_view(registry: RefRegistry) -> None:
     crashes; the probe's own refs must not be what keeps them alive that late.
     """
     registry.clear()
+
     while _VIEW:
         view = _VIEW.pop()
         view.close()
         view.deleteLater()
         del view
+
     gc.collect()
     QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     QtWidgets.QApplication.processEvents()

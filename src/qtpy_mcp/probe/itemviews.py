@@ -36,10 +36,13 @@ def _plain(value: object) -> JSON:
     # value itself). Unwrap it so the text is readable.
     if type(value).__name__ == "QVariant" and hasattr(value, "value"):
         unwrap = getattr(value, "value", None)
+
         if callable(unwrap):
             value = unwrap()
+
     if isinstance(value, (bool, int, float, str)) or value is None:
         return value
+
     return str(value)
 
 
@@ -102,32 +105,44 @@ class ItemViewActions:
                 self._quick, self._registry, self._quick.resolve(ref), action, text, row,
                 column, exact, value, limit,
             )  # fmt: skip
+
         view = self._view(ref)
         model = view.model()
+
         if model is None:
             raise ValueError("View has no model")
 
         if action == "count":
             return self._count(model)
+
         if action == "read":
             return self._read(model, limit)
+
         if action == "find":
             if text is None:
                 raise ValueError("find needs text")
+
             hits = self._find(model, text, exact, column)
+
             return {"count": len(hits), "matches": [self._describe(model, i) for i in hits[:limit]]}
+
         if action == "selected":
             return self._selected(view)
+
         if action == "sort":
             return self._sort(view, model, column or 0, order)
+
         if action in ("expand", "collapse"):
             return self._expand(view, model, action, text, texts, row, path, column, exact, all)
 
         targets = self._targets(model, text, texts, row, path, column, exact)
+
         if action == "select":
             return self._select(view, targets, mode)
+
         if action == "edit":
             return self._edit(model, targets, value, column)
+
         raise ValueError(
             f"Unknown action {action!r} "
             "(count, read, find, select, selected, expand, collapse, edit, sort)"
@@ -137,32 +152,39 @@ class ItemViewActions:
 
     def _view(self, ref: str) -> _QAbstractItemView:
         obj = self._registry.resolve_or_raise(ref)
+
         if not isinstance(obj, _QAbstractItemView):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not an item view")
+
         return obj
 
     @staticmethod
     def _children(model: _Model, parent: _Index) -> list[_Index]:
         if model.canFetchMore(parent):
             model.fetchMore(parent)
+
         return [model.index(r, 0, parent) for r in range(model.rowCount(parent))]
 
     def _walk(self, model: _Model) -> list[_Index]:
         """Every row (column-0 index), depth first."""
         out: list[_Index] = []
         stack = list(reversed(self._children(model, _QModelIndex())))
+
         while stack and len(out) < _MAX_SCAN:
             index = stack.pop()
             out.append(index)
             stack.extend(reversed(self._children(model, index)))
+
         return out
 
     @staticmethod
     def _row_path(index: _Index) -> list[int]:
         rows: list[int] = []
+
         while index.isValid():
             rows.append(index.row())
             index = index.parent()
+
         return rows[::-1]
 
     def _describe(self, model: _Model, index: _Index) -> RowInfo:
@@ -172,31 +194,40 @@ class ItemViewActions:
             _plain(model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole))
             for c in range(columns)
         ]
+
         return {"path": self._row_path(index), "cells": cells, "text": cells[0] if cells else None}
 
     def _index_at(self, model: _Model, path: list[int], column: int = 0) -> _Index:
         parent = _QModelIndex()
+
         for depth, r in enumerate(path):
             if r < 0 or r >= model.rowCount(parent):
                 raise ValueError(f"Row {r} out of range at depth {depth} (path {path})")
+
             index = model.index(r, column if depth == len(path) - 1 else 0, parent)
             parent = index
+
         return parent
 
     def _find(self, model: _Model, text: str, exact: bool, column: int | None) -> list[_Index]:
         wanted = text.casefold()
         hits: list[_Index] = []
+
         for index in self._walk(model):
             parent = index.parent()
             columns = [column] if column is not None else range(_column_count(model, parent))
+
             for c in columns:
                 cell = _plain(
                     model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole)
                 )
                 label = "" if cell is None else str(cell).casefold()
+
                 if (label == wanted) if exact else (wanted in label):
                     hits.append(index)
+
                     break
+
         return hits
 
     def _targets(
@@ -210,25 +241,35 @@ class ItemViewActions:
         exact: bool,
     ) -> list[_Index]:
         col = column or 0
+
         if path is not None:
             return [self._index_at(model, list(path), col)]
+
         if row is not None:
             return [self._index_at(model, [row], col)]
+
         wanted = list(texts or ([text] if text is not None else []))
+
         if not wanted:
             raise ValueError("Address a row with text, texts, row or path")
+
         out: list[_Index] = []
+
         for item in wanted:
             hits = self._find(model, item, exact, column)
+
             if not hits:
                 raise ValueError(f"No row matching {item!r}")
+
             out.append(hits[0])
+
         return out
 
     # ----------------------------------------------------------------- actions
 
     def _count(self, model: _Model) -> ViewCountReply:
         total = len(self._walk(model))
+
         return {
             "rows": model.rowCount(_QModelIndex()),
             "total_rows": total,
@@ -242,6 +283,7 @@ class ItemViewActions:
             for c in range(columns)
         ]
         rows = self._walk(model)
+
         return {
             "headers": headers,
             "total_rows": len(rows),
@@ -251,18 +293,24 @@ class ItemViewActions:
 
     def _selected(self, view: _QAbstractItemView) -> ViewSelectedReply:
         model = optional(view.model())
+
         if model is None:
             raise ValueError("View has no model")
+
         sel = optional(view.selectionModel())
         seen: list[_Index] = []
         keys: set[tuple[int, ...]] = set()
+
         for index in sel.selectedIndexes() if sel is not None else []:
             first = model.index(index.row(), 0, index.parent())
             key = tuple(self._row_path(first))
+
             if key not in keys:
                 keys.add(key)
                 seen.append(first)
+
         current = view.currentIndex()
+
         return {
             "count": len(seen),
             "rows": [self._describe(model, i) for i in seen],
@@ -274,15 +322,19 @@ class ItemViewActions:
     ) -> ViewSelectedReply:
         if mode not in ("replace", "add", "toggle"):
             raise ValueError("mode must be replace, add or toggle")
+
         sel = optional(view.selectionModel())
+
         if sel is None:
             raise ValueError("View has no selection model")
+
         flags = {
             "replace": _QItemSelectionModel.SelectionFlag.ClearAndSelect,
             "add": _QItemSelectionModel.SelectionFlag.Select,
             "toggle": _QItemSelectionModel.SelectionFlag.Toggle,
         }[mode]
         rows = _QItemSelectionModel.SelectionFlag.Rows
+
         for n, index in enumerate(targets):
             # Multi-target replace: only the first clears.
             use = (
@@ -292,12 +344,16 @@ class ItemViewActions:
                 if mode == "toggle"
                 else _QItemSelectionModel.SelectionFlag.Select
             )
+
             if view.selectionMode() == _QAbstractItemView.SelectionMode.NoSelection:
                 raise ValueError("View selection mode is NoSelection")
+
             sel.select(index, use | rows)
+
         sel.setCurrentIndex(targets[-1], _QItemSelectionModel.SelectionFlag.NoUpdate)
         view.scrollTo(targets[-1])
         _QApplication.processEvents()
+
         return self._selected(view)
 
     def _expand(
@@ -315,17 +371,23 @@ class ItemViewActions:
     ) -> ViewExpandAllReply | ViewExpandReply:
         if not isinstance(view, _QTreeView):
             raise ValueError("expand/collapse needs a tree view")
+
         if everything:
             view.expandAll() if action == "expand" else view.collapseAll()
             _QApplication.processEvents()
+
             return {"ok": True, "all": True}
+
         targets = self._targets(model, text, texts, row, path, column, exact)
+
         for index in targets:
             if action == "expand":
                 view.expand(index)
             else:
                 view.collapse(index)
+
         _QApplication.processEvents()
+
         return {
             "ok": True,
             "rows": [
@@ -338,13 +400,19 @@ class ItemViewActions:
     ) -> ViewEditReply:
         if value is None:
             raise ValueError("edit needs value")
+
         index = targets[0]
+
         if not (model.flags(index) & _Qt.ItemFlag.ItemIsEditable):
             raise ValueError("Cell is not editable")
+
         old = index.data(_Qt.ItemDataRole.EditRole)
+
         if not model.setData(index, value, _Qt.ItemDataRole.EditRole):
             raise ValueError("Model rejected the value")
+
         _QApplication.processEvents()
+
         return {
             "ok": True,
             "path": self._row_path(index),
@@ -358,16 +426,21 @@ class ItemViewActions:
     ) -> ViewSortReply:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
+
         qt_order = _Qt.SortOrder.AscendingOrder if order == "asc" else _Qt.SortOrder.DescendingOrder
+
         if column < 0 or column >= _column_count(model, _QModelIndex()):
             raise ValueError(f"column {column} out of range")
+
         if isinstance(view, (_QTreeView, _QTableView)):
             view.sortByColumn(column, qt_order)
         else:
             model.sort(column, qt_order)
+
         _QApplication.processEvents()
         first = [
             _plain(model.index(r, column).data(_Qt.ItemDataRole.DisplayRole))
             for r in range(min(5, model.rowCount(_QModelIndex())))
         ]
+
         return {"ok": True, "column": column, "order": order, "first_values": first}

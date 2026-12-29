@@ -29,6 +29,7 @@ LEVELS = 1200
 @pytest.fixture
 def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
     v: _QuickViewLike = load_view("deep_tree.qml")
+
     yield v
     v.close()
     v.deleteLater()

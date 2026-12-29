@@ -39,10 +39,13 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
     # config.apply() exports the output dir for child processes; undo that after the test.
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", "")
     monkeypatch.delenv("QTPY_MCP_EVIDENCE_DIR")
+
     for option in config.OPTIONS:
         monkeypatch.delenv(option.env, raising=False)
+
     monkeypatch.delenv(config.ENV_CONFIG, raising=False)
     config.apply(config.Settings())
+
     yield
     config.apply(config.Settings())
 
@@ -50,12 +53,14 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
 def use(**changes: object) -> config.Settings:
     settings = replace(config.Settings(), **changes)
     config.apply(settings)
+
     return settings
 
 
 def write_config(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "qtpy-mcp.toml"
     path.write_text(text, encoding="utf-8")
+
     return path
 
 
@@ -208,9 +213,12 @@ def test_defaults() -> None:
 
 def test_unknown_key_in_file_is_an_error(tmp_path: Path) -> None:
     path = write_config(tmp_path, "colour = 1")
+
     with pytest.raises(config.ConfigError, match="unknown key 'colour'"):
         config.resolve({}, {}, path)
+
     path = write_config(tmp_path, "[timeouts]\nactoin = 1")
+
     with pytest.raises(config.ConfigError, match=r"timeouts\.actoin"):
         config.resolve({}, {}, path)
 
@@ -218,13 +226,18 @@ def test_unknown_key_in_file_is_an_error(tmp_path: Path) -> None:
 def test_bad_values_name_the_source(tmp_path: Path) -> None:
     with pytest.raises(config.ConfigError, match="--action-timeout"):
         config.resolve({"action_timeout": "soon"}, {})
+
     with pytest.raises(config.ConfigError, match="QTPY_MCP_FILE_PATHS"):
         config.resolve({}, {"QTPY_MCP_FILE_PATHS": "sideways"})
+
     path = write_config(tmp_path, "[timeouts]\nwait = -1")
+
     with pytest.raises(config.ConfigError, match=r"config file \[timeouts.wait\]"):
         config.resolve({}, {}, path)
+
     with pytest.raises(config.ConfigError, match="unknown group"):
         config.resolve({"capabilities": "bogus"}, {})
+
     with pytest.raises(config.ConfigError, match="invalid regular expression"):
         config.resolve({"redact": ["("]}, {})
 
@@ -232,8 +245,10 @@ def test_bad_values_name_the_source(tmp_path: Path) -> None:
 def test_missing_and_invalid_files_are_errors(tmp_path: Path) -> None:
     with pytest.raises(config.ConfigError, match="cannot read config file"):
         config.resolve({}, {}, tmp_path / "nope.toml")
+
     with pytest.raises(config.ConfigError, match="not valid TOML"):
         config.resolve({}, {}, write_config(tmp_path, "= ="))
+
     with pytest.raises(config.ConfigError, match="cannot read secrets file"):
         config.resolve({"secrets": str(tmp_path / "nope.env")}, {})
 
@@ -241,6 +256,7 @@ def test_missing_and_invalid_files_are_errors(tmp_path: Path) -> None:
 def test_port_selects_http_and_conflicts_with_stdio() -> None:
     assert config.resolve({"port": "9000"}, {}).transport == "http"
     assert config.resolve({"transport": "http"}, {}).port == config._DEFAULT_HTTP_PORT
+
     with pytest.raises(config.ConfigError, match="transport is 'stdio'"):
         config.resolve({"transport": "stdio", "port": "9000"}, {})
 
@@ -262,11 +278,14 @@ def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.Mo
 def test_help_documents_every_option(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--help"])
+
     out = capsys.readouterr().out.replace("\n", " ")
     out = " ".join(out.split())
+
     for option in config.OPTIONS:
         assert option.flag in out, option.flag
         assert option.env in out, option.env
+
     assert "--config" in out
     assert "CLI flag > environment > config file" in out
 
@@ -274,6 +293,7 @@ def test_help_documents_every_option(capsys: pytest.CaptureFixture[str]) -> None
 def test_bad_option_exits_with_a_message(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--wait-timeout", "never"])
+
     assert "--wait-timeout" in capsys.readouterr().err
 
 
@@ -284,6 +304,7 @@ def test_default_instance_routes_calls() -> None:
     async def body() -> str:
         async with probes(("houdini", 111), ("blender", 222)):
             use(instance="blender")
+
             return (await call("qt_snapshot"))[0]
 
     assert "TREE-OF-blender" in run(body)
@@ -296,6 +317,7 @@ def test_default_instance_ambiguous_and_missing() -> None:
             ambiguous = (await call("qt_snapshot"))[0]
             use(instance="maya")
             missing = (await call("qt_snapshot"))[0]
+
             return ambiguous, missing
 
     ambiguous, missing = run(body)
@@ -310,9 +332,11 @@ def test_action_timeout_applies_to_requests() -> None:
             use(action_timeout=0.1)
             client = ProbeClient(port=probe.info.port if probe.info else 0, token=probe.token)
             await client.connect(retries=1)
+
             try:
                 with pytest.raises(ProbeConnectionError, match="did not answer"):
                     await client.call("snapshot")
+
                 # an explicit timeout still wins
                 with pytest.raises(ProbeConnectionError, match="did not answer"):
                     await client.call("snapshot", timeout=0.05)
@@ -329,6 +353,7 @@ def test_wait_timeout_is_the_default_for_qt_wait_for() -> None:
             await call("qt_wait_for", {"condition": "window_count_changed"})
             await call("qt_wait_for", {"condition": "window_count_changed", "timeout_ms": 700})
             sent = [r["params"]["timeout_ms"] for r in probe.requests if r["method"] == "wait_for"]
+
             return sent[0], sent[1]
 
     assert run(body) == (2500, 700)
@@ -341,6 +366,7 @@ def test_screenshot_timeout_applies_to_screenshots_only() -> None:
             use(action_timeout=10, screenshot_timeout=0.1)
             shot = await call("qt_screenshot", {"full_window": True})
             snap = await call("qt_snapshot")
+
             return shot, snap
 
     shot, snap = run(body)
@@ -355,6 +381,7 @@ def test_screenshot_size_limits_every_request() -> None:
             await call("qt_screenshot", {"full_window": True})
             await call("qt_screenshot", {"full_window": True, "max_width": 5000})
             await call("qt_screenshot", {"full_window": True, "max_width": 100, "max_height": 90})
+
             return [
                 (r["params"]["max_width"], r["params"]["max_height"])
                 for r in probe.requests
@@ -370,6 +397,7 @@ def test_output_dir_saves_files_and_reports_relative_paths(tmp_path: Path) -> No
     async def body() -> str:
         async with probes(("houdini", 111)):
             use(output_dir=out)
+
             return (await call("qt_screenshot", {"full_window": True}))[0]
 
     run(body)
@@ -382,8 +410,10 @@ def _screenshot_note(settings: config.Settings) -> str:
     async def body() -> str:
         async with probes(("houdini", 111)):
             config.apply(settings)
+
             async with Client(mcp_server.mcp) as client:
                 result = await client.call_tool("qt_screenshot", {"full_window": True})
+
                 return "".join(getattr(c, "text", "") for c in result.content)
 
     return run(body)
@@ -421,6 +451,7 @@ def test_redaction_rules_scrub_results() -> None:
         async with probes(("houdini", 111)):
             settings = config.resolve({"redact": [r"TREE-OF-\w+"]}, {})
             config.apply(settings)
+
             return (await call("qt_snapshot"))[0]
 
     text = run(body)
@@ -433,6 +464,7 @@ def _secrets_file(tmp_path: Path) -> Path:
     path.write_text(
         "# comment\nPASSWORD=hunter2-s3cret\nexport TOKEN='abc 123'\nEMPTY=\n", encoding="utf-8"
     )
+
     return path
 
 
@@ -450,6 +482,7 @@ def test_secret_placeholder_is_typed_but_never_echoed(tmp_path: Path) -> None:
                     ]
                 },
             )
+
             return typed, snap, batch, probe.typed
 
     typed, snap, batch, received = run(body)
@@ -464,6 +497,7 @@ def test_secret_reaches_the_app(tmp_path: Path) -> None:
         async with probes(("houdini", 111)) as (probe,):
             config.apply(config.resolve({"secrets": str(_secrets_file(tmp_path))}, {}))
             await call("qt_type", {"ref": "w1", "text": "pw=${secret:PASSWORD}"})
+
             return probe.typed
 
     assert run(body) == "pw=hunter2-s3cret"
@@ -474,6 +508,7 @@ def test_unknown_secret_is_refused_without_typing(tmp_path: Path) -> None:
         async with probes(("houdini", 111)) as (probe,):
             config.apply(config.resolve({"secrets": str(_secrets_file(tmp_path))}, {}))
             text, is_error = await call("qt_type", {"ref": "w1", "text": "${secret:NOPE}"})
+
             return text, is_error, probe.typed
 
     text, is_error, typed = run(body)
@@ -499,6 +534,7 @@ def test_dotenv_parser() -> None:
         "C": "q",
         "D": "a=b",
     }
+
     with pytest.raises(config.ConfigError, match="line 2"):
         config._parse_dotenv("A=1\nnot a pair")
 
@@ -510,6 +546,7 @@ def test_dotenv_parser() -> None:
 async def _managed(clock: Callable[[], float] = time.monotonic) -> AsyncIterator[InstanceManager]:
     """An InstanceManager whose connections are closed before the fake probe stops."""
     manager = InstanceManager(clock=clock)
+
     try:
         yield manager
     finally:
@@ -530,6 +567,7 @@ def test_idle_timeout_releases_adopted_process_and_connection() -> None:
             early = await manager.reap_idle(10)
             clock[0] += 10
             late = await manager.reap_idle(10)
+
             return early, late, manager.selected
 
     try:
@@ -552,6 +590,7 @@ def test_idle_timeout_only_disconnects_apps_it_did_not_launch() -> None:
             clock[0] = 100
             reaped = await manager.reap_idle(10)
             alive = await manager.client()  # reconnects on demand
+
             return reaped, alive.connected
 
     assert run(body) == (["houdini-111"], True)
@@ -566,6 +605,7 @@ def test_use_resets_the_idle_clock() -> None:
             clock[0] = 8
             await manager.client()  # used again
             clock[0] = 15
+
             return await manager.reap_idle(10)
 
     assert run(body) == []
@@ -575,10 +615,12 @@ def test_idle_reaper_task_runs_in_the_background() -> None:
     async def body() -> list[str]:
         async with probes(("houdini", 111)), _managed() as manager:
             await manager.client()
+
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(lambda: manager.run_idle_reaper(0.05, interval=0.02))
                 await anyio.sleep(0.4)
                 tasks.cancel_scope.cancel()
+
             return await manager.reap_idle(0.0)  # nothing left to release
 
     assert run(body) == []
@@ -590,6 +632,7 @@ def test_idle_reaper_task_runs_in_the_background() -> None:
 def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
+
         return int(sock.getsockname()[1])
 
 
@@ -597,8 +640,10 @@ async def with_http_server(
     settings: config.Settings, body: Callable[[str], Awaitable[None]]
 ) -> None:
     config.apply(settings)
+
     async with anyio.create_task_group() as tasks:
         tasks.start_soon(main_module._serve, settings)
+
         with anyio.fail_after(15):
             while True:
                 try:
@@ -607,7 +652,9 @@ async def with_http_server(
                     await anyio.sleep(0.05)
                 else:
                     await stream.aclose()
+
                     break
+
         try:
             await body(f"http://{settings.host}:{settings.port}/mcp")
         finally:
@@ -702,10 +749,12 @@ def test_warning_when_binding_beyond_loopback(
         return None
 
     monkeypatch.setattr(main_module, "_serve", fake_serve)
+
     with caplog.at_level(logging.WARNING, logger="qtpy_mcp.server"):
         main(["--port", "9000"])
         assert "NO authentication" not in caplog.text
         main(["--host", "0.0.0.0", "--port", "9000"])
+
     assert "NO authentication" in caplog.text
     assert "0.0.0.0:9000" in caplog.text
 
@@ -743,6 +792,7 @@ def test_http_client_drives_a_real_app_and_idle_timeout_stops_it(tmp_path: Path)
             assert "Count: 1" in "".join(getattr(c, "text", "") for c in got.content)
             shot = await client.call_tool("qt_screenshot", {"full_window": True})
             assert "Saved: screenshot-" in "".join(getattr(c, "text", "") for c in shot.content)
+
         assert await mcp_server.instance_manager.reap_idle(0.0) == [result.instance.id]
 
     try:

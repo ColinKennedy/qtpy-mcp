@@ -76,6 +76,7 @@ def test_signals_non_qobject_raises(qapp, api_inspector, registry):
 
     item = QTreeWidgetItem(["test"])
     ref = registry.register(item, prefix="i")
+
     with pytest.raises(ValueError, match="not a QObject"):
         api_inspector.signals(ref)
 

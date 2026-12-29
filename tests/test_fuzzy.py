@@ -73,7 +73,9 @@ def test_oversized_query_is_bounded_not_a_gui_thread_stall() -> None:
     """A multi-megabyte description is scored like its first 1000 characters, in bounded time."""
     huge = "submit " * 500_000
     started = time.monotonic()
+
     for _ in range(200):  # the finder scores the query against every field of every item
         score(huge, "Submit")
+
     assert time.monotonic() - started < 2.0
     assert score(huge, "Submit") == score(huge[:1000], "Submit")

@@ -32,11 +32,13 @@ def test_launch_drive_and_close(harness: Harness, tmp_path: Path) -> None:
     match = re.search(r"pid\D*(\d+)", text_of(launched))
     assert match, text_of(launched)
     pid = int(match.group(1))
+
     try:
         assert str(pid) in text_of(harness.drive("qt_list_instances", {}))
         found = harness.drive("qt_find_widget", {"object_name": "counterLabel", "instance": pid})
         assert not found.is_error, text_of(found)
     finally:
         closed = harness.drive("qt_close", {"instance": pid, "force": True})
+
     assert not closed.is_error, text_of(closed)
     assert str(pid) not in text_of(harness.drive("qt_list_instances", {}))

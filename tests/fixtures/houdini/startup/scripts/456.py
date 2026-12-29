@@ -17,6 +17,7 @@ import sys
 import hou
 
 _source = os.environ["QTPY_MCP_SRC"]
+
 if _source not in sys.path:
     sys.path.insert(0, _source)
 

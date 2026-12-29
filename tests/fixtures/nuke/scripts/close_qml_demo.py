@@ -7,6 +7,7 @@
 import __main__
 
 _kept = getattr(__main__, "qtpy_mcp_test_windows", {})
+
 for _key in list(_kept):
     if HOSTING in ("all", _key):  # noqa: F821  (set by the test before this file runs)
         _window, _bridge = _kept.pop(_key)

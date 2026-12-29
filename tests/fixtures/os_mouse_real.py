@@ -43,6 +43,7 @@ class Sink(QtWidgets.QWidget):
         super().__init__()
         self.setWindowTitle("SINK")
         self.presses = 0
+
         if always_on_top:
             self.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, True)
 
@@ -54,6 +55,7 @@ class Sink(QtWidgets.QWidget):
 def _pump(ms: int) -> None:
     end = time.monotonic() + ms / 1000.0
     app = QtWidgets.QApplication.instance()
+
     while time.monotonic() < end:
         app.processEvents()
         time.sleep(0.005)
@@ -65,6 +67,7 @@ class Target:
     def __init__(self, kind: str) -> None:
         self.kind = kind
         self.holder: QtWidgets.QWidget | QtCore.QObject
+
         if kind == "widget":
             self.holder = QtWidgets.QWidget()
             lay = QtWidgets.QVBoxLayout(self.holder)
@@ -91,6 +94,7 @@ class Target:
             self.window = host
             self.root = qw.rootObject()
             self.item = self.root.findChild(QtCore.QObject, "target")
+
         self.window.setTitle("TARGET") if isinstance(
             self.window, QtGui.QWindow
         ) else self.window.setWindowTitle("TARGET")
@@ -102,12 +106,14 @@ class Target:
         else:
             self.window.move(*TARGET_POS)
             self.window.resize(300, 200)
+
         self.window.show()
         _pump(400)
 
     def clicks(self) -> int:
         if self.root is not None:
             return int(self.root.property("clicks"))
+
         return self.button.count
 
     def close(self) -> None:
@@ -119,7 +125,9 @@ def _click(mouse: MouseInput, ref: str) -> dict[str, object]:
         reply = mouse.mouse(ref, "click", input_mode="os")
     except (ValueError, RuntimeError) as exc:
         log.info("click refused: %s", exc)
+
         return {"raised": True, "error": str(exc)}
+
     return {"raised": False, "ok": reply.get("ok")}
 
 
@@ -131,6 +139,7 @@ def _scenario(kind: str, name: str, cover: str, minimized: bool = False) -> dict
     mouse = MouseInput(reg)
     target.show()
     sink: Sink | None = None
+
     if cover != "none":
         sink = Sink(cover == "topmost")
         sink.move(TARGET_POS[0] - 40, TARGET_POS[1] - 40)
@@ -138,9 +147,11 @@ def _scenario(kind: str, name: str, cover: str, minimized: bool = False) -> dict
         sink.show()
         sink.raise_()
         _pump(400)
+
     if minimized:
         target.window.showMinimized()
         _pump(400)
+
     outcome = _click(mouse, ref)
     _pump(300)
     outcome.update(
@@ -148,18 +159,24 @@ def _scenario(kind: str, name: str, cover: str, minimized: bool = False) -> dict
         target_clicks=target.clicks(),
         sink_presses=sink.presses if sink is not None else 0,
     )
+
     if sink is not None:
         sink.close()
+
     target.close()
     _pump(100)
+
     return outcome
 
 
 def main(kind: str) -> None:
     app = QtWidgets.QApplication(sys.argv)
+
     if str(QtGui.QGuiApplication.platformName()).lower() in ("offscreen", "minimal"):
         print(json.dumps({"skipped": "offscreen platform"}))
+
         return
+
     results = [
         _scenario(kind, "uncovered", "none"),
         _scenario(kind, "covered_plain", "plain"),

@@ -19,42 +19,51 @@ pytestmark = [pytest.mark.requires_frida, pytest.mark.requires_socket]
 def _stop_target(target: subprocess.Popen[bytes]) -> None:
     if target.poll() is not None:
         return
+
     try:
         target.wait(timeout=5)
     except subprocess.TimeoutExpired:
         logger.error(
             "Attached QML target PID %s did not quit after the control request", target.pid
         )
+
         if os.name == "nt":
             subprocess.run(
                 ["taskkill", "/PID", str(target.pid), "/T", "/F"], capture_output=True, check=False
             )
         else:
             target.kill()
+
         target.wait(timeout=10)
 
 
 def _exercise(target: subprocess.Popen[bytes], gate: Path, ready: Path, source: Path) -> None:
     deadline = time.monotonic() + 15
+
     while not ready.exists() and time.monotonic() < deadline:
         assert target.poll() is None, "target exited before its application loop started"
         time.sleep(0.05)
+
     assert ready.exists()
     pid = int(ready.read_text(encoding="utf-8"))
     attach(pid, package_root=source, name="late-qml-engine")
     deadline = time.monotonic() + 15
+
     while not any(item.pid == pid for item in registry.list_instances()):
         assert time.monotonic() < deadline, "attached probe did not register"
         assert target.poll() is None
         time.sleep(0.05)
+
     with QtClient.connect(pid) as client:
         assert client.find_widget(object_name="entry", visible_only=False)["count"] == 0
         gate.write_text("load", encoding="utf-8")
         deadline = time.monotonic() + 10
         found = client.find_widget(object_name="entry", visible_only=False)
+
         while found["count"] == 0 and time.monotonic() < deadline:
             time.sleep(0.05)
             found = client.find_widget(object_name="entry", visible_only=False)
+
         assert found["count"] == 1, found
         ref = found["widgets"][0]["ref"]
         client.call("type_text", ref=ref, text="Attached late", clear_first=True)
@@ -62,6 +71,7 @@ def _exercise(target: subprocess.Popen[bytes], gate: Path, ready: Path, source: 
         assert isinstance(text, dict)
         assert text["text"] == "Attached late"
         assert client.screenshot(ref=ref).startswith(b"\x89PNG")
+
     gate.write_text("quit", encoding="utf-8")
     assert target.wait(timeout=10) == 0
 
@@ -71,8 +81,10 @@ def test_attach_discovers_an_engine_created_after_installation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
 ) -> None:
     python = os.environ.get("QTPY_MCP_ATTACH_TEST_PYTHON")
+
     if not python:
         pytest.skip("set QTPY_MCP_ATTACH_TEST_PYTHON to run the standalone Frida test")
+
     pytest.importorskip("frida")
     package = Path(__file__).parents[1]
     source = package / "src"
@@ -83,6 +95,7 @@ def test_attach_discovers_an_engine_created_after_installation(
     env = dict(os.environ)
     env.pop("QTPY_MCP_PROBE", None)
     env["PYTHONPATH"] = str(source)
+
     with (
         (tmp_path / "stdout.txt").open("wb") as stdout,
         (tmp_path / "stderr.txt").open("wb") as stderr,
@@ -102,6 +115,7 @@ def test_attach_discovers_an_engine_created_after_installation(
             stdout=stdout,
             stderr=stderr,
         )
+
         try:
             _exercise(target, gate, ready, source)
         finally:

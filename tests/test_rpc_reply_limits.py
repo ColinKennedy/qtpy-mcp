@@ -34,12 +34,15 @@ def _ask(
     conn.sendall(json.dumps({"jsonrpc": "2.0", "method": "m", "id": request_id}).encode() + b"\n")
     data = b""
     deadline = time.monotonic() + 8
+
     while b"\n" not in data and time.monotonic() < deadline:
         qapp.processEvents()
+
         try:
             data += conn.recv(65536)
         except BlockingIOError:
             time.sleep(0.005)
+
     conn.close()
     server._server.close()
     server.setParent(None)
@@ -48,6 +51,7 @@ def _ask(
     assert b"\n" in data, "no reply line arrived: the caller would hang until its timeout"
     reply = json.loads(data)
     assert isinstance(reply, dict)
+
     return reply
 
 

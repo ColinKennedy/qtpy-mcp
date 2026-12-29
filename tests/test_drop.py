@@ -52,6 +52,7 @@ def host(
     window.show()
     qapp.processEvents()
     registry = RefRegistry()
+
     yield window, label, registry
     window.close()
     window.deleteLater()
@@ -92,10 +93,13 @@ def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRe
     _, label, registry = host
     drop = DragDrop(registry).drop
     ref = registry.register(label)
+
     with pytest.raises(ValueError, match="Give files"):
         drop(ref)
+
     with pytest.raises(ValueError, match="File not found"):
         drop(ref, files=["/no/such/file.txt"])
+
     with pytest.raises(ValueError, match="action must be"):
         drop(ref, text="x", action="explode")
 
@@ -105,9 +109,11 @@ def test_drop_onto_a_qml_drop_area(qapp: QtWidgets.QApplication) -> None:
 
     if QT_BINDING == "PySide2":
         pytest.skip("Qt Quick is unstable on PySide2 offscreen")
+
     from tests.test_qml_input import Scene, _destroy
 
     scene = Scene(qapp, "drop.qml")
+
     try:
         zone = scene.ref("zone")
         result = scene.drag.drop(zone, text="from outside")

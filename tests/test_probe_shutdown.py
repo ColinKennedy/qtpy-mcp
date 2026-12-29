@@ -38,6 +38,7 @@ needs_quick = pytest.mark.skipif(not HAS_QUICK, reason="QtQuick is not installed
 
 def _pump(qapp: QtWidgets.QApplication, seconds: float = 0.3) -> None:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.005)
@@ -50,12 +51,14 @@ def _registered_ids() -> list[str]:
 
 def _request(method: str = "ping", request_id: int = 1, token: str = "") -> bytes:
     body = {"jsonrpc": "2.0", "method": method, "id": request_id, "token": token}
+
     return json.dumps(body).encode() + b"\n"
 
 
 @pytest.fixture
 def isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
+
     return tmp_path
 
 
@@ -64,6 +67,7 @@ def probe(qapp: QtWidgets.QApplication, isolated_registry: Path) -> Iterator[Pro
     p = Probe(qapp, port=0, name="shutdown-test")
     assert p.start()
     _pump(qapp, 0.05)
+
     yield p
     p.shutdown()
     p.setParent(None)
@@ -77,10 +81,12 @@ def rpc_server(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, li
 
     def spy(method: str, params: dict[str, object]) -> str:
         calls.append(method)
+
         return "ok"
 
     server = JsonRpcServer(spy)
     assert server.start(0)
+
     yield server, calls
     server.close()
     server.setParent(None)
@@ -129,6 +135,7 @@ def test_shutdown_disconnects_clients_and_refuses_new_connections(
 ) -> None:
     port = probe.port()
     client = socket.create_connection(("127.0.0.1", port), timeout=5)
+
     try:
         client.sendall(_request(token=probe._token))
         client.settimeout(5)
@@ -140,10 +147,12 @@ def test_shutdown_disconnects_clients_and_refuses_new_connections(
         _pump(qapp, 0.3)
 
         assert not probe._rpc._buffers
+
         try:
             data = client.recv(4096)
         except ConnectionError:  # an abort may surface as a reset instead of a clean EOF
             data = b""
+
         assert data == b""  # the server side hung up
 
         # Linux refuses at once; Windows retries the SYN first, so a short timeout also means
@@ -171,18 +180,23 @@ def test_queued_dispatch_is_dropped_when_closed(
 ) -> None:
     server, calls = rpc_server
     client = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
+
     try:
         client.sendall(_request("first"))
         deadline = time.monotonic() + 3
+
         while not calls and time.monotonic() < deadline:  # control: it does run while open
             qapp.processEvents()
+
         assert calls == ["first"]
         # Queue a dispatch (data read, single-shot timer pending), then close before it fires.
         client.sendall(_request("second", 2))
         deadline = time.monotonic() + 3
+
         while not any(server._buffers) and time.monotonic() < deadline:
             qapp.processEvents()
             time.sleep(0.005)
+
         client.settimeout(0.2)
         server._on_data(next(iter(server._buffers)))  # reads "second", queues the dispatch
         server.close()
@@ -198,10 +212,13 @@ def test_callbacks_after_close_touch_nothing(
 ) -> None:
     server, calls = rpc_server
     client = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
+
     try:
         deadline = time.monotonic() + 3
+
         while not server._buffers and time.monotonic() < deadline:
             qapp.processEvents()
+
         sock = next(iter(server._buffers))
         client.sendall(_request("late"))
         server.close()
@@ -225,10 +242,13 @@ def test_dispatch_later_ignores_a_tracked_socket_once_closed(
 ) -> None:
     server, calls = rpc_server
     client = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
+
     try:
         deadline = time.monotonic() + 3
+
         while not server._buffers and time.monotonic() < deadline:
             qapp.processEvents()
+
         sock = next(iter(server._buffers))
         request = {"jsonrpc": "2.0", "method": "late", "id": 1}
         server._dispatch_later(sock, request)  # control: a tracked socket is served while open
@@ -250,6 +270,7 @@ def test_shutdown_restores_the_previous_message_handler(
 
     QtCore.qInstallMessageHandler(earlier)
     p = Probe(qapp, port=0, name="handler-test")
+
     try:
         QtCore.qWarning("while up")
         assert "while up" in [m["message"] for m in p._messages]
@@ -274,6 +295,7 @@ def test_probe_rpc_does_not_dispatch_after_shutdown(
     seen: list[str] = []
     monkeypatch.setattr(probe, "_dispatch", lambda method, params: seen.append(method))
     client = socket.create_connection(("127.0.0.1", probe.port()), timeout=5)
+
     try:
         client.sendall(_request("ping", token=probe._token))
         probe.shutdown()
@@ -302,11 +324,13 @@ def test_atexit_backstop_registered_once_and_safe_after_shutdown(
 
     def spy(func: Callable[..., object], *args: object) -> Callable[..., object]:
         registered.append((func, args))
+
         return func
 
     monkeypatch.setattr("qtpy_mcp.probe.atexit.register", spy)
     monkeypatch.setattr("qtpy_mcp.probe.atexit.unregister", unregistered.append)
     p = Probe(qapp, port=0, name="atexit-test")
+
     try:
         assert p.start()
         backstops = [f for f, _ in registered if f == p._shutdown_at_exit]
@@ -344,6 +368,7 @@ def test_atexit_unregisters_even_when_qt_has_deleted_a_service(
         raise RuntimeError("RPC server C++ object already deleted")
 
     monkeypatch.setattr(probe._rpc, "close", deleted)
+
     try:
         probe._shutdown_at_exit()
         assert probe.is_down
@@ -364,6 +389,7 @@ def _start_recording(
     manager = RecordingManager(refs)
     ref = refs.register(widget, "w")
     reply = manager.record_start(ref=ref, fps=30.0, max_seconds=30.0)
+
     return manager, refs, reply["recording_id"]
 
 
@@ -381,6 +407,7 @@ def _assert_stopped(qapp: QtWidgets.QApplication, manager: RecordingManager, rid
     assert manager._recordings == {}
     _pump(qapp, 0.2)
     assert len(rec.frames) == frames_before  # no capture after stop_all
+
     with pytest.raises(ValueError, match="Unknown recording"):
         manager.record_stop(rid)
 
@@ -390,6 +417,7 @@ def test_stop_all_stops_widget_recording(qapp: QtWidgets.QApplication) -> None:
     label.resize(120, 40)
     label.show()
     _pump(qapp, 0.05)
+
     try:
         manager, _refs, rid = _start_recording(qapp, label)
         _assert_stopped(qapp, manager, rid)
@@ -405,6 +433,7 @@ def test_stop_all_stops_quick_widget_recording(qapp: QtWidgets.QApplication) -> 
     qw.show()
     _pump(qapp, 0.2)
     assert qw.rootObject() is not None, "basic.qml failed to load"
+
     try:
         manager, _refs, rid = _start_recording(qapp, qw)
         _assert_stopped(qapp, manager, rid)
@@ -421,6 +450,7 @@ def test_stop_all_stops_quick_item_recording(qapp: QtWidgets.QApplication) -> No
     _pump(qapp, 0.2)
     root = view.rootObject()
     assert root is not None, "basic.qml failed to load"
+
     try:
         manager, _refs, rid = _start_recording(qapp, root.findChild(QtCore.QObject, "box"))
         _assert_stopped(qapp, manager, rid)
@@ -434,6 +464,7 @@ def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Pr
     label.resize(120, 40)
     label.show()
     _pump(qapp, 0.05)
+
     try:
         ref = probe._registry.register(label, "w")
         reply = probe._recorder.record_start(ref=ref, fps=30.0, max_seconds=30.0)
@@ -495,6 +526,7 @@ def test_install_after_shutdown_returns_a_fresh_listening_probe(
     assert first.is_down
 
     second = install(port=0, name="shutdown-second")
+
     try:
         assert second is not None
         assert second.instance_id != first_id
@@ -515,6 +547,7 @@ def test_shutdown_closes_live_quick_highlights(qapp: QtWidgets.QApplication, pro
     root = view.rootObject()
     assert root is not None, view.errors()
     ref = probe._registry.register(root)
+
     try:
         pinned = probe._highlighter.highlight(ref, duration_ms=0, capture=False)
         timed = probe._highlighter.highlight(ref, duration_ms=30_000, capture=False)
@@ -531,6 +564,7 @@ def test_shutdown_closes_live_quick_highlights(qapp: QtWidgets.QApplication, pro
     finally:
         for highlight_id in list(probe._highlighter._overlays):
             probe._highlighter.highlight_stop(highlight_id)
+
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -564,6 +598,7 @@ def test_shutdown_disconnects_qml_spies_before_probe_restart(
     assert stored["qml"] is True
     old_spy = control._spies[stored["spy_id"]]
     replacement = Probe(qapp, port=0, name="after-spy-shutdown")
+
     try:
         emit_value(1)
         assert [event["args"][0] for event in old_spy.events] == [1]
@@ -579,8 +614,10 @@ def test_shutdown_disconnects_qml_spies_before_probe_restart(
     finally:
         replacement.shutdown()
         replacement.deleteLater()
+
         if stored["spy_id"] in control._spies:
             control.spy_stop(stored["spy_id"])
+
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -606,12 +643,15 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
         assert root is not None, view.errors()
         field = root.findChild(QtCore.QObject, "permanentSentinel")
         assert isinstance(field, QtCore.QObject)
+
         return field
 
     def call(port: int, token: str, method: str, params: JsonObject) -> JsonObject:
         request = {"jsonrpc": "2.0", "id": 1, "token": token, "method": method, "params": params}
+
         with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
             client.sendall(json.dumps(request).encode() + b"\n")
+
             with client.makefile("rb") as stream:
                 return as_json_object(json.loads(stream.readline()))
 
@@ -619,10 +659,12 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
         with ThreadPoolExecutor(max_workers=1) as pool:
             reply = pool.submit(call, target.port(), target._token, method, params)
             deadline = time.monotonic() + 5
+
             while not reply.done():
                 assert time.monotonic() < deadline, "probe reply timed out"
                 qapp.processEvents()
                 time.sleep(0.001)
+
             return reply.result()
 
     def find_ref(target: Probe) -> str:
@@ -633,9 +675,11 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
         assert isinstance(matches, list) and len(matches) == 1, data
         ref = as_json_object(matches[0])["ref"]
         assert isinstance(ref, str)
+
         return ref
 
     replacement = Probe(qapp, port=0, name="shutdown-test")
+
     try:
         original = open_editor()
         old_ref = find_ref(probe)
@@ -678,6 +722,7 @@ def test_repeated_shutdown_releases_stopped_probes_and_their_refs(
 
     stopped: list[weakref.ReferenceType[Probe]] = []
     objects: list[weakref.ReferenceType[Retained]] = []
+
     for _ in range(10):
         probe = Probe(qapp, port=0, name="retired-probe")
         assert probe.start()
@@ -716,10 +761,13 @@ def test_probe_shutdown_during_first_recording_frame_leaves_no_timer(
     assert view.rootObject() is not None, view.errors()
     recorder = probe._recorder
     ref = probe._registry.register(view)
+
     try:
         QtCore.QTimer.singleShot(0, probe.shutdown)
+
         with pytest.raises(ValueError, match="shut down during the first frame"):
             recorder.record_start(ref=ref, fps=30, max_seconds=30)
+
         assert probe.is_down
         assert not recorder._recordings
     finally:

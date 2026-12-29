@@ -37,6 +37,7 @@ pytestmark = [
 @pytest.fixture
 def view(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     v = load_view()
+
     yield v
     v.close()
     v.deleteLater()
@@ -56,12 +57,14 @@ def _item_ref(view: Any, registry: RefRegistry, name: str) -> str:
     for item in _quick.iter_items(_quick.content_item(view)):
         if item.objectName() == name:
             return registry.register(item)
+
     raise AssertionError(f"no item {name}")
 
 
 @pytest.fixture
 def control(registry: RefRegistry) -> WindowControl:
     layout = LayoutInspector(registry)
+
     return WindowControl(registry, layout, Screenshotter(registry))
 
 
@@ -87,6 +90,7 @@ def test_window_rejects_a_non_window_ref(registry: RefRegistry, control: WindowC
     from qtpy_mcp.probe._qt import QtCore
 
     ref = registry.register(QtCore.QObject())
+
     with pytest.raises(ValueError, match="not a QWidget or Quick item"):
         control.window("get", ref)
 
@@ -229,6 +233,7 @@ def test_resolve_quick_is_the_one_resolver(view: Any, registry: RefRegistry) -> 
     from qtpy_mcp.probe._qt import QtCore
 
     plain = registry.register(QtCore.QObject())
+
     with pytest.raises(ValueError, match="not a QQuickItem/QQuickWindow"):
         _quick.resolve_quick(registry, plain)
 
@@ -247,12 +252,14 @@ def test_environment_palette_reaches_live_quick_controls_and_font_new_ones(
     before = button.property("font").pointSizeF()
     sim = EnvironmentSimulator()
     sim.set_environment(palette="dark", font_size=before + 7)
+
     try:
         pump(50)
         assert _quick.qml_eval(button, "palette.button.toString()") != light
         # Quick copies the app font when an item is created: live items keep theirs.
         assert button.property("font").pointSizeF() == before
         fresh = load_view()
+
         try:
             new_button = _obj(registry, _item_ref(fresh, registry, "saveButton"))
             assert new_button.property("font").pointSizeF() == before + 7
@@ -261,6 +268,7 @@ def test_environment_palette_reaches_live_quick_controls_and_font_new_ones(
             fresh.deleteLater()
     finally:
         sim.set_environment(reset=True)
+
     pump(300)
     assert _quick.qml_eval(button, "palette.button.toString()") == light
 

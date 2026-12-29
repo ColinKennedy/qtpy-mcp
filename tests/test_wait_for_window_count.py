@@ -17,6 +17,7 @@ def window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QWidget]:
     win.setWindowTitle("count me")
     win.show()
     qapp.processEvents()
+
     yield win
     win.close()
     qapp.processEvents()
@@ -35,6 +36,7 @@ def test_showing_a_window_that_already_exists_is_a_change(
 ) -> None:
     other = QtWidgets.QWidget()
     other.setWindowTitle("hidden at first")
+
     try:
         QtCore.QTimer.singleShot(150, other.show)
 

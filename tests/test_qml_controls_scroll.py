@@ -21,6 +21,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "controls_scroll.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -28,6 +29,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 def _prop(scene: Scene, name: str, prop: str) -> float:
     item = scene.window.findChild(QtCore.QObject, name)
     assert item is not None, name
+
     return float(item.property(prop))
 
 
@@ -70,8 +72,10 @@ def test_path_view_and_wrapping_tumbler_loop_but_plain_tumbler_clamps(scene: Sce
 def test_row_jumps_to_an_index_and_rejects_a_missing_one(scene: Scene) -> None:
     ref = scene.ref("path")
     assert scene.mouse.scroll(ref, row=5)["value_after"] == 5
+
     with pytest.raises(ValueError, match="out of range"):
         scene.mouse.scroll(ref, row=99)
+
     with pytest.raises(ValueError, match="by index"):
         scene.mouse.scroll(ref, text="P3")
 

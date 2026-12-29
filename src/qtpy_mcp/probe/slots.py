@@ -40,10 +40,13 @@ def _candidates(obj: object, method_name: str) -> tuple[list[_Candidate], list[i
     signal = _MethodType.Signal
     found: list[_Candidate] = []
     arities: list[int] = []
+
     for index in range(meta.methodCount()):
         method = meta.method(index)
+
         if bytes(method.name()).decode() != method_name or method.methodType() == constructor:
             continue
+
         arities.append(int(method.parameterCount()))
         found.append(
             {
@@ -53,6 +56,7 @@ def _candidates(obj: object, method_name: str) -> tuple[list[_Candidate], list[i
                 "is_signal": method.methodType() == signal,
             }
         )
+
     return found, arities
 
 
@@ -65,9 +69,12 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
     require_object_thread(obj, f"invoke {method_name!r}")
     arguments: list[JsonValue] = list(args or [])
     candidates, arities = _candidates(obj, method_name)
+
     if not candidates:
         raise ValueError(f"{type(obj).__name__} has no slot, signal or invokable {method_name!r}")
+
     matching = [c for c in candidates if len(c["types"]) == len(arguments)]
+
     if not matching:
         raise ValueError(
             f"{type(obj).__name__}.{method_name} takes {sorted(set(arities))} argument(s), "
@@ -75,6 +82,7 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
         )
 
     failures: list[str] = []
+
     for candidate in matching:
         try:
             converted = [
@@ -83,8 +91,11 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
             ]
         except ArgumentError as exc:
             failures.append(f"{method_name}({', '.join(candidate['types'])}): {exc}")
+
             continue
+
         return _call(obj, method_name, converted, candidate)
+
     raise ValueError("arguments do not match any overload: " + "; ".join(failures))
 
 
@@ -96,9 +107,11 @@ def _call(
         getattr(obj, method_name) if not meta_dispatch and hasattr(obj, method_name) else None
     )
     value: object = None
+
     if candidate["is_signal"]:
         if attribute is None or not hasattr(attribute, "emit"):
             raise ValueError(f"{method_name!r} is a signal this binding cannot emit from Python")
+
         attribute.emit(*converted)
     elif meta_dispatch:
         value = _call_meta_method(obj, converted, candidate)
@@ -113,11 +126,14 @@ def _call(
         invoked = _QMetaObject.invokeMethod(  # type: ignore[call-overload]
             obj, method_name, direct, *qt_args
         )
+
         if invoked is False:
             raise ValueError(f"Qt could not invoke {method_name!r}")
     else:
         raise ValueError(f"{method_name!r} is not callable from Python in this binding")
+
     result, exact = to_json(value)
+
     return {
         "ok": True,
         "result": result,
@@ -132,8 +148,10 @@ def _static_method_count(obj: QObject) -> int:
     Walks the live meta-object chain; ``type(obj).staticMetaObject`` can be a deleted wrapper.
     """
     meta = obj.metaObject()
+
     while "_QML" in meta.className():
         meta = meta.superClass()
+
     return int(meta.methodCount())
 
 
@@ -141,16 +159,22 @@ def _uses_meta_dispatch(obj: QObject, method_name: str, candidate: _Candidate) -
     """Use the QML meta-method where Python binding lookup is unsafe."""
     if Q_ARG is None or candidate["is_signal"]:
         return False
+
     static_count = _static_method_count(obj)
+
     if candidate["method"].methodIndex() < static_count:
         return False
+
     cls = type(obj)
+
     # A dynamic method named like an inherited Python method must dispatch to QML.
     if hasattr(cls, method_name) and callable(getattr(cls, method_name)):
         return True
+
     # PySide6 can retain generated Python callables for destroyed QML instances.
     # Native dispatch avoids those allocations for supported signatures.
     types = candidate["types"]
+
     return (
         QT_BINDING == "PySide6"
         and len(types) <= 3
@@ -164,12 +188,14 @@ def _call_meta_method(obj: QObject, converted: list[object], candidate: _Candida
     method = candidate["method"]
     name = bytes(method.name()).decode()
     signature = bytes(method.methodSignature()).decode()
+
     # PySide6's value-returning holder overloads accept at most three arguments (PyQt takes
     # ten). Refuse longer collisions rather than calling the unrelated inherited member.
     if QT_BINDING == "PySide6" and len(converted) > 3:
         raise ValueError(
             f"PySide6 meta-object value dispatch supports at most 3 arguments: {signature}"
         )
+
     core = native("QtCore")
     direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
     # Declared type names (not Python value types) keep QVariant versus QString, and double.
@@ -177,16 +203,23 @@ def _call_meta_method(obj: QObject, converted: list[object], candidate: _Candida
         core.Q_ARG(type_name, value)
         for type_name, value in zip(candidate["types"], converted, strict=True)
     ]
+
     if candidate["return_type"] == "void":
         invoked = core.QMetaObject.invokeMethod(obj, name, direct, *qt_args)
+
         if invoked is False:
             raise ValueError(f"Qt could not invoke {signature!r}")
+
         return None
+
     value = core.QMetaObject.invokeMethod(
         obj, name, direct, core.Q_RETURN_ARG(candidate["return_type"]), *qt_args
     )
+
     if candidate["return_type"] == "QVariant":
         qml = native("QtQml")
+
         if isinstance(value, qml.QJSValue):
             return value.toVariant()
+
     return value

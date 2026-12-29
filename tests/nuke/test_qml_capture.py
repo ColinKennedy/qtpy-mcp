@@ -21,6 +21,7 @@ TEST_NAME = "test_recorded_in_nuke"
 
 def distinct_colours(image: object) -> int:
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
+
     return len(colours) if colours is not None else 1_000_000
 
 
@@ -71,12 +72,14 @@ def test_window_paints_on_screen(demo: QmlDemo) -> None:
 
 def record_session(demo: QmlDemo, saved: Path) -> str:
     demo.text("qt_codegen", action="start")
+
     try:
         demo.text("qt_set_property", ref=demo.ref("amountSlider"), property_name="value", value=33)
         demo.text("qt_click", ref=demo.ref("nameField"))
         demo.text("qt_type", ref=demo.ref("nameField"), text="recorded")
     finally:
         demo.text("qt_codegen", action="stop", test_name=TEST_NAME, path=str(saved))
+
     return saved.read_text(encoding="utf-8")
 
 
@@ -112,6 +115,8 @@ def test_recorded_script_replays_against_the_live_app(demo: QmlDemo, tmp_path: P
     # Known timing flake on Controls in a QQuickView late in a long run: the replayed typing
     # can land a few seconds late, so wait generously instead of reading the field once.
     deadline = time.monotonic() + 20
+
     while demo.label("nameField") != "recorded" and time.monotonic() < deadline:
         time.sleep(0.2)
+
     assert demo.label("nameField") == "recorded"

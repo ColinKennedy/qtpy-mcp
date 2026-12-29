@@ -44,6 +44,7 @@ def both_shibokens(
     shiboken6 = _FakeShiboken("shiboken6", valid=True, owned=True)
     monkeypatch.setitem(sys.modules, "shiboken2", shiboken2)
     monkeypatch.setitem(sys.modules, "shiboken6", shiboken6)
+
     yield shiboken2, shiboken6
     _qt._optional_module.cache_clear()
 

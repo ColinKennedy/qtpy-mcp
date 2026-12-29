@@ -43,6 +43,7 @@ def main() -> int:
     layout.addWidget(edit)
 
     win.show()
+
     return int(app.exec() if hasattr(app, "exec") else app.exec_())
 
 

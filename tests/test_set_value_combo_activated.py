@@ -21,6 +21,7 @@ def combo(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QComboBox]:
     box.addItems(["alpha", "beta", "gamma"])
     box.show()
     qapp.processEvents()
+
     yield box
     box.close()
     qapp.processEvents()

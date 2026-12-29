@@ -45,10 +45,12 @@ class Scene:
         roots = self.engine.rootObjects()
         assert roots, f"{name} failed to load"
         self.window = roots[0]
+
         if not isinstance(self.window, QtCore.QObject):
             # PySide6 can hand back a leftover wrapper (a QMetaObject) for a reused address.
             invalidate_wrapper(self.window)
             self.window = self.engine.rootObjects()[0]
+
         self.reg = RefRegistry()
         self.mouse = MouseInput(self.reg)
         self.keyboard = KeyboardInput(self.reg)
@@ -67,6 +69,7 @@ class Scene:
     def ref(self, name: str) -> str:
         item = self.window.findChild(QtCore.QObject, name)
         assert item is not None, name
+
         return self.reg.register(item)
 
     def prop(self, name: str) -> Any:
@@ -78,7 +81,9 @@ def _destroy(qapp: QtWidgets.QApplication, *objects: Any) -> None:
     for obj in objects:
         if hasattr(obj, "close"):
             obj.close()
+
         obj.deleteLater()
+
     QtCore.QCoreApplication.sendPostedEvents(None, int(QtCore.QEvent.Type.DeferredDelete))
     qapp.processEvents()
 
@@ -86,6 +91,7 @@ def _destroy(qapp: QtWidgets.QApplication, *objects: Any) -> None:
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "input_basic.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -123,8 +129,10 @@ def test_double_click_and_hover(scene: Scene) -> None:
 @flaky.QML_FIND_RACE
 def test_covered_item_is_not_actionable(scene: Scene) -> None:
     ref = scene.ref("covered")
+
     with pytest.raises(ValueError, match="covered by"):
         scene.mouse.mouse(ref)
+
     assert scene.prop("status") == "idle"
     scene.mouse.mouse(ref, force=True)  # the cover swallows it, but the event is sent
     assert scene.prop("status") == "idle"
@@ -132,9 +140,11 @@ def test_covered_item_is_not_actionable(scene: Scene) -> None:
 
 def test_item_with_a_tap_handler_covers_what_is_below(qapp: QtWidgets.QApplication) -> None:
     s = Scene(qapp, "input_handlers.qml")
+
     try:
         with pytest.raises(ValueError, match="covered by"):
             s.mouse.mouse(s.ref("under"))
+
         assert s.prop("status") == "idle"
         s.mouse.mouse(s.ref("over"))
         assert s.prop("status") == "over-tapped"
@@ -231,6 +241,7 @@ def test_scroll_flickable(scene: Scene) -> None:
 def test_scroll_refuses_absurd_or_non_finite_amounts(scene: Scene) -> None:
     """``dy=1e9`` sent a billion wheel events and held the GUI thread for minutes."""
     lv = scene.ref("list")
+
     for dx, dy in ((0, 10**9), (-(10**9), 0), (0, float("inf")), (float("nan"), 0)):
         with pytest.raises(ValueError, match="notches"):
             scene.mouse.scroll(lv, dx=dx, dy=dy)
@@ -258,9 +269,11 @@ def test_dialog_popup_accept_and_wait(scene: Scene) -> None:
     scene.waiter.wait_until("dialog_appears", timeout_ms=3000)
     info = scene.dialogs.dialog("detect")
     assert info["kind"] == "dialog" and info["title"] == "Hello" and "OK" in info["buttons"]
+
     # while the modal is open the covered button is not actionable
     with pytest.raises(ValueError, match="covered by"):
         scene.mouse.mouse(scene.ref("button"))
+
     scene.dialogs.dialog("accept", button="OK")
     scene.waiter.wait_until("dialog_closes", timeout_ms=3000)
     assert scene.prop("status") == "accepted"
@@ -282,8 +295,10 @@ def test_expect_kinds_and_failure(scene: Scene) -> None:
     scene.expect(ref, "actionable")
     scene.expect(scene.ref("covered"), "actionable", False)
     scene.expect(ref, "geometry", {"x": 8, "y": 8}, tolerance=2)
+
     with pytest.raises(_ExpectationError, match="actual"):
         scene.expect(ref, "text", "nope")
+
     scene.interactor.click(ref)
     scene.expect(scene.reg.register(scene.window), "property", 1, property_name="clicks")
 
@@ -296,6 +311,7 @@ def test_wait_for_property_and_visible(scene: Scene) -> None:
     )
     assert out["ok"]
     assert scene.interactor.wait_for("widget_visible", timeout_ms=1000, object_name="list")["ok"]
+
     with pytest.raises(TimeoutError):
         scene.interactor.wait_for(
             "property_equals", timeout_ms=100, ref=ref, property_name="status", value="never"
@@ -316,6 +332,7 @@ def test_auto_wait_times_out_on_invisible_item(scene: Scene) -> None:
 
     ref = scene.ref("invisible")
     scene.auto_wait.ensure_ready("mouse", {"ref": scene.ref("button")})
+
     with pytest.raises(_AutoWaitTimeout):
         scene.auto_wait.ensure_ready("mouse", {"ref": ref, "wait_timeout_ms": 120})
 
@@ -339,6 +356,7 @@ def test_animation_list_and_finish(scene: Scene) -> None:
 
 def test_non_quick_ref_still_errors_clearly(scene: Scene) -> None:
     obj = scene.reg.register(QtCore.QObject())
+
     with pytest.raises(ValueError, match="not a QWidget"):
         scene.mouse.mouse(obj)
 
@@ -352,6 +370,7 @@ def _load_view(qapp: QtWidgets.QApplication) -> Any:
     assert view.status() == QtQuick.QQuickView.Status.Ready, view.errors()
     view.show()
     native("QtTest").QTest.qWaitForWindowExposed(view)
+
     return view
 
 
@@ -359,6 +378,7 @@ def _load_view(qapp: QtWidgets.QApplication) -> Any:
 def view_scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, RefRegistry, MouseInput]]:
     view = _load_view(qapp)
     reg = RefRegistry()
+
     yield view, reg, MouseInput(reg)
     _destroy(qapp, view)
 
@@ -366,6 +386,7 @@ def view_scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, RefRegistry,
 def _ref(view: Any, reg: RefRegistry, name: str) -> str:
     item = view.rootObject().findChild(QtCore.QObject, name)
     assert item is not None, name
+
     return reg.register(item)
 
 
@@ -415,6 +436,7 @@ def test_quickwidget_host(qapp: QtWidgets.QApplication) -> None:
     qw.show()
     native("QtTest").QTest.qWaitForWindowExposed(qw)
     qapp.processEvents()
+
     try:
         reg = RefRegistry()
         mouse = MouseInput(reg)

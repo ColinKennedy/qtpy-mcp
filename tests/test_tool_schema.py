@@ -26,6 +26,7 @@ READ_ONLY_POLICY_BUT_MUTATES = {"qt_batch"}
 def _every_tool() -> Iterator[None]:
     """List all tools, ``qt_eval`` included; restore the default afterwards."""
     capabilities.apply(capabilities.CapabilitiesConfig(groups=frozenset(capabilities.GROUPS)))
+
     yield
     capabilities.apply(capabilities.CapabilitiesConfig())
 
@@ -89,6 +90,7 @@ def test_every_tool_has_annotations() -> None:
 
 def test_read_only_hint_follows_the_read_only_flag() -> None:
     tools = _tools()
+
     for name, spec in capabilities._specs().items():
         expected = spec.read_only and name not in READ_ONLY_POLICY_BUT_MUTATES
         assert tools[name].annotations is not None

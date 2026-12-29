@@ -28,6 +28,7 @@ def test_locator_walk_keeps_identity_stable_for_ephemeral_wrappers(
         for index in range(100):
             item = EphemeralItem("target" if index == 99 else "other")
             created.append(id(item))
+
             yield item
 
     monkeypatch.setattr(_quick, "content_roots", lambda: [root])

@@ -24,6 +24,7 @@ class MoveObserver(QtCore.QObject):
     def eventFilter(self, source: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if isinstance(event, QtGui.QMouseEvent) and event.type() == QtCore.QEvent.Type.MouseMove:
             self.buttons.append(event.buttons())
+
         return False
 
 
@@ -42,6 +43,7 @@ def _scene(
     layout.addWidget(container)
     dialog.show()
     qapp.processEvents()
+
     return dialog, container, view, root
 
 
@@ -60,6 +62,7 @@ def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destro
 
     def interrupt() -> None:
         interrupted.append(True)
+
         if destroy:
             delete(original)
         else:
@@ -70,9 +73,11 @@ def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destro
         native("QtCore").SIGNAL("gestureBegan()"),
         lambda: QtCore.QTimer.singleShot(0, interrupt),
     )
+
     try:
         with pytest.raises(ValueError, match=r"drag.*(hidden|destroyed)"):
             actor.drag({"ref": original_ref}, None, [80, 20], "left", None, 5, 5)
+
         assert interrupted == [True]
         assert replacement.property("clicks") == 0
         assert observer.buttons == []
@@ -82,8 +87,10 @@ def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destro
         assert replacement.property("clicks") == 1
     finally:
         refs.clear()
+
         if not (destroy and interrupted):
             delete(original)
+
         delete(new_window)
 
 
@@ -96,6 +103,7 @@ def test_probe_restart_with_an_embedded_button_held(
     old = install(port=0, name="press-restart")
     assert old is not None
     original, _old_container, _old_view, root = _scene(qapp)
+
     try:
         ref = old._registry.register(root)
         old._dispatch_guarded("mouse", {"ref": ref, "action": "press"})
@@ -112,11 +120,14 @@ def test_probe_restart_with_an_embedded_button_held(
     new_view.installEventFilter(observer)
     probe = install(port=0, name="press-restart")
     assert probe is not None
+
     try:
         new_ref = probe._registry.register(new_root)
         assert new_ref != ref
+
         with pytest.raises(ValueError, match=r"Ref .* not found"):
             probe._dispatch_guarded("mouse", {"ref": ref, "action": "move", "position": [31, 42]})
+
         probe._dispatch_guarded("mouse", {"ref": new_ref, "action": "move", "position": [30, 40]})
         assert observer.buttons == [QtCore.Qt.MouseButton.NoButton]
         assert new_root.property("clicks") == 0

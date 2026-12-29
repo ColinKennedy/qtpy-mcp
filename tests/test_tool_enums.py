@@ -33,6 +33,7 @@ def _choices(tool: str, parameter: str) -> set[str]:
     candidates = [annotation, *get_args(annotation)]
     literals = [c for c in candidates if get_origin(c) is Literal]
     assert literals, f"{tool}({parameter}) is not a Literal: {inspect.signature(function)}"
+
     return {value for literal in literals for value in get_args(literal)}
 
 

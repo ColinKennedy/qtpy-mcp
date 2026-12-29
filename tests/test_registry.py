@@ -26,12 +26,14 @@ def listener() -> Iterator[socket.socket]:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     sock.listen(8)
+
     yield sock
     sock.close()
 
 
 def _info(name: str, port: int, pid: int | None = None) -> InstanceInfo:
     pid = os.getpid() if pid is None else pid
+
     return InstanceInfo(id=f"{name}-{pid}", name=name, pid=pid, port=port, token="secret")
 
 
@@ -65,9 +67,11 @@ def test_many_instances_listed_oldest_first(listener: socket.socket) -> None:
     port = listener.getsockname()[1]
     a, b, c = _info("houdini", port, 1001), _info("blender", port, 1002), _info("maya", port, 1003)
     a.started_at, b.started_at, c.started_at = 30.0, 10.0, 20.0
+
     for i in (a, b, c):
         i.pid = os.getpid()  # keep them "alive"; ids stay distinct
         registry.register(i)
+
     assert [i.name for i in registry.list_instances()] == ["blender", "maya", "houdini"]
 
 

@@ -23,6 +23,7 @@ class Emitter(QtCore.QObject):
     def emit_values(self) -> None:
         for index in range(_SPY_MAX_EVENTS + 100):
             self.value.emit(index)
+
         self.finished.emit()
 
 
@@ -33,6 +34,7 @@ def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
     worker.moveToThread(thread)
     thread.finished.connect(worker.deleteLater)
     thread.start()
+
     try:
         yield worker
     finally:
@@ -48,6 +50,7 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
 
     def record(value: object) -> JSON:
         callback_threads.append(QtCore.QThread.currentThread() == qapp.thread())
+
         return original(value)
 
     monkeypatch.setattr(app_control, "_plain", record)
@@ -61,9 +64,11 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
         emitter, "emit_values", QtCore.Qt.ConnectionType.QueuedConnection
     )
     deadline = time.monotonic() + 5
+
     while len(callback_threads) < _SPY_MAX_EVENTS + 100 and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.001)
+
     assert len(callback_threads) == _SPY_MAX_EVENTS + 100
     assert all(callback_threads), "spy mutated its event buffer from a worker thread"
     captured = control.spy_read(spy_id)
@@ -91,6 +96,7 @@ def test_stopping_spy_discards_queued_worker_events(
 
     def record(value: object) -> JSON:
         recorded.append(value)
+
         return original(value)
 
     monkeypatch.setattr(app_control, "_plain", record)

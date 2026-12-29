@@ -26,11 +26,14 @@ def _window() -> QtWidgets.QWidget:
     """A parentless, Python-owned window: the case whose ownership the bug flipped."""
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
+
     for index in range(3):
         layout.addWidget(QtWidgets.QLabel(f"label {index}"))
         layout.addWidget(QtWidgets.QPushButton(f"button {index}"))
+
     window.show()
     QtWidgets.QApplication.processEvents()
+
     return window
 
 
@@ -39,6 +42,7 @@ def _diff() -> None:
     first.fill(0xFF102030)
     second = first.copy()
     second.fill(0xFF304050)
+
     for _ in range(DIFF_ROUNDS):
         result = diff_images(
             decode_png(encode_png(first)),
@@ -52,10 +56,13 @@ def _diff() -> None:
 
 def main(scenario: str) -> None:
     faulthandler.enable()
+
     if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
         faulthandler.dump_traceback_later(float(stack_after))
+
     app = QtWidgets.QApplication(sys.argv)
     registry = RefRegistry()
+
     if scenario == "describe_layout":
         window = _window()
         reply = SpatialInspector(registry, SemanticFinder(registry)).describe_layout()
@@ -69,6 +76,7 @@ def main(scenario: str) -> None:
         _diff()
     else:
         raise SystemExit(f"unknown scenario {scenario!r}")
+
     app.processEvents()
     print("done", flush=True)
 

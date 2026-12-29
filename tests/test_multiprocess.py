@@ -53,6 +53,7 @@ class App:
     def pid(self) -> int:
         """The app's own pid, as it registered. Popen.pid can be a launcher shim (Windows)."""
         assert self.pid_file is not None
+
         return int(self.pid_file.read_text(encoding="utf-8"))
 
 
@@ -98,6 +99,7 @@ def _wait_registered(apps: list[App]) -> None:
     deadline = time.monotonic() + STARTUP_TIMEOUT
     want: set[int] = set()
     have: set[int] = set()
+
     while time.monotonic() < deadline:
         want = {
             a.pid
@@ -107,17 +109,23 @@ def _wait_registered(apps: list[App]) -> None:
             and a.pid_file.read_text(encoding="utf-8").strip()
         }
         have = {i.pid for i in registry.list_instances()}
+
         if len(want) == len(apps) and want <= have:
             return
+
         for a in apps:
             if a.proc is not None and a.proc.poll() is not None:
                 err = a.proc.stderr.read().decode() if a.proc.stderr else ""
                 pytest.fail(f"{a.title} exited early ({a.proc.returncode}):\n{err}")
+
         time.sleep(0.2)
+
     message = f"apps did not register within {STARTUP_TIMEOUT}s: started {want}, registered {have}"
+
     if sys.platform == "win32":
         # Intermittent on Windows CI and fine on re-run; an app that exited early still fails above.
         pytest.skip(f"{flaky.SLOW_APP_REGISTRATION_ON_WINDOWS}: {message}")
+
     pytest.fail(message)
 
 
@@ -131,18 +139,23 @@ def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]
     apps = [App(a.name, a.title, a.color, a.alt) for a in APPS]
     portal_cm = anyio.from_thread.start_blocking_portal()
     _portal = portal_cm.__enter__()
+
     try:
         for a in apps:
             _spawn(a, reg_dir)
+
         _wait_registered(apps)
+
         yield apps
     finally:
         _portal.call(mcp_server.instance_manager.aclose)
         portal_cm.__exit__(None, None, None)
         _portal = None
+
         for a in apps:
             if a.proc is not None and a.proc.poll() is None:
                 a.proc.terminate()
+
         for a in apps:
             if a.proc is not None:
                 try:
@@ -166,6 +179,7 @@ def _drive(tool: str, args: dict[str, Any]) -> Any:
             return await client.call_tool(tool, args)
 
     assert _portal is not None
+
     return _portal.call(main)
 
 
@@ -175,6 +189,7 @@ def _text(result: Any) -> str:
 
 def _png_of(result: Any) -> Image.Image:
     block = next(c for c in result.content if c.type == "image")
+
     return Image.open(io.BytesIO(base64.b64decode(block.data))).convert("RGB")
 
 
@@ -186,12 +201,14 @@ def _is_app_colour(img: Image.Image, app: App) -> bool:
     """The dock body flips between two shades; either one identifies the process."""
     pixel = img.getpixel((img.width - 6, img.height - 6))
     assert isinstance(pixel, tuple)
+
     return _near(pixel, app.color) or _near(pixel, app.alt)
 
 
 @flaky.WINDOWS_INSTANCE_DISCOVERY
 def test_every_app_is_listed_with_its_pid_and_title(fleet: list[App]) -> None:
     text = _text(_drive("qt_list_instances", {}))
+
     for app in fleet:
         assert str(app.pid) in text
         assert app.title in text
@@ -204,6 +221,7 @@ def test_routes_by_window_title(fleet: list[App], which: int) -> None:
     result = _drive("qt_screenshot", {"instance": token, "describe": "Foo bar"})
     img = _png_of(result)
     assert _is_app_colour(img, target), f"{token} screenshot came from the wrong process"
+
     for other in fleet:
         if other is not target:
             assert not _is_app_colour(img, other)
@@ -238,6 +256,7 @@ def test_two_apps_back_to_back_like_a_conversation(fleet: list[App]) -> None:
 def test_find_anywhere_names_the_owning_process_for_every_hit(fleet: list[App]) -> None:
     """With no instance given the search spans all apps and reports who owns each hit."""
     text = _text(_drive("qt_find_anywhere", {"describe": "Foo bar"}))
+
     for app in fleet:
         assert f"{app.name}-{app.pid}" in text
 
@@ -326,6 +345,7 @@ def test_an_app_started_mid_conversation_is_found(
 ) -> None:
     assert _drive("qt_list_instances", {}) is not None
     late = App("maya", "ASSET-9 - Maya", (150, 60, 150), (200, 110, 200))
+
     try:
         _spawn(late, tmp_path / "registry")
         _wait_registered([late])

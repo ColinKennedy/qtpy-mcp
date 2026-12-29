@@ -36,12 +36,15 @@ def call(qapp: QtWidgets.QApplication) -> Iterator[Any]:
         root = view.rootObject()
         registry = RefRegistry()
         reply = Interactor(registry).invoke_slot(registry.register(root, "q"), "scale", args)
+
         return reply["result"], root
 
     yield _call
+
     for view in views:
         view.close()
         view.deleteLater()
+
     pump(20)
 
 

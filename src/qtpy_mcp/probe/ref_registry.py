@@ -40,8 +40,10 @@ class RefRegistry:
             # Re-insert so a wrapper that is touched again counts as recent for eviction.
             self._held.pop(key, None)
             self._held[key] = obj
+
         if len(self._held) > _MAX_HELD:
             self.release_invalid_holds()
+
         if len(self._held) > _MAX_HELD:
             for key in list(self._held)[: len(self._held) - _MAX_HELD + _MAX_HELD // 10]:
                 del self._held[key]
@@ -52,7 +54,9 @@ class RefRegistry:
 
         if QT_BINDING not in ("PySide2", "PySide6"):
             return
+
         invalid = [key for key, obj in self._held.items() if not is_valid_wrapper(obj)]
+
         for key in invalid:
             del self._held[key]
 
@@ -72,13 +76,17 @@ class RefRegistry:
     def register(self, obj: object, prefix: str = "w") -> str:
         obj_id = builtins.id(obj)
         existing = self._reverse.get(obj_id)
+
         if existing is not None:
             return existing
+
         ref = f"{prefix}{next(self._sequence)}"
         self._refs[ref] = obj
         self._reverse[obj_id] = ref
+
         if len(self._refs) >= self._prune_at:
             self._shrink()
+
         return ref
 
     def _shrink(self) -> None:
@@ -91,11 +99,14 @@ class RefRegistry:
                 for ref, obj in self._refs.items()
                 if isinstance(obj, QtCore.QObject) and not is_valid_wrapper(obj)
             ]
+
             for ref in dead:
                 self._forget(ref)
+
         if len(self._refs) > _MAX_REFS:
             for ref in list(self._refs)[: len(self._refs) - _MAX_REFS + _MAX_REFS // 10]:
                 self._forget(ref)
+
         self._prune_at = max(_PRUNE_FLOOR, 2 * len(self._refs))
 
     def _forget(self, ref: str) -> None:
@@ -108,11 +119,13 @@ class RefRegistry:
 
     def resolve_or_raise(self, ref: str) -> object:
         obj = self._refs.get(ref)
+
         if obj is None:
             raise ValueError(
                 f"Ref {ref} not found — it may have expired or been evicted. "
                 f"Call qt_snapshot to get fresh refs (current generation: {self._generation})"
             )
+
         # Imported here: _quick imports this module.
         from qtpy_mcp.probe import _quick
         from qtpy_mcp.probe._qt import QtCore
@@ -123,6 +136,7 @@ class RefRegistry:
                 f"it: a Loader swap, a recycled delegate, a closed popup or window). "
                 f"Find it again with qt_find_widget or qt_snapshot."
             )
+
         return obj
 
     def __len__(self) -> int:

@@ -41,6 +41,7 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
     win.resize(400, 200)
     win.show()
     qapp.processEvents()
+
     yield {
         "win": win,
         "name_label": name_label,
@@ -59,6 +60,7 @@ def _spatial() -> tuple[Any, Any]:
     from qtpy_mcp.probe.spatial import SpatialInspector
 
     reg = RefRegistry()
+
     return SpatialInspector(reg, SemanticFinder(reg)), reg
 
 
@@ -67,6 +69,7 @@ def _plain_png(widget: Any) -> str:
     from qtpy_mcp.probe.screenshotter import Screenshotter
 
     reg = RefRegistry()
+
     return str(Screenshotter(reg).screenshot(ref=reg.register(widget))["image"])
 
 
@@ -126,8 +129,10 @@ def test_contains_inside_overlaps_nearest(ui: dict[str, Any]) -> None:
 
 def test_bad_relation_and_missing_reference(ui: dict[str, Any]) -> None:
     sp, _ = _spatial()
+
     with pytest.raises(ValueError, match="relation"):
         sp.find_relative("sideways", "w1")
+
     with pytest.raises(ValueError, match="No widget matched"):
         sp.find_relative("below", "zzzzqqqq nothing like this")
 
@@ -154,6 +159,7 @@ def test_describe_layout(ui: dict[str, Any]) -> None:
     assert len(out["tab_order"]) >= 4
     assert len(out["buddies"]) == 2
     assert sp.describe_layout(window_title="spatial")["rows"] == 3
+
     with pytest.raises(ValueError, match="No visible window"):
         sp.describe_layout(window_title="nope")
 
@@ -210,6 +216,7 @@ def test_annotated_screenshot(ui: dict[str, Any]) -> None:
     assert {e["objectName"] for e in legend} >= {"nameEdit", "okButton"}
     assert legend[0]["text"] == "Name:"  # reading order: first row first
     assert legend[-1]["objectName"] == "cancelButton"
+
     for e in legend:
         assert reg.resolve(e["ref"]) is not None
 

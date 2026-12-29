@@ -31,6 +31,7 @@ pytestmark = [
 @pytest.fixture
 def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     widget = load_quick_widget("hosted_widget.qml")
+
     yield widget
     widget.close()
     widget.deleteLater()
@@ -72,6 +73,7 @@ def test_a_found_host_is_remembered_between_items(
 
     def counting() -> list[Any]:
         searches.append(1)
+
         return real()
 
     monkeypatch.setattr(_quick, "quick_widgets", counting)
@@ -99,6 +101,7 @@ def test_a_standalone_window_needs_no_search_for_a_host(
         raise AssertionError("searched the widgets for the host of a standalone window")
 
     monkeypatch.setattr(_quick, "quick_widgets", refuse)
+
     try:
         assert _quick.quick_widget_for(view.rootObject()) is None
     finally:

@@ -23,11 +23,14 @@ class TreeScene:
     def __init__(self) -> None:
         gui = native("QtGui")
         self.model = gui.QStandardItemModel()
+
         for name in ("a", "b"):
             parent = gui.QStandardItem(name)
             self.model.appendRow(parent)
+
             for child in ("c1", "c2"):
                 parent.appendRow(gui.QStandardItem(name + child))
+
         self.engine = QtQml.QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("treeModel", self.model)
         self.engine.load(str(FIXTURES / "controls_tree.qml"))
@@ -42,12 +45,16 @@ class TreeScene:
     def expand(self, row: int) -> None:
         before = self.tree.property("rows")
         _quick.qml_eval(self.tree, f"expand({row})")
+
         # The view relayouts asynchronously: wait for its row count to change.
         for _ in range(200):
             QtWidgets.QApplication.processEvents()
+
             if self.tree.property("rows") != before:
                 break
+
             native("QtTest").QTest.qWait(10)
+
         native("QtTest").QTest.qWait(50)
         QtWidgets.QApplication.processEvents()
 
@@ -55,6 +62,7 @@ class TreeScene:
 @pytest.fixture
 def tree(qapp: QtWidgets.QApplication) -> Iterator[TreeScene]:
     scene = TreeScene()
+
     yield scene
     _destroy(qapp, scene.window, scene.engine)
 
@@ -62,6 +70,7 @@ def tree(qapp: QtWidgets.QApplication) -> Iterator[TreeScene]:
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "controls_views.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 

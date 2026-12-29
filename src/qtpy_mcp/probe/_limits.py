@@ -13,6 +13,7 @@ def check_steps(steps: int, name: str = "steps") -> int:
     """``steps`` when it is 1 to :data:`MAX_STEPS`; otherwise a ``ValueError`` naming it."""
     if not 1 <= steps <= MAX_STEPS:
         raise ValueError(f"{name} must be between 1 and {MAX_STEPS}, got {steps}")
+
     return steps
 
 
@@ -37,4 +38,5 @@ class Budget:
         """Whether the time is up. Marks the walk as cut the first time it is."""
         if not self.truncated and time.monotonic() > self._deadline:
             self.truncated = True
+
         return self.truncated

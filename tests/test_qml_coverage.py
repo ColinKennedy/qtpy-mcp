@@ -292,6 +292,7 @@ def _registered_tools() -> dict[str, frozenset[str]]:
     async def main() -> dict[str, frozenset[str]]:
         async with Client(mcp_server.mcp) as client:
             tools = (await client.list_tools()).tools
+
             return {t.name: frozenset(t.input_schema.get("properties") or {}) for t in tools}
 
     try:
@@ -302,6 +303,7 @@ def _registered_tools() -> dict[str, frozenset[str]]:
 
 def _tests_in(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
+
     return {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
 
 
@@ -309,6 +311,7 @@ def _proof_exists(proof: str) -> bool:
     """``name`` (in BEHAVIOUR_FILE) or ``file.py::name`` (in tests/) names a real test."""
     file_name, _, name = proof.rpartition("::")
     path = BEHAVIOUR_FILE if not file_name else BEHAVIOUR_FILE.parent / file_name
+
     return path.is_file() and name in _tests_in(path)
 
 
@@ -353,8 +356,10 @@ def test_named_tests_exist(tool: str) -> None:
 def _status_param(tool: str) -> object:
     decl = DECLARATIONS[tool]
     marks = []
+
     if decl.status is U:
         marks.append(pytest.mark.xfail(strict=True, reason=f"{tool}: {decl.note}"))
+
     return pytest.param(tool, marks=marks, id=tool)
 
 

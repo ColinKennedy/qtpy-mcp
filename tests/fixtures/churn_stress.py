@@ -26,8 +26,10 @@ logger = logging.getLogger(__name__)
 
 def main(iterations: int, *, normal_exit: bool = False) -> None:
     faulthandler.enable()
+
     if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
         faulthandler.dump_traceback_later(float(stack_after))
+
     app = QtWidgets.QApplication(sys.argv)
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
@@ -38,28 +40,37 @@ def main(iterations: int, *, normal_exit: bool = False) -> None:
     snapshots = clicks = refused = 0
     inspector = Introspector(registry)
     actor = Interactor(registry)
+
     for iteration in range(iterations):
         end = time.monotonic() + 0.02
+
         while time.monotonic() < end:
             app.processEvents()
+
         inspector.snapshot(max_depth=6)
         snapshots += 1
+
         for name in ("tap", "loader", "list", "rep"):
             item = root.findChild(QtCore.QObject, name)
             assert item is not None, (iteration, name)
             ref = registry.register(item)
             before = root.property("buttonTaps")
+
             try:
                 actor.click(ref)
             except ValueError as exc:
                 logger.debug("Click of %s at iteration %d refused: %s", name, iteration, exc)
+
                 if name == "tap" or "is not actionable:" not in str(exc):
                     raise
+
                 refused += 1
             else:
                 clicks += 1
+
             assert root.property("buttonTaps") == before + (name == "tap")
             del item
+
     counts = {
         "snapshots": snapshots,
         "clicks": clicks,
@@ -81,8 +92,10 @@ def main(iterations: int, *, normal_exit: bool = False) -> None:
     app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     app.processEvents()
     print(json.dumps(counts), flush=True)
+
     if normal_exit:
         return
+
     # Interpreter teardown with live QML wrappers segfaults on PySide2 (a shutdown fault, not a
     # traversal one); the traversal result is already printed, so skip finalisation.
     sys.stdout.flush()

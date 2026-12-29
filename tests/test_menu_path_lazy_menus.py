@@ -31,6 +31,7 @@ def lazy_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QMainWindow]
     window.show()
     qapp.processEvents()
     assert edit.actions() == []
+
     yield window
     window.close()
 

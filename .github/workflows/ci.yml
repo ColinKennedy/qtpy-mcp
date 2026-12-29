@@ -80,6 +80,8 @@ jobs:
         run: uv run deadcode src tests examples
       - name: Module privacy (privata)
         run: uv run privata .
+      - name: Spacing (make-space)
+        run: uv run make-space check .
       - name: mypy --strict
         shell: bash
         run: |

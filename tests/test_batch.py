@@ -28,6 +28,7 @@ def _rpc(port, method, params=None, req_id=1):
             "token": "qtpy-mcp-test-token",
         }
         s.sendall(json.dumps(req).encode() + b"\n")
+
         return json.loads(s.recv(65536).strip())
 
 
@@ -37,6 +38,7 @@ def _run_client(port, fn):
 
     def _worker():
         time.sleep(CLIENT_START_DELAY_SEC)
+
         try:
             fn(port, results)
         except Exception as exc:
@@ -50,10 +52,13 @@ def _run_client(port, fn):
 
     deadline = time.time() + TIMEOUT_SEC
     app = QApplication.instance()
+
     while t.is_alive() and time.time() < deadline:
         app.processEvents()
         time.sleep(EVENT_LOOP_POLL_SEC)
+
     t.join(JOIN_SEC)
+
     return results
 
 
@@ -65,6 +70,7 @@ def _install_and_get_port(qapp):
 
     probe = install(port=0)
     assert probe is not None
+
     return probe.port()
 
 

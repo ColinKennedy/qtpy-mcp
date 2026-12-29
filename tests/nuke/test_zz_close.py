@@ -18,6 +18,8 @@ def test_qt_close_quits_an_attached_nuke(nuke: NukeApp) -> None:
 
     assert not result.is_error, text_of(result)
     deadline = time.monotonic() + 40
+
     while nuke.alive() and time.monotonic() < deadline:
         time.sleep(0.5)
+
     assert not nuke.alive(), text_of(result)

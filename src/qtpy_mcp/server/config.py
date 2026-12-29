@@ -233,9 +233,12 @@ class Settings:
 
         def sub(match: re.Match[str]) -> str:
             name = match.group(1)
+
             if name not in self.secrets:
                 known = ", ".join(sorted(self.secrets)) or "none loaded (start with --secrets)"
+
                 raise ConfigError(f"unknown secret {name!r}; available: {known}")
+
             return self.secrets[name]
 
         return _PLACEHOLDER.sub(sub, text)
@@ -245,8 +248,10 @@ class Settings:
         for name, value in sorted(self.secrets.items(), key=lambda kv: -len(kv[1])):
             if value:
                 text = text.replace(value, f"${{secret:{name}}}")
+
         for pattern in self.redact:
             text = pattern.sub(_REDACTED, text)
+
         return text
 
     # ---- file paths
@@ -254,11 +259,13 @@ class Settings:
     def display_path(self, path: str | Path) -> str:
         """A path as tools should report it (``--file-paths``)."""
         target = Path(path)
+
         if self.file_paths == "relative" and self.output_dir is not None:
             try:
                 return target.resolve().relative_to(self.output_dir.resolve()).as_posix()
             except ValueError:
                 logger.debug("%s is outside the output dir; reporting it unchanged", target)
+
         return str(target)
 
     # ---- HTTP
@@ -274,92 +281,117 @@ class Settings:
 def _as_str(raw: object) -> str:
     if not isinstance(raw, str) or not raw.strip():
         raise ConfigError(f"expected a non-empty string, got {raw!r}")
+
     return raw.strip()
 
 
 def _as_bool(raw: object) -> bool:
     if isinstance(raw, bool):
         return raw
+
     if isinstance(raw, str) and raw.strip().lower() in {"1", "true", "yes", "on"}:
         return True
+
     if isinstance(raw, str) and raw.strip().lower() in {"0", "false", "no", "off", ""}:
         return False
+
     raise ConfigError(f"expected true or false, got {raw!r}")
 
 
 def _as_float(raw: object, *, allow_zero: bool = False) -> float:
     if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
         raise ConfigError(f"expected a number, got {raw!r}")
+
     try:
         value = float(raw)
     except ValueError as exc:
         raise ConfigError(f"expected a number, got {raw!r}") from exc
+
     if value < 0 or (value == 0 and not allow_zero):
         raise ConfigError(
             f"must be {'zero or ' if allow_zero else ''}greater than zero, got {raw!r}"
         )
+
     return value
 
 
 def _as_int(raw: object, *, low: int, high: int) -> int:
     if isinstance(raw, bool) or not isinstance(raw, (int, str)):
         raise ConfigError(f"expected a whole number, got {raw!r}")
+
     try:
         value = int(raw)
     except ValueError as exc:
         raise ConfigError(f"expected a whole number, got {raw!r}") from exc
+
     if not low <= value <= high:
         raise ConfigError(f"must be between {low} and {high}, got {value}")
+
     return value
 
 
 def _as_list(raw: object, *, sep: str) -> list[str]:
     if isinstance(raw, str):
         return [part.strip() for part in raw.split(sep) if part.strip()]
+
     if isinstance(raw, Sequence) and all(isinstance(item, str) for item in raw):
         return [str(item).strip() for item in raw if str(item).strip()]
+
     raise ConfigError(f"expected a list of strings, got {raw!r}")
 
 
 def _as_choice(raw: object, choices: Sequence[str]) -> str:
     value = _as_str(raw).lower()
+
     if value not in choices:
         raise ConfigError(f"must be one of {', '.join(choices)}; got {raw!r}")
+
     return value
 
 
 def _os_input_value(choice: str) -> os_policy.OsInput:
     if choice == "off":
         return "off"
+
     return "minimal" if choice == "minimal" else "on"
 
 
 def _as_patterns(raw: object) -> tuple[re.Pattern[str], ...]:
     patterns = []
+
     for text in _as_list(raw, sep="\n"):
         try:
             patterns.append(re.compile(text))
         except re.error as exc:
             raise ConfigError(f"invalid regular expression {text!r}: {exc}") from exc
+
     return tuple(patterns)
 
 
 def _parse_dotenv(text: str) -> dict[str, str]:
     """Parse ``NAME=value`` lines (``export`` prefix, quotes and ``#`` comments allowed)."""
     values: dict[str, str] = {}
+
     for number, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
+
         if not stripped or stripped.startswith("#"):
             continue
+
         stripped = stripped.removeprefix("export ").lstrip()
         name, sep, value = stripped.partition("=")
         name = name.strip()
+
         if not sep or not _NAME.fullmatch(name):
             raise ConfigError(f"secrets file line {number}: expected NAME=value")
+
         value = value.strip()
+
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
+
         values[name] = value
+
     return values
 
 
@@ -368,17 +400,22 @@ def _load_secrets(path: Path) -> dict[str, str]:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ConfigError(f"cannot read secrets file {path}: {exc}") from exc
+
     if os.name == "posix" and path.stat().st_mode & 0o077:
         logger.warning("secrets file %s is readable by other users; run: chmod 600 %s", path, path)
+
     return _parse_dotenv(text)
 
 
 def _nested(table: Mapping[str, object], path: tuple[str, ...]) -> object | None:
     node: object = table
+
     for part in path:
         if not isinstance(node, Mapping) or part not in node:
             return None
+
         node = node[part]
+
     return node
 
 
@@ -388,13 +425,18 @@ def _known_file_paths() -> set[tuple[str, ...]]:
 
 def _check_file_keys(table: Mapping[str, object], prefix: tuple[str, ...] = ()) -> None:
     known = _known_file_paths()
+
     for key, value in table.items():
         here = (*prefix, key)
+
         if here in known:
             continue
+
         if isinstance(value, Mapping) and any(k[: len(here)] == here for k in known):
             _check_file_keys(value, here)
+
             continue
+
         raise ConfigError(f"unknown key {'.'.join(here)!r} in config file")
 
 
@@ -407,18 +449,25 @@ def _load_file(path: Path) -> dict[str, object]:
         raise ConfigError(f"cannot read config file {path}: {exc}") from exc
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+
     try:
         _check_file_keys(table)
     except ConfigError as exc:
         raise ConfigError(f"{path}: {exc}") from exc
+
     values: dict[str, object] = {}
+
     for option in OPTIONS:
         raw = _nested(table, option.file)
+
         if raw is None:
             continue
+
         if option.key in {"output_dir", "secrets"} and isinstance(raw, str):
             raw = str((path.parent / raw).resolve())
+
         values[option.key] = raw
+
     return values
 
 
@@ -448,14 +497,18 @@ def resolve(
 
     def pick(key: str, parse: Callable[[object], _T], default: _T) -> _T:
         option = _BY_KEY[key]
+
         for label, values in layers:
             raw = values.get(key)
+
             if raw is None:
                 continue
+
             try:
                 return parse(raw)
             except ConfigError as exc:
                 raise ConfigError(f"{label(option)}: {exc}") from exc
+
         return default
 
     def parse_capabilities_option(raw: object) -> capabilities.CapabilitiesConfig:
@@ -475,13 +528,17 @@ def resolve(
     )
     port_set = any(values.get("port") is not None for _, values in layers)
     transport = pick("transport", lambda r: _as_choice(r, ("stdio", "http")), "")
+
     if not transport:
         transport = "http" if port_set else "stdio"
+
     if transport == "stdio" and port_set:
         raise ConfigError("a port was given but the transport is 'stdio'; use --transport http")
+
     secrets_path = pick("secrets", lambda r: Path(_as_str(r)), None)
     file_paths = pick("file_paths", lambda r: _as_choice(r, ("relative", "absolute")), "relative")
     output_dir = pick("output_dir", lambda r: Path(_as_str(r)).expanduser().resolve(), None)
+
     return Settings(
         capabilities=replace(groups, read_only=read_only),
         os_input=os_input_choice,
@@ -522,6 +579,7 @@ def apply(settings: Settings) -> None:
     _current = settings
     capabilities.apply(settings.capabilities)
     os_policy.set_policy(settings.os_input)
+
     if settings.output_dir is not None:
         os.environ["QTPY_MCP_EVIDENCE_DIR"] = str(settings.output_dir)
 
@@ -530,6 +588,7 @@ def http_warning(settings: Settings) -> str | None:
     """The warning to show when the HTTP server listens beyond this machine."""
     if settings.transport != "http" or not settings.beyond_loopback:
         return None
+
     return (
         f"WARNING: qtpy-mcp is listening on {settings.host}:{settings.port}, not only on "
         "this machine, and the HTTP transport has NO authentication. Anyone who can reach "

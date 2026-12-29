@@ -14,6 +14,7 @@ DOC = (Path(__file__).resolve().parent.parent / "docs" / "HEADLESS.md").read_tex
 
 def _tools_listed_after(marker: str) -> set[str]:
     section = DOC.split(marker, 1)[1].split("\n\n", 1)[0]
+
     return set(re.findall(r"`(qt_[a-z_]+)`", section))
 
 
@@ -41,5 +42,6 @@ def test_the_os_input_warning_is_in_the_server_instructions() -> None:
 
     text = mcp.instructions or ""
     assert 'input_mode="os"' in text
+
     for phrase in ("REAL cursor and keyboard", "steals focus", "Do NOT"):
         assert phrase in text

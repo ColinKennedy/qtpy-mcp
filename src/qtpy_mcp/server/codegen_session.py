@@ -72,11 +72,13 @@ class CodegenSession:
     def _app_name(self, client: ProbeClient) -> str:
         """Stable name for the app behind ``client``, so one recording can span many apps."""
         name = self._app_by_port.get(client.port)
+
         if name is None:
             name = f"app{len(self._app_by_port) + 1}"
             self._app_by_port[client.port] = name
             described = self._describe_port(client.port) if self._describe_port else ""
             self.apps[name] = described or f"port {client.port}"
+
         return name
 
     def install(self) -> None:
@@ -93,10 +95,14 @@ class CodegenSession:
             message = f"Not recorded: no locator for ref {ref}: {exc}"
             _log.warning(message)
             self.warnings.append(message)
+
             return None
+
         note = ""
+
         if result["stability"] == "low":
             note = _LOW_STABILITY_NOTE.format(strategy=result["strategy"])
+
         return result["locator"], note
 
     async def _build(
@@ -105,14 +111,20 @@ class CodegenSession:
         locators: dict[str, Locator] = {}
         notes: list[str] = []
         ref = params.get("ref")
+
         if isinstance(ref, str) and ref:
             found = await self._locator_for(client, ref)
+
             if found is None:
                 return None
+
             locators["ref"] = found[0]
+
             if found[1]:
                 notes.append(found[1])
+
         recorded: dict[str, JsonValue] = dict(params.items())
+
         return RecordedCall(
             method=method,
             params=recorded,
@@ -123,45 +135,63 @@ class CodegenSession:
 
     async def before_call(self, client: ProbeClient, method: str, params: JsonObject) -> int | None:
         staged: list[_Staged] = []
+
         if self.port is not None and client.port != self.port:
             return None
+
         if method == "batch":
             steps = params.get("steps")
+
             for index, step in enumerate(steps if isinstance(steps, list) else []):
                 if not isinstance(step, dict):
                     continue
+
                 step_method = step.get("method")
+
                 if step_method in RECORDED_ACTIONS or step_method in _ASSERTED_READS:
                     call = await self._build(client, step_method, step.get("params") or {})
+
                     if call is not None:
                         staged.append(_Staged(index, call))
         elif method in RECORDED_ACTIONS or method in _ASSERTED_READS:
             call = await self._build(client, method, params)
+
             if call is not None:
                 staged.append(_Staged(None, call))
+
         if not staged:
             return None
+
         self._next_token += 1
         self._staged[self._next_token] = staged
+
         return self._next_token
 
     def after_call(self, token: int, result: object, ok: bool) -> None:
         staged = self._staged.pop(token, [])
+
         if not ok:
             return
+
         for position, item in enumerate(staged):
             step_result: JsonObject | None
+
             if item.step is None:
                 step_result = result if isinstance(result, dict) else {}
             else:
                 step_result = _batch_step_result(result, item.step)
+
             if step_result is None:
                 continue  # batch step did not run or failed
+
             if item.call.method in _ASSERTED_READS:
                 text = step_result.get("text")
+
                 if not isinstance(text, str):
                     continue
+
                 item.call.expect_text = text
+
             # Calls may run at once against different apps and finish out of order; keep
             # them in the order they were issued.
             self._done.append(((token, position), item.call))
@@ -181,11 +211,17 @@ def _batch_step_result(result: object, step: int) -> JsonObject | None:
     """The result dict of batch step ``step`` if it ran and succeeded."""
     if not isinstance(result, dict):
         return None
+
     results = result.get("results")
+
     if not isinstance(results, list) or step >= len(results):
         return None
+
     entry = results[step]
+
     if not isinstance(entry, dict) or not entry.get("ok"):
         return None
+
     value = entry.get("result")
+
     return value if isinstance(value, dict) else {}

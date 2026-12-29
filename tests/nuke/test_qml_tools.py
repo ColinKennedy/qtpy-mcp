@@ -25,11 +25,15 @@ def expect_property(demo: QmlDemo, name: str, prop: str, expected: object) -> No
 def has_visible(demo: QmlDemo, object_name: str) -> bool:
     """Whether the delegate exists (a ListView only creates the rows near the viewport)."""
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline:
         found = demo.call("qt_find_widget", object_name=object_name, visible_only=True)
+
         if not found.is_error and "Found" in text_of(found):
             return True
+
         time.sleep(0.2)
+
     return False
 
 
@@ -50,6 +54,7 @@ def test_details_report_class_and_properties(demo: QmlDemo) -> None:
     out = demo.text("qt_widget_details", ref=demo.ref("amountSlider"))
 
     assert "value:" in out
+
     if demo.is_controls:
         assert "Class: Slider" in out
 
@@ -95,6 +100,7 @@ def test_clear_first_replaces_the_text(demo: QmlDemo) -> None:
 def test_set_value_on_slider_and_checkbox(demo: QmlDemo) -> None:
     if not demo.is_controls:
         pytest.skip("covered by test_set_value_on_custom_items_says_what_to_use")
+
     demo.text("qt_set_value", ref=demo.ref("amountSlider"), value=40)
     demo.text("qt_set_value", ref=demo.ref("enabledCheck"), value=False)
 
@@ -107,6 +113,7 @@ def test_set_value_on_custom_items_says_what_to_use(demo: QmlDemo) -> None:
     generic property route works on the same items."""
     if demo.is_controls:
         pytest.skip("the Controls demo has real controls")
+
     result = demo.call("qt_set_value", ref=demo.ref("amountSlider"), value=40)
 
     assert result.is_error
@@ -118,6 +125,7 @@ def test_set_value_on_custom_items_says_what_to_use(demo: QmlDemo) -> None:
 def test_set_value_on_spinbox_and_combo(demo: QmlDemo) -> None:
     if not demo.is_controls:
         pytest.skip("the plain demo has no SpinBox or ComboBox")
+
     demo.text("qt_set_value", ref=demo.ref("countSpin"), value=7)
     demo.text("qt_set_value", ref=demo.ref("modeCombo"), value="Sphere")
 
@@ -128,6 +136,7 @@ def test_set_value_on_spinbox_and_combo(demo: QmlDemo) -> None:
 def test_keyboard_moves_the_slider(demo: QmlDemo) -> None:
     if not demo.is_controls:
         pytest.skip("only Controls' Slider has keyboard handling")
+
     slider = demo.ref("amountSlider")
     demo.text("qt_set_property", ref=slider, property_name="value", value=10)
     demo.text("qt_keys", ref=slider, keys="Right")
@@ -145,6 +154,7 @@ def test_mouse_hover_and_click_on_a_tab(demo: QmlDemo) -> None:
 
 def test_popup_opens_and_closes(demo: QmlDemo) -> None:
     demo.text("qt_click", ref=demo.ref("optionsButton"))
+
     if demo.is_controls:
         popup = demo.text("qt_active_popup")
         assert "optionsPopup" in popup
@@ -162,8 +172,10 @@ def test_popup_opens_and_closes(demo: QmlDemo) -> None:
 
     if demo.is_controls:
         deadline = time.monotonic() + 5
+
         while "optionsPopup" in demo.text("qt_active_popup") and time.monotonic() < deadline:
             time.sleep(0.2)
+
         assert "optionsPopup" not in demo.text("qt_active_popup")
     else:
         demo.text("qt_expect", ref=demo.ref("optionsPopup"), kind="visible", expected=False)
@@ -199,10 +211,12 @@ def test_signal_spy_sees_a_qml_signal(demo: QmlDemo) -> None:
     demo.text("qt_set_property", ref=slider, property_name="value", value=77)
 
     spy_id = json.loads(started)["spy_id"] if started.lstrip().startswith("{") else None
+
     if spy_id is None:
         events = demo.text("qt_signal_spy", action="read", ref=slider, signal="valueChanged")
     else:
         events = demo.text("qt_signal_spy", action="read", spy_id=spy_id)
+
     assert "valueChanged" in events or "77" in events
 
 

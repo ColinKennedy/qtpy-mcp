@@ -26,31 +26,40 @@ def _call(probe: Probe, method: str, **params: object) -> dict[str, object]:
         result = probe._dispatch_guarded(method, params)
     except (AttributeError, KeyError, RuntimeError, TypeError, ValueError) as exc:
         log.warning("%s failed: %s: %s", method, type(exc).__name__, exc)
+
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
     return {"ok": True, "result": result}
 
 
 def _ref(reply: dict[str, object]) -> str:
     result = reply["result"]
     assert isinstance(result, dict)
+
     return str(result["widgets"][0]["ref"])
 
 
 def main() -> None:
     use_widgets = "--widgets" in sys.argv
+
     if use_widgets:
         sys.argv.remove("--widgets")
         app = native("QtWidgets").QApplication(sys.argv)
     else:
         app = native("QtGui").QGuiApplication(sys.argv)
+
     probe = install(name="qgui-fixture")
     engine = native("QtQml").QQmlApplicationEngine()
     engine.load(str(QML))
+
     for _ in range(20):
         app.processEvents()
+
     out: dict[str, object] = {"application": type(app).__name__}
+
     for method in ("instance_info", "list_windows", "snapshot", "active_popup", "screenshot"):
         out[method] = _call(probe, method)
+
     entry = _call(probe, "find_widget", object_name="entry")
     button = _call(probe, "find_widget", object_name="button")
     out["find_entry"] = entry

@@ -15,18 +15,22 @@ from tests.real.conftest import png_of, text_of
 
 def quick_widget_refs(panel: QmlPanel) -> list[str]:
     out = text_of(panel.call("qt_find_widget", class_name="QQuickWidget", visible_only=True))
+
     return re.findall(r"\[ref=([^\]]+)\]", out)
 
 
 def test_floating_copy_is_driven_independently_and_captured(panel: QmlPanel) -> None:
     docked = quick_widget_refs(panel)
     panel.app.run_script(FIXTURES / "scripts" / "float_panel.py")
+
     try:
         deadline = time.monotonic() + 30
         refs = quick_widget_refs(panel)
+
         while len(refs) <= len(docked) and time.monotonic() < deadline:
             time.sleep(0.5)
             refs = quick_widget_refs(panel)
+
         floating = [ref for ref in refs if ref not in docked]
         assert len(floating) == 1, f"expected one new QQuickWidget, got {refs} (docked {docked})"
 

@@ -25,8 +25,10 @@ def main() -> None:
     parser.add_argument("--read-only", action="store_true")
     parser.add_argument("--per-tool", action="store_true", help="list the size of each tool")
     args = parser.parse_args()
+
     if args.capabilities:
         os.environ["QTPY_MCP_CAPABILITIES"] = args.capabilities
+
     if args.read_only:
         os.environ["QTPY_MCP_READ_ONLY"] = "1"
 
@@ -37,9 +39,11 @@ def main() -> None:
         ((len(t.model_dump_json(by_alias=True, exclude_none=True)), t.name) for t in tools),
         reverse=True,
     )
+
     if args.per_tool:
         for size, name in sizes:
             print(f"{size:7d}  {name}")  # noqa: T201
+
     total = sum(size for size, _ in sizes)
     print(f"tools={len(sizes)} chars={total} approx_tokens={total // 4}")  # noqa: T201
 

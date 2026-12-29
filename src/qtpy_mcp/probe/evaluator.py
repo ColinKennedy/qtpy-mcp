@@ -98,11 +98,14 @@ class _CappedBuffer(io.TextIOBase):
 
     def write(self, s: str) -> int:
         room = self._limit - self._size
+
         if room > 0:
             self._parts.append(s[:room])
             self._size += min(len(s), room)
+
         if len(s) > room:
             self.truncated = True
+
         return len(s)
 
     def getvalue(self) -> str:
@@ -112,6 +115,7 @@ class _CappedBuffer(io.TextIOBase):
 def _cut(text: str, limit: int) -> tuple[str, bool]:
     if len(text) <= limit:
         return text, False
+
     return text[:limit] + f"\n... ({len(text) - limit} more characters)", True
 
 
@@ -139,10 +143,13 @@ def _ignore_timeout_in_slots() -> Iterator[None]:
     ) -> None:
         if issubclass(exc_type, _EvalTimeout):
             _log.debug("qt_eval timeout interrupted a Qt-called slot")
+
             return
+
         previous(exc_type, exc, tb)
 
     sys.excepthook = hook
+
     try:
         yield
     finally:
@@ -167,6 +174,7 @@ class _Deadline:
         with self._lock:
             if self._done:
                 return
+
             self.fired = True
             _raise_in_thread(self._thread_id, _EvalTimeout)
             # The exception can land in a Python callback that Qt called from C++ (a timer slot
@@ -180,6 +188,7 @@ class _Deadline:
         with self._lock:
             self._done = True
             self._timer.cancel()
+
             if self.fired:
                 # The interrupt may still be pending if the code finished just in time.
                 _raise_in_thread(self._thread_id, None)
@@ -191,6 +200,7 @@ def _compile(code: str) -> tuple[CodeType, bool]:
         return compile(code, _FILENAME, "eval"), True
     except SyntaxError:
         _log.debug("qt_eval: not an expression, compiling as statements")
+
     return compile(code, _FILENAME, "exec"), False
 
 
@@ -220,14 +230,18 @@ class Evaluator:
                 f"qt_eval is disabled in this application: start it with {_ENV_ALLOW_EVAL}=1 "
                 "(and enable the 'eval' capability group on the server)"
             )
+
         if len(code) > _MAX_CODE_CHARS:
             raise ValueError(f"code is {len(code)} characters; the limit is {_MAX_CODE_CHARS}")
+
         timeout_ms = max(1, min(int(timeout_ms), _MAX_TIMEOUT_MS))
         limit = max(1, min(int(max_output_chars), _MAX_OUTPUT_CHARS))
 
         target = None
+
         if ref is not None:
             target = self._registry.resolve_or_raise(ref)
+
         namespace: dict[str, object] = {
             "__name__": "__qt_eval__",
             "widget": target,
@@ -246,9 +260,11 @@ class Evaluator:
         started = time.monotonic()
         deadline = _Deadline(timeout_ms / 1000.0)
         deadline.start()
+
         try:
             try:
                 compiled, is_expression = _compile(code)
+
                 with (
                     contextlib.redirect_stdout(output),
                     contextlib.redirect_stderr(output),
@@ -256,6 +272,7 @@ class Evaluator:
                 ):
                     # eval() accepts a statement code object too and then returns None.
                     outcome = eval(compiled, namespace)
+
                 value = outcome if is_expression else namespace.get("result")
             except _EvalTimeout:
                 deadline.finish()
@@ -269,7 +286,9 @@ class Evaluator:
                 _log.warning("qt_eval code raised", exc_info=True)
         finally:
             deadline.finish()
+
         QtWidgets.QApplication.processEvents()
+
         return self._package(value, output, error, limit, started)
 
     @staticmethod
@@ -284,12 +303,15 @@ class Evaluator:
         value_repr, cut = _cut(safe_repr(value), limit)
         truncated = truncated or cut
         json_value, _exact = to_json(value)
+
         if len(json.dumps(json_value)) > limit:
             json_value = None
             truncated = True
+
         if error is not None:
             error, cut = _cut(error, limit)
             truncated = truncated or cut
+
         return {
             "ok": error is None,
             "value": None if error is not None else json_value,

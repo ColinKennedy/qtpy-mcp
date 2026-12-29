@@ -28,6 +28,7 @@ def main() -> int:
     parser.add_argument("--pid-file", required=True, help="written with this process's real pid")
     parser.add_argument("--fake-host", help="register fake hou/bpy/maya/nuke modules")
     args = parser.parse_args()
+
     if args.fake_host:
         from tests.fixtures import fake_hosts
 
@@ -69,6 +70,7 @@ def main() -> int:
     # On Windows a venv python.exe is a launcher, so the parent's Popen.pid is not ours.
     Path(args.pid_file).write_text(str(os.getpid()), encoding="utf-8")
     install(name=args.name)
+
     return int(app.exec() if hasattr(app, "exec") else app.exec_())
 
 

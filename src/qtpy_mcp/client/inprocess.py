@@ -67,8 +67,10 @@ class InProcessAsyncClient(AsyncQtClient):
             result = self._probe._dispatch_guarded(method, dict(params))
         except Exception as exc:  # same boundary as the RPC server: every handler failure
             raise QtClientError(f"Probe error: {exc}") from exc
+
         # The wire path serializes the reply; do the same so both clients return the same shapes.
         parsed: ProbeResult = json.loads(json.dumps(result, default=str))
+
         return parsed
 
     async def close(self) -> None:
@@ -86,8 +88,11 @@ class _InlineLoop:
             coro.send(None)
         except StopIteration as done:
             result: _T = done.value
+
             return result
+
         coro.close()
+
         raise RuntimeError("an in-process call tried to wait on something; it must not suspend")
 
     def close(self) -> None:
@@ -112,13 +117,16 @@ class InProcessQtClient(QtClient):
         from qtpy_mcp.probe import Probe, QtWidgets, running_app
 
         app = running_app()
+
         if app is None:
             if (headless_default(True) if headless is None else headless) and (
                 "QT_QPA_PLATFORM" not in os.environ
             ):
                 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
             global _owned_app
             app = _owned_app = QtWidgets.QApplication([])
+
         return cls(Probe(app, port=0))
 
     @property

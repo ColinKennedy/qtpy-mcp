@@ -18,16 +18,20 @@ from tests.nuke.conftest import NukeApp
 def eventually(check: object, seconds: float = 6.0) -> bool:
     assert callable(check)
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
 def select_first_panel_tab(app: NukeApp) -> None:
     """Show the first tab of the open Properties panel (an earlier test may have left another)."""
     out = app.text("qt_find_widget", object_name="qt_tabwidget_tabbar", visible_only=True)
+
     for ref in re.findall(r"\[ref=(w\d+)\]", out):
         app.text("qt_set_property", ref=ref, property_name="currentIndex", value=0)
 
@@ -41,6 +45,7 @@ def grade(nuke: NukeApp) -> Iterator[str]:
     )
     select_first_panel_tab(nuke)
     assert eventually(lambda: "Found" in nuke.text("qt_find_widget", object_name="reverse"))
+
     yield "native_grade"
     nuke.py_exec("[nuke.delete(n) for n in nuke.allNodes('Grade')]")
 
@@ -53,6 +58,7 @@ def field_refs(app: NukeApp, text: str) -> list[str]:
     """Refs of the float entry fields (QLineEdit) currently showing exactly ``text``."""
     out = app.text("qt_find_widget", class_name="QLineEdit")
     pattern = r"\[ref=(w\d+)\][^\n]*text=\"" + re.escape(text) + r"\""
+
     return re.findall(pattern, out)
 
 

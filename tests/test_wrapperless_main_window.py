@@ -38,6 +38,7 @@ def host_window(qapp: QtWidgets.QApplication) -> Iterator[FakeHostMainWindow]:
     window.show()
     qapp.processEvents()
     assert not isinstance(window, QtWidgets.QMainWindow)
+
     yield window
     window.close()
 

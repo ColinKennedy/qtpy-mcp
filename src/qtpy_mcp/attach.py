@@ -41,11 +41,16 @@ def _find_qt_py_file() -> Path | None:
         spec = importlib.util.find_spec("Qt")
     except (ImportError, ValueError) as exc:
         logger.debug("could not look for a Qt.py to offer the target: %s", exc)
+
         return None
+
     origin = getattr(spec, "origin", None)
+
     if origin is None or Path(origin).name != "Qt.py":
         logger.debug("no Qt.py to offer the target (found %r)", origin)
+
         return None
+
     return Path(origin)
 
 
@@ -56,10 +61,13 @@ def _stage_qt_py(directory: Path) -> Path | None:
     else, so no other package of the server's environment becomes importable in the target.
     """
     source = _find_qt_py_file()
+
     if source is None:
         return None
+
     directory.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, directory / "Qt.py")
+
     return directory
 
 
@@ -157,6 +165,7 @@ def _bootstrap_source(
             _qtpy_mcp_core.QMetaObject.invokeMethod(_qtpy_mcp_runner, "run", _qtpy_mcp_queued)
         """
     ).strip()
+
     return _with_error_report(body, error_path)
 
 
@@ -169,6 +178,7 @@ def _with_error_report(body: str, error_path: Path | None) -> str:
             f"    with open({str(error_path)!r}, 'a', encoding='utf-8') as _f:\n"
             "        _f.write(_qtpy_mcp_tb.format_exc())"
         )
+
     return (
         "import traceback as _qtpy_mcp_tb\n"
         "def _qtpy_mcp_report():\n"
@@ -183,6 +193,7 @@ def _with_error_report(body: str, error_path: Path | None) -> str:
 
 def _agent_source(bootstrap: str) -> str:
     encoded = json.dumps(bootstrap)
+
     return f"""
 'use strict';
 const source = {encoded};
@@ -227,6 +238,7 @@ def _with_target_traceback(message: str, error_path: Path) -> str:
         detail = error_path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return message
+
     return f"{message}\n--- traceback from the target ---\n{detail}"
 
 
@@ -236,15 +248,18 @@ def attach(
     """Queue probe installation in an already-running local CPython Qt process."""
     if pid <= 0:
         raise AttachError("pid must be a positive integer")
+
     try:
         import frida
     except ImportError as exc:
         raise AttachError('Frida support is not installed; install "qtpy-mcp[frida]"') from exc
+
     events: queue.Queue[dict[str, str]] = queue.Queue()
 
     def on_message(message: Mapping[str, object], _data: bytes | None) -> None:
         if message.get("type") == "send":
             payload = message.get("payload")
+
             if isinstance(payload, dict) and isinstance(payload.get("kind"), str):
                 events.put({"kind": payload["kind"], "message": str(payload.get("message", ""))})
         elif message.get("type") == "error":
@@ -255,8 +270,10 @@ def attach(
         session = frida.attach(pid)
     except Exception as exc:
         raise AttachError(f"Could not attach to pid {pid}: {exc}") from exc
+
     report_dir = Path(tempfile.mkdtemp(prefix="qtpy-mcp-attach-"))
     error_path = report_dir / "error.txt"
+
     try:
         qt_py_dir = _stage_qt_py(report_dir / "qt_py")
         bootstrap = _bootstrap_source(
@@ -265,15 +282,19 @@ def attach(
         script = session.create_script(_agent_source(bootstrap))
         script.on("message", on_message)
         script.load()
+
         try:
             event = events.get(timeout=timeout)
         except queue.Empty as exc:
             raise AttachError(
                 f"Timed out waiting for pid {pid} to accept the probe bootstrap"
             ) from exc
+
         if event["kind"] != "ok":
             raise AttachError(_with_target_traceback(event["message"], error_path))
+
         audit.record("attach", target_pid=pid, outcome="ok")
+
         return AttachResult(pid=pid, message=event["message"])
     finally:
         session.detach()

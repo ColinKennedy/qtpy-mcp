@@ -41,6 +41,7 @@ def host(qapp: QtWidgets.QApplication) -> Any:
     window.show()
     _pump(qapp, 150)
     assert qw.rootObject() is not None, "focus_host.qml failed to load"
+
     yield window, qw
     window.close()
     window.deleteLater()

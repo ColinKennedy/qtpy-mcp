@@ -39,4 +39,5 @@ def build_window(title: str) -> Any:
         or QtCore.Qt.DockWidgetArea.RightDockWidgetArea
     )
     window.addDockWidget(right, dock)
+
     return window

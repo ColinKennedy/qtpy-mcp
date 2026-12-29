@@ -36,8 +36,10 @@ def main(argv: list[str]) -> int:
     QCoreApplication.setOrganizationDomain("realapps.invalid")
     QCoreApplication.setApplicationName(qml_file.stem)
     app = QApplication([sys.argv[0], "-platform", "offscreen"])
+
     if args.style:
         QQuickStyle.setStyle(args.style)
+
     url = QUrl.fromLocalFile(str(qml_file))
     engine = QQmlApplicationEngine()
     engine.warnings.connect(
@@ -45,6 +47,7 @@ def main(argv: list[str]) -> int:
     )
 
     keep = []
+
     for spec in args.context:
         name, _, rel = spec.partition("=")
         path = qml_file.parent / rel
@@ -52,13 +55,17 @@ def main(argv: list[str]) -> int:
         component = QQmlComponent(engine)
         component.setData(text.encode(), QUrl.fromLocalFile(str(path)))
         obj = component.create()
+
         if component.isError():
             sys.stderr.write(f"context object {name} failed: {component.errors()}\n")
+
             return 3
+
         keep.append((component, obj))
         engine.rootContext().setContextProperty(name, obj)
 
     initial = json.loads(args.initial)
+
     if initial:
         engine.setInitialProperties(initial)
 
@@ -66,15 +73,21 @@ def main(argv: list[str]) -> int:
         view = QQuickView()
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         view.setSource(url)
+
         if view.status() == QQuickView.Status.Error:
             sys.stderr.write(f"QML load failed: {view.errors()}\n")
+
             return 3
+
         view.show()
     else:
         engine.load(url)
+
         if not engine.rootObjects():
             sys.stderr.write("QML load failed (no root objects)\n")
+
             return 3
+
     return app.exec()
 
 

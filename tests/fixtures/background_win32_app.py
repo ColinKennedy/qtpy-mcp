@@ -29,6 +29,7 @@ USER32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
 
 def pump(app: QtWidgets.QApplication, seconds: float) -> None:
     end = time.monotonic() + seconds
+
     while time.monotonic() < end:
         app.processEvents()
         time.sleep(0.01)
@@ -46,13 +47,16 @@ def make_target(kind: str) -> tuple[QtCore.QObject, str]:
         win.setCentralWidget(central)
         win.resize(320, 260)
         win.show()
+
         return win, "field"
+
     QtQuick = native("QtQuick")
 
     view = QtQuick.QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
     view.resize(320, 260)
     view.show()
+
     return view, "field"
 
 
@@ -70,6 +74,7 @@ def main(scenario: str, kind: str) -> dict[str, object]:
     pump(app, 0.5)
     hwnd = hwnd_of(target)
     out: dict[str, object] = {}
+
     if scenario == "minimized_resize":
         target.showMinimized()  # type: ignore[attr-defined]
         pump(app, 0.5)
@@ -83,7 +88,9 @@ def main(scenario: str, kind: str) -> dict[str, object]:
         out["size"] = [reply["width"], reply["height"]]
         pump(app, 0.3)
         out["iconic"] = bool(USER32.IsIconic(hwnd))
+
         return out
+
     # foreground scenario: the occluder owns the foreground, then keys go to the target
     USER32.keybd_event(0x12, 0, 0, 0)
     USER32.SetForegroundWindow(hwnd_of(occluder))
@@ -94,6 +101,7 @@ def main(scenario: str, kind: str) -> dict[str, object]:
     qt.call("keys", ref=ref, keys="Ctrl+A")
     pump(app, 0.3)
     out["target_foreground"] = USER32.GetForegroundWindow() == hwnd
+
     return out
 
 

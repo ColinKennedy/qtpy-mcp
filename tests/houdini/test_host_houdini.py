@@ -86,8 +86,10 @@ def test_open_panel_through_the_host(houdini: HoudiniApp) -> None:
 
     try:
         deadline = time.monotonic() + 8
+
         while len(floating_panels(houdini)) <= before and time.monotonic() < deadline:
             time.sleep(0.5)
+
         assert len(floating_panels(houdini)) == before + 1
     finally:
         houdini.run_script(FIXTURES / "scripts" / "close_floating.py")
@@ -98,4 +100,5 @@ def floating_panels(houdini: HoudiniApp) -> list[str]:
     out = Path(tempfile.mkdtemp()) / "panels.txt"
     houdini.hscript(f"setenv QTPY_OUT = {out.as_posix()}")
     houdini.run_script(FIXTURES / "scripts" / "list_floating.py")
+
     return out.read_text(encoding="utf-8").split()

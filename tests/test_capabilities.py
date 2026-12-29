@@ -20,6 +20,7 @@ from tests.fakes import call, run
 def _default_capabilities() -> Iterator[None]:
     """Every test starts and ends with the default configuration."""
     capabilities.apply(capabilities.CapabilitiesConfig())
+
     yield
     capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
 
@@ -89,6 +90,7 @@ def test_plus_minus_edit_the_default() -> None:
 def test_bad_capabilities_rejected() -> None:
     with pytest.raises(capabilities.CapabilitiesError, match="unknown group 'nope'"):
         capabilities.parse_capabilities("input,nope")
+
     with pytest.raises(capabilities.CapabilitiesError, match="cannot mix"):
         capabilities.parse_capabilities("input,-app")
 
@@ -110,7 +112,9 @@ def test_disabled_tool_is_rejected_when_called() -> None:
             text, is_error = await call("qt_clipboard", {})
         except MCPError as exc:
             return str(exc)
+
         assert is_error
+
         return text
 
     assert "Unknown tool" in run(attempt)
@@ -125,6 +129,7 @@ def test_enabled_tool_still_dispatched() -> None:
             text, _ = await call("qt_click", {"ref": "w1"})
         except MCPError as exc:
             return str(exc)
+
         return text
 
     assert "Unknown tool" not in run(attempt)
@@ -164,6 +169,7 @@ def test_write_tools_rejected_in_read_only_mode() -> None:
             text, _ = await call("qt_click", {"ref": "w1"})
         except MCPError as exc:
             return str(exc)
+
         return text
 
     assert "Unknown tool" in run(attempt)
@@ -201,6 +207,7 @@ def test_cli_flags_beat_env() -> None:
 def test_cli_rejects_unknown_group(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--capabilities", "bogus"])
+
     assert exc.value.code == 2
     assert "unknown group 'bogus'" in capsys.readouterr().err
 
@@ -208,6 +215,7 @@ def test_cli_rejects_unknown_group(capsys: pytest.CaptureFixture[str]) -> None:
 def test_cli_help_lists_groups(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--help"])
+
     out = capsys.readouterr().out
     assert "--capabilities" in out
     assert "--read-only" in out
@@ -256,6 +264,7 @@ def test_late_registration_follows_current_config() -> None:
         assert "qt_dummy_eval" in names()
     finally:
         capabilities._unregister("qt_dummy_eval")
+
     assert "qt_dummy_eval" not in names()
 
 
@@ -300,6 +309,7 @@ def test_qt_batch_tool_raises_before_contacting_the_app() -> None:
             "qt_batch", {"steps": [{"method": "click", "params": {"ref": "w1"}}]}
         )
         assert is_error
+
         return text
 
     assert "step 0" in run(attempt)
@@ -330,5 +340,6 @@ def test_readme_lists_every_tool_with_its_group() -> None:
     readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
     rows = re.findall(r"^\| `(\w+)` \| (.*?) \|$", readme, flags=re.MULTILINE)
     documented = {group: set(re.findall(r"`(qt_\w+)`", tools)) for group, tools in rows}
+
     for group in capabilities.GROUPS:
         assert documented.get(group) == tools_in(group), group

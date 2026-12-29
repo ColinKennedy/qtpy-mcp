@@ -33,6 +33,7 @@ def test_resolve_token_uses_long_env_value() -> None:
 def test_resolve_token_rejects_short_env_value(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger="qtpy_mcp.registry"):
         token = registry.resolve_token({"QTPY_MCP_TOKEN": "short"})
+
     assert token != "short"
     assert len(token) >= registry.MIN_TOKEN_LENGTH
     assert "shorter than" in caplog.text
@@ -59,6 +60,7 @@ def test_list_instances_skips_non_loopback_entries(
 def test_manual_instance_refuses_remote_host(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("QTPY_MCP_PORT", "5555")
     monkeypatch.setenv("QTPY_MCP_HOST", "203.0.113.9")
+
     with pytest.raises(ValueError, match="not a loopback"):
         InstanceManager()
 
@@ -95,6 +97,7 @@ def test_registry_dir_acl_is_owner_only_on_windows(
     lowered = out.stdout.casefold()
     user = os.environ["USERNAME"].casefold()
     assert user in lowered
+
     # Inheritance removed: broad groups from the parent must not be listed.
     for broad in ("everyone", "builtin\\users", "authenticated users"):
         assert broad not in lowered
@@ -111,6 +114,7 @@ def _exchange(port: int, payload: bytes, read_timeout: float = 5.0) -> bytes:
     with socket.create_connection(("127.0.0.1", port), timeout=read_timeout) as s:
         s.sendall(payload)
         s.settimeout(read_timeout)
+
         try:
             return s.recv(65536)
         except OSError:
@@ -127,16 +131,20 @@ def _serve(qapp: object, work: list[bytes]) -> list[bytes]:
 
     def client() -> None:
         time.sleep(0.2)
+
         for payload in work:
             replies.append(_exchange(port, payload))
 
     t = threading.Thread(target=client)
     t.start()
     deadline = time.time() + 15
+
     while t.is_alive() and time.time() < deadline:
         qapp.processEvents()  # type: ignore[attr-defined]
         time.sleep(0.01)
+
     t.join(timeout=2)
+
     return replies
 
 
@@ -193,8 +201,10 @@ def test_probe_client_call_is_audited(tmp_path: Path, monkeypatch: pytest.Monkey
     log = tmp_path / "audit.jsonl"
     monkeypatch.setenv(audit.ENV_AUDIT_LOG, str(log))
     client = ProbeClient(port=1234, token="secret-token-value")
+
     with pytest.raises(ProbeConnectionError):
         asyncio.run(client.call("type_text", {"ref": "w1", "text": "hunter2"}))
+
     raw = log.read_text(encoding="utf-8")
     entry = json.loads(raw.splitlines()[0])
     assert entry["event"] == "probe_call"
@@ -224,6 +234,7 @@ def _password_window(qapp: object) -> tuple[object, object, object]:
     plain = QtWidgets.QLineEdit("visible-text", win)
     win.show()
     qapp.processEvents()  # type: ignore[attr-defined]
+
     return win, password, plain
 
 
@@ -249,13 +260,16 @@ def test_password_text_is_redacted_everywhere(qapp: object) -> None:
     assert "visible-text" in snap
 
     expect = Expectations(reg)
+
     # A pass/fail answer would be a guessing oracle, so no comparison is allowed at all.
     for guess in ("hunter2", "wrong-guess", "hun"):
         for mode in ("equals", "contains"):
             with pytest.raises(ValueError, match="secret field"):
                 expect.expect(pw_ref, "text", expected=guess, mode=mode)
+
     with pytest.raises(_ExpectationError) as empty:
         expect.expect(pw_ref, "text", expected="")  # "is it empty?" is still allowed
+
     assert "hunter2" not in str(empty.value)
     assert expect.expect(plain_ref, "text", expected="visible-text")["ok"]
     win.close()  # type: ignore[attr-defined]
@@ -284,8 +298,10 @@ def test_qml_password_field_text_is_redacted(qapp: object, tmp_path: Path) -> No
 
     if not support.has_quick():
         pytest.skip("QtQuick is not available")
+
     if QT_BINDING == "PySide2":
         pytest.skip("PySide2 aborts while pumping an offscreen QQuickView")
+
     qml = tmp_path / "secret.qml"
     qml.write_text(
         "import QtQuick 2.0\n"
@@ -301,6 +317,7 @@ def test_qml_password_field_text_is_redacted(qapp: object, tmp_path: Path) -> No
     view.setSource(QtCore.QUrl.fromLocalFile(str(qml)))
     view.show()
     support.pump(100)
+
     try:
         root = view.rootObject()
         password = root.findChild(QtCore.QObject, "pw")
@@ -326,8 +343,10 @@ def test_fixed_port_mode_rejects_a_token_the_probe_would_ignore(
 ) -> None:
     monkeypatch.setenv("QTPY_MCP_PORT", "5555")
     monkeypatch.setenv("QTPY_MCP_TOKEN", "short")
+
     with pytest.raises(ValueError, match="shorter than"):
         InstanceManager()
+
     monkeypatch.setenv("QTPY_MCP_TOKEN", "x" * registry.MIN_TOKEN_LENGTH)
     assert InstanceManager() is not None
 

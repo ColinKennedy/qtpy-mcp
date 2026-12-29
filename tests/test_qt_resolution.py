@@ -14,6 +14,7 @@ def _real_qt_py() -> ModuleType:
     module = ModuleType("hutil.Qt")
     module.__binding__ = "PySide2"  # type: ignore[attr-defined]
     module.QtCore = ModuleType("QtCore")  # type: ignore[attr-defined]
+
     return module
 
 

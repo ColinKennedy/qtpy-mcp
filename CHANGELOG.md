@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.66] - 2026-12-28
+
+### Changed
+
+- CI checks blank-line spacing with make-space.
+
 ## [0.24.65] - 2026-12-20
 
 ### Fixed

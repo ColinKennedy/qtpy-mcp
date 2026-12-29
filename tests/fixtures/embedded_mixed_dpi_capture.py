@@ -45,13 +45,16 @@ def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuic
         ("base", None),
         ("fractional", QSize(305, 215)),
     )
+
     for index, (name, size) in enumerate(transitions, start=1):
         screen = screens[name]
         owner.setScreen(screen)
         owner.setPosition(screen.geometry().topLeft() + QPoint(24, 32))
+
         if size is not None:
             view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
             host.resize(size)
+
         _pump(150)
         dpr = {"base": 1, "fractional": 1.5, "double": 2}[name]
         assert view.screen() is screen and view.devicePixelRatio() == dpr, name
@@ -98,6 +101,7 @@ def main(config: Path) -> None:
     _pump(150)
     owner = host.windowHandle()
     assert owner is not None
+
     try:
         _check_screens(app, host, owner, view)
     finally:

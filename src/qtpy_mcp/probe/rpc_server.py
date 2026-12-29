@@ -38,8 +38,10 @@ _MAX_REPLY_BYTES = 15 * 1024 * 1024
 
 def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
     idx = buffer.find(b"\n")
+
     if idx == -1:
         return None, buffer
+
     return buffer[:idx], buffer[idx + 1 :]
 
 
@@ -59,6 +61,7 @@ def _token_matches(supplied: object, expected: str) -> bool:
     """Constant-time token check (bytes, so non-ASCII input cannot raise)."""
     if not isinstance(supplied, str):
         return False
+
     return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
@@ -67,10 +70,13 @@ class _SocketServer(_QTcpServer):
 
     def incomingConnection(self, socketDescriptor: int) -> None:
         sock = QtNetwork.QTcpSocket(self)
+
         if not sock.setSocketDescriptor(socketDescriptor):
             logger.warning("Unable to adopt an accepted RPC socket: %s", sock.errorString())
             sock.deleteLater()
+
             return
+
         self.addPendingConnection(sock)
 
 
@@ -111,15 +117,20 @@ class JsonRpcServer(QObject):
         """
         if self._closed:
             return
+
         self._closed = True
         self._server.close()
         _disconnect(self._server.newConnection.disconnect, "server newConnection")
+
         for sock in list(self._buffers):
             self._drop_socket(sock)
+
         self._buffers.clear()
         self._deferred_timer.stop()
+
         while self._pending:
             work = self._pending.popleft()
+
             if isinstance(work, QtNetwork.QTcpSocket):
                 _release_socket(work)
 
@@ -132,10 +143,13 @@ class JsonRpcServer(QObject):
     def _on_connection(self) -> None:
         if self._closed:
             return
+
         # The stubs declare a non-optional socket, but Qt returns None when none is pending.
         sock = optional(self._server.nextPendingConnection())
+
         if sock is None:
             return
+
         self._buffers[sock] = b""
         sock.readyRead.connect(lambda s=sock: self._on_data(s))
         sock.disconnected.connect(lambda s=sock: self._cleanup(s))
@@ -143,21 +157,31 @@ class JsonRpcServer(QObject):
     def _on_data(self, sock: QtNetwork.QTcpSocket) -> None:
         if self._closed:
             return
+
         raw = bytes(sock.readAll())
         self._buffers[sock] = self._buffers.get(sock, b"") + raw
+
         while True:
             line, self._buffers[sock] = _pop_line(self._buffers[sock])
+
             if line is None:
                 if len(self._buffers[sock]) > _MAX_REQUEST_BYTES:
                     self._reject_oversized(sock)
+
                 break
+
             if len(line) > _MAX_REQUEST_BYTES:
                 self._reject_oversized(sock)
+
                 break
+
             line = line.strip()
+
             if not line:
                 continue
+
             req, problem = _parse_line(line)
+
             if problem is not None:
                 logger.debug("rejected a request line that is not JSON (%d bytes)", len(line))
                 self._write_response(
@@ -168,7 +192,9 @@ class JsonRpcServer(QObject):
                         "id": None,
                     },
                 )
+
                 continue
+
             # Run the handler from the event loop, not from inside readyRead: Qt does not emit
             # readyRead again while a slot for it is running, so a handler that spins a nested
             # event loop (a modal dialog opened by a click) would otherwise leave every other
@@ -179,6 +205,7 @@ class JsonRpcServer(QObject):
         # Keep socket and request references in a Python queue. PySide 6.5 can
         # retain singleShot callables and their arguments even after they run.
         self._pending.append(work)
+
         if not self._deferred_timer.isActive():
             self._deferred_timer.start(0)
 
@@ -186,11 +213,14 @@ class JsonRpcServer(QObject):
     def _run_next(self) -> None:
         if self._closed or not self._pending:
             return
+
         work = self._pending.popleft()
+
         # Arrange the next dispatch before running a handler so a nested dialog
         # can still process a second request from any client.
         if self._pending:
             self._deferred_timer.start(0)
+
         if isinstance(work, QtNetwork.QTcpSocket):
             _release_socket(work)
         else:
@@ -199,13 +229,18 @@ class JsonRpcServer(QObject):
     def _dispatch_later(self, sock: QtNetwork.QTcpSocket, req: JSON) -> None:
         if self._closed:
             return
+
         if sock not in self._buffers:  # disconnected in the meantime
             logger.debug("dropped a request: client disconnected before it ran")
+
             return
+
         if not is_valid_wrapper(sock):
             logger.debug("dropped a request: client socket deleted before it ran")
             self._buffers.pop(sock, None)
+
             return
+
         self._dispatch(sock, req)
 
     def _reject_oversized(self, sock: QtNetwork.QTcpSocket) -> None:
@@ -230,14 +265,19 @@ class JsonRpcServer(QObject):
         # to it would raise "already deleted". The caller is gone: log and drop the reply.
         if sock not in self._buffers:
             logger.debug("dropped a reply for id %r: client disconnected", resp.get("id"))
+
             return
+
         # The socket can also be deleted while still registered (its ``disconnected`` signal
         # never reached _cleanup, e.g. a host that deletes it with its parent). Forget it.
         if not is_valid_wrapper(sock):
             logger.debug("dropped a reply for id %r: client socket deleted", resp.get("id"))
             self._buffers.pop(sock, None)
+
             return
+
         payload = _encode_reply(resp)
+
         if not _write_and_flush(sock, payload):
             logger.debug(
                 "dropped a reply for id %r: client socket deleted mid-write", resp.get("id")
@@ -257,11 +297,13 @@ class JsonRpcServer(QObject):
                     "id": None,
                 },
             )
+
             return
 
         method = req.get("method", "")
         params = req.get("params", {})
         request_id = req.get("id")
+
         if not isinstance(method, str):
             self._write_response(
                 sock,
@@ -274,6 +316,7 @@ class JsonRpcServer(QObject):
                     "id": request_id,
                 },
             )
+
             return
 
         if self._token and not _token_matches(req.get("token", ""), self._token):
@@ -285,10 +328,12 @@ class JsonRpcServer(QObject):
                     "id": request_id,
                 },
             )
+
             return
 
         if params is None:
             params = {}
+
         if not isinstance(params, dict):
             self._write_response(
                 sock,
@@ -301,6 +346,7 @@ class JsonRpcServer(QObject):
                     "id": request_id,
                 },
             )
+
             return
 
         try:
@@ -319,6 +365,7 @@ class JsonRpcServer(QObject):
     def _cleanup(self, sock: QtNetwork.QTcpSocket) -> None:
         if self._closed or sock not in self._buffers:
             return
+
         self._buffers.pop(sock, None)
         # Detach after the signal returns. Shiboken can otherwise retain a
         # deleted socket under its QTcpServer parent for the server's lifetime.
@@ -333,6 +380,7 @@ def _disconnect_socket(sock: QtNetwork.QTcpSocket) -> None:
 def _release_socket(sock: QtNetwork.QTcpSocket) -> None:
     if not is_valid_wrapper(sock):
         return
+
     _disconnect_socket(sock)
     _detach_socket(sock)
 
@@ -342,7 +390,9 @@ def _detach_socket(sock: QtNetwork.QTcpSocket) -> None:
         sock.setParent(None)
     except RuntimeError as exc:
         logger.debug("client socket already deleted before detaching from its server: %s", exc)
+
         return
+
     _delete_later(sock)
 
 
@@ -363,6 +413,7 @@ def _abort(sock: QtNetwork.QTcpSocket) -> None:
 
 def _error_reply(request_id: object, code: int, message: str) -> bytes:
     error = {"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": request_id}
+
     return json.dumps(error).encode("utf-8") + b"\n"
 
 
@@ -373,21 +424,26 @@ def _encode_reply(resp: Mapping[str, object]) -> bytes:
     leave the caller waiting for its timeout, or cost it the connection.
     """
     request_id = resp.get("id")
+
     try:
         payload = json.dumps(resp).encode("utf-8") + b"\n"
     except (TypeError, ValueError, RecursionError) as exc:
         logger.warning("reply for id %r is not JSON-serialisable: %s", request_id, exc)
+
         return _error_reply(
             request_id, _ERROR_REPLY_UNSERIALISABLE, f"result is not JSON-serialisable: {exc}"
         )
+
     if len(payload) > _MAX_REPLY_BYTES:
         logger.warning("reply for id %r is %d bytes; over the limit", request_id, len(payload))
+
         return _error_reply(
             request_id,
             _ERROR_REQUEST_TOO_LARGE,
             f"reply is {len(payload)} bytes, over the {_MAX_REPLY_BYTES} byte limit; "
             "narrow the request (a ref, a smaller max_depth or max_results)",
         )
+
     return payload
 
 
@@ -397,12 +453,16 @@ def _write_and_flush(sock: QtNetwork.QTcpSocket, payload: bytes) -> bool:
         sock.write(payload)
     except RuntimeError as exc:
         logger.debug("client socket deleted before the reply was written: %s", exc)
+
         return False
+
     try:
         sock.flush()
     except RuntimeError as exc:
         logger.debug("client socket deleted before the reply was flushed: %s", exc)
+
         return False
+
     return True
 
 

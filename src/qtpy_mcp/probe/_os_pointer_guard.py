@@ -48,9 +48,12 @@ def _win32_root_at(global_pt: QtCore.QPoint) -> int | None:
     user32.GetAncestor.argtypes = [wt.HWND, ctypes.c_uint]
     user32.GetAncestor.restype = wt.HWND
     hwnd = user32.WindowFromPoint(wt.POINT(global_pt.x(), global_pt.y()))
+
     if not hwnd:
         return None
+
     root = user32.GetAncestor(hwnd, 2)  # GA_ROOT
+
     return int(root or hwnd)
 
 
@@ -63,42 +66,53 @@ def _window_id_at(global_pt: QtCore.QPoint) -> int | None:
     """
     if _IS_WINDOWS:
         return _win32_root_at(global_pt)
+
     found = optional(QtGui.QGuiApplication.topLevelAt(global_pt))
+
     return int(found.winId()) if found is not None else None
 
 
 def _window_title_at(global_pt: QtCore.QPoint) -> str:
     """Title of the window on top at ``global_pt`` for error messages (empty if unknown)."""
     found = optional(QtGui.QGuiApplication.topLevelAt(global_pt))
+
     if found is not None:
         return found.title()
+
     if _IS_WINDOWS:
         return _win32_title(_window_id_at(global_pt))
+
     return ""
 
 
 def _win32_title(hwnd: int | None) -> str:
     if hwnd is None:
         return ""
+
     user32 = ctypes.windll.user32  # type: ignore[attr-defined,unused-ignore]
     buffer = ctypes.create_unicode_buffer(256)
     user32.GetWindowTextW(hwnd, buffer, 256)
+
     return buffer.value
 
 
 def owner_of(obj: object) -> PointerOwner | None:
     """The native window that shows ``obj`` (widget, item, ``QQuickWindow``, ``QQuickWidget``)."""
     host = _quick.host_widget(obj)
+
     if isinstance(host, QtWidgets.QWidget):
         return optional(host.window())
+
     if _quick.is_quick_window(obj) or _quick.is_item(obj):
         return _quick.quick_window_of(obj)
+
     return None
 
 
 def _handle_of(owner: PointerOwner) -> QtGui.QWindow | None:
     if isinstance(owner, QtWidgets.QWidget):
         return optional(owner.windowHandle())
+
     return owner if isinstance(owner, QtGui.QWindow) else None
 
 
@@ -109,14 +123,18 @@ def _title_of(owner: PointerOwner) -> str:
 def _is_minimized(owner: PointerOwner) -> bool:
     if isinstance(owner, QtWidgets.QWidget):
         return owner.isMinimized()
+
     minimized = _enum_minimized()
+
     return minimized is not None and owner.windowState() == minimized
 
 
 def _enum_minimized() -> QtCore.Qt.WindowState | None:
     state = QtCore.Qt.WindowState
+
     if hasattr(state, "WindowMinimized"):
         return state.WindowMinimized
+
     return None
 
 
@@ -124,26 +142,34 @@ def _bring_forward(owner: PointerOwner) -> None:
     if isinstance(owner, QtWidgets.QWidget):
         if owner.isMinimized():
             owner.showNormal()
+
         owner.raise_()
         owner.activateWindow()
+
         return
+
     if _is_minimized(owner):
         owner.showNormal()
+
     owner.raise_()
     owner.requestActivate()
 
 
 def _is_on_top(owner: PointerOwner, global_pt: QtCore.QPoint) -> bool:
     handle = _handle_of(owner)
+
     if handle is None:
         return False
+
     return _window_id_at(global_pt) == int(handle.winId())
 
 
 def _describe_blocker(global_pt: QtCore.QPoint) -> str:
     title = _window_title_at(global_pt)
+
     if not title:
         return "another window (or the desktop)"
+
     return f"the window {title!r}"
 
 
@@ -155,17 +181,24 @@ def require_pointer_target(owner: PointerOwner | None, global_pt: QtCore.QPoint,
     """
     if owner is None:
         return
+
     if not _hit_test_supported():
         logger.debug("OS pointer hit-test unavailable on this Qt platform; not verifying %s", ref)
+
         return
+
     if _is_on_top(owner, global_pt):
         return
+
     _bring_forward(owner)
     deadline = time.monotonic() + _REACH_WAIT_S
+
     while time.monotonic() < deadline:
         pump(10)
+
         if _is_on_top(owner, global_pt):
             return
+
     raise ValueError(
         f"Target window {_title_of(owner)!r} (ref={ref}) is not on top at screen point "
         f"({global_pt.x()}, {global_pt.y()}): {_describe_blocker(global_pt)} covers it, or the "

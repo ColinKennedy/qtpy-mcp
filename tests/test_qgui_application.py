@@ -28,11 +28,13 @@ MARKER = "QGUI_RESULT "
 
 def _quick_missing_reason() -> str | None:
     binding = str(Qt.__binding__)
+
     try:
         importlib.import_module(f"{binding}.QtQuick")
         importlib.import_module(f"{binding}.QtQml")
     except ImportError as exc:
         return f"{binding} has no QtQuick: {exc}"
+
     return None
 
 
@@ -50,6 +52,7 @@ def _run(*args: str) -> dict[str, dict[str, object]]:
     )
     lines = [line for line in done.stdout.splitlines() if line.startswith(MARKER)]
     assert lines, f"no result line (rc={done.returncode}):\n{done.stdout}\n{done.stderr}"
+
     return json.loads(lines[-1][len(MARKER) :])  # type: ignore[no-any-return]
 
 
@@ -58,16 +61,20 @@ def _result(out: dict[str, dict[str, object]], key: str) -> dict[str, object]:
     assert reply["ok"], f"{key} failed: {reply.get('error')}"
     result = reply["result"]
     assert isinstance(result, dict)
+
     return result
 
 
 @pytest.fixture(scope="module", params=["QGuiApplication", "QApplication"])
 def host(request: pytest.FixtureRequest) -> dict[str, dict[str, object]]:
     reason = _quick_missing_reason()
+
     if reason is not None:
         pytest.skip(reason)
+
     out = _run("--widgets") if request.param == "QApplication" else _run()
     assert out["application"] == request.param
+
     return out
 
 
@@ -124,6 +131,7 @@ def test_widget_helpers_are_empty_without_a_widget_application() -> None:
 def test_widget_helpers_enumerate_with_a_widget_application(qapp: QtWidgets.QApplication) -> None:
     window = QtWidgets.QWidget()
     window.show()
+
     try:
         assert window in _qt.top_level_widgets(qapp)
         assert window in _qt.all_widgets(qapp)

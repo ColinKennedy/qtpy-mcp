@@ -4,5 +4,6 @@ import hou
 from PySide2 import QtWidgets
 
 answer = QtWidgets.QApplication.instance().property("dialogAnswer")
+
 with open(hou.getenv("QTPY_OUT"), "w", encoding="utf-8") as out:
     out.write(str(answer))

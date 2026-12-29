@@ -22,6 +22,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "controls_menus_grid.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -33,8 +34,10 @@ def test_menu_bar_path_triggers_actions_items_and_submenus(scene: Scene) -> None
     assert scene.prop("picked") == "New"
     menu("File > Recent > a.txt")
     assert scene.prop("picked") == "a.txt"
+
     with pytest.raises(ValueError, match="disabled"):
         menu("File > Disabled")
+
     assert menu("File > Check", None, "check")["checked"] is False
     menu("File > Check")
     assert menu("File > Check", None, "check")["checked"] is True
@@ -43,8 +46,10 @@ def test_menu_bar_path_triggers_actions_items_and_submenus(scene: Scene) -> None
 def test_tool_bar_buttons_click_and_disabled_ones_are_refused(scene: Scene) -> None:
     scene.interactor.click(scene.ref("tb1"))
     assert scene.prop("picked") == "Save"
+
     with pytest.raises(ValueError, match="disabled"):
         scene.interactor.click(scene.ref("tb2"))
+
     assert scene.actions.set_value(scene.ref("tb4"), True)["checked"] is True
 
 
@@ -78,12 +83,16 @@ class LabsScene:
         self.engine.rootContext().setContextProperty("folderUrl", url)
         self.engine.load(str(FIXTURES / "controls_labs.qml"))
         roots = self.engine.rootObjects()
+
         if not roots:
             pytest.skip("Qt.labs.platform / folderlistmodel are not installed")
+
         self.window = roots[0]
         native("QtTest").QTest.qWaitForWindowExposed(self.window)
+
         for _ in range(20):  # FolderListModel fills in asynchronously
             QtWidgets.QApplication.processEvents()
+
         self.reg = RefRegistry()
 
 
@@ -91,7 +100,9 @@ class LabsScene:
 def labs(qapp: QtWidgets.QApplication, tmp_path: Path) -> Iterator[LabsScene]:
     for name in ("one.txt", "two.txt", "three.txt"):
         (tmp_path / name).write_text("x")
+
     scene = LabsScene(tmp_path)
+
     yield scene
     _destroy(qapp, scene.window, scene.engine)
 
@@ -112,12 +123,15 @@ def test_labs_platform_menu_bar_is_listed_and_triggered(labs: LabsScene) -> None
 def test_folder_list_model_rows_match_on_the_file_name(labs: LabsScene) -> None:
     views = ItemViewActions(labs.reg)
     ref = labs.reg.register(labs.window.findChild(QtCore.QObject, "files"))
+
     # FolderListModel scans the folder asynchronously: wait for its rows.
     for _ in range(300):
         if views.item_view(ref, action="count")["rows"] == 3:
             break
+
         QtWidgets.QApplication.processEvents()
         native("QtTest").QTest.qWait(10)
+
     assert views.item_view(ref, action="count")["rows"] == 3
     # The row also holds the folder path and dates; only the name decides a match.
     assert views.item_view(ref, action="find", text="pytest")["count"] == 0

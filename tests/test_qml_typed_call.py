@@ -23,6 +23,7 @@ def target(qapp: QtWidgets.QApplication) -> Iterator[tuple[GraphicsQmlActions, s
     view = load_view("typed_call.qml")
     registry = RefRegistry()
     ref = registry.register(view.rootObject(), "q")
+
     yield GraphicsQmlActions(registry), ref
     view.close()
     view.deleteLater()
@@ -31,6 +32,7 @@ def target(qapp: QtWidgets.QApplication) -> Iterator[tuple[GraphicsQmlActions, s
 
 def _call(target: tuple[GraphicsQmlActions, str], name: str, args: list[Any]) -> object:
     actions, ref = target
+
     return actions.qml_property(ref, "call", name, args=args)["result"]
 
 
@@ -55,5 +57,6 @@ def test_typed_scalars(target: tuple[GraphicsQmlActions, str]) -> None:
 def test_wrong_type_and_count_are_clear_errors(target: tuple[GraphicsQmlActions, str]) -> None:
     with pytest.raises(ValueError, match="expected int"):
         _call(target, "add", ["1", 2])
+
     with pytest.raises(ValueError, match="takes"):
         _call(target, "add", [1])

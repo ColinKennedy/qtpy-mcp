@@ -100,24 +100,31 @@ def parse_capabilities(value: str | None, base: frozenset[str] = _DEFAULT_GROUPS
     """
     if value is None or not value.strip():
         return base
+
     tokens = [t.strip() for t in value.split(",") if t.strip()]
     relative = all(t[0] in "+-" for t in tokens)
+
     if not relative and any(t[0] in "+-" for t in tokens):
         raise CapabilitiesError("cannot mix plain group names with +name / -name in one list")
+
     groups = set(base) if relative else set(_ALWAYS_ON)
+
     for token in tokens:
         sign = token[0] if token[0] in "+-" else "+"
         name = token.lstrip("+-").lower()
         names = set(GROUPS) if name == "all" else {name}
         unknown = names - set(GROUPS)
+
         if unknown:
             raise CapabilitiesError(
                 f"unknown group {name!r}; choose from: {', '.join(GROUPS)}, all"
             )
+
         if sign == "-":
             groups -= names - _ALWAYS_ON
         else:
             groups |= names
+
     return frozenset(groups | _ALWAYS_ON)
 
 
@@ -127,6 +134,7 @@ def _truthy(value: str | None) -> bool:
 
 def _config_from_env(env: Mapping[str, str] | None = None) -> CapabilitiesConfig:
     source = os.environ if env is None else env
+
     return CapabilitiesConfig(
         groups=parse_capabilities(source.get(_ENV_CAPABILITIES)),
         read_only=_truthy(source.get(_ENV_READ_ONLY)),
@@ -138,6 +146,7 @@ def _config_from_args(
 ) -> CapabilitiesConfig:
     """CLI values beat the environment; ``None`` / ``False`` fall back to it."""
     base = _config_from_env(env)
+
     return CapabilitiesConfig(
         groups=parse_capabilities(capabilities) if capabilities else base.groups,
         read_only=read_only or base.read_only,
@@ -172,13 +181,16 @@ def _specs() -> Mapping[str, _ToolSpec]:
 
 def _tool_group(name: str) -> str | None:
     spec = _SPECS.get(name)
+
     return spec.group if spec else None
 
 
 def _sync_one(spec: _ToolSpec) -> None:
     if _server is None:
         return
+
     wanted = _config.allows(spec.group, read_only=spec.read_only)
+
     if wanted and spec.name not in _exposed:
         _server.add_tool(spec.fn, name=spec.name, annotations=spec.annotations)
         _exposed.add(spec.name)
@@ -198,6 +210,7 @@ def _tool_annotations(
     """
     if read_only:
         return ToolAnnotations(read_only_hint=True, open_world_hint=False)
+
     return ToolAnnotations(
         read_only_hint=False,
         destructive_hint=destructive,
@@ -246,10 +259,13 @@ def qt_tool(
         os_input = "input_mode" in inspect.signature(fn).parameters
         spec = _ToolSpec(fn.__name__, group, read_only, fn, hints, needs_window, os_input)
         _annotate_headless(fn, needs_window)
+
         if spec.name in _SPECS:
             raise CapabilitiesError(f"tool {spec.name!r} registered twice")
+
         _SPECS[spec.name] = spec
         _sync_one(spec)
+
         return fn
 
     return decorator
@@ -263,6 +279,7 @@ def _annotate_headless(fn: Callable[..., object], needs_window: bool) -> None:
     """
     if not needs_window:
         return
+
     # In the summary paragraph, not at the end: the end is usually inside ``Args:``, where a
     # "Word: text" line reads as a parameter.
     doc = fn.__doc__ or ""
@@ -273,6 +290,7 @@ def _annotate_headless(fn: Callable[..., object], needs_window: bool) -> None:
 def _unregister(name: str) -> None:
     """Remove a tool again (for tests and plugins that add tools temporarily)."""
     spec = _SPECS.pop(name)
+
     if _server is not None and spec.name in _exposed:
         _server.remove_tool(spec.name)
         _exposed.discard(spec.name)
@@ -290,6 +308,7 @@ def apply(config: CapabilitiesConfig) -> None:
     """Switch to ``config``: add newly allowed tools and remove disabled ones."""
     global _config
     _config = CapabilitiesConfig(groups=config.groups | _ALWAYS_ON, read_only=config.read_only)
+
     for spec in _SPECS.values():
         _sync_one(spec)
 
@@ -317,13 +336,19 @@ _BATCH_METHODS: Mapping[str, tuple[str, bool]] = {
 def batch_step_error(method: str) -> str | None:
     """Why ``method`` may not run in ``qt_batch`` under the current capabilities, or ``None``."""
     entry = _BATCH_METHODS.get(method)
+
     if entry is None:
         if _config.unrestricted:
             return None
+
         return f"method {method!r} is not allowed in qt_batch with restricted capabilities"
+
     group, read_only = entry
+
     if _config.allows(group, read_only=read_only):
         return None
+
     if group not in _config.groups:
         return f"method {method!r} needs the {group!r} capability group, which is disabled"
+
     return f"method {method!r} changes the app and the server is in read-only mode"

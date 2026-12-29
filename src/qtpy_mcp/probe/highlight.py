@@ -71,8 +71,10 @@ def box_rect(
 
 def _parse_color(color: str) -> tuple[int, int, int]:
     qcolor = _QColor(color)
+
     if not qcolor.isValid():
         raise ValueError(f"Invalid color: {color!r}")
+
     return qcolor.red(), qcolor.green(), qcolor.blue()
 
 
@@ -106,13 +108,17 @@ class _Overlay(_QWidget):
 
     def dismiss(self) -> None:
         timer = self._expiry
+
         if timer is not None:
             timer.stop()
+
             try:
                 timer.timeout.disconnect()
             except (RuntimeError, TypeError) as exc:
                 logger.debug("Highlight expiry callback already disconnected: %s", exc)
+
             self._expiry = None
+
         self.close()
         self.deleteLater()
 
@@ -142,12 +148,14 @@ def _annotate_pillow(
     )
     buf = io.BytesIO()
     image.save(buf, format="PNG")
+
     return base64.b64encode(buf.getvalue()).decode("ascii"), image.width, image.height
 
 
 def _annotate_qt(b64_png: str, rgb: tuple[int, int, int], line_width: int) -> tuple[str, int, int]:
     """:func:`_annotate_pillow` with Qt only, for applications that ship no Pillow (Nuke)."""
     image = _qt_image.draw_border(_qt_image.decode_png(b64_png), rgb, line_width)
+
     return _qt_image.encode_png(image), image.width(), image.height()
 
 
@@ -172,19 +180,24 @@ class Highlighter:
         """Show an on-screen box around ``ref`` and (optionally) return an annotated image."""
         if self._closed:
             raise ValueError("The highlight service has shut down")
+
         widget = self._registry.resolve_or_raise(ref)
+
         if not supported_target(widget):
             raise ValueError(
                 f"Ref {ref} ({type(widget).__name__}) is not a widget, QML item or window"
             )
+
         if not 1 <= line_width <= MAX_LINE_WIDTH_PX:
             raise ValueError(f"line_width must be between 1 and {MAX_LINE_WIDTH_PX}")
+
         if duration_ms > MAX_DURATION_MS:
             raise ValueError(f"duration_ms must be at most {MAX_DURATION_MS}")
 
         rgb = _parse_color(color)
         qcolor = _QColor(*rgb)
         annotated: tuple[str, int, int] | None = None
+
         if capture:
             # Capture can fail or deliver events that destroy the target. Publish an
             # overlay only once the caller can receive its ID.
@@ -195,14 +208,17 @@ class Highlighter:
 
         if self._closed:
             raise ValueError("The highlight service shut down during capture")
+
         gx, gy, gw, gh = global_rect(widget)
         x, y, w, h = box_rect(gx, gy, gw, gh)
         overlay = _Overlay(_QRect(x, y, w, h), qcolor, line_width)
+
         with keep_active_window():
             overlay.show()
 
         highlight_id = f"h{next(self._ids)}"
         self._overlays[highlight_id] = overlay
+
         if duration_ms > 0:
             overlay.auto_close(duration_ms, lambda: self.highlight_stop(highlight_id))
 
@@ -216,6 +232,7 @@ class Highlighter:
     def close(self) -> None:
         """Stop timers and dismiss every overlay while the host is still running."""
         self._closed = True
+
         for highlight_id in list(self._overlays):
             self.highlight_stop(highlight_id)
 
@@ -225,8 +242,12 @@ class Highlighter:
             raise ValueError(
                 "highlight_stop needs the highlight_id that qt_highlight returned (e.g. 'h1')"
             )
+
         overlay = self._overlays.pop(highlight_id, None)
+
         if overlay is None:
             return {"ok": False, "error": f"Unknown highlight_id {highlight_id!r}"}
+
         overlay.dismiss()
+
         return {"ok": True}

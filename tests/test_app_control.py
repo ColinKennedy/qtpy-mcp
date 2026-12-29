@@ -16,6 +16,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 @pytest.fixture
 def control(qapp: QtWidgets.QApplication, registry: RefRegistry) -> Iterator[AppControl]:
     ctl = AppControl(registry)
+
     yield ctl
     ctl.unstub()
 
@@ -39,6 +40,7 @@ def test_emit_signal_reaches_slot(
 
 def test_emit_unknown_signal_errors(control: AppControl, registry: RefRegistry) -> None:
     ref = registry.register(QtWidgets.QPushButton())
+
     with pytest.raises(ValueError, match="no signal"):
         control.emit_signal(ref, "nope")
 
@@ -57,6 +59,7 @@ def test_spy_records_args_and_stops(
     assert control.spy_read(spy["spy_id"])["count"] == 0
     control.spy_stop(spy["spy_id"])
     edit.setText("abc")  # no longer recorded, and no error
+
     with pytest.raises(ValueError, match="Unknown spy"):
         control.spy_read(spy["spy_id"])
 
@@ -65,6 +68,7 @@ def test_settings_roundtrip_and_isolation(
     control: AppControl, tmp_path: Path, qapp: QtWidgets.QApplication
 ) -> None:
     original = QtCore.QSettings.defaultFormat()
+
     try:
         out = control.settings_isolate(str(tmp_path))
         assert out["directory"] == str(tmp_path)
@@ -101,6 +105,7 @@ def test_animations_advance_and_finish(
     anim.setStartValue(1.0)
     anim.setEndValue(0.5)
     anim.start()
+
     try:
         out = control.animations("advance", 300)
         mine = [a for a in out["animations"] if a["total_ms"] == 1000]
@@ -111,6 +116,7 @@ def test_animations_advance_and_finish(
     finally:
         anim.stop()
         parent.deleteLater()
+
     with pytest.raises(ValueError, match="action must be"):
         control.animations("bogus")
 
@@ -141,18 +147,24 @@ def test_stub_network_replies(control: AppControl, qapp: QtWidgets.QApplication)
 
     mgr.finished.connect(done)
     mgr.get(QtNetwork.QNetworkRequest(QtCore.QUrl("http://example.invalid/api/ok")))
+
     for _ in range(50):
         qapp.processEvents()
+
         if got:
             break
+
     assert got == {"status": 200, "body": "hi there"}
 
     got.clear()
     mgr.get(QtNetwork.QNetworkRequest(QtCore.QUrl("http://example.invalid/other")))
+
     for _ in range(50):
         qapp.processEvents()
+
         if got:
             break
+
     assert got["status"] == 404
     calls = control.stub_calls()["network"]
     assert [c["status"] for c in calls] == [200, 404]

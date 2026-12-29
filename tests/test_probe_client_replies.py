@@ -39,8 +39,10 @@ async def _serve(
         await writer.drain()
 
     tasks = []
+
     while line := await reader.readline():
         tasks.append(asyncio.create_task(answer(json.loads(line))))
+
     await asyncio.gather(*tasks, return_exceptions=True)
     writer.close()
 
@@ -52,6 +54,7 @@ async def client_and_delays() -> AsyncIterator[tuple[ProbeClient, dict[str, floa
     port = server.sockets[0].getsockname()[1]
     client = ProbeClient("127.0.0.1", port)
     await client.connect(retries=1)
+
     yield client, delays
     await client.close()
     server.close()
@@ -63,8 +66,10 @@ async def test_timeout_is_a_readable_error_and_a_late_reply_is_not_reused(
 ) -> None:
     client, delays = client_and_delays
     delays["slow"] = 0.4
+
     with pytest.raises(ProbeConnectionError, match="did not answer 'slow'"):
         await client.call("slow", timeout=0.1)
+
     await asyncio.sleep(0.5)  # the abandoned reply arrives now
     assert await client.call("fast") == "fast"
 
@@ -89,9 +94,11 @@ async def test_probe_exit_fails_pending_calls_with_a_clear_error() -> None:
     server = await asyncio.start_server(hang_up, "127.0.0.1", 0)
     client = ProbeClient("127.0.0.1", server.sockets[0].getsockname()[1])
     await client.connect(retries=1)
+
     try:
         with pytest.raises(ProbeConnectionError, match="exited or crashed"):
             await client.call("anything")
+
         assert not client.connected
     finally:
         await client.close()

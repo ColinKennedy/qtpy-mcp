@@ -29,6 +29,7 @@ class Stress:
         out = self.app.text("qt_find_widget", visible_only=False, object_name=object_name)
         match = re.search(r"\[ref=([^\]]+)\]", out)
         assert match, f"no item named {object_name!r}: {out}"
+
         return match.group(1)
 
 
@@ -43,13 +44,17 @@ def stress(request: pytest.FixtureRequest, nuke: NukeApp, qml_imports: str) -> I
         TAG=hosting,
     )
     deadline = time.monotonic() + 60
+
     while time.monotonic() < deadline:
         found = nuke.call("qt_find_widget", object_name="stressRoot", visible_only=False)
+
         if not found.is_error and "Found" in text_of(found):
             break
+
         time.sleep(1)
     else:
         pytest.fail(f"the stress scene never appeared ({hosting})")
+
     yield Stress(nuke, hosting)
     nuke.py_exec(
         "import __main__; "
@@ -68,6 +73,7 @@ def test_screenshot_after_a_popup_does_not_crash_nuke(
     root = stress.ref("stressRoot")
     landmark = stress.ref("captureLandmark")
     tick = json.loads(stress.app.text("qt_qml_property", ref=root, action="get", name="tick"))
+
     for _ in range(4):
         _wait_for_visibility(stress, root, visibility, False)
         click = stress.app.call("qt_click", ref=stress.ref(opener))
@@ -76,6 +82,7 @@ def test_screenshot_after_a_popup_does_not_crash_nuke(
         dismissed = stress.app.call("qt_invoke_slot", ref=root, method_name="dismissPopups")
         assert not dismissed.is_error, text_of(dismissed)
         _wait_for_visibility(stress, root, visibility, False)
+
         for annotate in (True, False):
             for ref, full_window in ((root, True), (landmark, False)):
                 capture = stress.app.call(

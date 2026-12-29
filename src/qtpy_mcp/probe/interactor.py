@@ -92,31 +92,43 @@ KEY_MAP: dict[str, int] = {
 def _ref_condition(registry: RefRegistry, ref: str, condition: str) -> bool:
     """``visible`` / ``enabled`` / ``exists`` for a widget or QQuickItem ref (False once gone)."""
     obj = registry.resolve(ref)
+
     if obj is None:
         if condition == "exists":
             return False
+
         raise ValueError(f"Ref not found: {ref}")
+
     if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and not _quick.is_alive(obj):
         return False
+
     if condition == "exists":
         return True
+
     if condition == "enabled":
         if _quick.is_item(obj) or isinstance(obj, QtWidgets.QWidget):
             return bool(obj.isEnabled())
+
         raise ValueError(f"{type(obj).__name__} has no enabled state")
+
     if _quick.is_item(obj):
         return bool(_quick.effective_visible(obj))
+
     if isinstance(obj, (QtWidgets.QWidget, QtGui.QWindow)):
         return bool(obj.isVisible())
+
     raise ValueError(f"{type(obj).__name__} has no visibility")
 
 
 def parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
     result = _Qt.KeyboardModifier.NoModifier
+
     for m in modifiers or []:
         mod = MODIFIER_MAP.get(m.lower())
+
         if mod:
             result = result | mod
+
     return result
 
 
@@ -125,12 +137,15 @@ def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
     parts = key_str.split("+")
     modifiers = _Qt.KeyboardModifier.NoModifier
     key_part = parts[-1]
+
     for mod_str in parts[:-1]:
         mod = MODIFIER_MAP.get(mod_str.lower())
+
         if mod:
             modifiers = modifiers | mod
 
     key_lower = key_part.lower()
+
     if key_lower in KEY_MAP:
         return KEY_MAP[key_lower], modifiers, ""
 
@@ -138,6 +153,7 @@ def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
     if len(key_part) == 1:
         char = key_part
         qt_key = ord(char.upper())
+
         return qt_key, modifiers, char
 
     return 0, modifiers, key_part
@@ -146,15 +162,20 @@ def _parse_key(key_str: str) -> tuple[int, QtCore.Qt.KeyboardModifier, str]:
 def _find_widget_by_name(name: str) -> _QWidget | None:
     """Find a visible widget by objectName across all top-level widgets."""
     app = running_app()
+
     if app is None:
         return None
+
     for tlw in top_level_widgets(app):
         if tlw.objectName() == name and tlw.isVisible():
             return tlw
+
         # The stubs say findChild() never returns None; it does when nothing matches.
         found = optional(tlw.findChild(_QWidget, name))
+
         if found is not None and found.isVisible():
             return found
+
     return None
 
 
@@ -165,6 +186,7 @@ def _shown_window_count(app: QtCore.QCoreApplication) -> int:
     unnoticed while the many transient top-level widgets of a big host (Maya) moved the count.
     """
     widgets = [w for w in top_level_widgets(app) if w.isWindow() and w.isVisible()]
+
     return len(widgets) + _quick_widgets.window_count()
 
 
@@ -185,6 +207,7 @@ class Interactor:
         """Synthesize a mouse click on a widget or QQuickItem (position is item-local)."""
         if self._quick.wants(ref):
             return self._quick.mouse(ref, "click", button, modifiers, position, force=False)
+
         widget = self._resolve_widget(ref)
 
         qt_button = BUTTON_MAP.get(button, _Qt.MouseButton.LeftButton)
@@ -230,7 +253,9 @@ class Interactor:
         """
         if self._quick.wants(ref):
             method = "paste" if use_clipboard else "keys"
+
             return self._quick.keys(ref, None, "press", text, method, clear_first, 0)
+
         widget = self._resolve_widget(ref)
         widget.setFocus()
         _QApplication.processEvents()
@@ -247,6 +272,7 @@ class Interactor:
         if use_clipboard:
             clipboard = _QApplication.clipboard()
             previous = clipboard.text()
+
             try:
                 clipboard.setText(text)
                 ctrl = _Qt.KeyboardModifier.ControlModifier
@@ -269,20 +295,25 @@ class Interactor:
                 _QApplication.sendEvent(widget, key_release)
 
         _QApplication.processEvents()
+
         return {"ok": True}
 
     def key_press(self, key: str, ref: str | None = None) -> InputReply:
         """Send a key event to a widget or the focused widget."""
         if ref and self._quick.wants(ref):
             return self._quick.keys(ref, key, "press", None, "keys", False, 0)
+
         if ref:
             widget = self._resolve_widget(ref)
         else:
             focused = key_target_widget(running_app())
+
             if focused is None:
                 if _quick.quick_module() is not None:
                     return self._quick.keys(None, key, "press", None, "keys", False, 0)
+
                 raise ValueError("No focused widget and no ref provided")
+
             widget = focused
 
         qt_key, qt_mods, text = _parse_key(key)
@@ -297,22 +328,29 @@ class Interactor:
     def set_property(self, ref: str, property_name: str, value: object) -> SetPropertyReply:
         """Set a Qt property on a QObject."""
         obj = self._registry.resolve(ref)
+
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+
         if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
 
         require_object_thread(obj, f"set property {property_name!r}")
         old_value = _quick.read_value(obj, property_name)
         ok = obj.setProperty(property_name, value)
+
         if not ok and obj.metaObject().indexOfProperty(property_name) >= 0:
             # Qt answers false for a declared property when the value has the wrong type.
             cls = type(obj).__name__
+
             raise ValueError(f"{cls} rejected {value!r} for property {property_name!r}: wrong type")
+
         _QApplication.processEvents()
         shown = repr(old_value)
+
         if is_secret(obj) and property_name in TEXT_PROPS and old_value:
             shown = REDACTED
+
         return {"ok": ok, "old_value": shown}
 
     def invoke_slot(
@@ -320,12 +358,16 @@ class Interactor:
     ) -> InvokeResult:
         """Call a slot, signal or ``Q_INVOKABLE`` with JSON ``args`` converted to its types."""
         obj = self._registry.resolve(ref)
+
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+
         if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
+
         result = invoke_method(obj, method_name, args)
         _QApplication.processEvents()
+
         return result
 
     def wait_for(
@@ -339,6 +381,7 @@ class Interactor:
     ) -> WaitReply:
         """Poll for a UI condition within the Qt event loop."""
         app = running_app()
+
         if app is None:
             raise ValueError("No QApplication running")
 
@@ -348,49 +391,68 @@ class Interactor:
         if condition == "widget_visible":
             if not object_name:
                 raise ValueError("object_name required for widget_visible condition")
+
             while time.monotonic() < deadline:
                 app.processEvents()
+
                 if _find_widget_by_name(object_name) or _quick_widgets.find_item(object_name):
                     elapsed = int((time.monotonic() - start) * 1000)
+
                     return {"ok": True, "elapsed_ms": elapsed}
+
                 _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
         elif condition == "window_count_changed":
             initial = _shown_window_count(app)
+
             while time.monotonic() < deadline:
                 app.processEvents()
+
                 if _shown_window_count(app) != initial:
                     elapsed = int((time.monotonic() - start) * 1000)
+
                     return {"ok": True, "elapsed_ms": elapsed}
+
                 _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
         elif condition in ("visible", "enabled", "exists"):
             if not ref:
                 raise ValueError(f"ref required for {condition} condition")
+
             while time.monotonic() < deadline:
                 app.processEvents()
+
                 if _ref_condition(self._registry, ref, condition):
                     elapsed = int((time.monotonic() - start) * 1000)
+
                     return {"ok": True, "elapsed_ms": elapsed}
+
                 _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
 
         elif condition == "property_equals":
             if not ref or not property_name:
                 raise ValueError("ref and property_name required for property_equals condition")
+
             obj = self._registry.resolve(ref)
+
             if obj is None:
                 raise ValueError(f"Ref not found: {ref}")
+
             if not isinstance(obj, _QObject):
                 raise ValueError(f"Ref {ref} is not a QObject")
+
             while time.monotonic() < deadline:
                 app.processEvents()
                 self._registry.resolve_or_raise(ref)
                 current = _quick.read_value(obj, property_name)
+
                 if current == value:
                     elapsed = int((time.monotonic() - start) * 1000)
+
                     return {"ok": True, "elapsed_ms": elapsed}
+
                 _QThread.msleep(_WAIT_POLL_INTERVAL_MS)
                 app.processEvents()
 
@@ -402,8 +464,10 @@ class Interactor:
     def get_text(self, ref: str) -> GetTextReply:
         """Extract text content from a text-bearing widget."""
         obj = self._registry.resolve(ref)
+
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+
         if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and isinstance(obj, QtCore.QObject):
             qml_text = _quick_widgets.read_text(obj)
             shown, cut = limit_text(qml_text)
@@ -414,12 +478,15 @@ class Interactor:
                 "read_only": bool(obj.property("readOnly")),
                 "qml": True,
             }
+
             if cut:
                 qml_reply["truncated"] = True
+
             return qml_reply
 
         text = None
         document = None
+
         if hasattr(obj, "toPlainText"):
             text = obj.toPlainText()
         elif hasattr(obj, "text") and callable(obj.text):
@@ -428,6 +495,7 @@ class Interactor:
             text = obj.currentText()
         elif hasattr(obj, "document"):
             document = obj.document()
+
             if document is not None and hasattr(document, "toPlainText"):
                 text = document.toPlainText()
 
@@ -437,6 +505,7 @@ class Interactor:
         full_text = redact_text(obj, str(text))
         text_value, cut = limit_text(full_text)
         result: GetTextReply = {"text": text_value, "length": len(full_text), "line_count": 1}
+
         if cut:
             result["truncated"] = True
 
@@ -449,8 +518,10 @@ class Interactor:
             result["line_count"] = document.blockCount()
         else:
             result["line_count"] = full_text.count("\n") + 1
+
         if hasattr(obj, "isReadOnly"):
             result["read_only"] = obj.isReadOnly()
+
         return result
 
     def trigger_action(
@@ -461,14 +532,18 @@ class Interactor:
     ) -> TriggerActionReply:
         """Trigger a QAction by text or index from any widget with actions()."""
         obj = self._registry.resolve(ref)
+
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+
         if isinstance(obj, QtCore.QObject) and _quick_widgets.is_quick_actionable(obj):
             return _quick_widgets.trigger_action(self._quick, obj, action_text, action_index)
+
         if not hasattr(obj, "actions"):
             raise ValueError(f"Widget {type(obj).__name__} has no actions()")
 
         actions = obj.actions()
+
         if not actions:
             raise ValueError("Widget has no actions")
 
@@ -476,36 +551,49 @@ class Interactor:
             raise ValueError("Provide exactly one of action_text or action_index")
 
         target: QtGui.QAction | None = None
+
         if action_index is not None:
             if action_index < 0 or action_index >= len(actions):
                 raise ValueError(
                     f"action_index {action_index} out of range (0..{len(actions) - 1})"
                 )
+
             target = actions[action_index]
         elif action_text is not None:
             clean = action_text.replace("&", "").strip()
+
             for action in actions:
                 if action.text().replace("&", "").strip() == clean:
                     target = action
+
                     break
+
             if target is None:
                 available = [a.text() for a in actions if not a.isSeparator()]
+
                 raise ValueError(f"No action matching '{action_text}'. Available: {available}")
+
         if target is None:
             raise ValueError("Provide exactly one of action_text or action_index")
+
         if target.isSeparator():
             raise ValueError("Cannot trigger a separator")
+
         if not target.isEnabled():
             raise ValueError(f"Action '{target.text()}' is disabled")
 
         target.trigger()
         _QApplication.processEvents()
+
         return {"ok": True, "action_text": target.text()}
 
     def _resolve_widget(self, ref: str) -> _QWidget:
         obj = self._registry.resolve(ref)
+
         if obj is None:
             raise ValueError(f"Widget ref not found: {ref}")
+
         if not isinstance(obj, _QWidget):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget")
+
         return obj

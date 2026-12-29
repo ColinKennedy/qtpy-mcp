@@ -23,6 +23,7 @@ MIN_TREE_NODES = 15  # "non-trivial": a real app, not a single Rectangle
 def _count(node: Any) -> int:
     if isinstance(node, dict):
         return 1 + sum(_count(v) for v in node.get("children", []))
+
     return 0
 
 
@@ -32,6 +33,7 @@ def _first_ref(app: RunningApp, hint_key: str) -> str:
 
 def _open_new_project(app: RunningApp) -> str:
     app.client.click(app.find_ref("ToolButton", text="New project"))
+
     return _first_ref(app, "input")
 
 
@@ -99,17 +101,22 @@ def test_click(running_app: RunningApp) -> None:
     if running_app.app.name == "ios-todolist":
         ref = _open_new_project(running_app)
         running_app.client.key_press("Escape", ref=ref)
+
         return
+
     if running_app.app.name == "samegame":
         # The board's MouseArea handles clicks on the dynamically created blocks.
         running_app.client.click(running_app.find_ref("MouseArea"))
+
         return
+
     running_app.client.click(_first_ref(running_app, "click"))
 
 
 def test_type_text(running_app: RunningApp) -> None:
     uses_project_popup = running_app.app.name == "ios-todolist"
     ref = _open_new_project(running_app) if uses_project_popup else _first_ref(running_app, "input")
+
     try:
         _assert_typed_text(running_app, ref)
     finally:
@@ -151,6 +158,7 @@ def test_no_qml_errors_logged(running_app: RunningApp) -> None:
         messages = running_app.client.qt_messages(level="warning")
     except QtClientError as exc:
         pytest.fail(f"qt_messages failed: {exc}")
+
     errors = [
         m
         for m in messages.get("messages", [])

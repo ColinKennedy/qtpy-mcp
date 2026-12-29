@@ -22,20 +22,25 @@ def _exercise(arm: str) -> None:
     filename = slots.__file__
     assert filename is not None
     call_allocations = (tracemalloc.Filter(True, filename),)
+
     try:
         tracemalloc.start()
+
         for index in range(400):
             assert root.setProperty("showEditor", True)
             target = root.findChild(QtCore.QObject, "slotEditor")
             assert target is not None
+
             if arm == "invoke":
                 reply = slots.invoke(target, "assign", [index])
                 assert reply["ok"] and reply["result"] == index
                 assert target.property("lastValue") == index
+
                 if index == 0:
                     assert slots.invoke(target, "addFour", [1, 2, 3, 4])["result"] == 10
                     value = {"saved": [1, False]}
                     assert slots.invoke(target, "inspectVariant", [value])["result"] == 1
+
             assert root.setProperty("showEditor", False)
             app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
             assert not is_valid_wrapper(target)

@@ -80,8 +80,10 @@ def test_cursor_readback_drift_retries_once_and_recovers(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     backend = _DriftingBackend(drift_moves=1)
+
     with caplog.at_level(logging.WARNING, logger=mouse.logger.name):
         mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
+
     assert backend.moves == [(10, 20), (10, 20)]
     assert any("retrying once" in r.getMessage() for r in caplog.records)
     assert not any("still at" in r.getMessage() for r in caplog.records)
@@ -89,8 +91,10 @@ def test_cursor_readback_drift_retries_once_and_recovers(
 
 def test_cursor_readback_gives_up_after_one_retry(caplog: pytest.LogCaptureFixture) -> None:
     backend = _DriftingBackend(drift_moves=5)
+
     with caplog.at_level(logging.WARNING, logger=mouse.logger.name):
         mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
+
     assert len(backend.moves) == 2
     assert any("still at" in r.getMessage() for r in caplog.records)
 

@@ -54,6 +54,7 @@ def quick_view(qapp: object) -> Iterator[object]:
     app = core.QCoreApplication.instance()
     assert app is not None
     app.processEvents()
+
     yield view
     # xfail tracebacks keep this frame alive, so delete the window explicitly: other tests
     # assume no Quick window is left open.
@@ -66,11 +67,15 @@ def quick_view(qapp: object) -> Iterator[object]:
 def _find_node(registry: RefRegistry, name: str) -> dict[str, Any]:
     """The ``qt_qml`` node called ``name`` (the tree starts at the window's content item)."""
     stack = list(GraphicsQmlActions(registry).qml_items()["roots"])
+
     while stack:
         node = stack.pop()
+
         if node["objectName"] == name:
             return dict(node)
+
         stack.extend(node["children"])
+
     raise AssertionError(f"no QML item named {name!r}")
 
 
@@ -170,6 +175,7 @@ def test_drop_reaches_a_quick_drop_area(qapp: QtWidgets.QApplication) -> None:
     from tests.test_qml_input import Scene, _destroy
 
     scene = Scene(qapp, "drop.qml")
+
     try:
         assert scene.drag.drop(scene.ref("zone"), text="from outside")["accepted"]
         assert scene.prop("dropped") == "from outside"

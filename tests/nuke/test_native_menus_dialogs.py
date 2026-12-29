@@ -14,16 +14,20 @@ from tests.real.conftest import text_of
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
 def menu_items(app: NukeApp, path: str = "") -> dict[str, bool]:
     result = app.call("qt_menu", path=path, action="list")
     assert not result.is_error, text_of(result)
+
     return {item["text"]: item["enabled"] for item in json.loads(text_of(result))["items"]}
 
 
@@ -35,6 +39,7 @@ def three_nodes(nuke: NukeApp) -> Iterator[None]:
         "b = nuke.nodes.Grade(); b.setName('menu_grade'); "
         "[n.setSelected(False) for n in nuke.allNodes()]"
     )
+
     yield
     nuke.py_exec("[nuke.delete(n) for n in nuke.allNodes() if n.Class() in ('Blur', 'Grade')]")
 

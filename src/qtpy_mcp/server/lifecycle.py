@@ -66,24 +66,32 @@ def build_command(command: list[str] | str, args: list[str] | None) -> list[str]
         argv = list(command)
     else:
         argv = shlex.split(command, posix=os.name != "nt")
+
     if not argv:
         raise QtClientError("command is empty")
+
     return [*argv, *(args or [])]
 
 
 def build_env(env: dict[str, str] | None, binding: str | None, offscreen: bool) -> dict[str, str]:
     """Extra environment for the child: ``binding`` and ``offscreen`` first, ``env`` wins."""
     merged: dict[str, str] = {}
+
     if binding:
         canonical = BINDINGS.get(binding.lower())
+
         if canonical is None:
             raise QtClientError(
                 f"binding must be one of {sorted(BINDINGS.values())}, got {binding!r}"
             )
+
         merged["QT_PREFERRED_BINDING"] = canonical
+
     if offscreen or headless_default(False):
         merged["QT_QPA_PLATFORM"] = "offscreen"
+
     merged.update(env or {})
+
     return merged
 
 
@@ -109,6 +117,7 @@ def launch(
     )
     app = LaunchedApp(result.instance, result.process, result.output, keep_alive)
     _apps[app.instance.id] = app
+
     return app
 
 
@@ -141,6 +150,7 @@ def launch_qml(
     )
     app = LaunchedApp(result.instance, result.process, result.output, keep_alive)
     _apps[app.instance.id] = app
+
     return app
 
 
@@ -150,6 +160,7 @@ def stop_all() -> None:
         if not app.keep_alive:
             terminate(app.process, timeout=5.0)
             registry.unregister(app.instance.id)
+
     _apps.clear()
 
 
