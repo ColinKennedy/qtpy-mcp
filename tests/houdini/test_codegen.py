@@ -25,6 +25,7 @@ def record_session(panel: QmlPanel, saved: Path) -> str:
 
 
 def test_recording_a_qml_session_yields_a_valid_script(panel: QmlPanel, tmp_path: Path) -> None:
+    """Recording a QML session yields a valid script."""
     script = record_session(panel, tmp_path / "test_recorded.py")
 
     assert f"def {TEST_NAME}" in script

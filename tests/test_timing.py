@@ -14,6 +14,7 @@ from qtpy_mcp.probe.timing import MAX_SAMPLES, TimingProbe
 def test_event_loop_latency_returns_stats(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Event loop latency returns stats."""
     probe = TimingProbe(registry)
 
     result = probe.event_loop_latency(iterations=3, timeout_ms=1000)
@@ -27,6 +28,7 @@ def test_event_loop_latency_returns_stats(
 def test_event_loop_latency_rejects_zero_iterations(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Event loop latency rejects zero iterations."""
     probe = TimingProbe(registry)
 
     with pytest.raises(ValueError, match="iterations"):
@@ -36,6 +38,7 @@ def test_event_loop_latency_rejects_zero_iterations(
 def test_event_loop_latency_rejects_a_sample_count_that_would_freeze_the_gui(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Event loop latency rejects a sample count that would freeze the GUI."""
     with pytest.raises(ValueError, match="iterations must be between"):
         TimingProbe(registry).event_loop_latency(iterations=MAX_SAMPLES + 1)
 
@@ -46,6 +49,7 @@ def test_event_loop_latency_rejects_a_sample_count_that_would_freeze_the_gui(
 def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
+    """Paint time rejects a repaint count that would freeze the GUI."""
     ref = registry.register(sample_window)
 
     with pytest.raises(ValueError, match="repaints must be between"):
@@ -55,6 +59,7 @@ def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
 def test_paint_time_returns_stats_or_note(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
+    """Paint time returns stats or note."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -74,6 +79,7 @@ def test_paint_time_returns_stats_or_note(
 
 
 def test_paint_time_rejects_non_widget_ref(registry: RefRegistry) -> None:
+    """Paint time rejects non widget ref."""
     probe = TimingProbe(registry)
     ref = registry.register(object(), prefix="w")
 
@@ -84,6 +90,7 @@ def test_paint_time_rejects_non_widget_ref(registry: RefRegistry) -> None:
 def test_paint_time_rejects_zero_repaints(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
 ) -> None:
+    """Paint time rejects zero repaints."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton

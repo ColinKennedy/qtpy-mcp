@@ -122,6 +122,7 @@ def qt_key(key: str) -> tuple[int, str]:
 
 
 def modifier_flags(mods: list[str]) -> QtCore.Qt.KeyboardModifier:
+    """Combine modifier names into Qt's modifier flags."""
     result = _Qt.KeyboardModifier.NoModifier
 
     for name in mods:
@@ -144,12 +145,16 @@ class KeyboardInput:
     """``keys`` and ``focus`` RPC methods."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Send keys to refs from the given registry."""
         self._registry = registry
         self._quick = QuickInput(registry)
 
     def _is_quick_focus(self, ref: str | None) -> bool:
-        """Keys go to Qt Quick: the ref is a QQuickItem/QQuickWindow, or (no ref) the focus
-        window is a Qt Quick window and no widget has focus."""
+        """Return whether keys go to Qt Quick.
+
+        They do if the ref is a QQuickItem/QQuickWindow, or (no ref) the focus window is a Qt Quick
+        window and no widget has focus.
+        """
         if ref:
             return self._quick.wants(ref)
 
@@ -241,8 +246,10 @@ class KeyboardInput:
 
     @staticmethod
     def _quick_owner(obj: object) -> _QuickOwner | None:
-        """The native window that shows a Qt Quick object: its host widget's top level, else the
-        ``QQuickWindow`` itself."""
+        """Return the native window that shows a Qt Quick object.
+
+        That is its host widget's top level, else the ``QQuickWindow`` itself.
+        """
         host = _quick.host_widget(obj)
 
         if isinstance(host, QtWidgets.QWidget):
@@ -527,6 +534,7 @@ def _tab_args(action: str) -> tuple[list[str], str, str]:
 
 
 def special_char(char: str) -> tuple[int, str]:
+    """Return the key code and text that type one character."""
     if char == "\n":
         return _Qt.Key.Key_Return, "\r"
 

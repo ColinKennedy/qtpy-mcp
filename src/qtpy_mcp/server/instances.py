@@ -46,6 +46,7 @@ class InstanceManager:
     """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        """Manage probe connections, optionally fixed to one instance."""
         self._clock = clock
         self._last_used: dict[str, float] = {}
         self._processes: dict[str, subprocess.Popen[bytes]] = {}
@@ -83,6 +84,7 @@ class InstanceManager:
             )
 
     async def live(self) -> list[registry.InstanceInfo]:
+        """Return the running instances."""
         if self._fixed is not None:
             return [self._fixed]
 
@@ -223,10 +225,12 @@ class InstanceManager:
         return live[0]
 
     def select(self, info: registry.InstanceInfo) -> None:
+        """Make an instance the default target."""
         self._selected = info.id
 
     @property
     def selected(self) -> str | None:
+        """Return the id of the selected instance, if any."""
         return self._selected
 
     async def client(self, instance: str | int | None = None) -> ProbeClient:

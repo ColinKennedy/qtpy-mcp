@@ -82,6 +82,7 @@ def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuic
 
 
 def main(config: Path) -> None:
+    """Capture an embedded Quick window under mixed screen scaling."""
     source = Path(__file__).resolve().parent / "qml" / "embedded_mixed_dpi.qml"
     # The offscreen plugin parses colons as argument separators. Use a relative
     # config path so a Windows drive letter cannot split the platform argument.

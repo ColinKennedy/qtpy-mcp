@@ -33,11 +33,19 @@ logger = logging.getLogger(__name__)
 
 
 class QuickViewLike(Protocol):
-    def rootObject(self) -> QtCore.QObject: ...
+    """The parts of a Qt Quick view that the scenarios use."""
 
-    def close(self) -> bool: ...
+    def rootObject(self) -> QtCore.QObject:
+        """Return the root item of the scene."""
+        ...
 
-    def deleteLater(self) -> None: ...
+    def close(self) -> bool:
+        """Close the view."""
+        ...
+
+    def deleteLater(self) -> None:
+        """Schedule the view for deletion."""
+        ...
 
 
 SCENARIOS: dict[str, Callable[[RefRegistry], str]] = {}
@@ -93,6 +101,7 @@ def _widget(registry: RefRegistry) -> tuple[QtWidgets.QPushButton, str]:
 
 @_scenario
 def widget_wait_for_enabled(registry: RefRegistry) -> str:
+    """Delete a widget while waiting for it to be enabled."""
     button, ref = _widget(registry)
     button.setEnabled(False)  # never true, so the wait polls until the widget is deleted
 
@@ -103,6 +112,7 @@ def widget_wait_for_enabled(registry: RefRegistry) -> str:
 
 @_scenario
 def widget_wait_for_property(registry: RefRegistry) -> str:
+    """Delete a widget while waiting for a property value."""
     _button, ref = _widget(registry)
 
     return _outcome(
@@ -114,6 +124,7 @@ def widget_wait_for_property(registry: RefRegistry) -> str:
 
 @_scenario
 def widget_expect_text(registry: RefRegistry) -> str:
+    """Delete a widget while expecting its text."""
     _button, ref = _widget(registry)
 
     return _outcome(
@@ -123,6 +134,7 @@ def widget_expect_text(registry: RefRegistry) -> str:
 
 @_scenario
 def widget_expect_property(registry: RefRegistry) -> str:
+    """Delete a widget while expecting a property value."""
     _button, ref = _widget(registry)
 
     return _outcome(
@@ -134,6 +146,7 @@ def widget_expect_property(registry: RefRegistry) -> str:
 
 @_scenario
 def widget_wait_until_signal(registry: RefRegistry) -> str:
+    """Delete a widget while waiting for its signal."""
     _button, ref = _widget(registry)
 
     return _outcome(
@@ -145,6 +158,7 @@ def widget_wait_until_signal(registry: RefRegistry) -> str:
 
 @_scenario
 def widget_wait_until_animation(registry: RefRegistry) -> str:
+    """Delete a widget while waiting for its animation."""
     button, _ref = _widget(registry)
     animation = QtCore.QPropertyAnimation(button, b"pos")
     animation.setDuration(5000)
@@ -161,6 +175,7 @@ def widget_wait_until_animation(registry: RefRegistry) -> str:
 
 @_scenario
 def widget_auto_wait(registry: RefRegistry) -> str:
+    """Delete a widget while auto-waiting for it to be actionable."""
     button, ref = _widget(registry)
     button.setEnabled(False)  # never ready, so the auto-wait polls until the widget is gone
 
@@ -182,6 +197,7 @@ def _qml_item(registry: RefRegistry, name: str) -> tuple[str, QtCore.QObject]:
 
 @_scenario
 def qml_wait_for_exists(registry: RefRegistry) -> str:
+    """Destroy a QML item while waiting for it to be visible."""
     ref, _item = _qml_item(registry, "doomed")
 
     return _outcome(
@@ -191,6 +207,7 @@ def qml_wait_for_exists(registry: RefRegistry) -> str:
 
 @_scenario
 def qml_wait_for_property(registry: RefRegistry) -> str:
+    """Destroy a QML item while waiting for a property value."""
     ref, _item = _qml_item(registry, "doomed")
 
     return _outcome(
@@ -202,6 +219,7 @@ def qml_wait_for_property(registry: RefRegistry) -> str:
 
 @_scenario
 def qml_expect_property(registry: RefRegistry) -> str:
+    """Destroy a QML item while expecting a property value."""
     ref, _item = _qml_item(registry, "doomed")
 
     return _outcome(
@@ -213,6 +231,7 @@ def qml_expect_property(registry: RefRegistry) -> str:
 
 @_scenario
 def qml_expect_text(registry: RefRegistry) -> str:
+    """Destroy a QML item while expecting its text."""
     ref, _item = _qml_item(registry, "doomed_text")
 
     return _outcome(
@@ -222,6 +241,7 @@ def qml_expect_text(registry: RefRegistry) -> str:
 
 @_scenario
 def qml_expect_visible(registry: RefRegistry) -> str:
+    """Destroy a QML item while expecting it to stop being visible."""
     ref, _item = _qml_item(registry, "doomed")
 
     return _outcome(
@@ -233,6 +253,7 @@ def qml_expect_visible(registry: RefRegistry) -> str:
 
 @_scenario
 def qml_wait_until_animation(registry: RefRegistry) -> str:
+    """Destroy a QML item while waiting for its animation."""
     ref, _item = _qml_item(registry, "doomed_anim")
 
     return _outcome(
@@ -242,6 +263,7 @@ def qml_wait_until_animation(registry: RefRegistry) -> str:
 
 @_scenario
 def qml_wait_until_signal(registry: RefRegistry) -> str:
+    """Destroy a QML item while waiting for its signal."""
     ref, _item = _qml_item(registry, "doomed")
 
     return _outcome(
@@ -253,6 +275,7 @@ def qml_wait_until_signal(registry: RefRegistry) -> str:
 
 @_scenario
 def qml_auto_wait(registry: RefRegistry) -> str:
+    """Destroy a QML item while auto-waiting for it to be actionable."""
     ref, item = _qml_item(registry, "doomed")
     item.setProperty("opacity", 0.0)  # never ready: polls until QML destroys the item
 
@@ -267,6 +290,7 @@ _VIEW: list[QuickViewLike] = []
 
 
 def main(scenario: str) -> None:
+    """Run one wait scenario and print its outcome."""
     faulthandler.enable()
 
     if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):

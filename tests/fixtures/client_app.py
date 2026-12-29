@@ -1,4 +1,6 @@
-"""A plain Qt app with NO qtpy-mcp import and no call to install() — used by
+"""A plain Qt app for the launch tests.
+
+A plain Qt app with NO qtpy-mcp import and no call to install() — used by
 tests/test_client.py and tests/test_pytest_plugin.py to prove ``qtpy_mcp.client`` and the
 ``qtpy_mcp_launch`` pytest fixture can launch and drive a real, separate process that needs
 no code change at all: only ``QTPY_MCP_PROBE=1`` (set by
@@ -14,6 +16,7 @@ from Qt import QtWidgets
 
 
 def main() -> int:
+    """Show the client test window and run the event loop."""
     app = QtWidgets.QApplication([*sys.argv[:1], "-platform", "offscreen"])
     win = QtWidgets.QMainWindow()
     win.setWindowTitle("client-test-app")

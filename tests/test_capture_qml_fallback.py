@@ -48,6 +48,7 @@ def _flat_black() -> QtGui.QPixmap:
 
 @pytest.fixture
 def black_window(qapp: QtWidgets.QApplication) -> Any:
+    """Show a QML window that renders black."""
     engine = native("QtQml").QQmlApplicationEngine()
     engine.load(QtCore.QUrl.fromLocalFile(str(FIXTURES / "black_scene.qml")))
     _pump(qapp, 150)
@@ -64,6 +65,7 @@ def black_window(qapp: QtWidgets.QApplication) -> Any:
 
 
 def test_black_quick_window_falls_back_to_screen(black_window: Any, monkeypatch: Any) -> None:
+    """Black quick window falls back to screen."""
     calls: list[Any] = []
 
     def fake(window: Any, screen: Any, crop: Any) -> QtGui.QPixmap:
@@ -78,6 +80,7 @@ def test_black_quick_window_falls_back_to_screen(black_window: Any, monkeypatch:
 
 
 def test_black_quick_item_falls_back_with_item_crop(black_window: Any, monkeypatch: Any) -> None:
+    """Black quick item falls back with item crop."""
     calls: list[Any] = []
 
     def fake(window: Any, screen: Any, crop: Any) -> QtGui.QPixmap:
@@ -94,6 +97,7 @@ def test_black_quick_item_falls_back_with_item_crop(black_window: Any, monkeypat
 
 
 def test_legitimately_black_quick_window_stays_render(black_window: Any, monkeypatch: Any) -> None:
+    """Legitimately black quick window stays render."""
     monkeypatch.setattr(_capture, "_screen_grab", lambda w, s, c: _flat_black())
     _pixmap, method = _capture.grab_target_with_method(black_window)
     assert method == "render"

@@ -19,6 +19,7 @@ def _png(color: tuple[int, int, int], size: tuple[int, int] = (64, 48)) -> bytes
 
 
 def test_encode_gif_produces_animated_gif() -> None:
+    """The encoded GIF keeps frame size, per-frame delays and total duration."""
     frames = [(_png((255, 0, 0)), 0.0), (_png((0, 255, 0)), 0.1), (_png((0, 0, 255)), 0.2)]
     result = encode_gif(frames, last_frame_ms=100)
     assert result.data[:6] == b"GIF89a"
@@ -32,12 +33,14 @@ def test_encode_gif_produces_animated_gif() -> None:
 
 
 def test_encode_gif_downscales_wide_frames() -> None:
+    """1280x720 frames come out as a 320x180 GIF."""
     frames = [(_png((10, 20, 30), (1280, 720)), 0.0), (_png((30, 20, 10), (1280, 720)), 0.1)]
     result = encode_gif(frames, max_width=320)
     assert (result.width, result.height) == (320, 180)
 
 
 def test_encode_gif_tolerates_frames_that_change_size() -> None:
+    """A later, larger frame is fitted to the first frame's size."""
     frames = [(_png((255, 0, 0), (60, 40)), 0.0), (_png((0, 255, 0), (80, 50)), 0.1)]
     gif = read_gif(encode_gif(frames).data)
     assert gif.size == (60, 40)
@@ -45,6 +48,7 @@ def test_encode_gif_tolerates_frames_that_change_size() -> None:
 
 
 def test_encode_gif_requires_frames() -> None:
+    """An empty frame list raises instead of writing an empty file."""
     with pytest.raises(ValueError, match="No frames"):
         encode_gif([])
 
@@ -74,6 +78,7 @@ def _block_error(a: Image.Image, b: Image.Image) -> float:
 
 
 def test_encode_gif_dithers_gradients_to_match_the_source() -> None:
+    """A gradient encoded with dithering is closer to the source than one without."""
     frames = [(_gradient_png(0), 0.0), (_gradient_png(40), 0.1)]
     source = Image.open(io.BytesIO(frames[0][0])).convert("RGB")
     banded = Image.open(io.BytesIO(encode_gif(frames, max_width=None, dither=False).data))
@@ -84,6 +89,7 @@ def test_encode_gif_dithers_gradients_to_match_the_source() -> None:
 
 
 def test_encode_gif_keeps_flat_colours_exact() -> None:
+    """An image with few colours survives encoding pixel for pixel."""
     img = Image.new("RGB", (64, 48), (250, 250, 250))
     img.paste((20, 40, 200), (8, 8, 40, 24))
     img.paste((10, 10, 10), (10, 30, 50, 32))
@@ -94,6 +100,7 @@ def test_encode_gif_keeps_flat_colours_exact() -> None:
 
 
 def test_encode_gif_scales_resized_frames_instead_of_padding_black() -> None:
+    """A smaller frame is scaled and letterboxed in the background colour, not black."""
     white_bg = Image.new("RGB", (100, 50), (255, 255, 255))
     small = Image.new("RGB", (50, 50), (255, 255, 255))
     small.paste((255, 0, 0), (10, 10, 40, 40))
@@ -110,6 +117,7 @@ def test_encode_gif_scales_resized_frames_instead_of_padding_black() -> None:
 
 
 def test_encode_gif_delays_do_not_drift_over_a_long_recording() -> None:
+    """Rounding to GIF time units does not accumulate across 100 frames."""
     # 33 ms stamps: per-frame rounding to 10 ms would be off by up to 3 ms each frame.
     frames = [(_png((i, 0, 0)), i * 0.033) for i in range(100)]
     gif = read_gif(encode_gif(frames, last_frame_ms=100).data)

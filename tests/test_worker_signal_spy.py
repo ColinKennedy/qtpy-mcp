@@ -16,11 +16,14 @@ pytestmark = pytest.mark.qt
 
 
 class Emitter(QtCore.QObject):
+    """Emits values from a worker thread."""
+
     value = QtCore.Signal(int)
     finished = QtCore.Signal()
 
     @QtCore.Slot()
     def emit_values(self) -> None:
+        """Emit more values than the spy keeps."""
         for index in range(_SPY_MAX_EVENTS + 100):
             self.value.emit(index)
 
@@ -29,6 +32,7 @@ class Emitter(QtCore.QObject):
 
 @pytest.fixture
 def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
+    """An emitter living on a worker thread."""
     worker = Emitter()
     thread = QtCore.QThread()
     worker.moveToThread(thread)
@@ -45,10 +49,12 @@ def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
 def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
     qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Worker signal spy records on GUI thread and disconnects."""
     callback_threads: list[bool] = []
     original = app_control._plain
 
     def record(value: object) -> JSON:
+        """Note the call, then run the original."""
         callback_threads.append(QtCore.QThread.currentThread() == qapp.thread())
 
         return original(value)
@@ -91,10 +97,12 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
 def test_stopping_spy_discards_queued_worker_events(
     qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Stopping spy discards queued worker events."""
     recorded: list[object] = []
     original = app_control._plain
 
     def record(value: object) -> JSON:
+        """Note the call, then run the original."""
         recorded.append(value)
 
         return original(value)

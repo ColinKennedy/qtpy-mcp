@@ -7,10 +7,12 @@ from qtpy_mcp.probe.api_inspector import ApiInspector
 
 @pytest.fixture
 def api_inspector(registry):
+    """Provide an API inspector over the registry."""
     return ApiInspector(registry)
 
 
 def test_signals_on_button(qapp, sample_window, api_inspector, registry):
+    """Signals on button."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -34,6 +36,7 @@ def test_signals_on_button(qapp, sample_window, api_inspector, registry):
 
 
 def test_signals_unconnected(qapp, api_inspector, registry):
+    """Signals unconnected."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton
@@ -49,6 +52,7 @@ def test_signals_unconnected(qapp, api_inspector, registry):
 
 
 def test_signals_after_disconnect(qapp, api_inspector, registry):
+    """Signals after disconnect."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QPushButton = _QtWidgets.QPushButton

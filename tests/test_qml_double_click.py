@@ -1,4 +1,5 @@
-"""``double_click`` / ``triple_click`` on a Qt Quick Button and MouseArea in every kind of host
+"""``double_click`` / ``triple_click`` on a Qt Quick Button and MouseArea in every kind of host.
+
 (``tests/fixtures/qml/double_click.qml``, Basic style): a ``QQuickWidget`` (also minimized) and a
 ``QQuickView``. The ``QQuickWidget`` once got only the double-click event, so the Button stayed
 pressed and its ``clicked`` never fired.
@@ -22,17 +23,21 @@ from tests.test_qml_input import FIXTURES, QtQuick, _destroy
 
 @dataclass
 class Host:
+    """A double-click scene in one kind of host."""
+
     root: QtCore.QObject
     reg: RefRegistry
     mouse: MouseInput
 
     def ref(self, name: str) -> str:
+        """Register the named object and return its ref."""
         item = self.root.findChild(QtCore.QObject, name)
         assert item is not None, name
 
         return self.reg.register(item)
 
     def counts(self) -> dict[str, int]:
+        """The click counters of the scene."""
         names = ("clicks", "doubleClicks", "areaClicks", "areaDoubleClicks", "presses", "releases")
 
         return {name: int(self.root.property(name)) for name in names}
@@ -47,6 +52,7 @@ def _show(widget: QtWidgets.QWidget | QtGui.QWindow, qapp: QtWidgets.QApplicatio
 
 @pytest.fixture(params=["quickwidget", "quickwidget-minimized", "quickview"])
 def host(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) -> Iterator[Host]:
+    """The window hosting the QML scene under test."""
     url = QtCore.QUrl.fromLocalFile(str(FIXTURES / "double_click.qml"))
 
     if request.param == "quickview":
@@ -77,6 +83,7 @@ def _pressed(host: Host, name: str) -> bool:
 
 
 def test_double_click_a_button_clicks_then_double_clicks_and_releases(host: Host) -> None:
+    """Double click a button clicks then double clicks and releases."""
     host.mouse.mouse(host.ref("dblButton"), action="double_click", force=True)
     counts = host.counts()
     assert counts["doubleClicks"] == 1
@@ -85,6 +92,7 @@ def test_double_click_a_button_clicks_then_double_clicks_and_releases(host: Host
 
 
 def test_double_click_a_mouse_area_balances_presses_and_releases(host: Host) -> None:
+    """Double click a mouse area balances presses and releases."""
     host.mouse.mouse(host.ref("dblArea"), action="double_click", force=True)
     counts = host.counts()
     assert counts["areaDoubleClicks"] == 1
@@ -93,6 +101,7 @@ def test_double_click_a_mouse_area_balances_presses_and_releases(host: Host) -> 
 
 
 def test_a_click_after_a_double_click_is_a_normal_click(host: Host) -> None:
+    """A click after a double click is a normal click."""
     host.mouse.mouse(host.ref("dblButton"), action="double_click", force=True)
     before = host.counts()["clicks"]
     host.mouse.mouse(host.ref("dblButton"), action="click", force=True)
@@ -101,6 +110,7 @@ def test_a_click_after_a_double_click_is_a_normal_click(host: Host) -> None:
 
 
 def test_triple_click_leaves_nothing_pressed(host: Host) -> None:
+    """Triple click leaves nothing pressed."""
     host.mouse.mouse(host.ref("dblArea"), action="triple_click", force=True)
     counts = host.counts()
     assert counts["presses"] == counts["releases"]

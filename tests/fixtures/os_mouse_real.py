@@ -28,6 +28,7 @@ class Counter(QtWidgets.QPushButton):
     """The widget target: counts real clicks."""
 
     def __init__(self) -> None:
+        """Store the collaborators and initial state."""
         super().__init__("target")
         self.count = 0
         self.clicked.connect(self._hit)
@@ -40,6 +41,7 @@ class Sink(QtWidgets.QWidget):
     """A window on top of the target that counts any press that lands on it."""
 
     def __init__(self, always_on_top: bool) -> None:
+        """Store the collaborators and initial state."""
         super().__init__()
         self.setWindowTitle("SINK")
         self.presses = 0
@@ -48,6 +50,7 @@ class Sink(QtWidgets.QWidget):
             self.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, True)
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        """Count the press."""
         self.presses += 1
         super().mousePressEvent(event)
 
@@ -65,6 +68,7 @@ class Target:
     """A target window of one kind plus how to read its real click count."""
 
     def __init__(self, kind: str) -> None:
+        """Store the collaborators and initial state."""
         self.kind = kind
         self.holder: QtWidgets.QWidget | QtCore.QObject
 
@@ -100,6 +104,7 @@ class Target:
         ) else self.window.setWindowTitle("TARGET")
 
     def show(self) -> None:
+        """Show the window at the target position."""
         if isinstance(self.window, QtGui.QWindow):
             self.window.setPosition(*TARGET_POS)
             self.window.resize(300, 200)
@@ -111,12 +116,14 @@ class Target:
         _pump(400)
 
     def clicks(self) -> int:
+        """Return how many clicks the target has received."""
         if self.root is not None:
             return int(self.root.property("clicks"))
 
         return self.button.count
 
     def close(self) -> None:
+        """Close the window."""
         self.window.close()
 
 
@@ -170,6 +177,7 @@ def _scenario(kind: str, name: str, cover: str, minimized: bool = False) -> dict
 
 
 def main(kind: str) -> None:
+    """Check OS mouse input against a target and a covering window."""
     app = QtWidgets.QApplication(sys.argv)
 
     if str(QtGui.QGuiApplication.platformName()).lower() in ("offscreen", "minimal"):

@@ -25,12 +25,14 @@ pytestmark = pytest.mark.skipif(
 
 
 def slider_refs(panel: QmlPanel) -> list[str]:
+    """Return the refs of every amount slider."""
     out = text_of(panel.call("qt_find_widget", object_name="amountSlider", visible_only=False))
 
     return re.findall(r"\[ref=([^\]]+)\]", out)
 
 
 def test_visible_panel_paints_and_drives_houdini(panel: QmlPanel) -> None:
+    """Visible panel paints and drives Houdini."""
     from tests.winshot import capture_window
 
     before = slider_refs(panel)

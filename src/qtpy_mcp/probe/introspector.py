@@ -220,6 +220,7 @@ class Introspector:
     """Walks QObject trees and reads widget properties."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Report refs through the given registry."""
         self._registry = registry
 
     def snapshot(

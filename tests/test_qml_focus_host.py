@@ -32,6 +32,7 @@ def _pump(qapp: QtWidgets.QApplication, ms: int = 50) -> None:
 
 @pytest.fixture
 def host(qapp: QtWidgets.QApplication) -> Any:
+    """The window hosting the QML scene under test."""
     window = QtWidgets.QWidget()
     window.setWindowTitle("Host Panel Title")
     layout = QtWidgets.QVBoxLayout(window)
@@ -49,6 +50,7 @@ def host(qapp: QtWidgets.QApplication) -> Any:
 
 
 def test_focus_reports_host_window_not_offscreen(host: Any) -> None:
+    """Focus reports host window not offscreen."""
     window, qw = host
     registry = RefRegistry()
     edit = qw.rootObject().findChild(QtCore.QObject, "focusEdit")

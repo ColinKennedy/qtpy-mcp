@@ -19,6 +19,7 @@ from qtpy_mcp.probe._qt import scoped
 
 
 def main() -> int:
+    """Run a stand-in DCC window that registers a probe."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True)
     parser.add_argument("--title", required=True)

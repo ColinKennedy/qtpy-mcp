@@ -23,6 +23,7 @@ pytestmark = pytest.mark.qt
     ["timeout_ms", "wait_timeout_ms", "delay_ms", "step_delay_ms", "hold_ms", "idle_ms", "wait_ms"],
 )
 def test_check_durations_refuses_an_absurd_value(name: str) -> None:
+    """Check durations refuses an absurd value."""
     with pytest.raises(ValueError, match=name):
         _check_durations({name: 10**9})
 
@@ -35,6 +36,7 @@ def test_check_durations_refuses_every_unusable_number(value: float) -> None:
 
 
 def test_check_durations_accepts_normal_and_missing_values() -> None:
+    """Check durations accepts normal and missing values."""
     _check_durations({"timeout_ms": 5000, "delay_ms": _MAX_WAIT_MS, "idle_ms": 0, "other": 10**12})
     _check_durations({"timeout_ms": None, "hold_ms": True})
     _check_durations({})
@@ -43,6 +45,7 @@ def test_check_durations_accepts_normal_and_missing_values() -> None:
 def test_widget_wait_with_absurd_timeout_is_refused_at_once(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Widget wait with absurd timeout is refused at once."""
     probe = Probe(qapp)
 
     try:
@@ -60,6 +63,7 @@ def test_widget_wait_with_absurd_timeout_is_refused_at_once(
 
 
 def test_batch_refuses_an_unusable_wait_without_waiting(qapp: QtWidgets.QApplication) -> None:
+    """Batch refuses an unusable wait without waiting."""
     probe = Probe(qapp)
 
     try:
@@ -92,6 +96,7 @@ def test_batch_refuses_an_unusable_wait_without_waiting(qapp: QtWidgets.QApplica
 def test_quick_click_with_absurd_timeout_is_refused_at_once(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Quick click with absurd timeout is refused at once."""
     probe = Probe(qapp)
     view = load_view("basic.qml")
 

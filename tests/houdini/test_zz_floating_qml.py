@@ -14,12 +14,14 @@ from tests.real.conftest import png_of, text_of
 
 
 def quick_widget_refs(panel: QmlPanel) -> list[str]:
+    """Return the refs of the visible QQuickWidgets."""
     out = text_of(panel.call("qt_find_widget", class_name="QQuickWidget", visible_only=True))
 
     return re.findall(r"\[ref=([^\]]+)\]", out)
 
 
 def test_floating_copy_is_driven_independently_and_captured(panel: QmlPanel) -> None:
+    """Floating copy is driven independently and captured."""
     docked = quick_widget_refs(panel)
     panel.app.run_script(FIXTURES / "scripts" / "float_panel.py")
 

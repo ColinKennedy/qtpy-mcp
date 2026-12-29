@@ -39,6 +39,7 @@ _SCRUBBED_PREFIXES = ("PYTHON", "QT_", "QTPY_MCP_", "HOUDINI_", "HFS", "HH", "H1
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark this folder's tests and skip them when not enabled."""
     for item in items:
         if "tests/houdini" in item.nodeid.replace("\\", "/"):
             item.add_marker(pytest.mark.houdini)
@@ -50,6 +51,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 def houdini_root() -> Path:
+    """Return the Houdini install folder named by the environment."""
     root = Path(os.environ[ENV_VAR])
     assert (root / "bin" / "happrentice.exe").exists(), f"no happrentice.exe under {root}"
 
@@ -91,14 +93,17 @@ class HoudiniApp:
     """A running Houdini plus a way to call MCP tools addressed to it."""
 
     def __init__(self, harness: Harness, proc: subprocess.Popen[bytes]) -> None:
+        """Store the collaborators and initial state."""
         self.harness = harness
         self.proc = proc
         self.pid = proc.pid
 
     def call(self, tool: str, **args: Any) -> Any:
+        """Call an MCP tool addressed to this app."""
         return self.harness.drive(tool, {**args, "instance": self.pid})
 
     def text(self, tool: str, **args: Any) -> str:
+        """Call a tool, assert it succeeded and return its text."""
         result = self.call(tool, **args)
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
 
@@ -129,12 +134,15 @@ class HoudiniApp:
         return float(self.hscript(f'echo `ch("{path}")`').strip())
 
     def children(self, network: str = "/obj") -> list[str]:
+        """List the child nodes of a Houdini network."""
         return self.hscript(f"opls {network}").split()
 
     def alive(self) -> bool:
+        """Return whether the process is still running."""
         return self.proc.poll() is None
 
     def stop(self) -> None:
+        """Terminate the process, killing it if it does not exit."""
         if self.proc.poll() is None:
             self.proc.terminate()
 
@@ -161,6 +169,7 @@ def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 
 @pytest.fixture(scope="session")
 def harness(_registry_dir: Path) -> Iterator[Harness]:
+    """Provide a harness connected to a fresh instance manager."""
     mcp_server.instance_manager = InstanceManager()
     h = Harness()
 
@@ -268,6 +277,7 @@ class QmlPanel:
     """The QML app docked in Houdini, addressed by QML ``objectName``."""
 
     def __init__(self, app: HoudiniApp) -> None:
+        """Store the collaborators and initial state."""
         self.app = app
 
     def ref(self, object_name: str, wait_seconds: float = 3.0) -> str:
@@ -324,9 +334,11 @@ class QmlPanel:
         return match.group(1)
 
     def call(self, tool: str, **args: Any) -> Any:
+        """Call an MCP tool addressed to this app."""
         return self.app.call(tool, **args)
 
     def text(self, tool: str, **args: Any) -> str:
+        """Call a tool, assert it succeeded and return its text."""
         return self.app.text(tool, **args)
 
     def label(self, object_name: str) -> str:

@@ -14,6 +14,7 @@ from tests.real.conftest import png_of, text_of
 
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
+    """Poll ``check`` until it is true or the time runs out."""
     deadline = time.monotonic() + seconds
 
     while time.monotonic() < deadline:
@@ -26,28 +27,33 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
 
 
 def distinct_colours(image: object) -> int:
+    """Count the colours in the image, capped at one million."""
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
 
     return len(colours) if colours is not None else 1_000_000
 
 
 def main_window(app: NukeApp) -> str:
+    """Return the ref of Nuke's main window."""
     return app.ref(object_name="NukeMainWindow")
 
 
 def test_the_main_window_is_listed(nuke: NukeApp) -> None:
+    """The main window is listed."""
     assert "NukeMainWindow" in nuke.text("qt_list_windows") or "Nuke" in nuke.text(
         "qt_list_windows"
     )
 
 
 def test_window_geometry_is_readable(nuke: NukeApp) -> None:
+    """Window geometry is readable."""
     out = nuke.text("qt_window", action="get", ref=main_window(nuke))
 
     assert re.search(r"\d+", out)
 
 
 def test_object_tree_reaches_the_properties_bin(nuke: NukeApp) -> None:
+    """Object tree reaches the properties bin."""
     tree = nuke.text("qt_object_tree", root_ref=main_window(nuke), max_depth=6)
 
     assert "QSplitter" in tree
@@ -55,18 +61,21 @@ def test_object_tree_reaches_the_properties_bin(nuke: NukeApp) -> None:
 
 
 def test_snapshot_lists_menu_bar_and_status_widgets(nuke: NukeApp) -> None:
+    """Snapshot lists menu bar and status widgets."""
     snap = nuke.text("qt_snapshot", root_ref=main_window(nuke), max_depth=4)
 
     assert "QMenuBar" in snap
 
 
 def test_find_anywhere_by_description(nuke: NukeApp) -> None:
+    """Find anywhere by description."""
     out = nuke.text("qt_find_anywhere", describe="menu bar", class_name="QMenuBar")
 
     assert "QMenuBar" in out
 
 
 def test_layout_tools_on_the_main_window(nuke: NukeApp) -> None:
+    """Layout tools on the main window."""
     ref = main_window(nuke)
 
     assert "Rows" in nuke.text("qt_describe_layout", ref=ref)
@@ -76,12 +85,14 @@ def test_layout_tools_on_the_main_window(nuke: NukeApp) -> None:
 
 
 def test_find_min_size_returns_a_size(nuke: NukeApp) -> None:
+    """Find min size returns a size."""
     out = nuke.text("qt_find_min_size", ref=nuke.ref(class_name="QMenuBar"))
 
     assert re.search(r"\d+", out)
 
 
 def test_screenshot_of_a_native_widget_has_pixels(nuke: NukeApp) -> None:
+    """Screenshot of a native widget has pixels."""
     result = nuke.call("qt_screenshot", ref=nuke.ref(class_name="QMenuBar"))
 
     image = png_of(result)
@@ -91,6 +102,7 @@ def test_screenshot_of_a_native_widget_has_pixels(nuke: NukeApp) -> None:
 
 
 def test_screenshot_of_the_main_window_is_large(nuke: NukeApp) -> None:
+    """Screenshot of the main window is large."""
     image = png_of(
         nuke.call("qt_screenshot", ref=main_window(nuke), full_window=True, max_width=1200)
     )
@@ -101,6 +113,7 @@ def test_screenshot_of_the_main_window_is_large(nuke: NukeApp) -> None:
 
 
 def test_short_recording_of_a_native_widget(nuke: NukeApp) -> None:
+    """Short recording of a native widget."""
     result = nuke.call(
         "qt_record", action="gif", ref=nuke.ref(class_name="QMenuBar"), duration=1.0, fps=4.0
     )
@@ -128,12 +141,14 @@ def test_visual_regression_baseline_match_and_mismatch(nuke: NukeApp) -> None:
 
 
 def test_locator_for_a_native_widget_finds_it_again(nuke: NukeApp) -> None:
+    """Locator for a native widget finds it again."""
     out = nuke.text("qt_generate_locator", ref=nuke.ref(class_name="QMenuBar"))
 
     assert "QMenuBar" in out
 
 
 def test_clipboard_round_trip(nuke: NukeApp) -> None:
+    """Clipboard round trip."""
     nuke.text("qt_clipboard", text="from the test")
 
     assert "from the test" in nuke.text("qt_clipboard")
@@ -152,6 +167,7 @@ def test_keys_reach_the_node_graph_through_nukes_own_shortcuts(nuke: NukeApp) ->
 
 
 def test_scroll_the_properties_area(nuke: NukeApp) -> None:
+    """Scroll the properties area."""
     nuke.py_exec("g = nuke.nodes.Grade(); g.setName('scroll_grade'); g.showControlPanel()")
     assert eventually(lambda: "Found" in nuke.text("qt_find_widget", class_name="QScrollArea"))
     found = nuke.text("qt_find_widget", class_name="QScrollArea", visible_only=True)
@@ -165,6 +181,7 @@ def test_scroll_the_properties_area(nuke: NukeApp) -> None:
 
 
 def test_status_hint_is_readable(nuke: NukeApp) -> None:
+    """Status hint is readable."""
     result = nuke.call("qt_read_hint", kind="status")
 
     assert not result.is_error, text_of(result)

@@ -20,6 +20,7 @@ pytestmark = pytest.mark.qt
 
 @pytest.fixture
 def wide_checkbox(qapp: QtWidgets.QApplication) -> Any:
+    """Show a checkbox much wider than its clickable area."""
     host = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(host)
     box = QtWidgets.QCheckBox("I agree")
@@ -35,11 +36,13 @@ def wide_checkbox(qapp: QtWidgets.QApplication) -> Any:
 
 
 def test_default_point_is_inside_the_clickable_area(wide_checkbox: Any) -> None:
+    """Default point is inside the clickable area."""
     assert not wide_checkbox.hitButton(wide_checkbox.rect().center()), "fixture is not wide"
     assert wide_checkbox.hitButton(default_point(wide_checkbox))
 
 
 def test_click_without_position_toggles_a_wide_checkbox(wide_checkbox: Any) -> None:
+    """Click without position toggles a wide checkbox."""
     registry = RefRegistry()
     ref = registry.register(wide_checkbox)
     Interactor(registry).click(ref)
@@ -47,6 +50,7 @@ def test_click_without_position_toggles_a_wide_checkbox(wide_checkbox: Any) -> N
 
 
 def test_push_button_still_clicks_at_its_center(qapp: QtWidgets.QApplication) -> None:
+    """Push button still clicks at its center."""
     button = QtWidgets.QPushButton("Go")
     button.resize(100, 30)
     assert default_point(button) == button.rect().center()

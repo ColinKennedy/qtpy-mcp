@@ -80,6 +80,7 @@ def _exercise(target: subprocess.Popen[bytes], gate: Path, ready: Path, source: 
 def test_attach_discovers_an_engine_created_after_installation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
 ) -> None:
+    """Attach discovers an engine created after installation."""
     python = os.environ.get("QTPY_MCP_ATTACH_TEST_PYTHON")
 
     if not python:

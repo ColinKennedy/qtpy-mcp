@@ -125,6 +125,7 @@ class AutoWaiter:
     """Waits for a widget to be ready before an input/action RPC method runs."""
 
     def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
         self._screenshotter = screenshotter
 
@@ -503,6 +504,7 @@ class Expectations:
     """``qt_expect``: assert widget state, with an optional retry window."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     def expect(
@@ -633,6 +635,7 @@ class Waiter:
     """``qt_wait_until``: window/dialog appears or closes, busy cursor, animation, signal, idle."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     def _visible_windows(self, *, dialogs_only: bool) -> list[object]:
@@ -665,6 +668,7 @@ class Waiter:
         signal_name: str | None = None,
         idle_ms: int = 100,
     ) -> WaitUntilReply:
+        """Block until the condition holds or the timeout passes."""
         if condition not in _WAIT_CONDITIONS:
             raise ValueError(f"condition must be one of {_WAIT_CONDITIONS}, got {condition!r}")
 

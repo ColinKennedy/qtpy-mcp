@@ -281,6 +281,7 @@ class AppControl:
     """Signals, spies, settings, clipboard, animation time, dialog and network stubs."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry and start with no stubs or spies."""
         self._registry = registry
         self._spies: dict[str, _SpyLike] = {}
         self._spy_ids = itertools.count(1)
@@ -359,6 +360,7 @@ class AppControl:
         return {"emitted": name, "args": _plain(args or [])}
 
     def spy_start(self, ref: str, signal: str) -> SpyStartReply:
+        """Start recording emissions of an object's signal."""
         obj = self._qobject(ref)
         name = _signal_name(signal)
         sig = _signal_of(obj, name)
@@ -382,6 +384,7 @@ class AppControl:
         return {"spy_id": spy_id, "signal": name}
 
     def spy_read(self, spy_id: str, clear: bool = False) -> SpyReadReply:
+        """Return the emissions a spy has recorded."""
         spy = self._spy(spy_id)
         spy.sync()
         events = list(spy.events)
@@ -398,6 +401,7 @@ class AppControl:
         }
 
     def spy_stop(self, spy_id: str) -> SpyReadReply:
+        """Disconnect a spy and return its recorded emissions."""
         spy = self._spy(spy_id)
         result = self.spy_read(spy_id)
         spy.stop()
@@ -454,6 +458,7 @@ class AppControl:
     def settings_write(
         self, key: str, value: object, file: str | None = None
     ) -> SettingsWriteReply:
+        """Write one value to the settings and sync them."""
         s = self._settings(file)
         s.setValue(key, value)
         s.sync()

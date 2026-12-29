@@ -35,6 +35,7 @@ def _with_patch(
 
 
 def test_compute_diff_identical_images_match() -> None:
+    """Compute diff identical images match."""
     a = _solid((10, 20, 30))
     b = _solid((10, 20, 30))
     result = compute_diff(a, b)
@@ -60,6 +61,7 @@ def test_compute_diff_counts_differing_pixels_exactly() -> None:
 
 
 def test_compute_diff_within_tolerance_matches() -> None:
+    """Compute diff within tolerance matches."""
     base = _solid((0, 0, 0))
     changed = _with_patch(base, (0, 0, 3, 3), (255, 255, 255))
 
@@ -81,6 +83,7 @@ def test_compute_diff_pixel_threshold_ignores_small_differences() -> None:
 
 
 def test_compute_diff_ignore_regions_excludes_patch() -> None:
+    """Compute diff ignore regions excludes patch."""
     base = _solid((0, 0, 0))
     changed = _with_patch(base, (0, 0, 3, 3), (255, 255, 255))
 
@@ -93,6 +96,7 @@ def test_compute_diff_ignore_regions_excludes_patch() -> None:
 
 
 def test_compute_diff_invalid_ignore_region_raises() -> None:
+    """Compute diff invalid ignore region raises."""
     base = _solid((0, 0, 0))
     changed = _solid((0, 0, 0))
 
@@ -101,6 +105,7 @@ def test_compute_diff_invalid_ignore_region_raises() -> None:
 
 
 def test_compute_diff_size_mismatch_reports_error() -> None:
+    """Compute diff size mismatch reports error."""
     a = _solid((0, 0, 0), size=(10, 10))
     b = _solid((0, 0, 0), size=(20, 10))
 
@@ -112,6 +117,7 @@ def test_compute_diff_size_mismatch_reports_error() -> None:
 
 
 def test_compute_diff_rejects_out_of_range_tolerance() -> None:
+    """Compute diff rejects out of range tolerance."""
     a = _solid((0, 0, 0))
     b = _solid((0, 0, 0))
 
@@ -120,6 +126,7 @@ def test_compute_diff_rejects_out_of_range_tolerance() -> None:
 
 
 def test_compute_diff_image_is_valid_png() -> None:
+    """Compute diff image is valid PNG."""
     base = _solid((0, 0, 0))
     changed = _with_patch(base, (0, 0, 3, 3), (255, 255, 255))
 
@@ -144,6 +151,7 @@ def test_compute_diff_image_is_valid_png() -> None:
 def test_visual_baseline_save_writes_file(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Visual baseline save writes file."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -157,6 +165,7 @@ def test_visual_baseline_save_writes_file(
 def test_visual_diff_first_run_creates_baseline(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Visual diff first run creates baseline."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -170,6 +179,7 @@ def test_visual_diff_first_run_creates_baseline(
 def test_visual_diff_matches_unchanged_window(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Visual diff matches unchanged window."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -188,6 +198,7 @@ def test_visual_diff_matches_unchanged_window(
 def test_visual_diff_detects_changed_widget(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Visual diff detects changed widget."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -210,6 +221,7 @@ def test_visual_diff_detects_changed_widget(
 def test_visual_diff_update_baseline_overwrites(
     qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
 ) -> None:
+    """Visual diff update baseline overwrites."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 

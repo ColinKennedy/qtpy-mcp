@@ -16,6 +16,7 @@ pytestmark = [
 def test_app_quit_counts_a_visible_quick_window(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """App quit counts a visible quick window."""
     # A real quit() would leave the shared QApplication quitting for later tests.
     monkeypatch.setattr(QtWidgets.QApplication, "quit", staticmethod(lambda: None))
     view = load_view("basic.qml")

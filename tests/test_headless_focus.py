@@ -45,6 +45,7 @@ def _settle(qapp: QtWidgets.QApplication) -> None:
 
 @pytest.fixture
 def windows(qapp: QtWidgets.QApplication) -> Iterator[tuple[_Window, _Window]]:
+    """Show a target window and a second window that holds the focus."""
     target, holder = _Window("target"), _Window("holder")
     target.show()
     holder.show()
@@ -61,6 +62,7 @@ def windows(qapp: QtWidgets.QApplication) -> Iterator[tuple[_Window, _Window]]:
 def test_keys_reach_a_background_window_without_taking_the_foreground(
     qapp: QtWidgets.QApplication, windows: tuple[_Window, _Window]
 ) -> None:
+    """Keys and a shortcut arrive while another window stays in the foreground."""
     target, holder = windows
     registry = RefRegistry()
     keyboard = KeyboardInput(registry)
@@ -78,6 +80,7 @@ def test_keys_reach_a_background_window_without_taking_the_foreground(
 def test_focus_set_does_not_ask_the_os_to_activate(
     qapp: QtWidgets.QApplication, windows: tuple[_Window, _Window]
 ) -> None:
+    """``focus(action="set")`` moves Qt focus without activating or raising the window."""
     target, _holder = windows
     registry = RefRegistry()
     keyboard = KeyboardInput(registry)

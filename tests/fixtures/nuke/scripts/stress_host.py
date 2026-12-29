@@ -91,6 +91,7 @@ def _container(qml_file, imports):
 
 
 def open_stress(qml_file, imports, hosting, tag):
+    """Host the stress scene and keep it alive under ``tag``."""
     kept = getattr(__main__, "stress_hosts", {})
     __main__.stress_hosts = kept
 

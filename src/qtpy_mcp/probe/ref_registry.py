@@ -20,6 +20,7 @@ class RefRegistry:
     """Ephemeral ref<->object mapping, rebuilt on each snapshot."""
 
     def __init__(self, sequence: Iterator[int] | None = None) -> None:
+        """Start with no refs."""
         self._sequence = sequence if sequence is not None else count(1)
         self._generation = 0
         self._refs: dict[str, object] = {}
@@ -62,9 +63,11 @@ class RefRegistry:
 
     @property
     def generation(self) -> int:
+        """Return the number of times the registry has been cleared."""
         return self._generation
 
     def clear(self) -> None:
+        """Drop every ref and start a new generation."""
         # The counter keeps counting: restarting at 1 made a ref taken before a snapshot
         # (``w5``) silently name a different widget afterwards instead of reporting it expired.
         self._generation += 1
@@ -74,6 +77,7 @@ class RefRegistry:
         self._prune_at = _PRUNE_FLOOR
 
     def register(self, obj: object, prefix: str = "w") -> str:
+        """Return the object's ref, creating one if needed."""
         obj_id = builtins.id(obj)
         existing = self._reverse.get(obj_id)
 
@@ -115,9 +119,11 @@ class RefRegistry:
         self._held.pop(builtins.id(obj), None)
 
     def resolve(self, ref: str) -> object | None:
+        """Return the object behind a ref, or None."""
         return self._refs.get(ref)
 
     def resolve_or_raise(self, ref: str) -> object:
+        """Return the object behind a ref, raising if it is gone."""
         obj = self._refs.get(ref)
 
         if obj is None:
@@ -140,4 +146,5 @@ class RefRegistry:
         return obj
 
     def __len__(self) -> int:
+        """Return the number of refs held."""
         return len(self._refs)

@@ -121,6 +121,7 @@ def _ref_condition(registry: RefRegistry, ref: str, condition: str) -> bool:
 
 
 def parse_modifiers(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
+    """Combine modifier names into Qt's modifier flags."""
     result = _Qt.KeyboardModifier.NoModifier
 
     for m in modifiers or []:
@@ -194,6 +195,7 @@ class Interactor:
     """Synthesizes Qt events for widget interaction."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Act on refs from the given registry."""
         self._registry = registry
         self._quick = QuickInput(registry)
 

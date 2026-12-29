@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.67] - 2026-12-28
+
+### Changed
+
+- Ruff requires Google-style docstrings (pydocstyle rules). A few MCP tool descriptions are reworded; input schemas are unchanged.
+
 ## [0.24.66] - 2026-12-28
 
 ### Changed

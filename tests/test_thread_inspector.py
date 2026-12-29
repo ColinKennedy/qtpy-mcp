@@ -8,6 +8,7 @@ from qtpy_mcp.probe.thread_inspector import ThreadInspector
 
 
 def test_thread_check_basic(qapp, sample_window):
+    """Thread check basic."""
     inspector = ThreadInspector()
     result = inspector.thread_check()
 
@@ -23,6 +24,7 @@ def test_thread_check_basic(qapp, sample_window):
 
 
 def test_thread_check_finds_qthread(qapp, sample_window):
+    """Thread check finds qthread."""
     inspector = ThreadInspector()
     result = inspector.thread_check()
 
@@ -44,6 +46,7 @@ def test_thread_check_no_app(qapp):
 
 
 def test_thread_check_counts_widgets(qapp, sample_window):
+    """Thread check counts widgets."""
     inspector = ThreadInspector()
     result = inspector.thread_check()
 

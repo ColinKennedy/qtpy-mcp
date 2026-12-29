@@ -31,6 +31,7 @@ class GraphicsQmlActions:
     """Click/drag QGraphicsItems; list QML item trees (when QtQuick is available)."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     # --------------------------------------------------------------- graphics

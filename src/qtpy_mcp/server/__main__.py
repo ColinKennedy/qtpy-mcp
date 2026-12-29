@@ -108,6 +108,7 @@ async def _serve(settings: config.Settings) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Parse the command line and run the MCP server."""
     parser = _parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 

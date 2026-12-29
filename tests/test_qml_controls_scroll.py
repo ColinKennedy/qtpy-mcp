@@ -1,5 +1,7 @@
-"""``qt_scroll`` on Qt Quick controls that are not Flickables: PathView, SwipeView, Tumbler and
-ScrollBar (``tests/fixtures/qml/controls_scroll.qml``, Basic style; Qt 6 only). A wheel event does
+"""``qt_scroll`` on Qt Quick controls that are not Flickables.
+
+They are PathView, SwipeView, Tumbler and ScrollBar (``tests/fixtures/qml/controls_scroll.qml``,
+Basic style; Qt 6 only). A wheel event does
 nothing to them, so ``qt_scroll`` used to answer ``ok`` while nothing moved.
 """
 
@@ -20,6 +22,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """A loaded QML scene, destroyed after the test."""
     s = Scene(qapp, "controls_scroll.qml")
 
     yield s
@@ -35,6 +38,7 @@ def _prop(scene: Scene, name: str, prop: str) -> float:
 
 @pytest.mark.parametrize("name", ["path", "swipe", "tumbler", "wrapTumbler"])
 def test_wheel_notches_step_the_current_index(scene: Scene, name: str) -> None:
+    """Wheel notches step the current index."""
     ref = scene.ref(name)
     reply = scene.mouse.scroll(ref, dy=2)
     assert reply["ok"] and reply["scrolled"]
@@ -48,6 +52,7 @@ def test_wheel_notches_step_the_current_index(scene: Scene, name: str) -> None:
 
 @pytest.mark.parametrize(("name", "last"), [("path", 7), ("swipe", 2), ("tumbler", 9)])
 def test_to_end_and_back_to_start(scene: Scene, name: str, last: int) -> None:
+    """To end and back to start."""
     ref = scene.ref(name)
     assert scene.mouse.scroll(ref, to="bottom")["value_after"] == last
     assert _prop(scene, name, "currentIndex") == last
@@ -55,6 +60,7 @@ def test_to_end_and_back_to_start(scene: Scene, name: str, last: int) -> None:
 
 
 def test_swipe_view_stops_at_its_last_page_and_says_so(scene: Scene) -> None:
+    """Swipe view stops at its last page and says so."""
     ref = scene.ref("swipe")
     reply = scene.mouse.scroll(ref, dy=50)
     assert reply["ok"] and reply["value_after"] == 2
@@ -64,12 +70,14 @@ def test_swipe_view_stops_at_its_last_page_and_says_so(scene: Scene) -> None:
 
 
 def test_path_view_and_wrapping_tumbler_loop_but_plain_tumbler_clamps(scene: Scene) -> None:
+    """Path view and wrapping tumbler loop but plain tumbler clamps."""
     assert scene.mouse.scroll(scene.ref("path"), dy=-1)["value_after"] == 7
     assert scene.mouse.scroll(scene.ref("wrapTumbler"), dy=-1)["value_after"] == 4
     assert scene.mouse.scroll(scene.ref("tumbler"), dy=-1)["scrolled"] is False
 
 
 def test_row_jumps_to_an_index_and_rejects_a_missing_one(scene: Scene) -> None:
+    """Row jumps to an index and rejects a missing one."""
     ref = scene.ref("path")
     assert scene.mouse.scroll(ref, row=5)["value_after"] == 5
 
@@ -81,11 +89,13 @@ def test_row_jumps_to_an_index_and_rejects_a_missing_one(scene: Scene) -> None:
 
 
 def test_scrolling_nothing_is_rejected_not_reported_ok(scene: Scene) -> None:
+    """Scrolling nothing is rejected not reported OK."""
     with pytest.raises(ValueError, match="Give dx/dy"):
         scene.mouse.scroll(scene.ref("path"))
 
 
 def test_scroll_bar_moves_its_position_and_clamps(scene: Scene) -> None:
+    """Scroll bar moves its position and clamps."""
     ref = scene.ref("bar")  # size 0.2, so position runs 0..0.8, default step 0.1
     assert scene.mouse.scroll(ref, dy=3)["value_after"] == pytest.approx(0.3)
     assert _prop(scene, "bar", "position") == pytest.approx(0.3)
@@ -95,6 +105,7 @@ def test_scroll_bar_moves_its_position_and_clamps(scene: Scene) -> None:
 
 
 def test_an_attached_scroll_bar_scrolls_its_list(scene: Scene) -> None:
+    """An attached scroll bar scrolls its list."""
     ref = scene.ref("attachedBar")
     before = _prop(scene, "listWithBar", "contentY")
     assert scene.mouse.scroll(ref, dy=3)["scrolled"]
@@ -103,6 +114,7 @@ def test_an_attached_scroll_bar_scrolls_its_list(scene: Scene) -> None:
 
 @pytest.mark.parametrize("name", ["tumbler", "wrapTumbler", "swipe"])
 def test_an_inner_item_scrolls_its_control_not_the_list_inside_it(scene: Scene, name: str) -> None:
+    """An inner item scrolls its control not the list inside it."""
     tumbler = scene.window.findChild(QtCore.QObject, name)
     inner = tumbler.property("contentItem")  # a ListView, or a PathView when it wraps
     leaf = list(_quick.iter_items(inner))[-1]
@@ -112,6 +124,7 @@ def test_an_inner_item_scrolls_its_control_not_the_list_inside_it(scene: Scene, 
 
 
 def test_a_list_view_still_scrolls_with_the_wheel(scene: Scene) -> None:
+    """A list view still scrolls with the wheel."""
     ref = scene.ref("listWithBar")
     reply = scene.mouse.scroll(ref, dy=2)
     assert "control" not in reply

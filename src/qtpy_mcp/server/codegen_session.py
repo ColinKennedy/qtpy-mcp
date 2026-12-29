@@ -57,6 +57,7 @@ class CodegenSession:
     def __init__(
         self, port: int | None = None, describe_port: Callable[[int], str] | None = None
     ) -> None:
+        """Start with nothing recorded."""
         self.port = port
         """Record only the app listening on this port; ``None`` records every app."""
         self.recorder = Recorder()
@@ -82,9 +83,11 @@ class CodegenSession:
         return name
 
     def install(self) -> None:
+        """Start observing probe calls."""
         ProbeClient.observer = self
 
     def uninstall(self) -> None:
+        """Stop observing probe calls."""
         if ProbeClient.observer is self:
             ProbeClient.observer = None
 
@@ -134,6 +137,7 @@ class CodegenSession:
         )
 
     async def before_call(self, client: ProbeClient, method: str, params: JsonObject) -> int | None:
+        """Stage the locators for a call that is about to be made."""
         staged: list[_Staged] = []
 
         if self.port is not None and client.port != self.port:
@@ -168,6 +172,7 @@ class CodegenSession:
         return self._next_token
 
     def after_call(self, token: int, result: object, ok: bool) -> None:
+        """Record the staged step if the call succeeded."""
         staged = self._staged.pop(token, [])
 
         if not ok:

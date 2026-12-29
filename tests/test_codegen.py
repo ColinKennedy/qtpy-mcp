@@ -11,6 +11,7 @@ from qtpy_mcp.locator_types import Locator
 
 
 def test_recorder_keeps_calls_in_order() -> None:
+    """Recorder keeps calls in order."""
     rec = Recorder()
     rec.record("find_widget", {"object_name": "Go"}, note="find the button")
     rec.record("click", {"ref": "w1"})
@@ -19,6 +20,7 @@ def test_recorder_keeps_calls_in_order() -> None:
 
 
 def test_clear_empties_the_recording() -> None:
+    """Clear empties the recording."""
     rec = Recorder()
     rec.record("click", {"ref": "w1"})
     rec.clear()
@@ -26,6 +28,7 @@ def test_clear_empties_the_recording() -> None:
 
 
 def test_emitted_file_is_valid_python_calling_the_fixture(tmp_path: Path) -> None:
+    """Emitted file is valid python calling the fixture."""
     rec = Recorder()
     rec.record("click", {"ref": "w1"}, note="Save button")
     rec.record("type_text", {"ref": "w2", "text": "hello"})
@@ -45,6 +48,7 @@ def test_emitted_file_is_valid_python_calling_the_fixture(tmp_path: Path) -> Non
 
 
 def test_custom_test_name_is_used(tmp_path: Path) -> None:
+    """Custom test name is used."""
     rec = Recorder()
     out = tmp_path / "test_custom.py"
     emit_pytest_file(rec, out, app_command="myapp", test_name="test_my_scenario")
@@ -52,6 +56,7 @@ def test_custom_test_name_is_used(tmp_path: Path) -> None:
 
 
 def test_locators_replace_refs_in_generated_code() -> None:
+    """Locators replace refs in generated code."""
     rec = Recorder()
     button: Locator = {
         "version": 1,
@@ -73,6 +78,7 @@ def test_locators_replace_refs_in_generated_code() -> None:
 
 
 def test_calls_for_several_apps_launch_each_and_go_to_their_own_client() -> None:
+    """Calls for several apps launch each and go to their own client."""
     rec = Recorder()
     rec.record("click", {"ref": "w1"}, app="app1")
     rec.record("click", {"ref": "w1"}, app="app2")
@@ -93,6 +99,7 @@ def test_calls_for_several_apps_launch_each_and_go_to_their_own_client() -> None
 
 
 def test_an_app_without_a_command_gets_a_placeholder() -> None:
+    """An app without a command gets a placeholder."""
     rec = Recorder()
     rec.record("click", {"ref": "w1"}, app="app1")
     rec.record("click", {"ref": "w1"}, app="app2")
@@ -103,6 +110,7 @@ def test_an_app_without_a_command_gets_a_placeholder() -> None:
 
 
 def test_one_named_app_still_emits_the_single_client_form() -> None:
+    """One named app still emits the single client form."""
     rec = Recorder()
     rec.record("click", {"ref": "w1"}, app="app1")
 

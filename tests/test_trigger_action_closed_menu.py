@@ -19,6 +19,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 def menu_window(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[tuple[QtWidgets.QWidget, QtWidgets.QMenu]]:
+    """A window with a tool button menu."""
     win = QtWidgets.QWidget()
     tool = QtWidgets.QToolButton(win)
     menu = QtWidgets.QMenu(tool)
@@ -37,6 +38,7 @@ def test_trigger_action_does_not_wait_for_a_closed_menu(
     screenshotter: object,
     menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu],
 ) -> None:
+    """Trigger action does not wait for a closed menu."""
     _, menu = menu_window
     ref = registry.register(menu)
 
@@ -50,6 +52,7 @@ def test_clicking_a_closed_menu_still_times_out(
     screenshotter: object,
     menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu],
 ) -> None:
+    """Clicking a closed menu still times out."""
     _, menu = menu_window
     ref = registry.register(menu)
 

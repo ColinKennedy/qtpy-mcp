@@ -28,6 +28,8 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_single_instance_needs_no_selection() -> None:
+    """With one app running, it is chosen without being named."""
+
     async def main() -> str:
         async with probes(("houdini", 111)):
             return (await InstanceManager().resolve()).id
@@ -36,6 +38,8 @@ def test_single_instance_needs_no_selection() -> None:
 
 
 def test_no_instances_gives_actionable_error() -> None:
+    """With no app running, the error says how to enable the probe."""
+
     async def main() -> None:
         await InstanceManager().resolve()
 
@@ -44,6 +48,8 @@ def test_no_instances_gives_actionable_error() -> None:
 
 
 def test_several_instances_without_choice_is_an_error_not_a_guess() -> None:
+    """With several apps and no choice, the error lists them all."""
+
     async def main() -> None:
         async with probes(("houdini", 111), ("blender", 222)):
             await InstanceManager().resolve()
@@ -56,6 +62,8 @@ def test_several_instances_without_choice_is_an_error_not_a_guess() -> None:
 
 
 def test_explicit_instance_by_id_name_pid_and_prefix() -> None:
+    """An id, name, pid or prefix each pick the intended app."""
+
     async def main() -> list[str]:
         async with probes(("houdini", 111), ("blender", 222), ("maya", 333)):
             mgr = InstanceManager()
@@ -66,6 +74,8 @@ def test_explicit_instance_by_id_name_pid_and_prefix() -> None:
 
 
 def test_two_of_the_same_app_are_distinguished_by_pid() -> None:
+    """A shared name is ambiguous, while pids separate the two apps."""
+
     async def main() -> tuple[str, str]:
         async with probes(("houdini", 111), ("houdini", 222)):
             mgr = InstanceManager()
@@ -79,6 +89,8 @@ def test_two_of_the_same_app_are_distinguished_by_pid() -> None:
 
 
 def test_selected_default_is_used_and_cleared_when_it_exits() -> None:
+    """The selected default applies until that app exits."""
+
     async def main() -> tuple[str, str]:
         async with probes(("houdini", 111), ("blender", 222)) as (_, blender):
             mgr = InstanceManager()
@@ -94,6 +106,8 @@ def test_selected_default_is_used_and_cleared_when_it_exits() -> None:
 
 
 def test_connections_are_cached_per_instance_with_correct_token() -> None:
+    """Each app gets one cached client that uses its own token."""
+
     async def main() -> tuple[str, str, int, int]:
         async with probes(("houdini", 111), ("blender", 222)) as (h, b):
             mgr = InstanceManager()
@@ -112,6 +126,8 @@ def test_connections_are_cached_per_instance_with_correct_token() -> None:
 def test_connected_client_keeps_working_when_discovery_cannot_open_another_socket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """An open connection survives discovery failing to create new sockets."""
+
     async def main() -> None:
         async with probes(("houdini", 111)) as (app,):
             manager = InstanceManager()
@@ -131,6 +147,8 @@ def test_connected_client_keeps_working_when_discovery_cannot_open_another_socke
 
 
 def test_wrong_token_is_rejected() -> None:
+    """A stale token is refused by the app."""
+
     async def main() -> None:
         async with probes(("houdini", 111)) as (h,):
             assert h.info is not None
@@ -151,6 +169,8 @@ def test_wrong_token_is_rejected() -> None:
 
 
 def test_tool_list_instances_shows_every_app() -> None:
+    """The list tool shows every app and its window, without tokens."""
+
     async def main() -> str:
         async with probes(("houdini", 111), ("blender", 222)):
             text, error = await call("qt_list_instances")
@@ -167,6 +187,8 @@ def test_tool_list_instances_shows_every_app() -> None:
 
 
 def test_tool_list_instances_when_none_running() -> None:
+    """The list tool says so when nothing is running."""
+
     async def main() -> str:
         return (await call("qt_list_instances"))[0]
 
@@ -174,6 +196,8 @@ def test_tool_list_instances_when_none_running() -> None:
 
 
 def test_requests_are_routed_to_the_instance_argument() -> None:
+    """The ``instance`` argument sends each request to that app only."""
+
     async def main() -> tuple[str, str, list[int]]:
         async with probes(("houdini", 111), ("blender", 222)) as (h, b):
             a, _ = await call("qt_snapshot", {"instance": "houdini"})
@@ -189,6 +213,8 @@ def test_requests_are_routed_to_the_instance_argument() -> None:
 
 
 def test_ambiguity_surfaces_as_a_tool_error_listing_choices() -> None:
+    """The tool error names the candidates and how to select one."""
+
     async def main() -> tuple[str, bool]:
         async with probes(("houdini", 111), ("blender", 222)):
             return await call("qt_snapshot")
@@ -200,6 +226,8 @@ def test_ambiguity_surfaces_as_a_tool_error_listing_choices() -> None:
 
 
 def test_select_instance_then_default_routing() -> None:
+    """A selected app receives later calls and is marked in the list."""
+
     async def main() -> tuple[str, str, str]:
         async with probes(("houdini", 111), ("blender", 222)):
             sel, _ = await call("qt_select_instance", {"instance": "blender"})
@@ -215,6 +243,8 @@ def test_select_instance_then_default_routing() -> None:
 
 
 def test_unknown_instance_is_reported_with_running_list() -> None:
+    """A wrong instance name is answered with the running ids."""
+
     async def main() -> tuple[str, bool]:
         async with probes(("houdini", 111)):
             return await call("qt_snapshot", {"instance": "maya"})
@@ -226,6 +256,8 @@ def test_unknown_instance_is_reported_with_running_list() -> None:
 
 
 def test_every_tool_accepts_an_instance_argument() -> None:
+    """No tool that talks to an app lacks the ``instance`` parameter."""
+
     async def main() -> list[str]:
         async with Client(mcp_server.mcp) as client:
             tools = (await client.list_tools()).tools
@@ -262,7 +294,7 @@ PIPELINE = (
 
 
 def test_route_by_window_title_then_switch_apps_in_one_conversation() -> None:
-    """ "The PIPE-1234 window ... and then DEV-1515" - same two-houdini setup, one session."""
+    """A window title picks the right app, call after call."""
 
     async def main() -> list[str]:
         async with probes(*PIPELINE):
@@ -277,6 +309,8 @@ def test_route_by_window_title_then_switch_apps_in_one_conversation() -> None:
 
 
 def test_the_two_houdinis_are_told_apart_by_title_not_just_name() -> None:
+    """Two apps with one name resolve to different pids by title."""
+
     async def main() -> tuple[str, str]:
         async with probes(*PIPELINE):
             mgr = InstanceManager()
@@ -293,6 +327,8 @@ def test_the_two_houdinis_are_told_apart_by_title_not_just_name() -> None:
     "ref", [1252151, "1252151", "pid:1252151", "pid 1252151", "houdini-1252151"]
 )
 def test_route_by_process_id_in_every_spelling(ref: str | int) -> None:
+    """A pid resolves however it is written."""
+
     async def main() -> int:
         async with probes(*PIPELINE):
             mgr = InstanceManager()
@@ -305,6 +341,8 @@ def test_route_by_process_id_in_every_spelling(ref: str | int) -> None:
 
 
 def test_pid_routes_the_request_to_that_process_only() -> None:
+    """Routing by pid sends nothing to the other processes."""
+
     async def main() -> tuple[list[int], str]:
         async with probes(*PIPELINE) as running:
             text, _ = await call("qt_snapshot", {"instance": 1252999})
@@ -318,6 +356,8 @@ def test_pid_routes_the_request_to_that_process_only() -> None:
 
 
 def test_ambiguous_name_error_lists_pids_and_window_titles_so_the_agent_can_retry() -> None:
+    """The ambiguity error gives pids and titles for matching apps only."""
+
     async def main() -> tuple[str, bool]:
         async with probes(*PIPELINE):
             return await call("qt_snapshot", {"instance": "houdini"})
@@ -332,6 +372,8 @@ def test_ambiguous_name_error_lists_pids_and_window_titles_so_the_agent_can_retr
 
 
 def test_title_reference_that_matches_nothing_lists_what_is_running() -> None:
+    """An unmatched title is answered with what is running."""
+
     async def main() -> tuple[str, bool]:
         async with probes(*PIPELINE):
             return await call("qt_snapshot", {"instance": "PIPE-9999"})
@@ -343,6 +385,8 @@ def test_title_reference_that_matches_nothing_lists_what_is_running() -> None:
 
 
 def test_list_instances_shows_titles_for_every_app() -> None:
+    """The list shows each app's window titles."""
+
     async def main() -> str:
         async with probes(*PIPELINE):
             return (await call("qt_list_instances"))[0]
@@ -355,6 +399,8 @@ def test_list_instances_shows_titles_for_every_app() -> None:
 
 
 def test_apps_that_start_and_stop_mid_conversation_are_tracked() -> None:
+    """Routing follows apps as they appear and disappear."""
+
     async def main() -> list[str]:
         seen = []
 

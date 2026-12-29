@@ -17,6 +17,7 @@ def _snapshot_and_find_ref(introspector, name):
 
 
 def test_scene_snapshot(qapp, sample_window, introspector, scene_inspector):
+    """Scene snapshot."""
     ref = _snapshot_and_find_ref(introspector, "TestGraphicsView")
     result = scene_inspector.scene_snapshot(ref)
     items = result["items"]
@@ -30,6 +31,7 @@ def test_scene_snapshot(qapp, sample_window, introspector, scene_inspector):
 
 
 def test_scene_item_has_text(qapp, sample_window, introspector, scene_inspector):
+    """Scene item has text."""
     ref = _snapshot_and_find_ref(introspector, "TestGraphicsView")
     result = scene_inspector.scene_snapshot(ref)
     text_items = [i for i in result["items"] if "text" in i]
@@ -38,6 +40,7 @@ def test_scene_item_has_text(qapp, sample_window, introspector, scene_inspector)
 
 
 def test_scene_item_details(qapp, sample_window, introspector, scene_inspector):
+    """Scene item details."""
     ref = _snapshot_and_find_ref(introspector, "TestGraphicsView")
     scene_inspector.scene_snapshot(ref)
     # Get details of first item
@@ -48,6 +51,7 @@ def test_scene_item_details(qapp, sample_window, introspector, scene_inspector):
 
 
 def test_scene_snapshot_not_graphics_view(qapp, sample_window, introspector, scene_inspector):
+    """Scene snapshot not graphics view."""
     ref = _snapshot_and_find_ref(introspector, "SearchField")
 
     with pytest.raises(ValueError, match="not a QGraphicsView"):

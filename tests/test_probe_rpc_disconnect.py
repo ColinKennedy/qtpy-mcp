@@ -34,6 +34,7 @@ def _pump(qapp: QtWidgets.QApplication, seconds: float) -> None:
 def test_reply_to_a_client_that_disconnected_mid_handler_is_dropped(
     qapp: QtWidgets.QApplication, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """A reply to a departed client is logged and dropped without error."""
     holder: dict[str, socket.socket] = {}
     ran: list[str] = []
 
@@ -122,6 +123,7 @@ def test_reply_to_a_socket_deleted_without_a_disconnect_signal_is_dropped(
 @pytest.mark.skipif(QT_BINDING != "PySide6", reason="checks Shiboken socket wrapper lifetime")
 @pytest.mark.requires_socket
 def test_disconnected_clients_release_their_socket_wrappers(qapp: QtWidgets.QApplication) -> None:
+    """Disconnecting frees the server's per-socket state."""
     handled: list[str] = []
 
     def handle(method: str, params: dict[str, object]) -> dict[str, object]:

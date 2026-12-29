@@ -85,6 +85,7 @@ class EnvironmentSimulator:
     """Applies and reverts application-wide appearance settings."""
 
     def __init__(self) -> None:
+        """Remember the application's original settings once they are changed."""
         self._original: _OriginalEnvironment | None = None
 
     def _remember(self, app: QtWidgets.QApplication) -> None:
@@ -97,6 +98,7 @@ class EnvironmentSimulator:
             )
 
     def state(self) -> EnvironmentState:
+        """Report the current locale, direction, palette and font."""
         app = _QApplication.instance()
 
         if app is None:
@@ -128,6 +130,7 @@ class EnvironmentSimulator:
         scale: float | None = None,
         reset: bool = False,
     ) -> EnvironmentState:
+        """Change the application's locale, direction, palette or font."""
         app = _QApplication.instance()
 
         if app is None:

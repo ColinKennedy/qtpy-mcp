@@ -99,6 +99,8 @@ class _Holder(_Spied, QtWidgets.QWidget):
 
 @dataclass
 class Rig:
+    """Client, windows and cached refs for one background test."""
+
     qt: InProcessQtClient
     target: _Main
     holder: _Holder
@@ -106,6 +108,7 @@ class Rig:
     refs: dict[str, str] = field(default_factory=dict)
 
     def ref(self, name: str) -> str:
+        """Return the ref of the widget with this object name."""
         if name not in self.refs:
             self.refs[name] = self.qt.find_widget(object_name=name)["widgets"][0]["ref"]
 
@@ -119,6 +122,7 @@ def _settle(app: QtWidgets.QApplication) -> None:
 
 @pytest.fixture
 def rig(qapp: QtWidgets.QApplication, tmp_path: pytest.TempPathFactory) -> Iterator[Rig]:
+    """Show the background test windows and connect a client."""
     target, holder, dialog = _Main(), _Holder(), _Dialog()
     target.show()
     dialog.show()
@@ -147,6 +151,8 @@ Params = Callable[[Rig], dict[str, object]]
 
 @dataclass(frozen=True)
 class Case:
+    """One row of the test table."""
+
     tool: str
     method: str
     params: Params
@@ -235,6 +241,7 @@ CASES = [
 def test_tool_works_with_its_window_in_the_background(
     rig: Rig, case: Case, monkeypatch: pytest.MonkeyPatch, tmp_path: object
 ) -> None:
+    """Tool works with its window in the background."""
     monkeypatch.chdir(str(tmp_path))  # visual_diff writes its baseline under the cwd
     params = case.params(rig)
     assert rig.holder.isActiveWindow()
@@ -252,6 +259,7 @@ def test_tool_works_with_its_window_in_the_background(
 
 
 def test_every_window_tool_is_in_the_matrix() -> None:
+    """Every window tool is in the matrix."""
     import qtpy_mcp.server.mcp_server  # noqa: F401
     from qtpy_mcp.server.capabilities import _specs
 
@@ -261,6 +269,7 @@ def test_every_window_tool_is_in_the_matrix() -> None:
 
 
 def test_recording_a_gif_works_in_the_background(rig: Rig) -> None:
+    """Recording a GIF works in the background."""
     started = rig.qt.call("record_start", ref=rig.ref("button"))
 
     for _ in range(5):
@@ -272,6 +281,7 @@ def test_recording_a_gif_works_in_the_background(rig: Rig) -> None:
 
 
 def test_the_dialog_button_works_in_the_background(rig: Rig) -> None:
+    """The dialog button works in the background."""
     rig.qt.call("click", ref=rig.ref("dialog_ok"))
     assert rig.dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
     assert rig.target.os_requests == rig.dialog.os_requests == 0

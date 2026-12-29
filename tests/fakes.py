@@ -21,6 +21,7 @@ from qtpy_mcp.server import mcp_server
 
 
 def png_b64(color: tuple[int, int, int], size: tuple[int, int] = (48, 32)) -> str:
+    """Return a solid-colour PNG as base64."""
     buf = io.BytesIO()
     Image.new("RGB", size, color).save(buf, format="PNG")
 
@@ -40,6 +41,7 @@ class FakeProbe:
         titles: tuple[str, ...] = (),
         widgets: tuple[str, ...] = (),
     ) -> None:
+        """Configure the fake probe."""
         self.name = name
         self.pid = pid
         self.widgets = list(widgets)  # descriptions this fake app "contains"
@@ -53,6 +55,7 @@ class FakeProbe:
         self.info: InstanceInfo | None = None
 
     async def start(self) -> None:
+        """Listen on a free port and register the instance."""
         self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
         port = self._server.sockets[0].getsockname()[1]
         self.info = InstanceInfo(
@@ -67,6 +70,7 @@ class FakeProbe:
         registry.register(self.info)
 
     async def stop(self) -> None:
+        """Unregister the instance and close the server."""
         if self.info is not None:
             registry.unregister(self.info.id)
 
@@ -222,10 +226,12 @@ async def probes(*specs: tuple[Any, ...]) -> AsyncIterator[list[FakeProbe]]:
 
 
 def run(coro: Callable[[], Awaitable[_T]]) -> _T:
+    """Run an async function to completion."""
     return anyio.run(coro)
 
 
 async def call(tool: str, args: dict[str, Any] | None = None) -> tuple[str, bool]:
+    """Call an MCP tool and return its text and error flag."""
     async with Client(mcp_server.mcp) as client:
         result = await client.call_tool(tool, args or {})
         text = "".join(getattr(c, "text", "") for c in result.content)

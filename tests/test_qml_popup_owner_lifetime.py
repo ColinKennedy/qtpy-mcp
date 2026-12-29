@@ -17,6 +17,7 @@ pytestmark = [pytest.mark.qt, pytest.mark.skipif(not has_quick(), reason="Qt Qui
 
 @pytest.fixture
 def popup_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
+    """A window with an open popup."""
     view = load_view()
     assert _quick.is_quick_window(view)
     root = _quick.root_item(view)
@@ -37,6 +38,7 @@ def popup_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
 
 @pytest.mark.slow
 def test_popup_lookup_survives_owner_wrapper_collection(popup_window: QuickWindowLike) -> None:
+    """Popup lookup survives owner wrapper collection."""
     registry = RefRegistry()
     finder = SemanticFinder(registry)
 

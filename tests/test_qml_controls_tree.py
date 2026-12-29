@@ -1,4 +1,5 @@
-"""``qt_item_view`` on a Qt Quick ``TreeView`` and on a ``ListView`` with an integer model
+"""``qt_item_view`` on a Qt Quick ``TreeView`` and on a ``ListView`` with an integer model.
+
 (``tests/fixtures/qml/controls_tree.qml``, ``controls_views.qml``; Qt 6 only).
 """
 
@@ -20,7 +21,10 @@ pytestmark = pytest.mark.skipif(
 
 
 class TreeScene:
+    """A QML ``TreeView`` over a two-level model."""
+
     def __init__(self) -> None:
+        """Build the model and load the scene."""
         gui = native("QtGui")
         self.model = gui.QStandardItemModel()
 
@@ -43,6 +47,7 @@ class TreeScene:
         self.ref = self.reg.register(self.tree)
 
     def expand(self, row: int) -> None:
+        """Expand ``row`` and wait for the view to relayout."""
         before = self.tree.property("rows")
         _quick.qml_eval(self.tree, f"expand({row})")
 
@@ -61,6 +66,7 @@ class TreeScene:
 
 @pytest.fixture
 def tree(qapp: QtWidgets.QApplication) -> Iterator[TreeScene]:
+    """A tree widget with nested items."""
     scene = TreeScene()
 
     yield scene
@@ -69,6 +75,7 @@ def tree(qapp: QtWidgets.QApplication) -> Iterator[TreeScene]:
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """A loaded QML scene, destroyed after the test."""
     s = Scene(qapp, "controls_views.qml")
 
     yield s
@@ -76,6 +83,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 
 
 def test_tree_read_lists_the_rows_the_view_shows(tree: TreeScene) -> None:
+    """Tree read lists the rows the view shows."""
     assert tree.views.item_view(tree.ref, action="read")["rows"] == ["a", "b"]
     tree.expand(0)
     reply = tree.views.item_view(tree.ref, action="read")
@@ -84,6 +92,7 @@ def test_tree_read_lists_the_rows_the_view_shows(tree: TreeScene) -> None:
 
 
 def test_tree_select_uses_flattened_rows_and_reports_the_selection(tree: TreeScene) -> None:
+    """Tree select uses flattened rows and reports the selection."""
     tree.expand(0)
     picked = tree.views.item_view(tree.ref, action="select", text="ac2")
     assert picked["selected"] is True
@@ -97,6 +106,7 @@ def test_tree_select_uses_flattened_rows_and_reports_the_selection(tree: TreeSce
 
 
 def test_tree_find_says_collapsed_rows_are_not_searched(tree: TreeScene) -> None:
+    """Tree find says collapsed rows are not searched."""
     miss = tree.views.item_view(tree.ref, action="find", text="bc2")
     assert miss["count"] == 0
     assert "expanded" in miss["note"]
@@ -104,6 +114,7 @@ def test_tree_find_says_collapsed_rows_are_not_searched(tree: TreeScene) -> None
 
 @pytest.mark.slow
 def test_integer_model_find_and_read_explain_where_the_text_came_from(scene: Scene) -> None:
+    """Integer model find and read explain where the text came from."""
     ref = scene.ref("big")
     read = scene.views.item_view(ref, action="read", limit=3)
     assert read["rows"] == ["0", "1", "2"]

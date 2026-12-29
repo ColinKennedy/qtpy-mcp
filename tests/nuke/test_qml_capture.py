@@ -20,12 +20,14 @@ TEST_NAME = "test_recorded_in_nuke"
 
 
 def distinct_colours(image: object) -> int:
+    """Count the colours in the image, capped at one million."""
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
 
     return len(colours) if colours is not None else 1_000_000
 
 
 def test_screenshot_of_a_qml_item(demo: QmlDemo) -> None:
+    """Screenshot of a QML item."""
     image = png_of(demo.call("qt_screenshot", ref=demo.ref("amountSlider")))
 
     assert image.width > 50
@@ -33,6 +35,7 @@ def test_screenshot_of_a_qml_item(demo: QmlDemo) -> None:
 
 
 def test_screenshot_of_the_whole_qml_window(demo: QmlDemo) -> None:
+    """Screenshot of the whole QML window."""
     image = png_of(demo.call("qt_screenshot", ref=demo.ref("demoRoot"), full_window=True))
 
     assert image.width >= 300
@@ -41,6 +44,7 @@ def test_screenshot_of_the_whole_qml_window(demo: QmlDemo) -> None:
 
 
 def test_recording_a_qml_item(demo: QmlDemo) -> None:
+    """Recording a QML item."""
     result = demo.call("qt_record", action="gif", ref=demo.ref("demoRoot"), duration=1.0, fps=4.0)
 
     assert not result.is_error, text_of(result)
@@ -48,6 +52,7 @@ def test_recording_a_qml_item(demo: QmlDemo) -> None:
 
 
 def test_visual_regression_on_a_qml_item(demo: QmlDemo) -> None:
+    """Visual regression on a QML item."""
     label = demo.ref("statusLabel")
     name = f"nuke-qml-{demo.qml}-{demo.hosting}-{int(time.time())}"
 
@@ -71,6 +76,7 @@ def test_window_paints_on_screen(demo: QmlDemo) -> None:
 
 
 def record_session(demo: QmlDemo, saved: Path) -> str:
+    """Record a short interaction and return the generated script."""
     demo.text("qt_codegen", action="start")
 
     try:
@@ -84,6 +90,7 @@ def record_session(demo: QmlDemo, saved: Path) -> str:
 
 
 def test_recording_a_qml_session_yields_a_valid_script(demo: QmlDemo, tmp_path: Path) -> None:
+    """Recording a QML session yields a valid script."""
     script = record_session(demo, tmp_path / "test_recorded.py")
 
     assert f"def {TEST_NAME}" in script
@@ -93,6 +100,7 @@ def test_recording_a_qml_session_yields_a_valid_script(demo: QmlDemo, tmp_path: 
 
 
 def test_recorded_script_replays_against_the_live_app(demo: QmlDemo, tmp_path: Path) -> None:
+    """Recorded script replays against the live app."""
     saved = tmp_path / "test_recorded.py"
     script = record_session(demo, saved)
     demo.text("qt_set_property", ref=demo.ref("amountSlider"), property_name="value", value=5)

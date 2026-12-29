@@ -58,25 +58,30 @@ def _properties(tool: Tool) -> dict[str, Any]:
 
 
 def test_on_allows_every_tool() -> None:
+    """The ``on`` policy allows OS input for every input tool."""
     assert all(os_input._allows(name, "on") for name in INPUT_TOOLS)
 
 
 def test_off_allows_no_tool() -> None:
+    """The ``off`` policy allows OS input for no tool."""
     assert not any(os_input._allows(name, "off") for name in INPUT_TOOLS)
 
 
 def test_minimal_keeps_only_the_tools_that_need_os() -> None:
+    """``minimal`` allows OS input for drag and keys only."""
     allowed = {name for name in INPUT_TOOLS if os_input._allows(name, "minimal")}
     assert allowed == {"qt_drag", "qt_keys"}
 
 
 def test_marked_text_is_kept_or_dropped() -> None:
+    """``<os>`` markers keep or drop the enclosed text."""
     text = "Click<os>, or use input_mode='os'</os>."
     assert os_input._render_text(text, visible=True) == "Click, or use input_mode='os'."
     assert os_input._render_text(text, visible=False) == "Click."
 
 
 def test_refusal_names_the_other_mode() -> None:
+    """Each refusal says what to use instead."""
     assert "input_mode='qt'" in os_input._refusal("qt_mouse", "off")
     assert "qt_drag" in os_input._refusal("qt_mouse", "minimal")
 
@@ -86,6 +91,7 @@ def test_refusal_names_the_other_mode() -> None:
 
 @pytest.mark.parametrize("policy", ["off", "minimal"])
 def test_hidden_tools_do_not_mention_os(policy: str) -> None:
+    """A tool without OS input has no parameter or text about it."""
     _use(policy)
 
     for name, tool in _tools().items():
@@ -99,6 +105,7 @@ def test_hidden_tools_do_not_mention_os(policy: str) -> None:
 
 
 def test_off_hides_the_parameter_everywhere() -> None:
+    """``off`` removes ``input_mode`` and OS wording from all tools."""
     _use("off")
     tools = _tools()
     assert not [n for n, t in tools.items() if "input_mode" in _properties(t)]
@@ -106,12 +113,14 @@ def test_off_hides_the_parameter_everywhere() -> None:
 
 
 def test_minimal_shows_it_on_drag_and_keys_only() -> None:
+    """Only drag and keys expose ``input_mode`` under ``minimal``."""
     _use("minimal")
     shown = {n for n, t in _tools().items() if "input_mode" in _properties(t)}
     assert shown == {"qt_drag", "qt_keys"}
 
 
 def test_on_shows_it_on_every_input_tool() -> None:
+    """Under ``on`` every input tool exposes ``input_mode``."""
     _use("on")
     tools = _tools()
     assert all("input_mode" in _properties(tools[name]) for name in INPUT_TOOLS)
@@ -120,6 +129,7 @@ def test_on_shows_it_on_every_input_tool() -> None:
 
 
 def test_instructions_follow_the_policy() -> None:
+    """Server instructions mention OS input only when it is allowed."""
     _use("on")
     assert 'input_mode="os"' in (mcp_server.mcp.instructions or "")
     _use("off")
@@ -151,6 +161,7 @@ def _call_os(tool: str, extra: dict[str, Any]) -> tuple[str, bool, list[str]]:
     ],
 )
 def test_off_refuses_os_before_reaching_the_app(tool: str, extra: dict[str, Any]) -> None:
+    """A refused OS call never sends input to the app."""
     _use("off")
     text, is_error, sent = _call_os(tool, extra)
     assert is_error
@@ -160,6 +171,7 @@ def test_off_refuses_os_before_reaching_the_app(tool: str, extra: dict[str, Any]
 
 
 def test_minimal_refuses_mouse_but_not_keys() -> None:
+    """``minimal`` refuses an OS mouse call and forwards an OS key call."""
     _use("minimal")
     text, is_error, _ = _call_os("qt_mouse", {"ref": "w3"})
     assert is_error
@@ -170,6 +182,7 @@ def test_minimal_refuses_mouse_but_not_keys() -> None:
 
 
 def test_qt_mode_still_works_when_off() -> None:
+    """Turning OS input off leaves Qt input working."""
     _use("off")
 
     async def main() -> tuple[str, bool]:
@@ -181,6 +194,7 @@ def test_qt_mode_still_works_when_off() -> None:
 
 
 def test_batch_refuses_an_os_step() -> None:
+    """A batch step asking for OS input is refused when it is off."""
     _use("off")
 
     async def main() -> tuple[str, bool]:
@@ -199,14 +213,17 @@ def test_batch_refuses_an_os_step() -> None:
 
 
 def test_default_is_minimal() -> None:
+    """With nothing configured the policy is ``minimal``."""
     assert config.resolve({}, {}).os_input == "minimal"
 
 
 def test_env_and_cli_choose_the_policy() -> None:
+    """The environment sets the policy and the CLI overrides it."""
     assert config.resolve({}, {"QTPY_MCP_OS_INPUT": "on"}).os_input == "on"
     assert config.resolve({"os_input": "off"}, {"QTPY_MCP_OS_INPUT": "minimal"}).os_input == "off"
 
 
 def test_bad_value_is_a_config_error() -> None:
+    """An unknown policy raises and lists the valid ones."""
     with pytest.raises(config.ConfigError, match="on, off, minimal"):
         config.resolve({"os_input": "sometimes"}, {})

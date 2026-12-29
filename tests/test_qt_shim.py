@@ -4,10 +4,12 @@ from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtNetwork, QtWidgets
 
 
 def test_binding_detection():
+    """Binding detection."""
     assert QT_BINDING in ("PySide2", "PySide6", "PyQt5", "PyQt6")
 
 
 def test_core_modules_available():
+    """Core modules available."""
     assert hasattr(QtCore, "QObject")
     assert hasattr(QtCore, "Slot")
     assert hasattr(QtWidgets, "QApplication")

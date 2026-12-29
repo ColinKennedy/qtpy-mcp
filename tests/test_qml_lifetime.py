@@ -19,6 +19,7 @@ pytestmark = [
 def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Loader replacement keeps expired and destroyed refs distinct."""
     view = native("QtQuick").QQuickView()
     source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(source.resolve())))
@@ -65,6 +66,7 @@ def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
 def test_late_engines_with_duplicate_names_keep_independent_refs(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Late engines with duplicate names keep independent refs."""
     registry = RefRegistry()
     inspector = Introspector(registry)
     source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
@@ -126,6 +128,7 @@ def test_late_engines_with_duplicate_names_keep_independent_refs(
 
 
 def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QApplication) -> None:
+    """Live delegate ref reports changed model identity."""
     view = native("QtQuick").QQuickView()
     source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(source.resolve())))
@@ -165,6 +168,7 @@ def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QAppli
 
 @pytest.mark.slow
 def test_one_hundred_view_lifecycles_expire_their_refs(qapp: QtWidgets.QApplication) -> None:
+    """One hundred view lifecycles expire their refs."""
     source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     url = QtCore.QUrl.fromLocalFile(str(source.resolve()))
     registry = RefRegistry()

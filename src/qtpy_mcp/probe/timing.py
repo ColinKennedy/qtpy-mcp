@@ -85,6 +85,7 @@ class TimingProbe:
     """Best-effort paint time and event-loop latency measurements."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Time actions on refs from the given registry."""
         self._registry = registry
 
     def event_loop_latency(

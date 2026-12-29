@@ -113,20 +113,25 @@ def _selected(tmp_path: Path, loaded: str, preferred: str | None = None) -> str:
 
 
 def test_nothing_loaded_is_unchanged(tmp_path: Path) -> None:
+    """Nothing loaded is unchanged."""
     assert _selected(tmp_path, "") == "PySide6"
 
 
 def test_host_pyside2_beats_importable_pyside6(tmp_path: Path) -> None:
+    """Host PySide2 beats importable pyside6."""
     assert _selected(tmp_path, "PySide2") == "PySide2"
 
 
 def test_host_pyside6_is_kept(tmp_path: Path) -> None:
+    """Host pyside6 is kept."""
     assert _selected(tmp_path, "PySide6") == "PySide6"
 
 
 def test_host_pyqt5_wins(tmp_path: Path) -> None:
+    """Host pyqt5 wins."""
     assert _selected(tmp_path, "PyQt5") == "PyQt5"
 
 
 def test_explicit_preference_overrides_loaded_binding(tmp_path: Path) -> None:
+    """Explicit preference overrides loaded binding."""
     assert _selected(tmp_path, "PySide2", preferred="PySide6") == "PySide6"

@@ -22,10 +22,12 @@ class Stress:
     """The stress scene open in Nuke under one hosting kind."""
 
     def __init__(self, app: NukeApp, hosting: str) -> None:
+        """Store the collaborators and initial state."""
         self.app = app
         self.hosting = hosting
 
     def ref(self, object_name: str) -> str:
+        """Return the ref of the item with this object name."""
         out = self.app.text("qt_find_widget", visible_only=False, object_name=object_name)
         match = re.search(r"\[ref=([^\]]+)\]", out)
         assert match, f"no item named {object_name!r}: {out}"
@@ -35,6 +37,7 @@ class Stress:
 
 @pytest.fixture(scope="module", params=["container", "view", "widget"])
 def stress(request: pytest.FixtureRequest, nuke: NukeApp, qml_imports: str) -> Iterator[Stress]:
+    """Host the stress scene and yield a helper for driving it."""
     hosting: str = request.param
     nuke.run_script(
         FIXTURES / "scripts" / "stress_host.py",

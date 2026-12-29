@@ -40,6 +40,7 @@ def _ref(reply: dict[str, object]) -> str:
 
 
 def main() -> None:
+    """Drive the probe in a QGuiApplication host and print the outcomes."""
     use_widgets = "--widgets" in sys.argv
 
     if use_widgets:

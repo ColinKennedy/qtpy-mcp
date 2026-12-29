@@ -174,6 +174,7 @@ def discover(probe: object) -> dict[str, Callable[..., object]]:
 
 
 def pump(app: object, ms: int = 300) -> None:
+    """Process Qt events for a while."""
     import time
 
     end = time.monotonic() + ms / 1000
@@ -218,6 +219,7 @@ def child_main(kind: str, method: str | None) -> None:
 
 
 def base_params(func: Callable[..., object], ref: str) -> dict[str, object]:
+    """Fill the ref and other required parameters of a probe method."""
     params: dict[str, object] = {}
 
     for name, param in inspect.signature(func).parameters.items():
@@ -344,6 +346,7 @@ def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tu
 
 
 def list_methods(kind: str) -> list[str]:
+    """Ask a child process for the probe's method names."""
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QTPY_MCP_TOKEN="sweep")
     env.setdefault("QT_QUICK_BACKEND", "software")
     out = subprocess.run(
@@ -360,6 +363,7 @@ def list_methods(kind: str) -> list[str]:
 
 
 def main() -> int:
+    """Sweep the probe's methods with abusive numbers and report failures."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--child", choices=("widget", "qml"))
     parser.add_argument("--list", action="store_true")

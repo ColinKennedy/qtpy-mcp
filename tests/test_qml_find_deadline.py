@@ -17,6 +17,7 @@ pytestmark = [
 def test_find_reports_truncation_when_the_budget_is_spent(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Find reports truncation when the budget is spent."""
     view = load_view("core_main.qml")
     pump(200)
     assert view.isVisible()

@@ -20,6 +20,7 @@ pytestmark = [
 
 @pytest.fixture
 def target(qapp: QtWidgets.QApplication) -> Iterator[tuple[GraphicsQmlActions, str]]:
+    """QML actions and the ref of the scene's root."""
     view = load_view("typed_call.qml")
     registry = RefRegistry()
     ref = registry.register(view.rootObject(), "q")
@@ -37,24 +38,29 @@ def _call(target: tuple[GraphicsQmlActions, str], name: str, args: list[Any]) ->
 
 
 def test_typed_string_argument_and_return(target: tuple[GraphicsQmlActions, str]) -> None:
+    """Typed string argument and return."""
     assert _call(target, "echo", ["mcp typed"]) == "mcp typed"
 
 
 def test_untyped_function_still_works(target: tuple[GraphicsQmlActions, str]) -> None:
+    """Untyped function still works."""
     assert _call(target, "looseEcho", ["mcp untyped"]) == "mcp untyped"
 
 
 def test_typed_return_without_arguments(target: tuple[GraphicsQmlActions, str]) -> None:
+    """Typed return without arguments."""
     assert _call(target, "noArg", []) == "typed result"
 
 
 def test_typed_scalars(target: tuple[GraphicsQmlActions, str]) -> None:
+    """Typed scalars."""
     assert _call(target, "add", [1, 2]) == 3
     assert _call(target, "ratio", [1, 4]) == 0.25
     assert _call(target, "flip", [True]) is False
 
 
 def test_wrong_type_and_count_are_clear_errors(target: tuple[GraphicsQmlActions, str]) -> None:
+    """Wrong type and count are clear errors."""
     with pytest.raises(ValueError, match="expected int"):
         _call(target, "add", ["1", 2])
 

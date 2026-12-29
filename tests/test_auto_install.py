@@ -31,6 +31,7 @@ def _run_script(script: str, env_vars: dict | None = None) -> subprocess.Complet
 
 
 def test_auto_hook_installs_probe():
+    """Auto hook installs probe."""
     result = _run_script(
         """\
         import sys
@@ -49,6 +50,7 @@ def test_auto_hook_installs_probe():
 
 
 def test_auto_hook_noop_without_env():
+    """Auto hook noop without env."""
     result = _run_script(
         """\
         import sys
@@ -66,6 +68,7 @@ def test_auto_hook_noop_without_env():
 
 
 def test_auto_hook_custom_port():
+    """Auto hook custom port."""
     result = _run_script(
         """\
         import sys

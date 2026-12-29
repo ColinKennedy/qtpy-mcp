@@ -31,6 +31,7 @@ pytestmark = [
 
 @pytest.fixture
 def host(qapp: QtWidgets.QApplication) -> Any:
+    """The window hosting the QML scene under test."""
     widget = load_quick_widget("hosted_widget.qml")
 
     yield widget
@@ -45,6 +46,7 @@ def host(qapp: QtWidgets.QApplication) -> Any:
 
 @pytest.fixture
 def registry() -> RefRegistry:
+    """An empty ref registry."""
     return RefRegistry()
 
 
@@ -65,12 +67,14 @@ def items(walked: list[Any]) -> dict[str, Any]:
 
 
 def ref_of(registry: RefRegistry, items: dict[str, Any], name: str) -> str:
+    """Register the named object and return its ref."""
     return registry.register(items[name], "q")
 
 
 def test_typed_text_reaches_a_field_in_a_background_host(
     registry: RefRegistry, items: dict[str, Any]
 ) -> None:
+    """Typed text reaches a field in a background host."""
     quick = _quick_input.QuickInput(registry)
 
     quick.keys(ref_of(registry, items, "field"), None, "press", "abc", "type", False, 0)
@@ -81,6 +85,7 @@ def test_typed_text_reaches_a_field_in_a_background_host(
 def test_arrow_key_moves_a_slider_in_a_background_host(
     registry: RefRegistry, items: dict[str, Any]
 ) -> None:
+    """Arrow key moves a slider in a background host."""
     quick = _quick_input.QuickInput(registry)
 
     quick.keys(ref_of(registry, items, "slider"), "Right", "press", None, "type", False, 0)
@@ -91,6 +96,7 @@ def test_arrow_key_moves_a_slider_in_a_background_host(
 def test_drag_onto_a_drop_area_drops_the_source(
     registry: RefRegistry, items: dict[str, Any], host: Any
 ) -> None:
+    """Drag onto a drop area drops the source."""
     quick = _quick_input.QuickInput(registry)
 
     quick.drag(
@@ -110,6 +116,7 @@ def test_drag_onto_a_drop_area_drops_the_source(
 def test_manual_press_move_release_drags_the_item(
     registry: RefRegistry, items: dict[str, Any]
 ) -> None:
+    """Manual press move release drags the item."""
     quick = _quick_input.QuickInput(registry)
     row, zone = ref_of(registry, items, "row"), ref_of(registry, items, "zone")
     start_x = items["row"].x()
@@ -130,6 +137,7 @@ def test_manual_press_move_release_drags_the_item(
 def test_finder_sees_inside_an_open_popup_of_a_hosted_scene(
     registry: RefRegistry, items: dict[str, Any]
 ) -> None:
+    """Finder sees inside an open popup of a hosted scene."""
     quick = _quick_input.QuickInput(registry)
     quick.mouse(ref_of(registry, items, "openButton"), "click")
     pump(150)

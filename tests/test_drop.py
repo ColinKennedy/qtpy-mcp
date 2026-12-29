@@ -20,15 +20,18 @@ class DropLabel(QtWidgets.QLabel):
     """Accepts drops and remembers what it got."""
 
     def __init__(self) -> None:
+        """Set up the object."""
         super().__init__("drop here")
         self.setAcceptDrops(True)
         self.setObjectName("dropLabel")
         self.got: dict[str, Any] = {}
 
     def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
+        """Accept every drag."""
         event.acceptProposedAction()
 
     def dropEvent(self, event: QtGui.QDropEvent) -> None:
+        """Record what was dropped."""
         mime = event.mimeData()
         self.got = {
             "urls": [u.toLocalFile() for u in mime.urls()],
@@ -42,6 +45,7 @@ class DropLabel(QtWidgets.QLabel):
 def host(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[tuple[QtWidgets.QWidget, DropLabel, RefRegistry]]:
+    """Show a window holding a drop target label."""
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
     label = DropLabel()
@@ -62,6 +66,7 @@ def host(
 def test_drop_files_onto_a_widget(
     host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry], tmp_path: Path
 ) -> None:
+    """Drop files onto a widget."""
     _, label, registry = host
     file = tmp_path / "a.txt"
     file.write_text("x", encoding="utf-8")
@@ -71,6 +76,7 @@ def test_drop_files_onto_a_widget(
 
 
 def test_drop_text_and_mime(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry]) -> None:
+    """Drop text and mime."""
     _, label, registry = host
     result = DragDrop(registry).drop(
         registry.register(label), text="hello", mime={"application/x-thing": "id=3"}
@@ -83,6 +89,7 @@ def test_drop_text_and_mime(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistr
 def test_drop_on_a_widget_that_refuses_drops_is_reported(
     host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry],
 ) -> None:
+    """Drop on a widget that refuses drops is reported."""
     window, _, registry = host
     button = window.findChild(QtWidgets.QPushButton)
     result = DragDrop(registry).drop(registry.register(button), text="x")
@@ -90,6 +97,7 @@ def test_drop_on_a_widget_that_refuses_drops_is_reported(
 
 
 def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry]) -> None:
+    """Drop input is validated."""
     _, label, registry = host
     drop = DragDrop(registry).drop
     ref = registry.register(label)
@@ -105,6 +113,7 @@ def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRe
 
 
 def test_drop_onto_a_qml_drop_area(qapp: QtWidgets.QApplication) -> None:
+    """Drop onto a QML drop area."""
     from qtpy_mcp.probe._qt import QT_BINDING
 
     if QT_BINDING == "PySide2":

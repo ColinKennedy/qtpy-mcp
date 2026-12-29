@@ -121,5 +121,6 @@ def install(host: str) -> list[str]:
 
 
 def uninstall(names: list[str]) -> None:
+    """Remove the named fake modules from ``sys.modules``."""
     for name in names:
         sys.modules.pop(name, None)

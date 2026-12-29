@@ -39,6 +39,7 @@ class SceneInspector:
     """Inspects QGraphicsView scenes and their items."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     def scene_snapshot(self, ref: str) -> SceneSnapshotReply:

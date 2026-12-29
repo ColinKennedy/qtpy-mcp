@@ -24,6 +24,7 @@ def label(app: RealApp, name: str) -> str:
 
 # --- instances
 def test_instances_lists_the_separate_process(real_app: RealApp) -> None:
+    """Instances lists the separate process."""
     out = text_of(real_app.harness.drive("qt_list_instances", {}))
     assert str(real_app.pid) in out
     assert "Real App - Inventory" in out
@@ -34,6 +35,7 @@ def test_instances_lists_the_separate_process(real_app: RealApp) -> None:
 
 # --- inspection
 def test_snapshot_and_find(real_app: RealApp) -> None:
+    """Snapshot and find."""
     snap = real_app.text("qt_snapshot", max_depth=6)
 
     for name in ("incrementButton", "nameEdit", "itemList", "dataTable", "partTree"):
@@ -50,6 +52,7 @@ def test_snapshot_and_find(real_app: RealApp) -> None:
 
 
 def test_widget_details_and_tree(real_app: RealApp) -> None:
+    """Widget details and tree."""
     details = real_app.text("qt_widget_details", ref=real_app.ref("incrementButton"))
     assert "Class: QPushButton" in details
     assert "Parent chain" in details
@@ -59,6 +62,7 @@ def test_widget_details_and_tree(real_app: RealApp) -> None:
 
 
 def test_layout_and_visibility_inspectors(real_app: RealApp) -> None:
+    """Layout and visibility inspectors."""
     ref = real_app.ref("incrementButton")
     assert real_app.text("qt_neighbors", ref=ref)
     assert real_app.text("qt_describe_layout", ref=real_app.ref("central"))
@@ -69,11 +73,13 @@ def test_layout_and_visibility_inspectors(real_app: RealApp) -> None:
 
 
 def test_messages_capture_qt_output(real_app: RealApp) -> None:
+    """Messages capture Qt output."""
     assert real_app.text("qt_messages") is not None
 
 
 # --- images
 def test_screenshot_is_a_real_png(real_app: RealApp) -> None:
+    """Screenshot is a real PNG."""
     result = real_app.call("qt_screenshot", full_window=True)
     assert not result.is_error
     img = png_of(result)
@@ -82,6 +88,7 @@ def test_screenshot_is_a_real_png(real_app: RealApp) -> None:
 
 
 def test_widget_screenshot_with_annotations(real_app: RealApp) -> None:
+    """Widget screenshot with annotations."""
     ref = real_app.ref("counterLabel")
     result = real_app.call("qt_screenshot", ref=ref)
     assert not result.is_error
@@ -92,6 +99,7 @@ def test_widget_screenshot_with_annotations(real_app: RealApp) -> None:
 
 
 def test_gif_recording_captures_changing_frames(real_app: RealApp) -> None:
+    """GIF recording captures changing frames."""
     result = real_app.call(
         "qt_record", action="gif", ref=real_app.ref("tickLabel"), duration=1.0, fps=8
     )
@@ -102,6 +110,7 @@ def test_gif_recording_captures_changing_frames(real_app: RealApp) -> None:
 
 
 def test_background_recording_start_stop(real_app: RealApp) -> None:
+    """Background recording start stop."""
     started = real_app.text("qt_record", action="start", ref=real_app.ref("tickLabel"), fps=8)
     match = re.search(r"recording_id=(\S+)", started)
     assert match, started
@@ -111,6 +120,7 @@ def test_background_recording_start_stop(real_app: RealApp) -> None:
 
 # --- input via qt
 def test_click_type_key_and_get_text(real_app: RealApp) -> None:
+    """Click type key and get text."""
     before = label(real_app, "counterLabel")
     real_app.text("qt_click", ref=real_app.ref("incrementButton"))
     after = label(real_app, "counterLabel")
@@ -129,6 +139,7 @@ def test_click_type_key_and_get_text(real_app: RealApp) -> None:
 
 
 def test_mouse_scroll_drag_focus(real_app: RealApp) -> None:
+    """Mouse scroll drag focus."""
     real_app.text("qt_mouse", ref=real_app.ref("agreeCheck"), action="click")
     real_app.text("qt_expect", ref=real_app.ref("agreeCheck"), kind="checked", expected=True)
     real_app.text("qt_mouse", ref=real_app.ref("agreeCheck"), action="click")
@@ -143,6 +154,7 @@ def test_mouse_scroll_drag_focus(real_app: RealApp) -> None:
 
 
 def test_property_slot_action_and_batch(real_app: RealApp) -> None:
+    """Property slot action and batch."""
     real_app.text(
         "qt_set_property",
         ref=real_app.ref("statusLabel"),
@@ -168,6 +180,7 @@ def test_property_slot_action_and_batch(real_app: RealApp) -> None:
 
 # --- waiting and asserting
 def test_expect_and_waits(real_app: RealApp) -> None:
+    """Expect and waits."""
     real_app.text(
         "qt_expect", ref=real_app.ref("incrementButton"), kind="text", expected="Increment"
     )
@@ -186,6 +199,7 @@ def test_expect_and_waits(real_app: RealApp) -> None:
 
 # --- semantic widgets
 def test_set_value_item_view_container(real_app: RealApp) -> None:
+    """Set value item view container."""
     real_app.text("qt_set_value", ref=real_app.ref("colorCombo"), value="blue")
     real_app.text("qt_expect", ref=real_app.ref("colorCombo"), kind="text", expected="blue")
     real_app.text("qt_set_value", ref=real_app.ref("qtySpin"), value=7)
@@ -206,6 +220,7 @@ def test_set_value_item_view_container(real_app: RealApp) -> None:
 
 
 def test_menu_hints_graphics_and_popups(real_app: RealApp) -> None:
+    """Menu hints graphics and popups."""
     assert "Reset counter" in real_app.text("qt_menu", path="File", action="list")
     real_app.text("qt_read_hint", kind="status")
     real_app.text("qt_active_popup")
@@ -218,6 +233,7 @@ def test_menu_hints_graphics_and_popups(real_app: RealApp) -> None:
 
 # --- windows
 def test_window_resize_and_environment(real_app: RealApp) -> None:
+    """Window resize and environment."""
     win = real_app.ref("mainWindow")
     assert "900" in real_app.text("qt_window", action="get", ref=win)
     real_app.text(
@@ -238,6 +254,7 @@ def test_window_resize_and_environment(real_app: RealApp) -> None:
 
 # --- evidence
 def test_visual_diff_trace_highlight_audit_timing(real_app: RealApp, tmp_path: Path) -> None:
+    """Visual diff trace highlight audit timing."""
     ref = real_app.ref("incrementButton")
     first = real_app.call("qt_visual_diff", name="real-button", ref=ref, update_baseline=True)
     assert not first.is_error
@@ -265,6 +282,7 @@ def test_visual_diff_trace_highlight_audit_timing(real_app: RealApp, tmp_path: P
 
 # --- application control
 def test_signals_settings_clipboard_animations_stub(real_app: RealApp) -> None:
+    """Signals settings clipboard animations stub."""
     spy = json.loads(
         real_app.text(
             "qt_signal_spy", action="start", ref=real_app.ref("incrementButton"), signal="clicked"
@@ -299,6 +317,7 @@ def test_signals_settings_clipboard_animations_stub(real_app: RealApp) -> None:
 
 
 def test_host_reports_no_dcc_for_a_plain_app(real_app: RealApp) -> None:
+    """Host reports no dcc for a plain app."""
     assert json.loads(real_app.text("qt_host", action="info"))["host"] is None
     refused = real_app.call("qt_host", action="run", command="x")
     assert refused.is_error
@@ -306,6 +325,7 @@ def test_host_reports_no_dcc_for_a_plain_app(real_app: RealApp) -> None:
 
 
 def test_qml_tool_on_a_widget_app_is_graceful(real_app: RealApp) -> None:
+    """QML tool on a widget app is graceful."""
     assert not real_app.call("qt_qml").is_error
 
 
@@ -318,6 +338,7 @@ def test_os_input_is_refused_on_the_offscreen_platform(real_app: RealApp) -> Non
 
 
 def test_menu_actions_and_dock_control(real_app: RealApp) -> None:
+    """Menu actions and dock control."""
     found = real_app.text("qt_find_widget", class_name="QMenu", visible_only=False)
     refs = re.findall(r"\[ref=([^\]]+)\]", found)
     assert refs, found

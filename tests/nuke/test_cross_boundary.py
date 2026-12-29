@@ -14,6 +14,7 @@ from tests.real.conftest import text_of
 
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
+    """Poll ``check`` until it is true or the time runs out."""
     deadline = time.monotonic() + seconds
 
     while time.monotonic() < deadline:
@@ -26,10 +27,12 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
 
 
 def amount(demo: QmlDemo) -> float:
+    """Return the demo node's ``amount`` knob value."""
     return float(demo.app.py("nuke.toNode('qml_demo')['amount'].value()"))
 
 
 def node_names(demo: QmlDemo) -> list[str]:
+    """Return the names of all nodes in Nuke."""
     return (
         demo.app.py("sorted(n.name() for n in nuke.allNodes())")
         .strip("[]")
@@ -39,12 +42,14 @@ def node_names(demo: QmlDemo) -> list[str]:
 
 
 def test_qml_slider_drives_a_nuke_knob(demo: QmlDemo) -> None:
+    """QML slider drives a Nuke knob."""
     demo.text("qt_set_property", ref=demo.ref("amountSlider"), property_name="value", value=60)
 
     assert eventually(lambda: amount(demo) == 60.0)
 
 
 def test_nuke_knob_drives_the_qml_slider(demo: QmlDemo) -> None:
+    """Nuke knob drives the QML slider."""
     demo.app.py("nuke.toNode('qml_demo')['amount'].setValue(15)")
 
     assert eventually(lambda: demo.label("amountLabel") == "15")
@@ -55,6 +60,7 @@ def test_nuke_knob_drives_the_qml_slider(demo: QmlDemo) -> None:
 
 
 def test_qml_button_creates_a_nuke_node(demo: QmlDemo) -> None:
+    """QML button creates a Nuke node."""
     field = demo.ref("nameField")
     demo.text("qt_click", ref=field)
     demo.text("qt_type", ref=field, text="alpha")
@@ -65,6 +71,7 @@ def test_qml_button_creates_a_nuke_node(demo: QmlDemo) -> None:
 
 
 def test_nuke_node_appears_in_the_qml_list(demo: QmlDemo) -> None:
+    """Nuke node appears in the QML list."""
     demo.app.py("nuke.nodes.NoOp().setName('beta')")
 
     demo.show_page("tabNodes")
@@ -73,6 +80,7 @@ def test_nuke_node_appears_in_the_qml_list(demo: QmlDemo) -> None:
 
 
 def test_drag_a_qml_row_onto_the_drop_area(demo: QmlDemo) -> None:
+    """Drag a QML row onto the drop area."""
     demo.app.py("nuke.nodes.NoOp().setName('gamma')")
     demo.show_page("tabNodes")
     assert eventually(lambda: demo.has("row_gamma"))
@@ -84,6 +92,7 @@ def test_drag_a_qml_row_onto_the_drop_area(demo: QmlDemo) -> None:
 
 
 def test_external_text_dropped_on_the_drop_area(demo: QmlDemo) -> None:
+    """External text dropped on the drop area."""
     demo.show_page("tabNodes")
 
     demo.text("qt_drop", target=demo.ref("dropArea"), text="delta")
@@ -92,6 +101,7 @@ def test_external_text_dropped_on_the_drop_area(demo: QmlDemo) -> None:
 
 
 def test_alternating_nuke_and_qml_calls_need_no_instance_switch(demo: QmlDemo) -> None:
+    """Alternating Nuke and QML calls need no instance switch."""
     demo.app.py("nuke.toNode('qml_demo')['amount'].setValue(5)")
     assert eventually(lambda: demo.label("amountLabel") == "5")
 
@@ -103,6 +113,7 @@ def test_alternating_nuke_and_qml_calls_need_no_instance_switch(demo: QmlDemo) -
 
 
 def test_popup_choice_in_qml_does_not_disturb_nuke(demo: QmlDemo) -> None:
+    """Popup choice in QML does not disturb Nuke."""
     before = node_names(demo)
     demo.text("qt_click", ref=demo.ref("optionsButton"))
     demo.text("qt_set_property", ref=demo.ref("verboseCheck"), property_name="checked", value=True)

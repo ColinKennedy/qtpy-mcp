@@ -15,17 +15,20 @@ from tests.real.conftest import text_of
 
 
 def test_nuke_install_has_no_qtpy_mcp() -> None:
+    """Nuke install has no qtpy mcp."""
     root = Path(os.environ[ENV_VAR])
 
     assert not list(root.rglob("qtpy_mcp"))
 
 
 def test_attach_registers_nuke(nuke: NukeApp) -> None:
+    """Attach registers Nuke."""
     assert any(instance.pid == nuke.pid for instance in registry.list_instances())
     assert str(nuke.pid) in text_of(nuke.harness.drive("qt_list_instances", {}))
 
 
 def test_attach_twice_is_safe(nuke: NukeApp) -> None:
+    """Attach twice is safe."""
     result = nuke.harness.drive("qt_attach", {"pid": nuke.pid, "timeout": 30})
 
     assert not result.is_error, text_of(result)
@@ -34,6 +37,7 @@ def test_attach_twice_is_safe(nuke: NukeApp) -> None:
 
 
 def test_attach_to_a_missing_pid_reports_why(nuke: NukeApp) -> None:
+    """Attach to a missing PID reports why."""
     result = nuke.harness.drive("qt_attach", {"pid": 4_000_000, "timeout": 5})
 
     assert result.is_error
@@ -50,6 +54,7 @@ def test_probe_started_without_pillow(nuke: NukeApp) -> None:
 
 
 def test_host_is_nuke_and_tcl_runs(nuke: NukeApp) -> None:
+    """Host is Nuke and Tcl runs."""
     assert '"nuke"' in nuke.text("qt_host", action="info")
     assert nuke.tcl("python nuke.NUKE_VERSION_STRING")
     assert nuke.py("nuke.NUKE_VERSION_MAJOR") != ""

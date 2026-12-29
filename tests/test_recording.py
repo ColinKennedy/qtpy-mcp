@@ -23,6 +23,7 @@ pytestmark = pytest.mark.qt
 
 @pytest.fixture
 def animated(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+    """A shown label that keeps changing colour."""
     from qtpy_mcp.probe._qt import QtCore, QtWidgets
 
     label = QtWidgets.QLabel("animated")
@@ -32,6 +33,7 @@ def animated(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     state = {"i": 0}
 
     def step() -> None:
+        """Change the label's colour."""
         state["i"] += 1
         label.setStyleSheet(f"background-color: {colours[state['i'] % 3]};")
 
@@ -56,6 +58,7 @@ def _pump(qapp: QtWidgets.QApplication, seconds: float) -> None:
 
 
 def test_grab_png_returns_a_png_of_the_widget(qapp: QtWidgets.QApplication, animated: Any) -> None:
+    """Grab PNG returns a PNG of the widget."""
     from qtpy_mcp.probe.recording import _grab_png
 
     png, width, height = _grab_png(animated)
@@ -64,6 +67,7 @@ def test_grab_png_returns_a_png_of_the_widget(qapp: QtWidgets.QApplication, anim
 
 
 def test_record_a_widget_and_encode_a_real_gif(qapp: QtWidgets.QApplication, animated: Any) -> None:
+    """Record a widget and encode a real GIF."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -96,6 +100,7 @@ def test_record_a_widget_and_encode_a_real_gif(qapp: QtWidgets.QApplication, ani
 def test_record_defaults_to_the_largest_visible_window(
     qapp: QtWidgets.QApplication, animated: Any
 ) -> None:
+    """Record defaults to the largest visible window."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -107,6 +112,7 @@ def test_record_defaults_to_the_largest_visible_window(
 
 
 def test_recording_halts_itself_at_max_seconds(qapp: QtWidgets.QApplication, animated: Any) -> None:
+    """Recording halts itself at max seconds."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -124,6 +130,7 @@ def test_recording_halts_itself_at_max_seconds(qapp: QtWidgets.QApplication, ani
 def test_record_start_validates_limits(
     qapp: QtWidgets.QApplication, animated: Any, fps: float, seconds: float
 ) -> None:
+    """Record start validates limits."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
@@ -132,6 +139,7 @@ def test_record_start_validates_limits(
 
 
 def test_stopping_an_unknown_recording_is_an_error(qapp: QtWidgets.QApplication) -> None:
+    """Stopping an unknown recording is an error."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
 

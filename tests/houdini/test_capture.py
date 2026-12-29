@@ -15,12 +15,14 @@ MIN_DISTINCT_COLOURS = 8
 
 
 def distinct_colours(image: object) -> int:
+    """Count the colours in the image, capped at one million."""
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
 
     return len(colours) if colours is not None else 1_000_000
 
 
 def test_screenshot_of_the_docked_qml_panel(panel: QmlPanel) -> None:
+    """Screenshot of the docked QML panel."""
     host = panel.app.ref(class_name="QQuickWidget", object_name="QT_Feel")
 
     image = png_of(panel.call("qt_screenshot", ref=host))
@@ -45,6 +47,7 @@ def test_screenshot_of_a_houdini_qt_widget_window(panel: QmlPanel) -> None:
 
 
 def test_short_recording_of_the_panel(panel: QmlPanel) -> None:
+    """Short recording of the panel."""
     host = panel.app.ref(class_name="QQuickWidget", object_name="QT_Feel")
 
     result = panel.call("qt_record", action="gif", ref=host, duration=1.0, fps=5.0)

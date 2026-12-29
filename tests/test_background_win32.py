@@ -39,6 +39,7 @@ def _run(scenario: str, kind: str) -> dict[str, object]:
 
 @pytest.mark.parametrize("kind", ["widget", "view"])
 def test_resizing_a_minimized_window_keeps_it_minimized(kind: str) -> None:
+    """Resizing a minimized window keeps it minimized."""
     out = _run("minimized_resize", kind)
 
     assert out["iconic"] is True
@@ -47,6 +48,7 @@ def test_resizing_a_minimized_window_keeps_it_minimized(kind: str) -> None:
 
 
 def test_keys_to_a_widget_do_not_take_the_os_foreground() -> None:
+    """Keys to a widget do not take the OS foreground."""
     out = _run("foreground_keys", "widget")
 
     if not out["occluder_foreground"]:

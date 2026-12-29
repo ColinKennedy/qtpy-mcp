@@ -402,8 +402,11 @@ class QuickInput:
         tab: int | str | None = None,
         column: int = 0,
     ) -> QuickTarget:
-        """The event target: ``tab`` (TabBar button), ``row``/``text`` (view delegate),
-        ``position`` ([x, y] inside the item; scene coordinates for a window) or the center."""
+        """Return the event target for a tab, a view row, a position or the center.
+
+        ``tab`` picks a TabBar button, ``row``/``text`` a view delegate, and ``position`` is [x, y]
+        inside the item (scene coordinates for a window).
+        """
         from qtpy_mcp.probe import _quick_widgets as qw
 
         window = _quick.quick_window_of(obj)

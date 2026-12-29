@@ -22,6 +22,7 @@ pytestmark = [
 def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
     qapp: QtWidgets.QApplication, duration_ms: int
 ) -> None:
+    """Failed capture of hidden quick view leaves no overlay."""
     view = native("QtQuick").QQuickView()
     path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
@@ -63,6 +64,7 @@ def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
 def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Highlight rechecks a quick target destroyed during capture."""
     view = native("QtQuick").QQuickView()
     path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
@@ -77,6 +79,7 @@ def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
     highlighter = Highlighter(refs, screenshotter)
 
     def capture_then_unload(*, ref: str, **options: str) -> ScreenshotReply:
+        """Capture, then unload the QML scene."""
         image = capture(ref=ref, format=options["format"])
         view.setSource(QtCore.QUrl())
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -101,6 +104,7 @@ def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
 
 
 def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> None:
+    """Timed quick highlight still expires."""
     view = native("QtQuick").QQuickView()
     path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(path)))

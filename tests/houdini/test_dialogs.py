@@ -20,6 +20,7 @@ YES_BUTTON_RESULT = 16384  # QMessageBox.Yes
 
 
 def wait_for(check: Callable[[], bool], seconds: float = 10.0) -> bool:
+    """Poll ``check`` until it is true or the time runs out."""
     deadline = time.monotonic() + seconds
 
     while time.monotonic() < deadline:
@@ -32,12 +33,14 @@ def wait_for(check: Callable[[], bool], seconds: float = 10.0) -> bool:
 
 
 def dialog_is_open(houdini: HoudiniApp) -> bool:
+    """Return whether the Qt test dialog is visible."""
     result = houdini.call("qt_find_widget", object_name="houdiniQtDialog", visible_only=True)
 
     return not result.is_error and "Found" in text_of(result)
 
 
 def test_modal_qt_dialog_is_answered_with_a_click(houdini: HoudiniApp) -> None:
+    """Modal Qt dialog is answered with a click."""
     houdini.run_script(FIXTURES / "scripts" / "open_qt_dialog.py")
     assert wait_for(lambda: dialog_is_open(houdini)), "the dialog never appeared"
 
@@ -68,6 +71,7 @@ def houdini_box(houdini: HoudiniApp) -> str | None:
 
 
 def open_houdini_box(houdini: HoudiniApp) -> Path:
+    """Open Houdini's message box and return the file that receives the answer."""
     answer = Path(tempfile.mkdtemp()) / "answer.txt"
     houdini.hscript(f"setenv QTPY_OUT = {answer.as_posix()}")
     houdini.run_script(FIXTURES / "scripts" / "open_houdini_message.py")
@@ -95,6 +99,7 @@ def press_until_answered(houdini: HoudiniApp, answer: Path, keys: str) -> bool:
 
 
 def test_houdinis_own_message_box_takes_return_for_its_default(houdini: HoudiniApp) -> None:
+    """Houdini's own message box takes return for its default."""
     answer = open_houdini_box(houdini)
 
     assert press_until_answered(houdini, answer, "Return"), "the box was not answered"
@@ -102,6 +107,7 @@ def test_houdinis_own_message_box_takes_return_for_its_default(houdini: HoudiniA
 
 
 def test_houdinis_own_message_box_takes_escape_for_its_close_choice(houdini: HoudiniApp) -> None:
+    """Houdini's own message box takes escape for its close choice."""
     answer = open_houdini_box(houdini)
 
     assert press_until_answered(houdini, answer, "Escape"), "the box was not answered"

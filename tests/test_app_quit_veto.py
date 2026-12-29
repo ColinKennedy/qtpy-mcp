@@ -57,6 +57,7 @@ def _run_quit(qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch) -> 
 def test_vetoing_widget_gets_one_close_event_and_stays_open(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Vetoing widget gets one close event and stays open."""
     widget = _Widget(accept=False)
     widget.show()
     _run_quit(qapp, monkeypatch)
@@ -69,6 +70,7 @@ def test_vetoing_widget_gets_one_close_event_and_stays_open(
 def test_vetoing_qwindow_gets_one_close_event_and_stays_open(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Vetoing QWindow gets one close event and stays open."""
     window = _Window(accept=False)
     window.show()
     _run_quit(qapp, monkeypatch)
@@ -81,6 +83,7 @@ def test_vetoing_qwindow_gets_one_close_event_and_stays_open(
 def test_accepting_widget_is_closed_once(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Accepting widget is closed once."""
     widget = _Widget(accept=True)
     widget.show()
     _run_quit(qapp, monkeypatch)
@@ -91,6 +94,7 @@ def test_accepting_widget_is_closed_once(
 def test_accepting_qwindow_is_closed_once(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Accepting QWindow is closed once."""
     window = _Window(accept=True)
     window.show()
     _run_quit(qapp, monkeypatch)
@@ -99,6 +103,7 @@ def test_accepting_qwindow_is_closed_once(
 
 
 def test_close_window_reports_a_veto(qapp: QtWidgets.QApplication) -> None:
+    """Close window reports a veto."""
     widget = _Widget(accept=False)
     widget.show()
     assert _close_window(widget) is False

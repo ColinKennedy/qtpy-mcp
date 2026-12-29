@@ -1,5 +1,7 @@
-"""Qt Quick Controls containers and views through ``qt_container``, ``qt_scroll`` and
-``qt_item_view`` (``tests/fixtures/qml/controls_views.qml``; Qt 6 only, unversioned imports).
+"""Qt Quick Controls containers and views through the QML-aware tools.
+
+The tools are ``qt_container``, ``qt_scroll`` and ``qt_item_view``
+(``tests/fixtures/qml/controls_views.qml``; Qt 6 only, unversioned imports).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """A loaded QML scene, destroyed after the test."""
     s = Scene(qapp, "controls_views.qml")
 
     yield s
@@ -25,6 +28,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 
 
 def test_swipe_view_pages_are_listed_and_selected_by_label(scene: Scene) -> None:
+    """Swipe view pages are listed and selected by label."""
     ref = scene.ref("swipe")
     info = scene.actions.container(ref, "info")
     assert info["pages"] == ["firstPage", "beta", "gamma"]
@@ -36,6 +40,7 @@ def test_swipe_view_pages_are_listed_and_selected_by_label(scene: Scene) -> None
 
 
 def test_stack_view_reports_its_pages(scene: Scene) -> None:
+    """Stack view reports its pages."""
     ref = scene.ref("stack")
     info = scene.actions.container(ref, "info")
     assert info["count"] == 1
@@ -46,6 +51,7 @@ def test_stack_view_reports_its_pages(scene: Scene) -> None:
 
 
 def test_scroll_view_scrolls_and_clamps(scene: Scene) -> None:
+    """Scroll view scrolls and clamps."""
     ref = scene.ref("scroll")
     reply = scene.actions.container(ref, "scroll", y=100000)
     assert reply["max_y"] > 0
@@ -58,6 +64,7 @@ def test_scroll_view_scrolls_and_clamps(scene: Scene) -> None:
 
 @pytest.mark.slow
 def test_find_in_a_huge_model_says_when_it_stopped_searching(scene: Scene) -> None:
+    """Find in a huge model says when it stopped searching."""
     ref = scene.ref("big")
     miss = scene.views.item_view(ref, action="find", text="Row 40000")
     assert miss["count"] == 0
@@ -68,6 +75,7 @@ def test_find_in_a_huge_model_says_when_it_stopped_searching(scene: Scene) -> No
 
 
 def test_table_view_selection_model_is_reported(scene: Scene) -> None:
+    """Table view selection model is reported."""
     ref = scene.ref("table")
     assert scene.views.item_view(ref, action="selected")["selected"] == []
     picked = scene.views.item_view(ref, action="select", text="pear")

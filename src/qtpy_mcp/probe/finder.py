@@ -183,7 +183,7 @@ def _window_title(win: SceneObject) -> str:
 
 
 def _name_matches(widget: SceneObject, pattern: str, registry: RefRegistry) -> bool:
-    """objectName glob; a QML item also matches by its ``id``."""
+    """ObjectName glob; a QML item also matches by its ``id``."""
     if fnmatch.fnmatchcase(_call_str(widget, "objectName"), pattern):
         return True
 
@@ -224,6 +224,7 @@ def _item_summary(ref: str, item: QuickItemLike) -> ScoredWidget:
 
 
 def summarize_match(ref: str, widget: SceneObject) -> ScoredWidget:
+    """Describe a search hit and register its ref."""
     if not isinstance(widget, QtWidgets.QWidget):
         return _item_summary(ref, widget)
 
@@ -259,6 +260,7 @@ class SemanticFinder:
     """Finds widgets by description and registers them as refs."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Search widgets and register hits in the given registry."""
         self._registry = registry
         #: Whether the most recent :meth:`_search` stopped at its time budget.
         self.truncated = False

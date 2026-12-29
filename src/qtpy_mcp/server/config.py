@@ -1,4 +1,4 @@
-"""Server configuration: a TOML file, environment variables and command-line flags.
+r"""Server configuration: a TOML file, environment variables and command-line flags.
 
 Precedence, highest first: **CLI flag > environment variable > config file > default**.
 Every option has one CLI flag, one environment variable and one config-file key; the
@@ -87,6 +87,7 @@ class Option:
 
     @property
     def flag(self) -> str:
+        """Return the command-line flag of this option."""
         return "--" + self.key.replace("_", "-")
 
 
@@ -224,6 +225,7 @@ class Settings:
 
     @property
     def wait_timeout_ms(self) -> int:
+        """Return the wait timeout in milliseconds."""
         return round(self.wait_timeout * 1000)
 
     # ---- secrets and redaction
@@ -272,6 +274,7 @@ class Settings:
 
     @property
     def beyond_loopback(self) -> bool:
+        """Return whether the host is reachable from other machines."""
         return self.host not in _LOOPBACK_HOSTS
 
 
@@ -570,6 +573,7 @@ _current = Settings()
 
 
 def current() -> Settings:
+    """Return the settings in effect."""
     return _current
 
 

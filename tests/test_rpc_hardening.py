@@ -87,6 +87,7 @@ def _call(conn: socket.socket, method: str, request_id: int = 1) -> None:
 def test_a_result_json_cannot_hold_becomes_an_error_reply(
     qapp: QtWidgets.QApplication, served: tuple[JsonRpcServer, socket.socket]
 ) -> None:
+    """A result JSON cannot hold becomes an error reply."""
     _, conn = served
     _call(conn, "set", request_id=7)
 
@@ -101,6 +102,7 @@ def test_a_result_json_cannot_hold_becomes_an_error_reply(
 def test_a_reply_over_the_client_limit_becomes_an_error_reply(
     qapp: QtWidgets.QApplication, served: tuple[JsonRpcServer, socket.socket]
 ) -> None:
+    """A reply over the client limit becomes an error reply."""
     _, conn = served
     _call(conn, "huge", request_id=3)
 
@@ -119,6 +121,7 @@ def test_a_reply_over_the_client_limit_becomes_an_error_reply(
 def test_an_undecodable_line_gets_a_parse_error_and_the_connection_survives(
     qapp: QtWidgets.QApplication, served: tuple[JsonRpcServer, socket.socket], line: bytes
 ) -> None:
+    """An undecodable line gets a parse error and the connection survives."""
     _, conn = served
     conn.sendall(line + b"\n")
 

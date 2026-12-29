@@ -50,6 +50,7 @@ class Bridge(QtCore.QObject):
     nodeNamesChanged = QtCore.Signal()
 
     def __init__(self, parent=None):
+        """Create the demo node and start mirroring it into QML."""
         super().__init__(parent)
         self._node = _demo_node()
         self._host_value = 0.0
@@ -91,6 +92,7 @@ class Bridge(QtCore.QObject):
 
     @QtCore.Slot(float)
     def setAmount(self, value):
+        """Write the slider value to the node's knob."""
         knob = self._node["amount"]
 
         if abs(knob.value() - value) > 1e-6:
@@ -98,15 +100,18 @@ class Bridge(QtCore.QObject):
 
     @QtCore.Slot(str, str)
     def createNode(self, name, kind):
+        """Create a NoOp node with the given name."""
         with nuke.root():
             nuke.nodes.NoOp().setName(name)
 
     @QtCore.Slot(str)
     def noteDrop(self, name):
+        """Record the name dropped onto the drop area."""
         self.drops.append(name)
 
 
 def open_demo(qml_file, imports, hosting):
+    """Host the demo QML in the requested kind of window."""
     _demo_node()
     bridge = Bridge()
     url = QtCore.QUrl.fromLocalFile(qml_file)

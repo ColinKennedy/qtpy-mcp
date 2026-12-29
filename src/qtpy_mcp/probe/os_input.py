@@ -56,9 +56,11 @@ class OsBackend:
     name = "base"
 
     def move(self, x: int, y: int) -> None:
+        """Move the system cursor to screen coordinates."""
         raise NotImplementedError
 
     def button(self, button: str, down: bool) -> None:
+        """Press or release a mouse button."""
         raise NotImplementedError
 
     def cursor_pos(self) -> tuple[int, int] | None:
@@ -70,6 +72,7 @@ class OsBackend:
         raise NotImplementedError
 
     def key(self, key: str, down: bool) -> None:
+        """Press or release a keyboard key."""
         raise NotImplementedError
 
     def text(self, text: str) -> None:

@@ -13,6 +13,7 @@ from tests.real.conftest import text_of
 
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
+    """Poll ``check`` until it is true or the time runs out."""
     deadline = time.monotonic() + seconds
 
     while time.monotonic() < deadline:
@@ -25,6 +26,7 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
 
 
 def menu_items(app: NukeApp, path: str = "") -> dict[str, bool]:
+    """Map each entry of a menu to whether it is enabled."""
     result = app.call("qt_menu", path=path, action="list")
     assert not result.is_error, text_of(result)
 
@@ -33,6 +35,7 @@ def menu_items(app: NukeApp, path: str = "") -> dict[str, bool]:
 
 @pytest.fixture
 def three_nodes(nuke: NukeApp) -> Iterator[None]:
+    """Replace the Blur and Grade nodes with three fresh ones."""
     nuke.py_exec(
         "[nuke.delete(n) for n in nuke.allNodes() if n.Class() in ('Blur', 'Grade')]; "
         "a = nuke.nodes.Blur(); a.setName('menu_blur'); "
@@ -45,10 +48,12 @@ def three_nodes(nuke: NukeApp) -> Iterator[None]:
 
 
 def selected(app: NukeApp) -> str:
+    """Return the names of the selected nodes."""
     return app.py("sorted(n.name() for n in nuke.selectedNodes())")
 
 
 def test_menu_bar_lists_nukes_menus(nuke: NukeApp) -> None:
+    """Menu bar lists Nuke's menus."""
     root = menu_items(nuke)
 
     for name in ("File", "Edit", "Render", "Help"):
@@ -56,12 +61,14 @@ def test_menu_bar_lists_nukes_menus(nuke: NukeApp) -> None:
 
 
 def test_nested_menu_lists_actions_and_state(nuke: NukeApp) -> None:
+    """Nested menu lists actions and state."""
     items = menu_items(nuke, "Edit > Node")
 
     assert items["Disable/Enable"] is True
 
 
 def test_trigger_select_all_selects_the_nodes(nuke: NukeApp, three_nodes: None) -> None:
+    """Trigger select all selects the nodes."""
     result = nuke.call("qt_menu", path="Edit > Select All", action="trigger")
     assert not result.is_error, text_of(result)
 
@@ -69,6 +76,7 @@ def test_trigger_select_all_selects_the_nodes(nuke: NukeApp, three_nodes: None) 
 
 
 def test_trigger_disable_toggles_the_selected_node(nuke: NukeApp, three_nodes: None) -> None:
+    """Trigger disable toggles the selected node."""
     nuke.py("nuke.toNode('menu_blur').setSelected(True)")
 
     nuke.text("qt_menu", path="Edit > Node > Disable/Enable", action="trigger")
@@ -77,6 +85,7 @@ def test_trigger_disable_toggles_the_selected_node(nuke: NukeApp, three_nodes: N
 
 
 def test_trigger_delete_removes_the_selected_node(nuke: NukeApp, three_nodes: None) -> None:
+    """Trigger delete removes the selected node."""
     nuke.py("nuke.toNode('menu_grade').setSelected(True)")
 
     nuke.text("qt_menu", path="Edit > Delete", action="trigger")
@@ -85,6 +94,7 @@ def test_trigger_delete_removes_the_selected_node(nuke: NukeApp, three_nodes: No
 
 
 def test_menu_actions_are_found_by_qt_trigger_action(nuke: NukeApp, three_nodes: None) -> None:
+    """Menu actions are found by Qt trigger action."""
     bar = nuke.ref(class_name="QMenuBar")
 
     nuke.text("qt_trigger_action", ref=bar, action_text="Edit")
@@ -113,10 +123,12 @@ def _qt_module(app: NukeApp) -> str:
 
 
 def dialog_result(app: NukeApp) -> str:
+    """Return the answer the Nuke dialog recorded."""
     return app.py("__import__('__main__').qtpy_dialog_result")
 
 
 def test_message_box_is_detected_and_accepted(nuke: NukeApp) -> None:
+    """Message box is detected and accepted."""
     show_later(nuke, "nuke.message('hello from the test')")
 
     assert eventually(lambda: "hello from the test" in nuke.text("qt_dialog", action="detect"))
@@ -127,6 +139,7 @@ def test_message_box_is_detected_and_accepted(nuke: NukeApp) -> None:
 
 
 def test_question_answer_reaches_nuke(nuke: NukeApp) -> None:
+    """Question answer reaches Nuke."""
     show_later(nuke, "nuke.ask('keep going?')")
     assert eventually(lambda: "keep going?" in nuke.text("qt_dialog", action="detect"))
 
@@ -136,6 +149,7 @@ def test_question_answer_reaches_nuke(nuke: NukeApp) -> None:
 
 
 def test_question_can_be_refused(nuke: NukeApp) -> None:
+    """Question can be refused."""
     show_later(nuke, "nuke.ask('really?')")
     assert eventually(lambda: "really?" in nuke.text("qt_dialog", action="detect"))
 

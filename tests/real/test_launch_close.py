@@ -15,6 +15,7 @@ pytestmark = [pytest.mark.real, pytest.mark.requires_socket]
 
 
 def test_launch_drive_and_close(harness: Harness, tmp_path: Path) -> None:
+    """Launch drive and close."""
     env = {
         "QT_QPA_PLATFORM": platform(),
         "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT)]),

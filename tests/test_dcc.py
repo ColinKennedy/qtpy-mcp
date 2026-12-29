@@ -22,6 +22,7 @@ STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
 
 @pytest.fixture
 def host(request: Any) -> Any:
+    """Install the fake modules of one host application."""
     names = fake_hosts.install(request.param)
 
     yield request.param
@@ -29,6 +30,7 @@ def host(request: Any) -> Any:
 
 
 def test_no_host() -> None:
+    """No host."""
     assert dcc._detect_host() is None
 
     with pytest.raises(ValueError, match="No supported host"):
@@ -43,6 +45,7 @@ def test_no_host() -> None:
 
 @pytest.mark.parametrize("host", ["houdini", "blender", "maya", "nuke"], indirect=True)
 def test_detect_and_selection(host: str) -> None:
+    """Detect and selection."""
     assert dcc._detect_host() == host
     sel = dcc._read_selection()["selection"]
     assert (
@@ -58,6 +61,7 @@ def test_detect_and_selection(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["houdini"], indirect=True)
 def test_houdini(host: str) -> None:
+    """Houdini."""
     assert dcc._run_command("echo hi")["output"] == "ran echo hi\n"
     dcc._open_panel("NetworkEditor")
     assert fake_hosts.CALLS[-1] == ("pane", "NE")
@@ -68,6 +72,7 @@ def test_houdini(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["blender"], indirect=True)
 def test_blender(host: str) -> None:
+    """Blender."""
     out = dcc._run_command("mesh.primitive_cube_add", kwargs={"size": 2})
     assert out["output"] == ["FINISHED"]
     assert fake_hosts.CALLS[-1] == ("cube", {"size": 2})
@@ -79,6 +84,7 @@ def test_blender(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["maya"], indirect=True)
 def test_maya(host: str) -> None:
+    """Maya."""
     assert dcc._run_command("polyCube")["output"] == "mel:polyCube"
     dcc._open_panel("outlinerPanel")
     assert fake_hosts.CALLS[-1][0] == "workspace"
@@ -88,6 +94,7 @@ def test_maya(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["nuke"], indirect=True)
 def test_nuke(host: str) -> None:
+    """Nuke."""
     assert dcc._run_command("puts 1")["output"] == "tcl:puts 1"
     dcc._open_panel("Node Graph")
     assert fake_hosts.CALLS[-1] == ("pane-item",)

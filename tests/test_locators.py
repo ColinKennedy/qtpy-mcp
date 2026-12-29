@@ -29,6 +29,7 @@ def _no_leftover_windows(qapp: QtWidgets.QApplication) -> None:
 
 @pytest.fixture
 def service() -> LocatorService:
+    """Provide a locator service with a fresh registry."""
     return LocatorService(RefRegistry())
 
 
@@ -36,6 +37,7 @@ def service() -> LocatorService:
 def small_ui(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[dict[str, QtWidgets.QWidget | QtWidgets.QLabel]]:
+    """Show a small window with named widgets for locating."""
     win = QtWidgets.QWidget()
     win.setObjectName("Win")
     layout = QtWidgets.QVBoxLayout(win)
@@ -79,6 +81,7 @@ def _generate(
 def test_object_name_is_preferred(
     service: LocatorService, small_ui: dict[str, QtWidgets.QWidget | QtWidgets.QLabel]
 ) -> None:
+    """A widget with an object name is located by it."""
     result = _generate(service, small_ui["named"])
     assert result["strategy"] == "object_name"
     assert result["stability"] == "high"
@@ -89,12 +92,14 @@ def test_object_name_is_preferred(
 def test_accessible_name_comes_before_text(
     service: LocatorService, small_ui: dict[str, QtWidgets.QWidget | QtWidgets.QLabel]
 ) -> None:
+    """Without an object name, the accessible name is preferred over text."""
     assert _generate(service, small_ui["accessible"])["strategy"] == "accessible"
 
 
 def test_unique_text_is_used_when_there_is_no_name(
     service: LocatorService, small_ui: dict[str, QtWidgets.QWidget | QtWidgets.QLabel]
 ) -> None:
+    """Unique visible text is used with medium stability."""
     result = _generate(service, small_ui["texted"])
     assert result["strategy"] == "text"
     assert result["stability"] == "medium"
@@ -103,6 +108,7 @@ def test_unique_text_is_used_when_there_is_no_name(
 def test_text_with_digits_is_not_trusted(
     service: LocatorService, small_ui: dict[str, QtWidgets.QWidget | QtWidgets.QLabel]
 ) -> None:
+    """Text containing digits is rejected as likely to change."""
     result = _generate(service, small_ui["counter"])
     assert result["strategy"] != "text"
     tried = {
@@ -115,6 +121,7 @@ def test_text_with_digits_is_not_trusted(
 def test_duplicate_text_falls_back_to_a_neighbour_and_still_resolves_uniquely(
     service: LocatorService, small_ui: dict[str, QtWidgets.QWidget | QtWidgets.QLabel]
 ) -> None:
+    """Twins are told apart by a neighbouring widget."""
     for key in ("twin_a", "twin_b"):
         result = _generate(service, small_ui[key])
         assert result["strategy"] == "neighbour"
@@ -125,6 +132,7 @@ def test_duplicate_text_falls_back_to_a_neighbour_and_still_resolves_uniquely(
 
 
 def test_tree_path_is_the_last_resort(qapp: QtWidgets.QApplication) -> None:
+    """Unnamed identical widgets fall back to a low-stability tree path."""
     win = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(win)
     boxes = [QtWidgets.QCheckBox() for _ in range(2)]
@@ -146,6 +154,7 @@ def test_tree_path_is_the_last_resort(qapp: QtWidgets.QApplication) -> None:
 
 
 def test_unknown_kind_and_strategy_are_rejected(service: LocatorService) -> None:
+    """Resolving refuses an unknown kind or strategy."""
     with pytest.raises(ValueError, match="kind"):
         service.resolve_locator({"kind": "nope", "strategy": "object_name"})
 
@@ -159,6 +168,7 @@ def test_unknown_kind_and_strategy_are_rejected(service: LocatorService) -> None
 def test_locators_survive_moved_widgets_with_the_same_object_names(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Object-name locators still resolve after the widgets are rearranged."""
     from tests.fixtures.sample_app import build_sample_app
 
     original: QtWidgets.QWidget = build_sample_app(qapp)

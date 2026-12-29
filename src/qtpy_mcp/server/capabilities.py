@@ -81,10 +81,13 @@ class _ToolSpec:
 
 @dataclass(frozen=True)
 class CapabilitiesConfig:
+    """Which tool groups the server exposes, and whether only read-only tools."""
+
     groups: frozenset[str] = _DEFAULT_GROUPS
     read_only: bool = False
 
     def allows(self, group: str, *, read_only: bool) -> bool:
+        """Return whether a tool with this group may be listed."""
         return group in self.groups and (read_only or not self.read_only)
 
     @property
@@ -171,6 +174,7 @@ _exposed: set[str] = set()
 
 
 def current_config() -> CapabilitiesConfig:
+    """Return the capabilities in effect."""
     return _config
 
 

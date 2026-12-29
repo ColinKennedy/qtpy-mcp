@@ -290,9 +290,11 @@ def focus_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | Non
 
 
 def key_target_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | None:
-    """Where Qt delivers a key press: the active popup (a menu, a combo list) if one is open,
-    otherwise the focused widget. A popup grabs the keyboard, so the focus widget behind it
-    does not get the key."""
+    """Return the widget Qt delivers a key press to.
+
+    That is the active popup (a menu, a combo list) if one is open, otherwise the focused widget. A
+    popup grabs the keyboard, so the focus widget behind it does not get the key.
+    """
     popup = active_popup_widget(app)
 
     if popup is not None:

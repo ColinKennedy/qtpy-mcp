@@ -43,6 +43,7 @@ OPERATIONS: list[tuple[str, JsonObject]] = [
 def test_ref_taking_operations_report_qml_lifetime(
     qapp: QtWidgets.QApplication, state: str
 ) -> None:
+    """Ref taking operations report QML lifetime."""
     view = native("QtQuick").QQuickView()
     path = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(path.resolve())))

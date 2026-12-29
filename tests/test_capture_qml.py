@@ -55,6 +55,7 @@ def _find(root: Any, name: str) -> Any:
 
 @pytest.fixture
 def registry() -> RefRegistry:
+    """Provide a fresh ref registry."""
     return RefRegistry()
 
 
@@ -79,6 +80,7 @@ def scene(qapp: QtWidgets.QApplication) -> Any:
 
 @pytest.fixture
 def quick_widget(qapp: QtWidgets.QApplication) -> Any:
+    """Show a QQuickWidget with the capture test scene."""
     qw = native("QtQuickWidgets").QQuickWidget()
     qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
     qw.show()
@@ -92,6 +94,7 @@ def quick_widget(qapp: QtWidgets.QApplication) -> Any:
 
 @pytest.fixture
 def quick_view(qapp: QtWidgets.QApplication) -> Any:
+    """Show a QQuickView with the capture test scene."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
     view.show()
@@ -111,6 +114,7 @@ def _center(img: Image.Image) -> tuple[int, int, int]:
 def test_screenshot_quick_item_is_cropped_and_correct(
     registry: RefRegistry, scene: Any, qapp: QtWidgets.QApplication
 ) -> None:
+    """Screenshot quick item is cropped and correct."""
     ref = registry.register(_find(scene, "redBox"), "q")
     shot = Screenshotter(registry).screenshot(ref=ref)
     assert (shot["width"], shot["height"]) == (100, 80)
@@ -119,12 +123,14 @@ def test_screenshot_quick_item_is_cropped_and_correct(
 
 
 def test_screenshot_quick_window_ref(registry: RefRegistry, scene: Any) -> None:
+    """Screenshot quick window ref."""
     ref = registry.register(scene)
     shot = Screenshotter(registry).screenshot(ref=ref)
     assert (shot["width"], shot["height"]) == (320, 240)
 
 
 def test_screenshot_default_target_is_quick_window(registry: RefRegistry, scene: Any) -> None:
+    """Screenshot default target is quick window."""
     # No widgets are visible: the default must fall back to the visible Quick window.
     shot = Screenshotter(registry).screenshot()
     assert shot["width"] > 0
@@ -135,6 +141,7 @@ def test_screenshot_default_target_is_quick_window(registry: RefRegistry, scene:
 def test_screenshot_quick_widget_and_view(
     registry: RefRegistry, quick_widget: Any, quick_view: Any
 ) -> None:
+    """Screenshot quick widget and view."""
     shots = Screenshotter(registry)
     w = shots.screenshot(ref=registry.register(quick_widget))
     v = shots.screenshot(ref=registry.register(quick_view))
@@ -145,6 +152,7 @@ def test_screenshot_quick_widget_and_view(
 
 
 def test_screenshot_rejects_non_visual_ref(registry: RefRegistry, scene: Any) -> None:
+    """Screenshot rejects non visual ref."""
     ref = registry.register(QtCore.QObject())
 
     with pytest.raises(ValueError, match="not a widget, QML item or window"):
@@ -152,6 +160,7 @@ def test_screenshot_rejects_non_visual_ref(registry: RefRegistry, scene: Any) ->
 
 
 def test_screenshot_hidden_window_errors(registry: RefRegistry, scene: Any) -> None:
+    """Screenshot hidden window errors."""
     ref = registry.register(_find(scene, "redBox"), "q")
     scene.hide()
 
@@ -162,6 +171,7 @@ def test_screenshot_hidden_window_errors(registry: RefRegistry, scene: Any) -> N
 def test_gif_frames_from_quick_item_show_animation(
     registry: RefRegistry, scene: Any, qapp: QtWidgets.QApplication
 ) -> None:
+    """GIF frames from quick item show animation."""
     box = _find(scene, "animBox")
     first, w, h = _grab_png(box)
     assert first[:4] == b"\x89PNG" and (w, h) == (60, 60)
@@ -180,6 +190,7 @@ def test_gif_frames_from_quick_item_show_animation(
 def test_record_default_target_uses_quick_window(
     registry: RefRegistry, scene: Any, qapp: QtWidgets.QApplication
 ) -> None:
+    """Record default target uses quick window."""
     mgr = RecordingManager(registry)
     started = mgr.record_start(fps=10, max_seconds=1)
     result = mgr.record_stop(started["recording_id"])
@@ -189,6 +200,7 @@ def test_record_default_target_uses_quick_window(
 def test_highlight_quick_item_boxes_the_item(
     registry: RefRegistry, scene: Any, qapp: QtWidgets.QApplication
 ) -> None:
+    """Highlight quick item boxes the item."""
     hl = Highlighter(registry, Screenshotter(registry))
     ref = registry.register(_find(scene, "blueBox"), "q")
     result = hl.highlight(ref, color="#00ff00", line_width=4, duration_ms=0)
@@ -201,6 +213,7 @@ def test_highlight_quick_item_boxes_the_item(
 def test_highlight_quick_item_rejects_a_pen_qt_cannot_take(
     registry: RefRegistry, scene: Any, qapp: QtWidgets.QApplication
 ) -> None:
+    """Highlight quick item rejects a pen Qt cannot take."""
     hl = Highlighter(registry, Screenshotter(registry))
     ref = registry.register(_find(scene, "blueBox"), "q")
 
@@ -215,6 +228,7 @@ def test_visual_diff_quick_item(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Visual diff quick item."""
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", str(tmp_path))
     vr = VisualRegression(registry, Screenshotter(registry))
     ref = registry.register(_find(scene, "redBox"), "q")
@@ -228,6 +242,7 @@ def test_visual_diff_quick_item(
 
 
 def test_annotated_quick_window_lists_items(registry: RefRegistry, scene: Any) -> None:
+    """Annotated quick window lists items."""
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated(ref=registry.register(scene))
     assert result["width"] == 320 and result["height"] == 240
@@ -239,6 +254,7 @@ def test_annotated_quick_window_lists_items(registry: RefRegistry, scene: Any) -
 
 
 def test_annotated_quick_widget_skips_hidden(registry: RefRegistry, quick_widget: Any) -> None:
+    """Annotated quick widget skips hidden."""
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated(ref=registry.register(quick_widget))
     names = {e["objectName"] for e in result["legend"]}
@@ -248,6 +264,7 @@ def test_annotated_quick_widget_skips_hidden(registry: RefRegistry, quick_widget
 def test_annotated_default_falls_back_to_quick_window(
     registry: RefRegistry, quick_view: Any
 ) -> None:
+    """Annotated default falls back to quick window."""
     spatial = SpatialInspector(registry, finder=None)
     result = spatial.screenshot_annotated()
     assert {e["objectName"] for e in result["legend"]} == {"greenBox", "caption"}
@@ -278,6 +295,7 @@ def transformed(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) ->
 def test_screenshot_scaled_quick_item_covers_its_drawn_area(
     registry: RefRegistry, transformed: Any
 ) -> None:
+    """Screenshot scaled quick item covers its drawn area."""
     # A 50x50 item with ``scale: 2`` draws as 100x100; the crop used the unscaled 50x50.
     ref = registry.register(_find(transformed.rootObject(), "scaledBox"), "q")
     shot = Screenshotter(registry).screenshot(ref=ref)
@@ -290,6 +308,7 @@ def test_screenshot_scaled_quick_item_covers_its_drawn_area(
 def test_screenshot_rotated_quick_item_follows_the_rotation(
     registry: RefRegistry, transformed: Any
 ) -> None:
+    """Screenshot rotated quick item follows the rotation."""
     # Rotated 90 degrees the 100x20 item draws as 20x100 elsewhere; the crop used to cover
     # the unrotated rect, which was white background.
     ref = registry.register(_find(transformed.rootObject(), "rotatedBox"), "q")
@@ -301,6 +320,7 @@ def test_screenshot_rotated_quick_item_follows_the_rotation(
 def test_recording_downscale_averages_pixels_instead_of_dropping_them(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Recording downscale averages pixels instead of dropping them."""
     # Frames wider than ``max_width`` were shrunk with nearest-neighbour sampling, so thin
     # lines and text came out jagged or vanished; a smooth shrink averages them to grey.
     view = native("QtQuick").QQuickView()

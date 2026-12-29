@@ -234,6 +234,7 @@ with open({marker!r}, "w") as handle:
 
 @pytest.fixture
 def nuke_exe() -> Path:
+    """Return the Nuke executable, or skip when there is none."""
     exe = find_nuke_executable()
 
     if exe is None:
@@ -286,6 +287,7 @@ def launch_nuke(
 def nuke_process(
     tmp_path: Path, nuke_exe: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[subprocess.Popen[bytes], Path, Snapshot]]:
+    """Launch Nuke with the probe for one test."""
     monkeypatch.setenv(registry._ENV_DIR, "")  # restored afterwards; launch_nuke sets the real one
     proc, marker, before = launch_nuke(tmp_path, nuke_exe)
 
@@ -296,6 +298,7 @@ def nuke_process(
 
 
 def wait_for_main_window(proc: subprocess.Popen[bytes]) -> int:
+    """Wait until the Nuke process shows its main window."""
     deadline = time.monotonic() + WINDOW_TIMEOUT
 
     while time.monotonic() < deadline:
@@ -320,6 +323,7 @@ def wait_for_main_window(proc: subprocess.Popen[bytes]) -> int:
 def test_nuke_exits_cleanly_with_probe(
     nuke_process: tuple[subprocess.Popen[bytes], Path, Snapshot],
 ) -> None:
+    """Nuke exits without crashing while the probe is loaded."""
     exercise_exit(*nuke_process)
 
 

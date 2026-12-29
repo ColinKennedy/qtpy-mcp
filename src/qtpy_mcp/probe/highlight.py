@@ -163,6 +163,7 @@ class Highlighter:
     """Draws a box around a widget: a real on-screen overlay plus an annotated screenshot."""
 
     def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+        """Draw highlights for refs in the given registry."""
         self._registry = registry
         self._screenshotter = screenshotter
         self._overlays: dict[str, _Overlay] = {}

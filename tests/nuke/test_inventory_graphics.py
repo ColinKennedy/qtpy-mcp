@@ -17,6 +17,7 @@ from tests.real.conftest import text_of
 
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
+    """Poll ``check`` until it is true or the time runs out."""
     deadline = time.monotonic() + seconds
 
     while time.monotonic() < deadline:
@@ -69,28 +70,33 @@ def scene_view(nuke: NukeApp) -> Iterator[str]:
 
 
 def clicks(app: NukeApp) -> str:
+    """Return how many clicks the target has received."""
     return app.py("__import__('__main__').qtpy_graphics_clicks")
 
 
 def test_scene_snapshot_lists_the_items(nuke: NukeApp, scene_view: str) -> None:
+    """Scene snapshot lists the items."""
     out = nuke.text("qt_scene_snapshot", ref=scene_view)
 
     assert "Scene items (2)" in out
 
 
 def test_graphics_click_reaches_an_item(nuke: NukeApp, scene_view: str) -> None:
+    """Graphics click reaches an item."""
     nuke.text("qt_graphics", ref=scene_view, action="click", item=1)
 
     assert eventually(lambda: "box" in clicks(nuke))
 
 
 def test_graphics_drag_moves_between_items(nuke: NukeApp, scene_view: str) -> None:
+    """Graphics drag moves between items."""
     result = nuke.call("qt_graphics", ref=scene_view, action="drag", item=0, to_item=1)
 
     assert not result.is_error, text_of(result)
 
 
 def test_screenshot_of_the_scene_view(nuke: NukeApp, scene_view: str) -> None:
+    """Screenshot of the scene view."""
     result = nuke.call("qt_screenshot", ref=scene_view)
 
     assert not result.is_error, text_of(result)

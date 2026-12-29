@@ -17,6 +17,7 @@ _CALLS = 30
 
 @pytest.fixture
 def qt_client(qapp: QtWidgets.QApplication) -> Iterator[InProcessQtClient]:
+    """Provide an in-process client and close it afterwards."""
     client = InProcessQtClient.create()
 
     yield client
@@ -25,6 +26,7 @@ def qt_client(qapp: QtWidgets.QApplication) -> Iterator[InProcessQtClient]:
 
 @pytest.mark.skipif(not has_quick(), reason="Qt Quick unavailable")
 def test_repeated_qml_input_does_not_grow_held(qt_client: InProcessQtClient) -> None:
+    """Repeated QML input holds at most two extra objects."""
     view = load_view("background_item.qml")
     pump(100)
     registry = qt_client.probe._registry
@@ -48,6 +50,7 @@ def test_repeated_qml_input_does_not_grow_held(qt_client: InProcessQtClient) -> 
 def test_repeated_widget_calls_do_not_grow_held(
     qt_client: InProcessQtClient, qapp: QtWidgets.QApplication
 ) -> None:
+    """Repeated widget calls hold at most two extra objects."""
     window = QtWidgets.QLineEdit()
     window.setObjectName("field")
     window.show()
@@ -67,6 +70,7 @@ def test_repeated_widget_calls_do_not_grow_held(
 
 
 def test_hold_caps_with_oldest_first_eviction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past the cap, the oldest held object is dropped and the newest kept."""
     monkeypatch.setattr(ref_registry, "_MAX_HELD", 20)
     registry = RefRegistry()
     objects = [object() for _ in range(100)]

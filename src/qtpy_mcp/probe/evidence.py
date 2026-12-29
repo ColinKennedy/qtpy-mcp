@@ -131,6 +131,7 @@ class VisualRegression:
     """Baseline capture + pixel diff for visual regression, built on :class:`Screenshotter`."""
 
     def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
         self._screenshotter = screenshotter
 
