@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.70] - 2026-12-28
+
+### Changed
+
+- The privacy check uses privatable instead of privata.
+
 ## [0.24.69] - 2026-12-28
 
 ### Changed
