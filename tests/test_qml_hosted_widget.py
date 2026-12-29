@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import gc
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 import pytest
 
-from qtpy_mcp.probe import _quick, _quick_input
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe import _quick_input
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, invalidate_wrapper, is_valid_wrapper
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -39,7 +39,8 @@ def host(qapp: QtWidgets.QApplication) -> Iterator[LoadedQuickWidget]:
     yield widget
     widget.close()
     widget.deleteLater()
-    pump(20)
+    QtCore.QCoreApplication.sendPostedEvents(None, int(QtCore.QEvent.Type.DeferredDelete))
+    qapp.processEvents()
     # A wrapper of a destroyed item that outlives the test is handed back for a new item that
     # reuses its address; that item then reads as deleted and drops out of the next test's walk.
     del widget
@@ -52,20 +53,35 @@ def registry() -> RefRegistry:
     return RefRegistry()
 
 
+def _scene_children(root: QuickItemLike) -> Sequence[QuickItemLike]:
+    """Refresh stale PySide wrappers before looking up any control by name."""
+    children = root.childItems()
+    # All targets are direct children in hosted_widget.qml. PySide can reuse a stale
+    # QMetaObject wrapper for a new item at the same address (as in test_qml_input).
+    stale = [
+        child
+        for child in children
+        if not isinstance(child, QtCore.QObject) or not is_valid_wrapper(child)
+    ]
+
+    if stale:
+        for child in stale:
+            invalidate_wrapper(child)
+
+        return root.childItems()
+
+    return children
+
+
 @pytest.fixture
-def walked(host: LoadedQuickWidget) -> list[QuickItemLike]:
-    """Every item of the scene, named or not, held by pytest until the test ends.
+def items(host: LoadedQuickWidget, registry: RefRegistry) -> dict[str, QuickItemLike]:
+    """Keep the input targets and their Qt parents alive without walking control internals."""
+    window = host.quickWindow()
+    root = host.rootObject()
+    assert root is not None
+    registry.hold(window, window.contentItem(), root)
 
-    PySide ties a child's wrapper to its parent's, so letting an unnamed container go while
-    the walk is under way drops the named items below it.
-    """
-    return list(_quick.iter_items(_quick.content_item(host)))
-
-
-@pytest.fixture
-def items(walked: list[QuickItemLike]) -> dict[str, QuickItemLike]:
-    """Every named item of the scene, kept alive for the whole test (PySide frees wrappers)."""
-    return {item.objectName(): item for item in walked if item.objectName()}
+    return {item.objectName(): item for item in _scene_children(root) if item.objectName()}
 
 
 def _ref_of(registry: RefRegistry, items: dict[str, QuickItemLike], name: str) -> str:

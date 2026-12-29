@@ -84,6 +84,22 @@ def test_recording_does_not_add_a_frame_after_max_seconds(
     assert result["frames"][-1]["t"] >= 0.25
 
 
+def test_a_late_timer_holds_the_last_frame_without_sampling_a_later_change(
+    static_label: QtWidgets.QLabel,
+) -> None:
+    """A busy event loop must not record a change made after the deadline."""
+    reg = RefRegistry()
+    manager = RecordingManager(reg)
+    started = manager.record_start(ref=reg.register(static_label), fps=1, max_seconds=0.1)
+    # Keep Qt from dispatching the timer until the recording has expired.
+    time.sleep(0.15)
+    static_label.setText("outside the recording")
+    _run_loop(0.05)
+    first, last = manager.record_stop(started["recording_id"])["frames"]
+    assert 0.1 == last["t"]
+    assert first["png"] == last["png"]
+
+
 def test_static_recording_keeps_only_first_and_latest_frame(
     static_label: QtWidgets.QLabel,
 ) -> None:
