@@ -30,11 +30,13 @@ STARTUP = 30.0
 
 def _quick_missing_reason() -> str | None:
     binding = str(Qt.__binding__)
+
     try:
         importlib.import_module(f"{binding}.QtQuick")
         importlib.import_module(f"{binding}.QtQml")
     except ImportError as exc:
         return f"{binding} has no QtQuick: {exc}"
+
     return None
 
 
@@ -50,6 +52,7 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
     monkeypatch.delenv("QTPY_MCP_TOKEN", raising=False)
     monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
+
     yield
     lifecycle.stop_all()
 
@@ -141,6 +144,7 @@ def test_launcher_reports_missing_quicktype_with_a_clear_message(
     def fake_import(name: str, package: str | None = None) -> ModuleType:
         if name.endswith(".QtQuick"):
             raise ImportError(f"No module named {name!r}")
+
         return real_import(name, package)
 
     monkeypatch.setattr(importlib, "import_module", fake_import)
@@ -177,6 +181,7 @@ def test_engine_mode_launch_through_the_tool_then_close() -> None:
         closed, err = await call("qt_close", {"instance": started.split()[1]})
         assert not err, closed
         after, _ = await call("qt_list_instances")
+
         return started, listed, closed, after
 
     started, listed, closed, after = run(main)
@@ -198,10 +203,12 @@ def test_view_mode_with_initial_properties_and_style() -> None:
         cwd=str(QML_DIR),
         timeout=STARTUP,
     )
+
     try:
         assert result.instance.pid > 0
     finally:
         terminate(result.process)
+
     assert "label=set-by-initial" in result.output.tail()
 
 
@@ -212,10 +219,12 @@ def test_context_singleton_file_is_exposed_to_the_qml() -> None:
     result = launch_qml_and_wait(
         "context_app.qml", context=["Theme=theme.qml"], cwd=str(QML_DIR), timeout=STARTUP
     )
+
     try:
         assert result.instance.pid > 0
     finally:
         terminate(result.process)
+
     assert "title=from-context" in result.output.tail()
 
 
@@ -228,6 +237,7 @@ def test_qml_load_error_fails_the_tool_with_the_qml_message_and_no_instance() ->
             "qt_launch", {"qml": "broken.qml", "cwd": str(QML_DIR), "startup_timeout": STARTUP}
         )
         listed, _ = await call("qt_list_instances")
+
         return text, is_error, listed
 
     text, is_error, listed = run(main)
@@ -270,6 +280,7 @@ def test_first_find_right_after_launch_sees_the_items() -> None:
         assert not err, started
         found, _ = await call("qt_find_widget", {"object_name": "button"})
         await call("qt_close", {"instance": started.split()[1]})
+
         return started, found
 
     _, found = run(main)

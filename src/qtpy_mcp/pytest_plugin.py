@@ -73,8 +73,10 @@ def qtpy_mcp_settings_env(tmp_path: Path) -> dict[str, str]:
     data = tmp_path / "data"
     appdata = tmp_path / "appdata"
     local_appdata = tmp_path / "local-appdata"
+
     for d in (home, config, data, appdata, local_appdata):
         d.mkdir(parents=True, exist_ok=True)
+
     return {
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(config),
@@ -117,8 +119,10 @@ def qtpy_mcp_launch(
         headless: bool | None = None,
     ) -> QtClient:
         merged_env = dict(qtpy_mcp_settings_env)
+
         if env:
             merged_env.update(env)
+
         merged_env = headless_env(
             headless_default(True) if headless is None else headless, merged_env
         )
@@ -128,6 +132,7 @@ def qtpy_mcp_launch(
         client = QtClient.connect(result.instance.id)
         started.append((client, result.process))
         clients.append(client)
+
         return client
 
     try:
@@ -136,8 +141,10 @@ def qtpy_mcp_launch(
         for client, process in reversed(started):
             with contextlib.suppress(Exception):
                 client.close()
+
             with contextlib.suppress(Exception):
                 terminate(process)
+
         _live_clients.pop(request.node.nodeid, None)
 
 
@@ -156,6 +163,7 @@ def qtpy_mcp_inprocess() -> Iterator[InProcessQtClient]:
             qt.click(button)
     """
     client = InProcessQtClient.create()
+
     try:
         yield client
     finally:
@@ -166,6 +174,7 @@ def _artifacts_dir(config: pytest.Config) -> Path:
     override = os.environ.get(_ARTIFACTS_DIR_ENV)
     base = Path(override) if override else Path(str(config.rootpath)) / _DEFAULT_ARTIFACTS_DIR
     base.mkdir(parents=True, exist_ok=True)
+
     return base
 
 
@@ -179,21 +188,29 @@ def pytest_runtest_makereport(
 ) -> Generator[None, pytest.TestReport | None, pytest.TestReport | None]:
     """On a test failure, screenshot every app the ``qtpy_mcp_launch`` fixture still has open."""
     report = yield
+
     if report is None or report.when != "call" or not report.failed:
         return report
+
     clients = _live_clients.get(item.nodeid, [])
+
     if not clients:
         return report
+
     out_dir = _artifacts_dir(item.config)
     saved: list[str] = []
+
     for i, client in enumerate(clients):
         try:
             png = client.screenshot(full_window=True)
         except Exception:  # best-effort artifact: never masks the test's real failure
             continue
+
         path = out_dir / f"{_safe_name(item.nodeid)}-{i}.png"
         path.write_bytes(png)
         saved.append(str(path))
+
     if saved:
         report.sections.append(("qtpy-mcp screenshot(s) on failure", "\n".join(saved)))
+
     return report

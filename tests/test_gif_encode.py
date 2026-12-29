@@ -14,6 +14,7 @@ from tests.gif_util import read_gif
 def _png(color: tuple[int, int, int], size: tuple[int, int] = (64, 48)) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, color).save(buf, format="PNG")
+
     return buf.getvalue()
 
 
@@ -52,11 +53,14 @@ def _gradient_png(shift: int = 0) -> bytes:
     img = Image.new("RGB", (240, 48))
     pixels = img.load()
     assert pixels is not None
+
     for x in range(240):
         for y in range(48):
             pixels[x, y] = ((x * 2 + shift) % 256, (y * 5) % 256, 255 - x)
+
     buf = io.BytesIO()
     img.save(buf, format="PNG")
+
     return buf.getvalue()
 
 
@@ -65,6 +69,7 @@ def _block_error(a: Image.Image, b: Image.Image) -> float:
     small_a = a.resize((a.width // 8, a.height // 8), Image.Resampling.BOX)
     small_b = b.resize((b.width // 8, b.height // 8), Image.Resampling.BOX)
     diffs = [abs(p - q) for p, q in zip(small_a.tobytes(), small_b.tobytes(), strict=True)]
+
     return sum(diffs) / len(diffs)
 
 

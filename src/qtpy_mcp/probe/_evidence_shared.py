@@ -23,12 +23,15 @@ def evidence_root() -> Path:
     environment variable per-test.
     """
     custom = os.environ.get("QTPY_MCP_EVIDENCE_DIR")
+
     if custom:
         return Path(custom)
+
     return Path(tempfile.gettempdir()) / "qtpy_mcp_evidence"
 
 
 def slugify(name: str) -> str:
     """Filesystem-safe slug for a baseline/trace name."""
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_")
+
     return cleaned or "item"

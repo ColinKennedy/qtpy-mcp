@@ -85,15 +85,20 @@ class RealApp:
 
     def _wait_registered(self) -> int:
         deadline = time.monotonic() + STARTUP_TIMEOUT
+
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
                 err = self.proc.stderr.read().decode() if self.proc.stderr else ""
                 pytest.fail(f"widget app exited early ({self.proc.returncode}):\n{err}")
+
             if self.pid_file.exists() and self.pid_file.read_text(encoding="utf-8").strip():
                 pid = int(self.pid_file.read_text(encoding="utf-8"))
+
                 if any(i.pid == pid for i in registry.list_instances()):
                     return pid
+
             time.sleep(0.2)
+
         pytest.fail(f"widget app did not register within {STARTUP_TIMEOUT}s")
 
     def call(self, tool: str, **args: Any) -> Any:
@@ -103,6 +108,7 @@ class RealApp:
     def text(self, tool: str, **args: Any) -> str:
         result = self.call(tool, **args)
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
+
         return text_of(result)
 
     def ref(self, object_name: str) -> str:
@@ -110,6 +116,7 @@ class RealApp:
         out = self.text("qt_find_widget", object_name=object_name, visible_only=False)
         match = re.search(r"\[ref=([^\]]+)\]", out)
         assert match, f"{object_name} not found: {out}"
+
         return match.group(1)
 
     def alive(self) -> bool:
@@ -118,6 +125,7 @@ class RealApp:
     def stop(self) -> None:
         if self.proc.poll() is None:
             self.proc.terminate()
+
             try:
                 self.proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -153,6 +161,7 @@ def text_of(result: Any) -> str:
 
 def png_of(result: Any) -> Image.Image:
     block = next(c for c in result.content if c.type == "image")
+
     return Image.open(io.BytesIO(base64.b64decode(block.data))).convert("RGB")
 
 
@@ -162,7 +171,9 @@ def _registry_env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     old = os.environ.get(registry._ENV_DIR)
     os.environ[registry._ENV_DIR] = str(reg)
     os.environ.pop("QTPY_MCP_PORT", None)
+
     yield reg
+
     if old is None:
         os.environ.pop(registry._ENV_DIR, None)
     else:
@@ -175,6 +186,7 @@ def harness(_registry_env: Path) -> Iterator[Harness]:
     # These tests drive real OS input through every tool; the default hides it from most.
     os_input.set_policy("on")
     h = Harness()
+
     yield h
     h.close()
     os_input.set_policy(os_input.DEFAULT_OS_INPUT)
@@ -185,6 +197,7 @@ def real_app(
     harness: Harness, _registry_env: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[RealApp]:
     app = RealApp(harness, _registry_env, tmp_path_factory.mktemp("app"))
+
     yield app
     app.stop()
 
@@ -194,6 +207,7 @@ def fresh_app(harness: Harness, tmp_path: Path, _registry_env: Path) -> Iterator
     """A private copy of the app for tests that wreck it (hang, crash, exit)."""
     # Other apps may be registered; tests that use this pass ``instance=app.pid``.
     app = RealApp(harness, _registry_env, tmp_path, block_seconds=2.0)
+
     yield app
     app.stop()
     harness.reset_connections()

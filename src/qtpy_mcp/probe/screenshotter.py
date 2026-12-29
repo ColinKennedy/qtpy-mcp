@@ -40,6 +40,7 @@ def _checked_format(format: str) -> str:
     """The Qt image format name for ``format`` (png, jpeg or jpg); anything else is refused."""
     if format.upper() not in _FORMATS:
         raise ValueError(f"format must be 'png' or 'jpeg', got {format!r}")
+
     return _FORMATS[format.upper()]
 
 
@@ -67,47 +68,62 @@ class Screenshotter:
         """Grab a widget (or full window) as a base64 image."""
         fmt = _checked_format(format)
         _check_quality(quality)
+
         if max_width < 1 or max_height < 1:
             raise ValueError(
                 f"max_width and max_height must be at least 1, got {max_width}x{max_height}"
             )
+
         widget: object
+
         if ref:
             obj = self._registry.resolve_or_raise(ref)
+
             if not supported_target(obj):
                 raise ValueError(
                     f"Ref {ref} ({type(obj).__name__}) is not a widget, QML item or window"
                 )
+
             widget = obj
         elif full_window:
             app = running_app()
+
             if app is None:
                 raise ValueError("No QApplication running")
+
             # Hosts keep zero-sized helper windows around; the real window is the biggest.
             windows = [w for w in top_level_widgets(app) if w.isVisible() and w.width() > 0]
+
             if windows:
                 widget = max(windows, key=lambda w: w.width() * w.height())
             else:
                 widget = default_quick_window()
+
                 if widget is None:
                     raise ValueError("No visible top-level window")
         else:
             app = running_app()
+
             if app is None:
                 raise ValueError("No QApplication running")
+
             active = active_window(app)
+
             if active is not None:
                 widget = active
             else:
                 windows = [w for w in top_level_widgets(app) if w.isVisible()]
+
                 if windows:
                     widget = windows[0]
                 else:
                     widget = default_quick_window()
+
                     if widget is None:
                         raise ValueError("No visible window")
 
         pixmap, method = grab_target_with_method(widget)
+
         if pixmap.isNull():
             raise ValueError("grab() returned null pixmap")
 
@@ -122,14 +138,17 @@ class Screenshotter:
 
         buf = _QBuffer()
         buf.open(_QIODevice.OpenModeFlag.WriteOnly)
+
         if fmt == "JPEG":
             pixmap.save(buf, "JPEG", quality)
         else:
             pixmap.save(buf, "PNG")
+
         img_bytes = bytes(buf.data())
         buf.close()
 
         b64 = base64.b64encode(img_bytes).decode("ascii")
+
         return {
             "image": b64,
             "width": pixmap.width(),

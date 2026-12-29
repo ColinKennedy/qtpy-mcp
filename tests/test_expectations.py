@@ -44,6 +44,7 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
     win.resize(220, 180)
     win.show()
     qapp.processEvents()
+
     yield {"win": win, "button": button, "check": check, "line": line, "combo": combo}
     win.close()
     qapp.processEvents()
@@ -78,8 +79,10 @@ def test_auto_wait_times_out_with_screenshot_attached(
     qapp.processEvents()
     ref = registry.register(ui["button"])
     waiter = AutoWaiter(registry, screenshotter)
+
     with pytest.raises(_AutoWaitTimeout) as exc_info:
         waiter.ensure_ready("click", {"ref": ref, "wait_timeout_ms": 150})
+
     message = str(exc_info.value)
     assert "not visible" in message
     assert ref in message
@@ -105,8 +108,10 @@ def test_auto_wait_times_out_when_disabled(
     ui["button"].setEnabled(False)
     ref = registry.register(ui["button"])
     waiter = AutoWaiter(registry, screenshotter)
+
     with pytest.raises(_AutoWaitTimeout) as exc_info:
         waiter.ensure_ready("click", {"ref": ref, "wait_timeout_ms": 120})
+
     assert "disabled" in str(exc_info.value)
 
 
@@ -117,6 +122,7 @@ def test_auto_wait_checks_drag_source_dict(
     qapp.processEvents()
     ref = registry.register(ui["button"])
     waiter = AutoWaiter(registry, screenshotter)
+
     with pytest.raises(_AutoWaitTimeout):
         waiter.ensure_ready("drag", {"source": {"ref": ref}, "wait_timeout_ms": 80})
 
@@ -147,8 +153,10 @@ def test_expect_text_contains(ui: dict[str, Any], registry: RefRegistry) -> None
 
 def test_expect_text_mismatch_has_readable_diff(ui: dict[str, Any], registry: RefRegistry) -> None:
     ref = registry.register(ui["line"])
+
     with pytest.raises(_ExpectationError) as exc_info:
         Expectations(registry).expect(ref, "text", expected="goodbye")
+
     message = str(exc_info.value)
     assert "expected" in message
     assert "actual" in message
@@ -224,6 +232,7 @@ def test_expect_retries_until_match_or_timeout(
 
 def test_expect_unknown_kind_rejected(ui: dict[str, Any], registry: RefRegistry) -> None:
     ref = registry.register(ui["line"])
+
     with pytest.raises(ValueError, match="kind must be one of"):
         Expectations(registry).expect(ref, "not-a-kind")
 
@@ -235,6 +244,7 @@ def test_expect_unresolvable_ref_fails(registry: RefRegistry) -> None:
 
 def test_expect_property_requires_property_name(ui: dict[str, Any], registry: RefRegistry) -> None:
     ref = registry.register(ui["button"])
+
     with pytest.raises(ValueError, match="property_name"):
         Expectations(registry).expect(ref, "property")
 
@@ -244,6 +254,7 @@ def test_expect_visible_wrong_object_type(registry: RefRegistry) -> None:
 
     obj = QtCore.QObject()
     ref = registry.register(obj)
+
     with pytest.raises(ValueError, match="isVisible"):
         Expectations(registry).expect(ref, "visible")
 
@@ -274,6 +285,7 @@ def test_wait_until_window_appears(qapp: QtWidgets.QApplication, registry: RefRe
     win = QtWidgets.QWidget()
     win.setWindowTitle("Appears Later")
     QtCore.QTimer.singleShot(40, win.show)
+
     try:
         result = Waiter(registry).wait_until(
             "window_appears", timeout_ms=2000, window_title="Appears Later"
@@ -308,6 +320,7 @@ def test_wait_until_dialog_appears_ignores_plain_windows(
     win.setWindowTitle("Plain Window")
     win.show()
     qapp.processEvents()
+
     try:
         with pytest.raises(_WaitTimeout):
             Waiter(registry).wait_until(
@@ -323,6 +336,7 @@ def test_wait_until_busy_cursor_ends(qapp: QtWidgets.QApplication, registry: Ref
 
     QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor())
     QtCore.QTimer.singleShot(40, QtWidgets.QApplication.restoreOverrideCursor)
+
     try:
         result = Waiter(registry).wait_until("busy_cursor_ends", timeout_ms=2000)
         assert result["ok"]
@@ -376,6 +390,7 @@ def test_wait_until_signal_emitted_unknown_signal(
     ui: dict[str, Any], registry: RefRegistry
 ) -> None:
     ref = registry.register(ui["button"])
+
     with pytest.raises(ValueError, match="has no signal"):
         Waiter(registry).wait_until(
             "signal_emitted", ref=ref, signal_name="notASignal", timeout_ms=100

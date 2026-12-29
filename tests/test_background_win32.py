@@ -33,6 +33,7 @@ def _run(scenario: str, kind: str) -> dict[str, object]:
     )
     assert done.returncode == 0, done.stderr
     parsed: dict[str, object] = json.loads(done.stdout.strip().splitlines()[-1])
+
     return parsed
 
 
@@ -47,6 +48,7 @@ def test_resizing_a_minimized_window_keeps_it_minimized(kind: str) -> None:
 
 def test_keys_to_a_widget_do_not_take_the_os_foreground() -> None:
     out = _run("foreground_keys", "widget")
+
     if not out["occluder_foreground"]:
         pytest.skip("this session did not let the test window take the foreground")
 

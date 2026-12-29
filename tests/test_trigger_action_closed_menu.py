@@ -26,6 +26,7 @@ def menu_window(
     tool.setMenu(menu)
     win.show()
     qapp.processEvents()
+
     yield win, menu
     win.close()
     qapp.processEvents()

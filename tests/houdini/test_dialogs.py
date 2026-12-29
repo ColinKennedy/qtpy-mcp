@@ -21,15 +21,19 @@ YES_BUTTON_RESULT = 16384  # QMessageBox.Yes
 
 def wait_for(check: Callable[[], bool], seconds: float = 10.0) -> bool:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
 def dialog_is_open(houdini: HoudiniApp) -> bool:
     result = houdini.call("qt_find_widget", object_name="houdiniQtDialog", visible_only=True)
+
     return not result.is_error and "Found" in text_of(result)
 
 
@@ -48,15 +52,18 @@ def stored_answer(houdini: HoudiniApp) -> str:
     out = Path(tempfile.mkdtemp()) / "answer.txt"
     houdini.hscript(f"setenv QTPY_OUT = {out.as_posix()}")
     houdini.run_script(FIXTURES / "scripts" / "read_dialog_answer.py")
+
     return out.read_text(encoding="utf-8")
 
 
 def houdini_box(houdini: HoudiniApp) -> str | None:
     """Ref of the small ``RE_Window`` that is Houdini's message box, if one is open."""
     found = houdini.text("qt_find_widget", object_name="RE_Window", visible_only=True)
+
     for ref, width, height in re.findall(r"\[ref=([^\]]+)\] (\d+)x(\d+)", found):
         if int(width) < 400 and int(height) < 300:
             return str(ref)
+
     return None
 
 
@@ -65,19 +72,25 @@ def open_houdini_box(houdini: HoudiniApp) -> Path:
     houdini.hscript(f"setenv QTPY_OUT = {answer.as_posix()}")
     houdini.run_script(FIXTURES / "scripts" / "open_houdini_message.py")
     assert wait_for(lambda: houdini_box(houdini) is not None), "Houdini's box never appeared"
+
     return answer
 
 
 def press_until_answered(houdini: HoudiniApp, answer: Path, keys: str) -> bool:
     """Send ``keys`` to Houdini's box until it answers (it ignores keys while still opening)."""
     deadline = time.monotonic() + 15
+
     while time.monotonic() < deadline:
         if answer.exists():
             return True
+
         box = houdini_box(houdini)
+
         if box is not None:
             houdini.call("qt_keys", ref=box, keys=keys)
+
         time.sleep(0.7)
+
     return answer.exists()
 
 

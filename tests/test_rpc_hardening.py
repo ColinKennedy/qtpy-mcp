@@ -28,6 +28,7 @@ pytestmark = [pytest.mark.qt, pytest.mark.requires_socket]
 
 def _pump(qapp: QtWidgets.QApplication, seconds: float) -> None:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.005)
@@ -38,18 +39,25 @@ def _read_line(qapp: QtWidgets.QApplication, conn: socket.socket) -> dict[str, o
     conn.setblocking(False)
     buffer = b""
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline:
         qapp.processEvents()
+
         try:
             chunk = conn.recv(1 << 22)
         except BlockingIOError:
             time.sleep(0.005)
+
             continue
+
         buffer += chunk
+
         if buffer.endswith(b"\n"):
             reply = json.loads(buffer)
             assert isinstance(reply, dict)
+
             return reply
+
     raise AssertionError(f"no reply within 5 s (got {len(buffer)} bytes)")
 
 
@@ -64,6 +72,7 @@ def served(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, socket
     server = JsonRpcServer(lambda method, params: results[method])
     assert server.start(0)
     conn = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
+
     yield server, conn
     conn.close()
     server.close()

@@ -32,6 +32,7 @@ pytestmark = [
 @pytest.fixture
 def host(qapp: QtWidgets.QApplication) -> Any:
     widget = load_quick_widget("hosted_widget.qml")
+
     yield widget
     widget.close()
     widget.deleteLater()

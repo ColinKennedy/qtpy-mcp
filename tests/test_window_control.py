@@ -30,6 +30,7 @@ QTabBar = QtWidgets.QTabBar
 def control() -> tuple[RefRegistry, WindowControl, LayoutInspector]:
     registry = RefRegistry()
     layout = LayoutInspector(registry)
+
     return registry, WindowControl(registry, layout, Screenshotter(registry)), layout
 
 
@@ -48,6 +49,7 @@ def form(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     w.resize(500, 300)
     w.show()
     qapp.processEvents()
+
     yield w
     w.close()
     qapp.processEvents()
@@ -70,6 +72,7 @@ def main_window(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, Any, Any, A
     mw.resize(600, 400)
     mw.show()
     qapp.processEvents()
+
     yield mw, d1, d2, tb
     mw.close()
     qapp.processEvents()
@@ -107,8 +110,10 @@ def test_close(qapp: QtWidgets.QApplication, control: Any) -> None:
 def test_bad_action_and_args(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
     registry, wc, _ = control
     ref = registry.register(form)
+
     with pytest.raises(ValueError, match="Unknown action"):
         wc.window("spin", ref=ref)
+
     with pytest.raises(ValueError, match="width and height"):
         wc.window("resize", ref=ref)
 
@@ -126,8 +131,10 @@ def test_resize_sweep(qapp: QtWidgets.QApplication, control: Any, form: Any) -> 
 
 def test_resize_sweep_validation(qapp: QtWidgets.QApplication, control: Any, form: Any) -> None:
     registry, wc, _ = control
+
     with pytest.raises(ValueError, match="empty"):
         wc.resize_sweep([])
+
     with pytest.raises(ValueError, match="Bad size"):
         wc.resize_sweep([[0, 5]], ref=registry.register(form))
 
@@ -138,10 +145,13 @@ def test_resize_rejects_absurd_dimensions(
     """Resizing to 10**9 pixels used to spin the GUI thread for over a minute."""
     registry, wc, _ = control
     ref = registry.register(form)
+
     with pytest.raises(ValueError, match="at most"):
         wc.window("resize", ref=ref, width=10**9, height=10**9)
+
     with pytest.raises(ValueError, match="at most"):
         wc.resize_sweep([[600, 10**9]], ref=ref)
+
     assert (form.width(), form.height()) == (500, 300)
 
 
@@ -154,10 +164,13 @@ def test_resize_rejects_absurd_dimensions_for_a_quick_window(
 ) -> None:
     registry, wc, _ = control
     view = load_view("basic.qml")
+
     try:
         ref = registry.register(view)
+
         with pytest.raises(ValueError, match="at most"):
             wc.window("resize", ref=ref, width=10**9, height=10**9)
+
         info = wc.window("resize", ref=ref, width=300, height=200)
         assert (info["width"], info["height"]) == (300, 200)
     finally:
@@ -236,10 +249,13 @@ def test_dock_errors(qapp: QtWidgets.QApplication, control: Any, main_window: An
     registry, wc, _ = control
     _mw, d1, _d2, _tb = main_window
     ref = registry.register(d1)
+
     with pytest.raises(ValueError, match="area"):
         wc.dock("dock", ref)
+
     with pytest.raises(ValueError, match="floating"):
         wc.dock("move", ref, x=1, y=1)
+
     with pytest.raises(ValueError, match="Unknown action"):
         wc.dock("explode", ref)
 
@@ -266,6 +282,7 @@ def test_save_restore_state(qapp: QtWidgets.QApplication, control: Any, main_win
     assert d1.isFloating()
     wc.dock("restore_state", registry.register(mw), name="initial")
     assert not d1.isFloating()
+
     with pytest.raises(ValueError, match="No saved state"):
         wc.dock("restore_state", ref, name="missing")
 
@@ -273,6 +290,7 @@ def test_save_restore_state(qapp: QtWidgets.QApplication, control: Any, main_win
 def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: Any) -> None:
     env = EnvironmentSimulator()
     before = env.state()
+
     try:
         dark = env.set_environment(palette="dark")
         assert dark["window_lightness"] < 100
@@ -290,6 +308,7 @@ def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: Any) -> None:
         assert big["modified"]
     finally:
         restored = env.set_environment(reset=True)
+
     assert restored["direction"] == before["direction"]
     assert restored["locale"] == before["locale"]
     assert restored["font_point_size"] == pytest.approx(before["font_point_size"])
@@ -298,14 +317,19 @@ def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: Any) -> None:
 
 def test_environment_validation(qapp: QtWidgets.QApplication) -> None:
     env = EnvironmentSimulator()
+
     with pytest.raises(ValueError, match="palette"):
         env.set_environment(palette="sepia")
+
     with pytest.raises(ValueError, match="direction"):
         env.set_environment(direction="up")
+
     with pytest.raises(ValueError, match="scale"):
         env.set_environment(scale=100)
+
     with pytest.raises(ValueError, match="locale"):
         env.set_environment(locale="zz_nonsense_xx")
+
     env.set_environment(reset=True)
 
 
@@ -314,11 +338,13 @@ def test_font_size_larger_causes_clipping(
 ) -> None:
     _registry, _wc, layout = control
     env = EnvironmentSimulator()
+
     try:
         env.set_environment(scale=3)
         issues = layout.check_window(form)
     finally:
         env.set_environment(reset=True)
+
     assert any(
         i["type"] in ("smaller_than_hint", "text_truncated", "text_overflow") for i in issues
     )

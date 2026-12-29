@@ -34,29 +34,37 @@ def cache_root() -> Path:
 def _wheel_url(project: str, version: str) -> str:
     with urllib.request.urlopen(f"https://pypi.org/pypi/{project}/{version}/json", timeout=60) as r:
         files = json.load(r)["urls"]
+
     tag = _PLATFORM_TAGS[sys.platform]
+
     for entry in files:
         if entry["packagetype"] == "bdist_wheel" and tag in entry["filename"]:
             return str(entry["url"])
+
     raise LookupError(f"{project} {version} has no wheel for {tag}")
 
 
 def qml_import_path(binding: str, version: str) -> Path:
     """The ``qml`` folder for ``binding`` ``version``, downloaded and cached on first use."""
     target = cache_root() / f"{binding}-{version}" / "qml"
+
     if (target / "QtQuick").is_dir():
         return target
+
     project = _PROJECTS[binding]
     wheel = cache_root() / f"{binding}-{version}.whl"
     wheel.parent.mkdir(parents=True, exist_ok=True)
     logger.debug("downloading %s %s for its QML modules", project, version)
     urllib.request.urlretrieve(_wheel_url(project, version), wheel)
     prefix = f"{binding}/qml/"
+
     with zipfile.ZipFile(wheel) as archive:
         for member in archive.namelist():
             if member.startswith(prefix) and not member.endswith("/"):
                 destination = target / member[len(prefix) :]
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(archive.read(member))
+
     wheel.unlink()
+
     return target

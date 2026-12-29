@@ -26,7 +26,9 @@ def _socket_supported() -> bool:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     except OSError:
         return False
+
     sock.close()
+
     return True
 
 
@@ -82,7 +84,9 @@ def pytest_collection_modifyitems(config, items) -> None:
 
     if QT_BINDING != "PySide2":
         return
+
     skip = pytest.mark.skip(reason="Qt Quick is unstable on PySide2 offscreen")
+
     for item in items:
         if item.path.name in _PYSIDE2_QML_MODULES:
             item.add_marker(skip)
@@ -101,8 +105,10 @@ def qapp():
     from qtpy_mcp.probe._qt import running_app
 
     app = running_app()
+
     if app is None:
         app = _QtWidgets.QApplication(sys.argv)
+
     return app
 
 
@@ -114,6 +120,7 @@ def sample_window(qapp):
     win = build_sample_app(qapp)
     win.show()
     qapp.processEvents()
+
     yield win
     win.close()
     qapp.processEvents()
@@ -158,6 +165,7 @@ def scene_inspector(registry):
 def evidence_dir(tmp_path, monkeypatch):
     """Isolated QTPY_MCP_EVIDENCE_DIR for a single test (baselines, traces)."""
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", str(tmp_path))
+
     return tmp_path
 
 
@@ -200,6 +208,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     """With QTPY_MCP_REQUIRE_QUICK=1 (CI), a binding without Qt Quick fails the run."""
     if os.environ.get("QTPY_MCP_REQUIRE_QUICK") != "1":
         return
+
     from qtpy_mcp.probe._qt import QT_BINDING, native
 
     for name in ("QtQuick", "QtQml", "QtQuickWidgets", "QtTest"):

@@ -21,6 +21,7 @@ from tests.test_qml_input import QtQuick, Scene, _destroy
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "os_foreground.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -30,10 +31,13 @@ def holder(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWi
     widget = QtWidgets.QWidget()
     widget.show()
     widget.activateWindow()
+
     for _ in range(20):
         qapp.processEvents()
+
     assert widget.isActiveWindow()
     assert not scene.window.isActive()
+
     yield widget
     widget.close()
 

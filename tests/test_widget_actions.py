@@ -51,23 +51,29 @@ def win(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     tabs.addTab(W.QLabel("a"), "First")
     tabs.addTab(W.QLabel("b"), "Second")
     stack = W.QStackedWidget()
+
     for name in ("pageA", "pageB"):
         page = W.QWidget()
         page.setObjectName(name)
         stack.addWidget(page)
+
     group = W.QGroupBox("Opts")
     group.setCheckable(True)
     scroll = W.QScrollArea()
     scroll.setFixedHeight(60)
     inner = W.QWidget()
     inner_lay = W.QVBoxLayout(inner)
+
     for i in range(30):
         inner_lay.addWidget(W.QLabel(f"row {i}"))
+
     scroll.setWidget(inner)
     tip = W.QPushButton("Tip")
     tip.setToolTip("hello tip")
+
     for widget in (combo, spin, dspin, slider, dial, date, time, tabs, stack, group, scroll, tip):
         lay.addWidget(widget)
+
     for name, named in {
         "combo": combo, "spin": spin, "dspin": dspin, "slider": slider, "dial": dial,
         "date": date, "time": time, "tabs": tabs, "stack": stack, "group": group,
@@ -95,6 +101,7 @@ def win(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 
     w.show()
     qapp.processEvents()
+
     yield w
     w.close()
     qapp.processEvents()
@@ -118,6 +125,7 @@ def test_combo_by_text_index_and_step(registry: RefRegistry, actions: Any, win: 
     assert actions.set_value(ref, 0)["new"] == "Red"
     assert actions.set_value(ref, step=1)["new"] == "Green"
     assert actions.set_value(ref, "green")["new"] == "Green"
+
     with pytest.raises(ValueError, match="Items"):
         actions.set_value(ref, "Purple")
 
@@ -142,6 +150,7 @@ def test_date_and_time(registry: RefRegistry, actions: Any, win: Any) -> None:
     time = ref_of(registry, win, "time")
     actions.set_value(time, "13:45:00")
     assert win.findChild(W.QTimeEdit, "time").time().toString("HH:mm:ss") == "13:45:00"
+
     with pytest.raises(ValueError, match="parse"):
         actions.set_value(date, "not a date")
 
@@ -149,6 +158,7 @@ def test_date_and_time(registry: RefRegistry, actions: Any, win: Any) -> None:
 def test_set_value_needs_value_or_step(registry: RefRegistry, actions: Any, win: Any) -> None:
     with pytest.raises(ValueError, match="value or step"):
         actions.set_value(ref_of(registry, win, "spin"))
+
     with pytest.raises(ValueError, match="does not support"):
         actions.set_value(ref_of(registry, win, "tabs"), 1)
 
@@ -163,6 +173,7 @@ def test_tabs_and_stack(registry: RefRegistry, actions: Any, win: Any) -> None:
     assert actions.container(tabs, "select", 0)["label"] == "First"
     stack = ref_of(registry, win, "stack")
     assert actions.container(stack, "select", "pageB")["current"] == 1
+
     with pytest.raises(ValueError, match="No page"):
         actions.container(tabs, "select", "Nope")
 
@@ -192,8 +203,10 @@ def test_menu_path_triggers(actions: Any, win: Any) -> None:
 def test_menu_path_list_and_errors(actions: Any, win: Any) -> None:
     listing = actions.menu_path("file", action="list")
     assert [i["text"] for i in listing["items"]] == ["Export", "Locked"]
+
     with pytest.raises(ValueError, match="disabled"):
         actions.menu_path("File > Locked")
+
     with pytest.raises(ValueError, match="Available"):
         actions.menu_path("File > Missing")
 
@@ -219,14 +232,17 @@ def test_status_and_tooltip(registry: RefRegistry, actions: Any, win: Any) -> No
 def table(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     model = QtGui.QStandardItemModel(3, 2)
     model.setHorizontalHeaderLabels(["Name", "Size"])
+
     for r, (n, s) in enumerate([("pear", "3"), ("apple", "10"), ("fig", "2")]):
         model.setItem(r, 0, QtGui.QStandardItem(n))
         model.setItem(r, 1, QtGui.QStandardItem(s))
+
     view = W.QTableView()
     view.setModel(model)
     view.setSelectionBehavior(W.QAbstractItemView.SelectionBehavior.SelectRows)
     view.show()
     qapp.processEvents()
+
     yield view
     view.close()
 
@@ -241,6 +257,7 @@ def tree(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     W.QTreeWidgetItem(view, ["Volumes"])
     view.show()
     qapp.processEvents()
+
     yield view
     view.close()
 
@@ -248,10 +265,13 @@ def tree(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 @pytest.fixture
 def listw(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     view = W.QListWidget()
+
     for text in ("shot_010", "shot_020", "shot_030"):
         view.addItem(text)
+
     view.show()
     qapp.processEvents()
+
     yield view
     view.close()
 
@@ -296,6 +316,7 @@ def test_table_select_multi_edit_sort(registry: RefRegistry, table: Any) -> None
     assert out["first_values"] == ["apple", "fig", "pear"]
     out = iv.item_view(ref, "sort", column=0, order="desc")
     assert out["first_values"][0] == "pear"
+
     with pytest.raises(ValueError, match="No row"):
         iv.item_view(ref, "select", text="kiwi")
 
@@ -316,6 +337,7 @@ def test_tree_expand_collapse_and_paths(registry: RefRegistry, tree: Any) -> Non
 
 def test_item_view_rejects_non_views(registry: RefRegistry, win: Any) -> None:
     iv = ItemViewActions(registry)
+
     with pytest.raises(ValueError, match="not an item view"):
         iv.item_view(ref_of(registry, win, "combo"))
 
@@ -333,8 +355,10 @@ def test_message_box_detect_and_click(registry: RefRegistry, qapp: QtWidgets.QAp
     assert info["kind"] == "message"
     assert info["text"] == "Delete it?"
     assert set(info["buttons"]) == {"Yes", "No"}
+
     with pytest.raises(ValueError, match="Buttons"):
         d.dialog("accept", button="Maybe")
+
     out = d.dialog("accept", button="Yes")
     assert out["clicked"] == "Yes"
     assert box.result() == int(W.QMessageBox.StandardButton.Yes)
@@ -342,8 +366,10 @@ def test_message_box_detect_and_click(registry: RefRegistry, qapp: QtWidgets.QAp
 
 def test_dialog_reject_and_none_open(registry: RefRegistry, qapp: QtWidgets.QApplication) -> None:
     d = DialogActions(registry)
+
     with pytest.raises(ValueError, match="No dialog"):
         d.dialog("detect")
+
     dlg = W.QDialog()
     dlg.show()
     qapp.processEvents()
@@ -366,9 +392,11 @@ def test_color_font_input_and_file_dialogs(
     font.show()
     qapp.processEvents()
     assert d.dialog("detect")["kind"] == "font"
+
     if _font_families():  # offscreen on bare machines has no fonts
         d.dialog("fill", font_size=18)
         assert font.currentFont().pointSizeF() == 18
+
     d.dialog("reject")
 
     inp = W.QInputDialog()
@@ -389,6 +417,7 @@ def test_color_font_input_and_file_dialogs(
     assert out["selected"] == [str(target).replace("\\", "/")] or out["selected"] == [str(target)]
     inp2 = W.QInputDialog()
     inp2.show()
+
     with pytest.raises(ValueError, match="only applies"):
         d.dialog("fill", path="x")
 
@@ -420,8 +449,10 @@ def test_graphics_click_and_drag(registry: RefRegistry, qapp: QtWidgets.QApplica
     # drag onto text item
     out = g.graphics(ref, "drag", text="hello", to=[100, 100])
     assert out["class"] == "QGraphicsTextItem"
+
     with pytest.raises(ValueError, match="out of range"):
         g.graphics(ref, "click", item=99)
+
     view.close()
 
 
@@ -430,9 +461,11 @@ def test_qml_inspection_or_graceful_skip(
 ) -> None:
     g = GraphicsQmlActions(registry)
     result = g.qml_items()
+
     if not result["available"]:
         assert "QtQuick" in result["reason"]
         pytest.skip("QtQuick not installed")
+
     assert result["roots"] == []  # nothing open yet
 
 
@@ -450,8 +483,10 @@ def test_qml_item_tree(registry: RefRegistry, qapp: QtWidgets.QApplication, tmp_
     widget = QQuickWidget()
     widget.setSource(QUrl.fromLocalFile(str(path)))
     qapp.processEvents()
+
     if widget.rootObject() is None:
         pytest.skip("QML could not be loaded in this environment")
+
     g = GraphicsQmlActions(registry)
     result = g.qml_items(registry.register(widget))
     root = result["roots"][0]
@@ -468,6 +503,7 @@ def test_probe_dispatch_routes_new_methods(qapp: QtWidgets.QApplication, win: An
     from qtpy_mcp.probe import Probe
 
     probe = Probe(qapp)
+
     try:
         ref = probe._registry.register(win.findChild(W.QComboBox, "combo"))
         set_result = probe._dispatch("set_value", {"ref": ref, "value": "Green"})

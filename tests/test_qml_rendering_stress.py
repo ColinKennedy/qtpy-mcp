@@ -28,6 +28,7 @@ def test_animated_scene_survives_capture_and_normal_shutdown(
 ) -> None:
     if platform == "offscreen" and not backend and QtCore.qVersion().startswith("5."):
         pytest.skip("Qt 5's default scene graph needs OpenGL, which the offscreen platform lacks")
+
     monkeypatch.setenv("QT_QPA_PLATFORM", platform)
     monkeypatch.setenv("QT_QUICK_BACKEND", backend)
     monkeypatch.setenv("QSG_RENDER_LOOP", render_loop)
@@ -38,8 +39,11 @@ def test_animated_scene_survives_capture_and_normal_shutdown(
     assert result["tick"] > 0
     assert result["destroyed"] > 0
     assert result["qt_version"]
+
     if result["qt_version"].startswith("6."):
         assert result["graphics_api"]
+
     assert result["calls"] == (40 if mode == "probe" else 0)
+
     if mode == "probe":
         assert result["distinct_frames"] > 1

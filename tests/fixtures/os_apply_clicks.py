@@ -18,6 +18,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 
 def _pump(app: QtWidgets.QApplication, seconds: float) -> None:
     end = time.monotonic() + seconds
+
     while time.monotonic() < end:
         app.processEvents()
         time.sleep(0.005)
@@ -43,9 +44,11 @@ def main(clicks: int) -> None:
     registry = RefRegistry()
     inputs = InputController(registry)
     ref = str(registry.register(apply_button))
+
     for _ in range(clicks):
         inputs.mouse.mouse(ref, input_mode="os")
         _pump(app, 0.05)
+
     _pump(app, 0.3)
     print(json.dumps({"clicks": clicks, "applied": applied["count"]}), flush=True)
     dialog.close()

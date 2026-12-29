@@ -35,8 +35,10 @@ def test_instances_lists_the_separate_process(real_app: RealApp) -> None:
 # --- inspection
 def test_snapshot_and_find(real_app: RealApp) -> None:
     snap = real_app.text("qt_snapshot", max_depth=6)
+
     for name in ("incrementButton", "nameEdit", "itemList", "dataTable", "partTree"):
         assert name in snap
+
     assert "colorCombo" in real_app.text("qt_find_widget", class_name="QComboBox")
     assert "incrementButton" in real_app.text("qt_find_widget", text="Increment")
     assert "incrementButton" in real_app.text("qt_find_widget", describe="increment")

@@ -27,6 +27,7 @@ def _widget(qml_file, imports):
     widget.setResizeMode(QtQuickWidgets.QQuickWidget.ResizeMode.SizeRootObjectToView)
     widget.setSource(QtCore.QUrl.fromLocalFile(qml_file))
     widget.resize(820, 660)
+
     return widget
 
 
@@ -36,6 +37,7 @@ def _view(qml_file, imports):
     view.setResizeMode(QtQuick.QQuickView.ResizeMode.SizeRootObjectToView)
     view.setSource(QtCore.QUrl.fromLocalFile(qml_file))
     view.resize(820, 660)
+
     return view
 
 
@@ -44,6 +46,7 @@ def _engine(qml_file, imports):
     engine.addImportPath(imports)
     wrapper = qml_file.replace("stress_animated.qml", "stress_engine.qml")
     engine.load(QtCore.QUrl.fromLocalFile(wrapper))
+
     return engine
 
 
@@ -67,6 +70,7 @@ def _panel(qml_file, imports, tag):
     # A floating panel: docking a QQuickWidget panel into a pane with ``addToPane`` (after the
     # probe is attached through qt_host) crashed Nuke inside ``pane.add`` in this harness.
     holder.show()
+
     return holder
 
 
@@ -82,12 +86,14 @@ def _container(qml_file, imports):
     layout.addWidget(QtWidgets.QPushButton("another plain button"))
     dialog.resize(860, 760)
     dialog.show()
+
     return [dialog, view, container]
 
 
 def open_stress(qml_file, imports, hosting, tag):
     kept = getattr(__main__, "stress_hosts", {})
     __main__.stress_hosts = kept
+
     if hosting == "widget":
         window = _widget(qml_file, imports)
         window.show()
@@ -104,14 +110,17 @@ def open_stress(qml_file, imports, hosting, tag):
         kept[tag] = [_engine(qml_file, imports)]
     elif hosting == "multi":
         items = []
+
         for _ in range(3):
             view = _view(qml_file, imports)
             view.show()
             items.append(view)
+
         for _ in range(2):
             widget = _widget(qml_file, imports)
             widget.show()
             items.append(widget)
+
         items.append(_engine(qml_file, imports))
         kept[tag] = items
     else:

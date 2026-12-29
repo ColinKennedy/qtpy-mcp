@@ -21,6 +21,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "controls_values.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -46,6 +47,7 @@ def test_range_slider_takes_first_and_second(scene: Scene) -> None:
 def test_range_slider_rejects_a_scalar_and_a_step(scene: Scene) -> None:
     with pytest.raises(ValueError, match="value=\\[first, second\\]"):
         scene.actions.set_value(scene.ref("range"), 3)
+
     with pytest.raises(ValueError, match="step is not supported"):
         scene.actions.set_value(scene.ref("range"), None, 1)
 
@@ -63,6 +65,7 @@ def test_tristate_checkbox_reaches_the_requested_state(scene: Scene) -> None:
 def test_radio_button_cannot_be_unchecked(scene: Scene) -> None:
     ref = scene.ref("radio")
     assert scene.actions.set_value(ref, True)["checked"] is True
+
     with pytest.raises(ValueError, match="exclusive"):
         scene.actions.set_value(ref, False)
 
@@ -91,8 +94,11 @@ def test_text_field_reports_what_the_validator_kept(scene: Scene) -> None:
 def test_typing_into_read_only_or_disabled_fields_is_an_error(scene: Scene) -> None:
     with pytest.raises(ValueError, match="read-only"):
         scene.interactor.type_text(scene.ref("readonly"), "x")
+
     with pytest.raises(ValueError, match="disabled"):
         scene.interactor.type_text(scene.ref("disabled"), "x")
+
     with pytest.raises(ValueError, match="disabled"):
         scene.actions.set_value(scene.ref("disabled"), "x")
+
     assert _prop(scene, "plainField", "text") == "hello"

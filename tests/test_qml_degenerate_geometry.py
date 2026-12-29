@@ -25,6 +25,7 @@ pytestmark = [
 def probe(qapp: QtWidgets.QApplication) -> Iterator[Probe]:
     p = Probe(qapp)
     view = load_view("degenerate_geometry.qml")
+
     yield p
     view.close()
     view.deleteLater()
@@ -49,6 +50,7 @@ def test_finite_round_handles_non_finite_values() -> None:
 def test_snapshot_lists_every_item_including_the_degenerate_ones(probe: Probe) -> None:
     snap = _call(probe, "snapshot", max_depth=6)
     text = str(snap)
+
     for name in ("infiniteHeight", "nanWidth", "negativeInfinity", "huge", "okButton"):
         assert name in text, name
 

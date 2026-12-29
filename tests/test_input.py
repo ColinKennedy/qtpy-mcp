@@ -37,6 +37,7 @@ def _ref(registry: RefRegistry, widget: Any) -> str:
 def _show(qapp: QtWidgets.QApplication, widget: Any) -> Any:
     widget.show()
     qapp.processEvents()
+
     return widget
 
 
@@ -46,6 +47,7 @@ def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     win = QWidget()
     win.resize(400, 400)
     QVBoxLayout(win)
+
     yield win
     win.close()
     qapp.processEvents()
@@ -151,12 +153,16 @@ def test_bad_action_and_button_rejected(
 ) -> None:
     rec = _show(qapp, Recorder())
     ref = _ref(registry, rec)
+
     with pytest.raises(ValueError, match="action"):
         inputs.mouse.mouse(ref, action="wiggle")
+
     with pytest.raises(ValueError, match="button"):
         inputs.mouse.mouse(ref, button="side")
+
     with pytest.raises(ValueError, match="input_mode"):
         inputs.mouse.mouse(ref, input_mode="telepathy")
+
     rec.close()
 
 
@@ -172,8 +178,10 @@ def test_click_row_and_tab_targets(
     assert lw.currentRow() == 2
 
     bar = QTabBar()
+
     for name in ("one", "two", "three"):
         bar.addTab(name)
+
     _show(qapp, bar)
     inputs.mouse.mouse(_ref(registry, bar), action="click", tab="three")
     assert bar.currentIndex() == 2
@@ -218,10 +226,12 @@ def test_context_menu_unknown_entry_errors_and_closes(
         menu.exec(pos) if hasattr(menu, "exec") else menu.exec_(pos)
 
     widget.customContextMenuRequested.connect(show)
+
     with pytest.raises(ValueError, match="No menu entry"):
         inputs.mouse.mouse(
             _ref(registry, widget), action="context_menu", choose="Nope", timeout_ms=1500
         )
+
     assert QApplication.activePopupWidget() is None
     widget.close()
 
@@ -231,6 +241,7 @@ def _tall_list(qapp: QtWidgets.QApplication) -> Any:
     lw = QListWidget()
     lw.addItems([f"item {i}" for i in range(100)])
     lw.resize(200, 150)
+
     return _show(qapp, lw)
 
 
@@ -276,8 +287,10 @@ def test_scroll_into_view_child_of_scroll_area(
     inner = QWidget()
     layout = QVBoxLayout(inner)
     buttons = [QPushButton(f"b{i}") for i in range(60)]
+
     for b in buttons:
         layout.addWidget(b)
+
     area.setWidget(inner)
     area.resize(200, 150)
     _show(qapp, area)
@@ -290,8 +303,10 @@ def test_scroll_requires_something_to_do(
     qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
 ) -> None:
     lw = _tall_list(qapp)
+
     with pytest.raises(ValueError, match="dx/dy"):
         inputs.mouse.scroll(_ref(registry, lw))
+
     lw.close()
 
 
@@ -311,6 +326,7 @@ def _numbered_list(qapp: QtWidgets.QApplication, mode: Any = None) -> Any:
     lw.addItems(["a", "b", "c", "d"])
     lw.setDragDropMode(mode or QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
     lw.resize(200, 200)
+
     return _show(qapp, lw)
 
 
@@ -543,8 +559,10 @@ def test_splitter_bad_handle(
     splitter.addWidget(QPushButton("l"))
     splitter.addWidget(QPushButton("r"))
     _show(qapp, splitter)
+
     with pytest.raises(ValueError, match="handle"):
         inputs.drag.drag(_ref(registry, splitter), kind="splitter", handle=5, delta=[5, 0])
+
     splitter.close()
 
 
@@ -553,8 +571,10 @@ def test_drag_tab_to_reorder(
 ) -> None:
     bar = QTabBar()
     bar.setMovable(True)
+
     for name in ("one", "two", "three"):
         bar.addTab(name)
+
     _show(qapp, bar)
     ref = _ref(registry, bar)
     inputs.drag.drag({"ref": ref, "tab": 0}, {"ref": ref, "tab": 2}, mode="mouse")
@@ -586,12 +606,16 @@ def test_drag_validation(
 ) -> None:
     rec = _show(qapp, Recorder())
     ref = _ref(registry, rec)
+
     with pytest.raises(ValueError, match="target"):
         inputs.drag.drag(ref)
+
     with pytest.raises(ValueError, match="kind"):
         inputs.drag.drag(ref, delta=[1, 1], kind="yank")
+
     with pytest.raises(ValueError, match="mode"):
         inputs.drag.drag(ref, delta=[1, 1], mode="telekinesis")
+
     rec.close()
 
 
@@ -659,6 +683,7 @@ def test_non_ascii_text_all_methods(
     qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
 ) -> None:
     text = "héllo 日本語 \U0001f642"
+
     for method in ("keys", "ime", "paste"):
         if method == "keys" and QT_BINDING == "PySide2":
             # PySide2/Qt5: a raw QKeyEvent carrying a character outside the BMP (the emoji)
@@ -666,6 +691,7 @@ def test_non_ascii_text_all_methods(
             # reproduced directly against qtpy_mcp.probe.keyboard, independent of this test.
             # ime and paste do not go through that code path and are unaffected.
             continue
+
         edit = _show(qapp, QLineEdit())
         inputs.keyboard.keys(ref=_ref(registry, edit), text=text, method=method)
         assert edit.text() == text, method
@@ -706,12 +732,16 @@ def test_keys_validation(
 ) -> None:
     edit = _show(qapp, QLineEdit())
     ref = _ref(registry, edit)
+
     with pytest.raises(ValueError, match="keys"):
         inputs.keyboard.keys(ref=ref)
+
     with pytest.raises(ValueError, match="modifier"):
         inputs.keyboard.keys("Hyper+A", ref=ref)
+
     with pytest.raises(ValueError, match="action"):
         inputs.keyboard.keys("a", ref=ref, action="hold")
+
     edit.close()
 
 
@@ -719,9 +749,11 @@ def test_focus_get_set_and_walk(
     qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController, host: Any
 ) -> None:
     first, second, third = QLineEdit(), QLineEdit(), QLineEdit()
+
     for i, w in enumerate((first, second, third)):
         w.setObjectName(f"field{i}")
         host.layout().addWidget(w)
+
     _show(qapp, host)
     host.activateWindow()
     qapp.processEvents()
@@ -767,6 +799,7 @@ class FakeBackend(os_input.OsBackend):
 def fake_os() -> Iterator[FakeBackend]:
     backend = FakeBackend()
     os_input._set_backend(backend)
+
     yield backend
     os_input._set_backend(None)
 
@@ -843,10 +876,13 @@ def _two_windows(qapp: QtWidgets.QApplication, target: Any) -> tuple[Any, Any]:
     sink = QWidget()
     _show(qapp, sink)
     sink.activateWindow()
+
     for _ in range(10):
         qapp.processEvents()
+
     assert sink.isActiveWindow()
     assert not target.isActiveWindow()
+
     return edit, sink
 
 
@@ -878,8 +914,10 @@ def test_os_keys_refuse_when_target_cannot_become_foreground(
 
     target = Stubborn()
     edit, sink = _two_windows(qapp, target)
+
     with pytest.raises(ValueError, match="not the OS foreground"):
         inputs.keyboard.keys(ref=_ref(registry, edit), text="abc", input_mode="os")
+
     assert fake_os.calls == []  # nothing leaked into the window that does hold the foreground
     target.close()
     sink.close()
@@ -890,8 +928,10 @@ def test_os_mode_unavailable_offscreen(
 ) -> None:
     os_input._set_backend(None)
     rec = _show(qapp, Recorder())
+
     with pytest.raises(os_input._OsInputError, match="real desktop"):
         inputs.mouse.mouse(_ref(registry, rec), input_mode="os")
+
     rec.close()
 
 

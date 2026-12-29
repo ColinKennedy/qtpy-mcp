@@ -50,19 +50,23 @@ class App:
 
 def cache_dir() -> Path:
     override = os.environ.get("QTPY_MCP_REALAPPS_DIR")
+
     return Path(override) if override else Path.home() / ".cache" / "qtpy-mcp-realapps"
 
 
 def load_manifest() -> list[App]:
     tomllib: Any = importlib.import_module("tomllib")  # stdlib on 3.11+
+
     with MANIFEST.open("rb") as handle:
         data = tomllib.load(handle)
+
     repos = {
         r["name"]: Repo(
             r["name"], r["url"], r["tag"], r["commit"], r["license"], tuple(r["sparse"])
         )
         for r in data["repo"]
     }
+
     return [
         App(
             a["name"],
@@ -95,12 +99,14 @@ def _git(args: list[str], cwd: Path | None = None) -> str:
         raise FetchError(f"git {' '.join(args)} timed out (offline?)") from exc
     except subprocess.CalledProcessError as exc:
         raise FetchError(f"git {' '.join(args)} failed: {exc.stderr.strip()}") from exc
+
     return done.stdout.strip()
 
 
 def ensure_repo(repo: Repo) -> Path:
     """Return the checkout dir for ``repo``, cloning it (pinned, sparse) if missing."""
     target = cache_dir() / repo.name
+
     if not (target / ".git").exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         log.info("cloning %s@%s into %s", repo.url, repo.tag, target)
@@ -120,19 +126,25 @@ def ensure_repo(repo: Repo) -> Path:
                 str(target),
             ]
         )
+
     head = _git(["rev-parse", "HEAD"], cwd=target)
+
     if head != repo.commit:
         raise FetchError(
             f"{repo.name}: checkout is {head}, manifest pins {repo.commit}; "
             f"delete {target} to refetch"
         )
+
     _git(["sparse-checkout", "set", *repo.sparse], cwd=target)
+
     return target
 
 
 def ensure_app(app: App) -> Path:
     """Return the absolute path of ``app``'s QML entry file, fetching if necessary."""
     entry = ensure_repo(app.repo) / app.entry
+
     if not entry.is_file():
         raise FetchError(f"{app.name}: entry {app.entry} missing in {app.repo.name}")
+
     return entry

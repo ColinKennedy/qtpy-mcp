@@ -39,6 +39,7 @@ def test_widget_details(qapp, sample_window, introspector, registry):
 
     # Find the SearchField ref
     tree = introspector.snapshot()["tree"]
+
     # Extract ref for SearchField
     for line in tree.split("\n"):
         if "SearchField" in line:
@@ -46,6 +47,7 @@ def test_widget_details(qapp, sample_window, introspector, registry):
             start = line.index("[ref=") + 5
             end = line.index("]", start)
             ref = line[start:end]
+
             break
     else:
         pytest.fail("SearchField not found in snapshot")
@@ -60,6 +62,7 @@ def test_widget_details(qapp, sample_window, introspector, registry):
 
 def test_widget_details_unknown_ref(qapp, sample_window, introspector):
     introspector.snapshot()
+
     with pytest.raises(ValueError, match="not found"):
         introspector.widget_details("w9999")
 
@@ -89,12 +92,15 @@ def test_snapshot_returns_generation(qapp, sample_window, introspector):
 def test_widget_details_does_not_invalidate_refs(qapp, sample_window, introspector, registry):
     tree = introspector.snapshot()["tree"]
     ref = None
+
     for line in tree.split("\n"):
         if "SearchField" in line and "[ref=" in line:
             start = line.index("[ref=") + 5
             end = line.index("]", start)
             ref = line[start:end]
+
             break
+
     assert ref is not None
 
     introspector.widget_details(ref)
@@ -106,12 +112,15 @@ def test_widget_details_does_not_invalidate_refs(qapp, sample_window, introspect
 def test_object_tree_with_root_ref_preserves_refs(qapp, sample_window, introspector, registry):
     tree = introspector.snapshot()["tree"]
     ref = None
+
     for line in tree.split("\n"):
         if "MainWindow" in line and "[ref=" in line:
             start = line.index("[ref=") + 5
             end = line.index("]", start)
             ref = line[start:end]
+
             break
+
     assert ref is not None
 
     introspector.object_tree(root_ref=ref, max_depth=3)
@@ -123,12 +132,15 @@ def test_object_tree_with_root_ref_preserves_refs(qapp, sample_window, introspec
 def test_list_windows_does_not_invalidate_refs(qapp, sample_window, introspector, registry):
     tree = introspector.snapshot()["tree"]
     ref = None
+
     for line in tree.split("\n"):
         if "SearchField" in line and "[ref=" in line:
             start = line.index("[ref=") + 5
             end = line.index("]", start)
             ref = line[start:end]
+
             break
+
     assert ref is not None
 
     introspector.list_windows()
@@ -160,12 +172,15 @@ def test_snapshot_skip_hidden(qapp, sample_window, introspector):
 def test_snapshot_root_ref(qapp, sample_window, introspector, registry):
     tree = introspector.snapshot()["tree"]
     ref = None
+
     for line in tree.split("\n"):
         if "RightPanel" in line and "[ref=" in line:
             start = line.index("[ref=") + 5
             end = line.index("]", start)
             ref = line[start:end]
+
             break
+
     assert ref is not None
 
     result = introspector.snapshot(root_ref=ref, max_depth=3)
@@ -288,8 +303,10 @@ def test_snapshot_shows_tab_labels(qapp, sample_window, introspector):
 def test_find_widget_by_class_name(qapp, sample_window, introspector):
     result = introspector.find_widget(class_name="QPushButton")
     assert result["count"] > 0
+
     for w in result["widgets"]:
         assert w["class"] == "QPushButton"
+
     # Returned refs are usable
     assert all(w["ref"].startswith("w") for w in result["widgets"])
 

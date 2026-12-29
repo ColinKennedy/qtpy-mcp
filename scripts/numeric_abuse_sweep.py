@@ -128,11 +128,14 @@ def build_widget_app() -> dict[str, object]:
     lst = QtWidgets.QListWidget()
     lst.setObjectName("sweepList")
     lst.addItems([f"row {i}" for i in range(50)])
+
     for widget in (button, slider, spin, field, scroll, lst):
         layout.addWidget(widget)
+
     win.setCentralWidget(central)
     win.resize(480, 640)
     win.show()
+
     return {"win": win}
 
 
@@ -142,6 +145,7 @@ def build_qml_app() -> dict[str, object]:
 
     engine = native("QtQml").QQmlApplicationEngine()
     engine.load(QtCore.QUrl.fromLocalFile(str(QML)))
+
     return {"engine": engine}
 
 
@@ -150,16 +154,22 @@ def discover(probe: object) -> dict[str, Callable[..., object]]:
     from qtpy_mcp.probe import _APP_CONTROL_METHODS, Probe
 
     found: dict[str, Callable[..., object]] = {}
+
     for name, dotted in _DISPATCH_PATTERN.findall(inspect.getsource(Probe._dispatch)):
         target: object = probe
+
         for part in dotted.split(".")[1:]:
             target = getattr(target, part)
+
         if callable(target):
             found[name] = target
+
     found.update(probe._input.methods)  # type: ignore[attr-defined]
+
     for name in _APP_CONTROL_METHODS:
         if hasattr(probe._app_control, name):  # type: ignore[attr-defined]
             found[name] = getattr(probe._app_control, name)  # type: ignore[attr-defined]
+
     return found
 
 
@@ -167,6 +177,7 @@ def pump(app: object, ms: int = 300) -> None:
     import time
 
     end = time.monotonic() + ms / 1000
+
     while time.monotonic() < end:
         app.processEvents()  # type: ignore[attr-defined]
         time.sleep(0.01)
@@ -183,11 +194,15 @@ def child_main(kind: str, method: str | None) -> None:
     probe = install(port=0)
     assert probe is not None
     methods = discover(probe)
+
     if method is None:
         print(json.dumps(sorted(methods)), flush=True)  # noqa: T201
+
         return
+
     func = methods[method]
     refs: dict[str, str] = {}
+
     for name in ("sweepButton", "sweepSlider", "sweepFlick", "sweepList", "sweepField"):
         reply = probe._dispatch_guarded("find_widget", {"object_name": name, "visible_only": False})
         assert isinstance(reply, dict)
@@ -197,17 +212,20 @@ def child_main(kind: str, method: str | None) -> None:
         first = widgets[0]
         assert isinstance(first, dict)
         refs[name] = str(first["ref"])
+
     run_cases(probe, app, method, func, refs)
     del keep
 
 
 def base_params(func: Callable[..., object], ref: str) -> dict[str, object]:
     params: dict[str, object] = {}
+
     for name, param in inspect.signature(func).parameters.items():
         if name in REF_NAMES:
             params[name] = ref
         elif param.default is inspect.Parameter.empty:
             params[name] = "x"
+
     return params
 
 
@@ -217,25 +235,31 @@ def run_cases(
     """Send every abusive value for every parameter of ``method``; print one line per case."""
     names = [n for n in inspect.signature(func).parameters if n not in REF_NAMES]
     cases: list[tuple[str, dict[str, object]]] = []
+
     for ref_name in ("sweepButton", "sweepSlider", "sweepFlick"):
         base = base_params(func, refs[ref_name])
         cases.append((f"{ref_name} baseline", dict(base)))
+
         for name in names:
             for value in VALUES:
                 cases.append((f"{ref_name}:{name}", {**base, name: value}))
+
     if method == "batch":
         for value in VALUES:
             cases.append(("batch", {"steps": [{"method": "wait", "params": {"ms": value}}]}))
             cases.append(("batch", {"steps": [{"method": "ping", "wait_ms": value}]}))
+
     for label, params in cases:
         text = json.dumps({"label": label, "params": params}, default=repr)
         print("CASE " + text, flush=True)  # noqa: T201
+
         try:
             reply = probe._dispatch_guarded(method, dict(params))  # type: ignore[attr-defined]
         except Exception as exc:  # the sweep reports every failure to the parent
             print("ERR " + f"{type(exc).__name__}: {exc}"[:400], flush=True)  # noqa: T201
         else:
             print("OK " + repr(reply)[:120], flush=True)  # noqa: T201
+
         pump(app, 5)
         app.processEvents()  # type: ignore[attr-defined]
 
@@ -258,8 +282,10 @@ def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tu
 
     def read_out() -> None:
         assert proc.stdout is not None
+
         for line in proc.stdout:
             lines.put(line.rstrip("\n"))
+
         lines.put(None)
 
     def read_err() -> None:
@@ -268,39 +294,52 @@ def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tu
 
     threads = [threading.Thread(target=read_out, daemon=True)]
     threads.append(threading.Thread(target=read_err, daemon=True))
+
     for thread in threads:
         thread.start()
+
     problems: list[str] = []
     current = "<startup>"
     count = 0
     seen: set[str] = set()
+
     while True:
         try:
             line = lines.get(timeout=case_timeout if current != "<startup>" else 120)
         except queue.Empty:
             problems.append(f"HANG after {case_timeout}s on {current}")
             proc.kill()
+
             break
+
         if line is None:
             break
+
         if line.startswith("CASE "):
             current = line[5:]
             count += 1
         elif line.startswith("ERR ") and LEAK.search(line[4:]):
             key = re.sub(r"\d+", "N", line[4:100]) + current.split('"params"')[0].split(":")[-1]
+
             if key not in seen:
                 seen.add(key)
                 problems.append(f"LEAK {line[4:]!r} <- {current[:300]}")
         elif verbose and line.startswith(("OK ", "ERR ")):
             print(f"      {line[:200]}")  # noqa: T201
+
     code = proc.wait()
+
     for thread in threads:
         thread.join(timeout=5)
+
     if code not in (0,) and not any(p.startswith("HANG") for p in problems):
         problems.append(f"CRASH exit={code} during {current[:300]}")
+
     fatal = [ln for ln in stderr_lines if FATAL_STDERR.search(ln)]
+
     if fatal:
         problems.append(f"STDERR {fatal[0]!r} (+{len(fatal) - 1} more) near {current[:200]}")
+
     return problems, count
 
 
@@ -316,6 +355,7 @@ def list_methods(kind: str) -> list[str]:
         timeout=120,
     )
     names: list[str] = json.loads(out.stdout.strip().splitlines()[-1])
+
     return names
 
 
@@ -328,19 +368,26 @@ def main() -> int:
     parser.add_argument("--case-timeout", type=float, default=20.0)
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+
     if args.child:
         child_main(args.child, None if args.list else args.method[0])
+
         return 0
+
     failed = 0
+
     for kind in args.kind or ["widget", "qml"]:
         for method in args.method or [m for m in list_methods(kind) if m not in SKIP_METHODS]:
             problems, count = run_method(kind, method, args.case_timeout, args.verbose)
             status = "FAIL" if problems else "ok"
             print(f"[{kind}] {method}: {count} cases {status}", flush=True)  # noqa: T201
+
             for problem in problems:
                 failed += 1
                 print(f"    {problem}", flush=True)  # noqa: T201
+
     print(f"{failed} problem(s)")  # noqa: T201
+
     return 1 if failed else 0
 
 

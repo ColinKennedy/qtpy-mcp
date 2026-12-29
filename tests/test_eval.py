@@ -52,26 +52,31 @@ class Sink(QtCore.QObject):
     @QtCore.Slot(int, result=int)
     def echo_int(self, value: int) -> int:
         self.last = value
+
         return value
 
     @QtCore.Slot(str, result=str)
     def echo_str(self, value: str) -> str:
         self.last = value
+
         return value
 
     @QtCore.Slot(bool, result=bool)
     def echo_bool(self, value: bool) -> bool:
         self.last = value
+
         return value
 
     @QtCore.Slot(float, result=float)
     def echo_float(self, value: float) -> float:
         self.last = value
+
         return value
 
     @QtCore.Slot(list, result=list)
     def echo_list(self, value: list[JsonValue]) -> list[JsonValue]:
         self.last = value
+
         return value
 
     @QtCore.Slot(int, int, result=int)
@@ -95,6 +100,7 @@ def sink(qapp: QtWidgets.QApplication) -> Sink:
 @pytest.fixture
 def refs(sink: Sink) -> tuple[RefRegistry, str]:
     registry_ = RefRegistry()
+
     return registry_, registry_.register(sink)
 
 
@@ -139,6 +145,7 @@ def test_round_trip_survives_json_encoding(sink: Sink) -> None:
 
 def test_int_param_accepts_whole_float_but_not_fraction_string_or_bool(sink: Sink) -> None:
     assert invoke(sink, "echo_int", [3.0])["result"] == 3
+
     for bad in (3.5, "3", True, None):
         with pytest.raises(ValueError, match="expected int"):
             invoke(sink, "echo_int", [bad])
@@ -146,6 +153,7 @@ def test_int_param_accepts_whole_float_but_not_fraction_string_or_bool(sink: Sin
 
 def test_float_param_accepts_int_but_not_bool_or_string(sink: Sink) -> None:
     assert invoke(sink, "echo_float", [2])["result"] == 2.0
+
     for bad in (True, "2.0"):
         with pytest.raises(ValueError, match="expected double"):
             invoke(sink, "echo_float", [bad])
@@ -167,6 +175,7 @@ def test_unjsonable_result_is_a_flagged_repr(sink: Sink) -> None:
 def test_unknown_method_and_wrong_arity_are_errors(sink: Sink) -> None:
     with pytest.raises(ValueError, match="no slot, signal or invokable 'nope'"):
         invoke(sink, "nope")
+
     with pytest.raises(ValueError, match=r"takes \[2\] argument"):
         invoke(sink, "add", [1])
 
@@ -175,6 +184,7 @@ def test_only_meta_methods_are_callable(sink: Sink) -> None:
     # A real Python attribute that is not a Qt slot must not be reachable.
     with pytest.raises(ValueError, match="no slot, signal or invokable"):
         invoke(sink, "__class__")
+
     with pytest.raises(ValueError, match="no slot, signal or invokable"):
         invoke(sink, "make_object_not_a_slot")
 
@@ -194,6 +204,7 @@ def test_interactor_invoke_slot_resolves_refs(sink: Sink, refs: tuple[RefRegistr
     registry_, ref = refs
     result = Interactor(registry_).invoke_slot(ref, "add", [2, 3])
     assert result["result"] == 5
+
     with pytest.raises(ValueError, match="not found"):
         Interactor(registry_).invoke_slot("w999", "add", [2, 3])
 
@@ -201,7 +212,9 @@ def test_interactor_invoke_slot_resolves_refs(sink: Sink, refs: tuple[RefRegistr
 def test_coerce_rejects_unsupported_parameter_types() -> None:
     with pytest.raises(ArgumentError, match="cannot be given as JSON"):
         coerce_arg(1, "QWidget*")
+
     assert coerce_arg(["a", "b"], "QStringList") == ["a", "b"]
+
     with pytest.raises(ArgumentError):
         coerce_arg(["a", 1], "QStringList")
 
@@ -221,10 +234,13 @@ def test_eval_rejected_without_env_switch(
 ) -> None:
     evaluator = Evaluator(RefRegistry())
     monkeypatch.delenv(_ENV_ALLOW_EVAL, raising=False)
+
     with pytest.raises(_EvalDisabledError, match=_ENV_ALLOW_EVAL):
         evaluator.run("1 + 1")
+
     for not_one in ("0", "true", "yes", ""):
         monkeypatch.setenv(_ENV_ALLOW_EVAL, not_one)
+
         with pytest.raises(_EvalDisabledError):
             evaluator.run("1 + 1")
 
@@ -258,6 +274,7 @@ def test_eval_scope_has_widget_app_and_qt(
     assert evaluator.run("Qt.__binding__")["value"] == QT_BINDING
     assert evaluator.run("QtCore.QObject.__name__")["value"] == "QObject"
     assert evaluator.run("QtWidgets.QApplication.instance() is app")["value"] is True
+
     with pytest.raises(ValueError, match="not found"):
         evaluator.run("1", ref="w404")
 
@@ -282,6 +299,7 @@ def test_eval_reports_a_traceback_instead_of_raising(
 ) -> None:
     with caplog.at_level("WARNING"):
         result = Evaluator(RefRegistry()).run("1 / 0")
+
     assert not result["ok"]
     assert result["value"] is None
     assert result["error"] is not None
@@ -402,12 +420,17 @@ def _rpc(port: int, method: str, params: dict[str, object]) -> dict[str, object]
         request["token"] = TEST_TOKEN
         sock.sendall(json.dumps(request).encode() + b"\n")
         data = b""
+
         while not data.endswith(b"\n"):
             chunk = sock.recv(65536)
+
             if not chunk:
                 break
+
             data += chunk
+
         parsed: dict[str, object] = json.loads(data)
+
         return parsed
 
 
@@ -423,6 +446,7 @@ def _serve_while(
 
     def client() -> None:
         time.sleep(0.2)
+
         try:
             out.update(work(probe.port()))
         except OSError as exc:
@@ -431,11 +455,14 @@ def _serve_while(
     thread = threading.Thread(target=client)
     thread.start()
     deadline = time.monotonic() + 15
+
     while thread.is_alive() and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
+
     thread.join(3)
     assert "transport_error" not in out, out.get("transport_error")
+
     return out
 
 
@@ -479,6 +506,7 @@ def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
         widgets = result["widgets"]
         assert isinstance(widgets, list)
         ref = widgets[0]["ref"]
+
         return _rpc(port, "invoke_slot", {"ref": ref, "method_name": "setText", "args": ["hi"]})
 
     reply = _serve_while(qapp, work)
@@ -495,15 +523,18 @@ def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
 @pytest.fixture(scope="module")
 def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     path = tmp_path_factory.mktemp("reg")
+
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(registry._ENV_DIR, str(path))
         patch.delenv("QTPY_MCP_PORT", raising=False)
+
         yield path
 
 
 def _launch(name: str, env: dict[str, str]) -> Iterator[tuple[str, QtClient]]:
     result = launch_and_wait([sys.executable, str(CLIENT_APP)], name=name, env=env, timeout=40)
     client = QtClient.connect(result.instance.id)
+
     try:
         yield result.instance.id, client
     finally:
@@ -526,6 +557,7 @@ def default_capabilities(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # Other tests leave connections bound to closed event loops in the shared manager.
     monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     capabilities.apply(capabilities.CapabilitiesConfig())
+
     yield
     capabilities.apply(capabilities.CapabilitiesConfig())
 
@@ -553,6 +585,7 @@ def test_e2e_eval_hidden_and_refused_when_group_is_off(
             text, _is_error = await _tool("qt_eval", {"code": "1", "instance": instance})
         except MCPError as exc:
             return str(exc)
+
         return text
 
     assert "Unknown tool" in run(attempt)  # probe switch on, server group off: still refused

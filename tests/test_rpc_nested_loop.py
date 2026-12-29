@@ -41,9 +41,12 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
             ticker.start(10)
             loop.exec() if hasattr(loop, "exec") else loop.exec_()
             ticker.stop()
+
             return "unblocked"
+
         if method == "release":
             release["flag"] = True
+
         return method
 
     server = JsonRpcServer(handler)
@@ -56,10 +59,12 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
                 reader = conn.makefile("rb")
+
                 for request_id, method in ((1, "block"), (2, "ping"), (3, "release")):
                     payload = {"jsonrpc": "2.0", "method": method, "id": request_id}
                     conn.sendall(json.dumps(payload).encode() + b"\n")
                     time.sleep(0.2)
+
                 for _ in range(3):
                     replies.append(json.loads(reader.readline()))
         except OSError as exc:
@@ -68,9 +73,11 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
     thread = threading.Thread(target=client, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
+
     while thread.is_alive() and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.005)
+
     server._server.close()  # stop listening, then drop the server before the next test
     server.setParent(None)
     server.deleteLater()

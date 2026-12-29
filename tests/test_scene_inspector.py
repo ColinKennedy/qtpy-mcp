@@ -5,11 +5,14 @@ import pytest
 
 def _snapshot_and_find_ref(introspector, name):
     tree = introspector.snapshot()["tree"]
+
     for line in tree.split("\n"):
         if name in line and "[ref=" in line:
             start = line.index("[ref=") + 5
             end = line.index("]", start)
+
             return line[start:end]
+
     raise ValueError(f"Widget '{name}' not found in snapshot")
 
 
@@ -46,5 +49,6 @@ def test_scene_item_details(qapp, sample_window, introspector, scene_inspector):
 
 def test_scene_snapshot_not_graphics_view(qapp, sample_window, introspector, scene_inspector):
     ref = _snapshot_and_find_ref(introspector, "SearchField")
+
     with pytest.raises(ValueError, match="not a QGraphicsView"):
         scene_inspector.scene_snapshot(ref)

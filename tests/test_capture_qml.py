@@ -49,6 +49,7 @@ def _decode(shot: dict[str, Any]) -> Image.Image:
 def _find(root: Any, name: str) -> Any:
     found = root.findChild(QtCore.QObject, name)
     assert found is not None, name
+
     return found
 
 
@@ -69,6 +70,7 @@ def scene(qapp: QtWidgets.QApplication) -> Any:
     window = roots[0]
     window.show()
     _pump(qapp, 150)
+
     yield window
     window.close()
     engine.deleteLater()
@@ -82,6 +84,7 @@ def quick_widget(qapp: QtWidgets.QApplication) -> Any:
     qw.show()
     _pump(qapp, 150)
     assert qw.rootObject() is not None, "capture_item_root.qml failed to load"
+
     yield qw
     qw.close()
     qw.deleteLater()
@@ -94,6 +97,7 @@ def quick_view(qapp: QtWidgets.QApplication) -> Any:
     view.show()
     _pump(qapp, 150)
     assert view.rootObject() is not None
+
     yield view
     view.close()
     view.deleteLater()
@@ -142,6 +146,7 @@ def test_screenshot_quick_widget_and_view(
 
 def test_screenshot_rejects_non_visual_ref(registry: RefRegistry, scene: Any) -> None:
     ref = registry.register(QtCore.QObject())
+
     with pytest.raises(ValueError, match="not a widget, QML item or window"):
         Screenshotter(registry).screenshot(ref=ref)
 
@@ -149,6 +154,7 @@ def test_screenshot_rejects_non_visual_ref(registry: RefRegistry, scene: Any) ->
 def test_screenshot_hidden_window_errors(registry: RefRegistry, scene: Any) -> None:
     ref = registry.register(_find(scene, "redBox"), "q")
     scene.hide()
+
     with pytest.raises(ValueError, match="not visible"):
         Screenshotter(registry).screenshot(ref=ref)
 
@@ -251,15 +257,18 @@ def test_annotated_default_falls_back_to_quick_window(
 def transformed(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) -> Any:
     """``capture_transformed.qml`` in a QQuickView and in a QQuickWidget."""
     url = QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_transformed.qml"))
+
     if request.param == "view":
         host = native("QtQuick").QQuickView()
         host.setSource(url)
     else:
         host = native("QtQuickWidgets").QQuickWidget()
         host.setSource(url)
+
     host.show()
     _pump(qapp, 150)
     assert host.rootObject() is not None
+
     yield host
     host.close()
     host.deleteLater()
@@ -298,11 +307,13 @@ def test_recording_downscale_averages_pixels_instead_of_dropping_them(
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_stripes.qml")))
     view.show()
     _pump(qapp, 150)
+
     try:
         png, width, _ = _grab_png(view, max_width=100)
     finally:
         view.close()
         view.deleteLater()
+
     assert width == 100
     img = Image.open(io.BytesIO(png)).convert("RGB")
     greys = [img.getpixel((x, 5))[0] for x in range(10, 90)]

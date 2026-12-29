@@ -27,6 +27,7 @@ class StubClient:
 
     async def call(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
         self.calls.append((method, params))
+
         if method == "find_relative":
             return {
                 "widgets": [{**WIDGET, "gap": 6, "aligned": False}],
@@ -34,6 +35,7 @@ class StubClient:
                 "relation": "below",
                 "reference": {**WIDGET, "ref": "w1", "class": "QLabel"},
             }
+
         if method == "neighbors":
             return {
                 "reference": {**WIDGET, "ref": "w1"},
@@ -42,6 +44,7 @@ class StubClient:
                 "left_of": None,
                 "right_of": None,
             }
+
         if method == "describe_layout":
             return {
                 "text": "Window QWidget ...\nRows (1)",
@@ -50,6 +53,7 @@ class StubClient:
                 "buddies": [],
                 "tab_order": [],
             }
+
         if method == "occlusion":
             return {
                 "ref": "w1",
@@ -62,6 +66,7 @@ class StubClient:
                 "z_index": 2,
                 "occluders": [{"class": "QFrame", "ref": "w7"}],
             }
+
         if method == "screenshot_annotated":
             return {
                 "image": png_b64((1, 2, 3)),
@@ -70,6 +75,7 @@ class StubClient:
                 "format": "png",
                 "legend": [{"n": 1, "ref": "w2", "class": "QLineEdit", "objectName": "x"}],
             }
+
         raise AssertionError(method)
 
 
@@ -81,6 +87,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
         return client
 
     monkeypatch.setattr(mcp_server, "_ensure_connected", connected)
+
     return client
 
 

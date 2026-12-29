@@ -50,11 +50,14 @@ def rig(qapp: QtWidgets.QApplication) -> Iterator[QmlRig]:
     holder = QtWidgets.QWidget()
     holder.show()
     holder.activateWindow()
+
     for _ in range(30):
         qapp.processEvents()
+
     assert holder.isActiveWindow()
     assert not scene.window.isActive()
     qt = InProcessQtClient.create()
+
     yield QmlRig(qt, scene, holder, requests)
     qt.close()
     holder.close()
@@ -107,5 +110,6 @@ def test_qml_tool_works_with_its_window_in_the_background(rig: QmlRig, case: Cas
 
     assert rig.requests == [], f"{case.tool} called requestActivate()"
     assert rig.holder.isActiveWindow(), f"{case.tool} changed the active window"
+
     if case.check is not None:
         assert case.check(rig)

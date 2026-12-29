@@ -96,8 +96,10 @@ def _selected(tmp_path: Path, loaded: str, preferred: str | None = None) -> str:
     fake_dir.mkdir(exist_ok=True)
     (fake_dir / "Qt.py").write_text(FAKE_QT_PY, encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "QT_PREFERRED_BINDING"}
+
     if preferred is not None:
         env["QT_PREFERRED_BINDING"] = preferred
+
     result = subprocess.run(
         [sys.executable, "-c", CHILD, str(fake_dir), SRC, loaded],
         capture_output=True,
@@ -106,6 +108,7 @@ def _selected(tmp_path: Path, loaded: str, preferred: str | None = None) -> str:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
     return result.stdout.strip().splitlines()[-1]
 
 

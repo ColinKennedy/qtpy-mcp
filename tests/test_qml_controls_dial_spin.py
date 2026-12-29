@@ -20,12 +20,14 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "controls_dial_spin.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
 
 def _value(scene: Scene, name: str) -> float:
     control = scene.window.findChild(QtCore.QObject, name)
+
     return float(control.property("value"))
 
 
@@ -44,6 +46,7 @@ def test_dial_step_and_range(scene: Scene) -> None:
     scene.actions.set_value(ref, 4)
     assert scene.actions.set_value(ref, None, 2)["ok"]
     assert _value(scene, "dial") == pytest.approx(6, abs=0.2)
+
     with pytest.raises(ValueError, match="out of range"):
         scene.actions.set_value(ref, 11)
 

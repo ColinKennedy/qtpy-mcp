@@ -61,6 +61,7 @@ class TraceRecorder:
         directory = evidence_root() / "traces" / folder
         directory.mkdir(parents=True, exist_ok=True)
         self._traces[trace_id] = _Trace(trace_id, directory)
+
         return {"trace_id": trace_id, "dir": str(directory)}
 
     def trace_capture(
@@ -74,8 +75,10 @@ class TraceRecorder:
     ) -> TraceCaptureReply:
         """Capture a screenshot (and optionally the widget tree) into a running trace."""
         trace = self._traces.get(trace_id)
+
         if trace is None:
             raise ValueError(f"Unknown trace_id {trace_id!r} (already stopped?)")
+
         if phase not in _VALID_PHASES:
             raise ValueError(f"phase must be one of {_VALID_PHASES}, got {phase!r}")
 
@@ -107,14 +110,18 @@ class TraceRecorder:
 
         trace.entries.append(entry)
         self._write_manifest(trace)
+
         return {"trace_id": trace_id, **entry}
 
     def trace_stop(self, trace_id: str) -> TraceStopReply:
         """Finalize a trace (writes the manifest one last time) and stop tracking it."""
         trace = self._traces.pop(trace_id, None)
+
         if trace is None:
             raise ValueError(f"Unknown trace_id {trace_id!r} (already stopped?)")
+
         self._write_manifest(trace)
+
         return {"trace_id": trace_id, "dir": str(trace.dir), "entries": len(trace.entries)}
 
     def _write_manifest(self, trace: _Trace) -> None:

@@ -17,12 +17,16 @@ _REF_PATTERN = re.compile(r"\[ref=([^\]]+)\]")
 def _snapshot_and_find_ref(introspector, name):
     """Take snapshot and find ref for widget with given objectName."""
     tree = introspector.snapshot()["tree"]
+
     for row in tree.splitlines():
         if name not in row:
             continue
+
         match = _REF_PATTERN.search(row)
+
         if match:
             return match.group(1)
+
     raise ValueError(f"Widget '{name}' not found in snapshot")
 
 
@@ -60,6 +64,7 @@ def test_type_text_use_clipboard_multiline_text_edit(qapp, sample_window, intros
     _QTE = _QtWidgets.QTextEdit
 
     text_edit = sample_window.findChild(_QTE, "NotesField")
+
     if text_edit is None:
         pytest.skip("NotesField not in sample_app")
 
@@ -106,6 +111,7 @@ def test_key_press(qapp, sample_window, introspector, interactor):
 
 def test_click_unknown_ref(qapp, sample_window, introspector, interactor):
     introspector.snapshot()
+
     with pytest.raises(ValueError, match="not found"):
         interactor.click("w9999")
 
@@ -168,6 +174,7 @@ def test_get_text_label(qapp, sample_window, introspector, interactor):
 
 def test_get_text_unsupported(qapp, sample_window, introspector, interactor):
     ref = _snapshot_and_find_ref(introspector, "LeftPanel")
+
     with pytest.raises(ValueError, match="does not support text extraction"):
         interactor.get_text(ref)
 
@@ -257,6 +264,7 @@ def test_trigger_action_disabled(qapp, registry, interactor):
     act.setEnabled(False)
 
     ref = registry.register(menu, prefix="w")
+
     with pytest.raises(ValueError, match="disabled"):
         interactor.trigger_action(ref, action_text="Save")
 
@@ -273,6 +281,7 @@ def test_trigger_action_not_found(qapp, registry, interactor):
     menu.addAction("Open")
 
     ref = registry.register(menu, prefix="w")
+
     with pytest.raises(ValueError, match="No action matching"):
         interactor.trigger_action(ref, action_text="Nonexistent")
 
@@ -289,6 +298,7 @@ def test_trigger_action_requires_exactly_one_selector(qapp, registry, interactor
     menu.addAction("Open")
 
     ref = registry.register(menu, prefix="w")
+
     with pytest.raises(ValueError, match="exactly one"):
         interactor.trigger_action(ref, action_text="Open", action_index=0)
 

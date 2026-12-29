@@ -51,6 +51,7 @@ def test_audit_flags_unlabeled_button(qapp: QtWidgets.QApplication, registry: Re
     layout.addWidget(button)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [
@@ -77,6 +78,7 @@ def test_audit_does_not_flag_button_with_text(
     layout.addWidget(button)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "SaveButton"]
@@ -101,6 +103,7 @@ def test_audit_does_not_flag_line_edit_with_buddy_label(
     layout.addWidget(edit)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "NameField"]
@@ -122,6 +125,7 @@ def test_audit_flags_line_edit_without_buddy(
     layout.addWidget(edit)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "OrphanField"]
@@ -152,6 +156,7 @@ def test_audit_flags_low_contrast_label(
     layout.addWidget(label)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         low_contrast = [i for i in result["issues"] if i["object_name"] == "FaintLabel"]
@@ -180,6 +185,7 @@ def test_audit_does_not_flag_high_contrast_label(
     layout.addWidget(label)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         low_contrast = [i for i in result["issues"] if i["object_name"] == "ClearLabel"]
@@ -213,6 +219,7 @@ def test_audit_flags_reversed_tab_order(
 
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         tab_issues = [i for i in result["issues"] if i["type"] == "tab_order"]
@@ -240,6 +247,7 @@ def test_audit_no_tab_order_issue_for_natural_order(
     layout.addWidget(bottom)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         tab_issues = [

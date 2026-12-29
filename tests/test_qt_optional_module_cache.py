@@ -19,6 +19,7 @@ def test_missing_module_is_imported_only_once(monkeypatch: pytest.MonkeyPatch) -
 
     def counting(name: str, package: str | None = None) -> object:
         calls.append(name)
+
         return real(name, package)
 
     _qt._optional_module.cache_clear()

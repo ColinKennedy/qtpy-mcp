@@ -49,6 +49,7 @@ probe = install(name="blender")  # registers itself so the MCP server can find t
 
 def _pump() -> float:
     app.processEvents()
+
     return 0.01  # run again in 10 ms
 
 

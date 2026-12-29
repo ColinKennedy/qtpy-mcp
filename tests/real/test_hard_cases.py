@@ -27,9 +27,11 @@ def test_modal_dialog_open_during_tool_calls(fresh_app: RealApp) -> None:
     clicker.start()
     detected = ""
     deadline = time.monotonic() + 15
+
     while time.monotonic() < deadline and "Really do it?" not in detected:
         time.sleep(0.3)
         detected = text_of(fresh_app.call("qt_dialog", action="detect"))
+
     assert "Really do it?" in detected, detected
     # Other tools keep working while the dialog is open.
     assert fresh_app.text("qt_list_windows")

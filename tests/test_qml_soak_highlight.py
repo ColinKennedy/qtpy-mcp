@@ -32,13 +32,16 @@ def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
     refs = RefRegistry()
     target = refs.register(root)
     highlighter = Highlighter(refs, Screenshotter(refs))
+
     try:
         view.hide()
         qapp.processEvents()
         before = [widget for widget in qapp.topLevelWidgets() if widget.isVisible()]
+
         for _ in range(3):
             with pytest.raises(ValueError, match="window is not visible"):
                 highlighter.highlight(target, duration_ms=duration_ms, capture=True)
+
         assert [widget for widget in qapp.topLevelWidgets() if widget.isVisible()] == before
         assert not highlighter._overlays
 
@@ -50,6 +53,7 @@ def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
     finally:
         for overlay_id in list(highlighter._overlays):
             highlighter.highlight_stop(overlay_id)
+
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -76,16 +80,20 @@ def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
         image = capture(ref=ref, format=options["format"])
         view.setSource(QtCore.QUrl())
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
         return image
 
     monkeypatch.setattr(screenshotter, "screenshot", capture_then_unload)
+
     try:
         with pytest.raises(ValueError, match="no longer exists"):
             highlighter.highlight(target, duration_ms=0, capture=True)
+
         assert not highlighter._overlays
     finally:
         for overlay_id in list(highlighter._overlays):
             highlighter.highlight_stop(overlay_id)
+
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -102,11 +110,13 @@ def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> No
     assert root is not None, view.errors()
     refs = RefRegistry()
     highlighter = Highlighter(refs, Screenshotter(refs))
+
     try:
         shown = highlighter.highlight(refs.register(root), duration_ms=15, capture=False)
         overlay = highlighter._overlays[shown["highlight_id"]]
         assert overlay.isVisible()
         deadline = time.monotonic() + 2
+
         while highlighter._overlays:
             assert time.monotonic() < deadline, "the highlight did not expire"
             qapp.processEvents()

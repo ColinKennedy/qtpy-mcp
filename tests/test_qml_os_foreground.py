@@ -38,6 +38,7 @@ class _Recorder(os_input.OsBackend):
 def recorder() -> Iterator[_Recorder]:
     backend = _Recorder()
     os_input._set_backend(backend)
+
     yield backend
     os_input._set_backend(None)
 
@@ -45,6 +46,7 @@ def recorder() -> Iterator[_Recorder]:
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "os_foreground.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -55,10 +57,13 @@ def sink(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWidg
     widget = QtWidgets.QWidget()
     widget.show()
     widget.activateWindow()
+
     for _ in range(20):
         qapp.processEvents()
+
     assert widget.isActiveWindow()
     assert not scene.window.isActive()
+
     yield widget
     widget.close()
 
@@ -84,6 +89,8 @@ def test_qml_os_keys_refuse_when_window_cannot_be_foreground(
 ) -> None:
     # The OS denies the focus change: the QML window never becomes foreground.
     monkeypatch.setattr(KeyboardInput, "_is_foreground", staticmethod(lambda owner: False))
+
     with pytest.raises(ValueError, match="not the OS foreground"):
         scene.keyboard.keys(ref=scene.ref("field"), text="abc", input_mode="os")
+
     assert recorder.calls == []  # nothing leaked into the window that holds the foreground

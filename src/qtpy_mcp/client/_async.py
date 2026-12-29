@@ -69,6 +69,7 @@ class AsyncQtClient:
         :class:`AsyncQtClient` instances.
         """
         mgr = manager or InstanceManager()
+
         try:
             info = await mgr.resolve(instance)
             await mgr.client(info.id)
@@ -76,12 +77,14 @@ class AsyncQtClient:
             raise QtClientError(str(exc)) from exc
         except ProbeConnectionError as exc:
             raise QtClientError(str(exc)) from exc
+
         return cls(info.id, mgr)
 
     async def call(self, method: str, /, **params: JSON) -> ProbeResult:
         """Call any probe RPC method by name, e.g. ``await client.call("ping")``."""
         try:
             probe = await self._manager.client(self.instance_id)
+
             return await probe.call(method, params)
         except InstanceError as exc:
             raise QtClientError(str(exc)) from exc
@@ -109,8 +112,10 @@ class AsyncQtClient:
     ) -> SnapshotReply:
         """Full widget tree (see ``qtpy_mcp.probe.introspector.Introspector.snapshot``)."""
         params: JsonObject = {"max_depth": max_depth, "skip_hidden": skip_hidden}
+
         if root_ref:
             params["root_ref"] = root_ref
+
         return await self._call_typed(SnapshotReply, "snapshot", **params)
 
     async def find_widget(
@@ -132,8 +137,10 @@ class AsyncQtClient:
             "visible_only": visible_only,
             "max_results": max_results,
         }
+
         if root_ref:
             params["root_ref"] = root_ref
+
         return await self._call_typed(FindWidgetReply, "find_widget", **params)
 
     async def widget_details(self, ref: str) -> WidgetDetailsReply:
@@ -149,10 +156,13 @@ class AsyncQtClient:
     ) -> None:
         """Click a widget by ref (``button``: left/right/middle)."""
         params: JsonObject = {"ref": ref, "button": button}
+
         if modifiers:
             params["modifiers"] = modifiers
+
         if position:
             params["position"] = position
+
         await self.call("click", **params)
 
     async def type_text(
@@ -166,8 +176,10 @@ class AsyncQtClient:
     async def key_press(self, key: str, ref: str | None = None) -> None:
         """Send a key event (e.g. ``'Return'``, ``'Ctrl+S'``) to ``ref`` or the focused widget."""
         params: JsonObject = {"key": key}
+
         if ref:
             params["ref"] = ref
+
         await self.call("key_press", **params)
 
     async def get_text(self, ref: str) -> GetTextReply:
@@ -192,8 +204,10 @@ class AsyncQtClient:
         Returns ``{"ok", "result", "result_type", "lossy"}``.
         """
         params: JsonObject = {"ref": ref, "method_name": method_name}
+
         if args:
             params["args"] = args
+
         return await self._call_typed(InvokeResult, "invoke_slot", **params)
 
     async def trigger_action(
@@ -202,11 +216,15 @@ class AsyncQtClient:
         """Trigger a menu/toolbar action on ``ref`` by its text or index."""
         if (action_text is None) == (action_index is None):
             raise QtClientError("Provide exactly one of action_text or action_index")
+
         params: JsonObject = {"ref": ref}
+
         if action_text is not None:
             params["action_text"] = action_text
+
         if action_index is not None:
             params["action_index"] = action_index
+
         return await self._call_typed(TriggerActionReply, "trigger_action", **params)
 
     async def wait_for(
@@ -220,14 +238,19 @@ class AsyncQtClient:
     ) -> WaitReply:
         """Wait for a UI state change (``'widget_visible'``, ``'property_equals'``, ...)."""
         params: JsonObject = {"condition": condition, "timeout_ms": timeout_ms}
+
         if object_name:
             params["object_name"] = object_name
+
         if ref:
             params["ref"] = ref
+
         if property_name:
             params["property_name"] = property_name
+
         if value is not None:
             params["value"] = as_json(value)
+
         return await self._call_typed(WaitReply, "wait_for", **params)
 
     async def screenshot(
@@ -246,11 +269,15 @@ class AsyncQtClient:
             "format": format,
             "quality": quality,
         }
+
         if ref:
             params["ref"] = ref
+
         if full_window:
             params["full_window"] = full_window
+
         result = await self.call("screenshot", **params)
+
         return base64.b64decode(result["image"])
 
     async def list_windows(self, skip_hidden: bool = True) -> ListWindowsReply:
@@ -262,8 +289,10 @@ class AsyncQtClient:
     ) -> ObjectTreeReply:
         """Full QObject parent-child tree (not just visible widgets)."""
         params: JsonObject = {"max_depth": max_depth}
+
         if root_ref:
             params["root_ref"] = root_ref
+
         return await self._call_typed(ObjectTreeReply, "object_tree", **params)
 
     async def active_popup(self) -> ActivePopupReply:

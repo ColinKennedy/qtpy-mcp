@@ -16,7 +16,9 @@ def main() -> int:
     def advance() -> None:
         if not gate.exists():
             return
+
         command = gate.read_text(encoding="utf-8")
+
         if command == "quit":
             app.quit()
         elif command == "load" and not engines:
@@ -29,6 +31,7 @@ def main() -> int:
     timer.timeout.connect(advance)
     timer.start(20)
     Path(ready).write_text(str(os.getpid()), encoding="utf-8")
+
     return app.exec()
 
 

@@ -24,6 +24,7 @@ def labelled_view(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QGraphicsV
     view.resize(420, 320)
     view.show()
     qapp.processEvents()
+
     yield view
     view.close()
 

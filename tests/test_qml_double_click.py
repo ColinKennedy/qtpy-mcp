@@ -29,10 +29,12 @@ class Host:
     def ref(self, name: str) -> str:
         item = self.root.findChild(QtCore.QObject, name)
         assert item is not None, name
+
         return self.reg.register(item)
 
     def counts(self) -> dict[str, int]:
         names = ("clicks", "doubleClicks", "areaClicks", "areaDoubleClicks", "presses", "releases")
+
         return {name: int(self.root.property(name)) for name in names}
 
 
@@ -46,6 +48,7 @@ def _show(widget: QtWidgets.QWidget | QtGui.QWindow, qapp: QtWidgets.QApplicatio
 @pytest.fixture(params=["quickwidget", "quickwidget-minimized", "quickview"])
 def host(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) -> Iterator[Host]:
     url = QtCore.QUrl.fromLocalFile(str(FIXTURES / "double_click.qml"))
+
     if request.param == "quickview":
         window = QtQuick.QQuickView()
         window.setSource(url)
@@ -54,11 +57,14 @@ def host(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) -> Iterat
         window = native("QtQuickWidgets").QQuickWidget()
         window.setSource(url)
         _show(window, qapp)
+
         if request.param == "quickwidget-minimized":
             window.showMinimized()
             qapp.processEvents()
+
     root = window.rootObject()
     reg = RefRegistry()
+
     yield Host(root, reg, MouseInput(reg))
     _destroy(qapp, window)
 
@@ -66,6 +72,7 @@ def host(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) -> Iterat
 def _pressed(host: Host, name: str) -> bool:
     item = host.root.findChild(QtCore.QObject, name)
     assert item is not None
+
     return bool(item.property("down"))
 
 

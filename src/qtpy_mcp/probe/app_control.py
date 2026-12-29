@@ -57,12 +57,16 @@ def _plain(value: object) -> JSON:
     """Make a signal argument JSON-safe."""
     if value is None or isinstance(value, bool | int | float | str):
         return value
+
     if isinstance(value, bytes | bytearray):
         return bytes(value).decode("utf-8", "replace")
+
     if isinstance(value, list | tuple | set):
         return [_plain(v) for v in value]
+
     if isinstance(value, dict):
         return {str(k): _plain(v) for k, v in value.items()}
+
     return f"<{type(value).__name__}> {value}"
 
 
@@ -74,7 +78,9 @@ def _signal_of(obj: object, name: str) -> SignalLike | None:
     """The Python signal ``name`` on ``obj``; ``None`` when there is none (e.g. QML signals)."""
     if not hasattr(obj, name):
         return None
+
     signal = getattr(obj, name)
+
     return signal if isinstance(signal, SignalLike) else None
 
 
@@ -87,6 +93,7 @@ def _close_window(window: QtWidgets.QWidget | QtGui.QWindow) -> bool:
         return bool(window.close())
     except RuntimeError as exc:
         logger.debug("app_quit: top-level window already deleted, skipped: %s", exc)
+
         return True
 
 
@@ -123,16 +130,23 @@ def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
             self._forwarded.connect(self._record_args)
             self.slot = self._forward
             self._meta_connection: QtCore.QMetaObject.Connection | None = None
+
             if signature is not None:
                 # PySide accepts the SIGNAL() signature prefix for meta-object connections.
                 connection = QtCore.QObject.connect(obj, f"2{signature}", self.slot)
+
                 if not connection:
                     raise ValueError(f"Could not connect to {type(obj).__name__}.{signature}")
+
                 self._meta_connection = connection
+
                 return
+
             signal = _signal_of(obj, name)
+
             if signal is None:
                 raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+
             signal.connect(self.slot)
 
         def _forward(self, *args: object) -> None:
@@ -148,6 +162,7 @@ def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
             if len(self.events) >= _SPY_MAX_EVENTS:
                 self.events.pop(0)
                 self.dropped += 1
+
             self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
 
         def sync(self) -> None:
@@ -155,19 +170,26 @@ def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
 
         def stop(self) -> None:
             self._active = False
+
             if self._meta_connection is not None:
                 if not QtCore.QObject.disconnect(self._meta_connection):
                     logger.debug("QML spy %s already disconnected", self.name)
+
                 self.deleteLater()
+
                 return
+
             try:
                 signal = _signal_of(self.obj, self.name)
             except RuntimeError as exc:
                 logger.debug("Spy sender %s disappeared before cleanup: %s", self.name, exc)
                 signal = None
+
             if signal is None:
                 self.deleteLater()
+
                 return
+
             try:
                 signal.disconnect(self.slot)
             except (RuntimeError, TypeError) as exc:
@@ -177,6 +199,7 @@ def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
                     self.name,
                     exc,
                 )
+
             self.deleteLater()
 
     return _Spy
@@ -195,14 +218,18 @@ class _QmlSpy:
 
     def sync(self) -> None:
         spy = self._spy
+
         if spy is None:
             return
+
         while self._seen < spy.count():
             args = spy.at(self._seen)
             self._seen += 1
+
             if len(self.events) >= _SPY_MAX_EVENTS:
                 self.events.pop(0)
                 self.dropped += 1
+
             self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
 
     def stop(self) -> None:
@@ -226,6 +253,7 @@ class _FakeReplyFactory:
                 self.setOpenMode(QtCore.QIODevice.OpenModeFlag.ReadOnly)
                 attr = QtNetwork.QNetworkRequest.Attribute.HttpStatusCodeAttribute
                 self.setAttribute(attr, status)
+
                 if status >= 400:
                     self.setError(
                         QtNetwork.QNetworkReply.NetworkError.UnknownContentError, "stubbed error"
@@ -243,6 +271,7 @@ class _FakeReplyFactory:
             def readData(self, maxlen: int) -> bytes:
                 chunk = self._body[self._pos : self._pos + maxlen]
                 self._pos += len(chunk)
+
                 return chunk
 
         self.cls = FakeReply
@@ -270,6 +299,7 @@ class AppControl:
         refuses to close (e.g. an unsaved-changes prompt) keeps the app alive.
         """
         app = QtWidgets.QApplication.instance()
+
         if app is None:
             raise ValueError("No QApplication is running")
 
@@ -277,28 +307,36 @@ class AppControl:
             for window in top_level_widgets(app):
                 if not _close_window(window):
                     logger.debug("app_quit: %s vetoed the close; shutdown stopped", window)
+
                     return
+
             for qwindow in QtGui.QGuiApplication.topLevelWindows():
                 if not qwindow.isVisible():
                     # Already closed with its widget; Qt 5 would deliver a second close event.
                     continue
+
                 if not _close_window(qwindow):
                     logger.debug("app_quit: %s vetoed the close; shutdown stopped", qwindow)
+
                     return
+
             QtWidgets.QApplication.quit()
 
         QtCore.QTimer.singleShot(0, shut_down)
         open_windows = len(top_level_widgets(app)) + sum(
             1 for window in _quick.quick_windows() if window.isVisible()
         )
+
         return {"quitting": True, "windows": open_windows}
 
     # -- signals --------------------------------------------------------------------
 
     def _qobject(self, ref: str) -> QtCore.QObject:
         obj = self._registry.resolve_or_raise(ref)
+
         if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
+
         return obj
 
     def emit_signal(self, ref: str, signal: str, args: JsonList | None = None) -> EmitSignalReply:
@@ -306,13 +344,18 @@ class AppControl:
         obj = self._qobject(ref)
         name = _signal_name(signal)
         sig = _signal_of(obj, name)
+
         if sig is None and _quick.is_quick(obj):
             # QML signals are not Python attributes: emit by calling the signal in QML.
             _quick_widgets.emit_qml_signal(obj, name, args or [])
+
             return {"emitted": name, "args": _plain(args or []), "qml": True}
+
         if sig is None:
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+
         sig.emit(*(args or []))
+
         return {"emitted": name, "args": _plain(args or [])}
 
     def spy_start(self, ref: str, signal: str) -> SpyStartReply:
@@ -320,6 +363,7 @@ class AppControl:
         name = _signal_name(signal)
         sig = _signal_of(obj, name)
         spy_id = f"spy{next(self._spy_ids)}"
+
         if sig is None and _quick.is_quick(obj):
             if QT_BINDING == "PySide6":
                 method = _quick_widgets.signal_method(obj, name)
@@ -327,18 +371,24 @@ class AppControl:
                 self._spies[spy_id] = _spy_factory()(obj, name, signature)
             else:
                 self._spies[spy_id] = _QmlSpy(obj, name)
+
             return {"spy_id": spy_id, "signal": name, "qml": True}
+
         if sig is None:
             raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+
         self._spies[spy_id] = _spy_factory()(obj, name, None)
+
         return {"spy_id": spy_id, "signal": name}
 
     def spy_read(self, spy_id: str, clear: bool = False) -> SpyReadReply:
         spy = self._spy(spy_id)
         spy.sync()
         events = list(spy.events)
+
         if clear:
             spy.events.clear()
+
         return {
             "spy_id": spy_id,
             "signal": spy.name,
@@ -352,18 +402,22 @@ class AppControl:
         result = self.spy_read(spy_id)
         spy.stop()
         del self._spies[spy_id]
+
         return result
 
     def stop_spies(self) -> None:
         """Disconnect every observer before the probe leaves the running application."""
         for spy in self._spies.values():
             spy.stop()
+
         self._spies.clear()
 
     def _spy(self, spy_id: str) -> _SpyLike:
         spy = self._spies.get(spy_id)
+
         if spy is None:
             raise ValueError(f"Unknown spy {spy_id!r}; active: {sorted(self._spies)}")
+
         return spy
 
     # -- QSettings ------------------------------------------------------------------
@@ -376,20 +430,25 @@ class AppControl:
         """
         target = directory or tempfile.mkdtemp(prefix="qtpy-mcp-settings-")
         _QSettings.setDefaultFormat(_QSettings.Format.IniFormat)
+
         for scope in (_QSettings.Scope.UserScope, _QSettings.Scope.SystemScope):
             _QSettings.setPath(_QSettings.Format.IniFormat, scope, target)
+
         return {"directory": target}
 
     def _settings(self, file: str | None) -> QtCore.QSettings:
         if file:
             return _QSettings(file, _QSettings.Format.IniFormat)
+
         return _QSettings()
 
     def settings_read(self, key: str | None = None, file: str | None = None) -> SettingsReadReply:
         """Read one key, or all keys when ``key`` is omitted."""
         s = self._settings(file)
+
         if key is not None:
             return {"key": key, "exists": bool(s.contains(key)), "value": _plain(s.value(key))}
+
         return {"file": s.fileName(), "values": {k: _plain(s.value(k)) for k in s.allKeys()}}
 
     def settings_write(
@@ -398,6 +457,7 @@ class AppControl:
         s = self._settings(file)
         s.setValue(key, value)
         s.sync()
+
         return {"key": key, "value": _plain(s.value(key)), "file": s.fileName()}
 
     # -- clipboard ------------------------------------------------------------------
@@ -405,14 +465,18 @@ class AppControl:
     def clipboard(self, text: str | None = None) -> ClipboardReply:
         """Set the clipboard text when ``text`` is given; always return what it holds."""
         cb = QtWidgets.QApplication.clipboard()
+
         if text is not None:
             cb.setText(text)
+
         full_text = cb.text()
         text_value, cut = limit_text(full_text)
         reply: ClipboardReply = {"text": text_value}
+
         if cut:
             reply["length"] = len(full_text)
             reply["truncated"] = True
+
         return reply
 
     # -- animations (best-effort fake time) -----------------------------------------
@@ -426,25 +490,33 @@ class AppControl:
         """
         if action not in ("list", "advance", "finish"):
             raise ValueError("action must be list, advance or finish")
+
         app = QtWidgets.QApplication.instance()
         found: list[QtCore.QAbstractAnimation] = []
+
         if app is not None:
             roots: list[QtCore.QObject] = [app, *top_level_widgets(app)]
+
             for root in roots:
                 for anim in root.findChildren(QtCore.QAbstractAnimation):
                     if not any(anim is seen for seen in found):
                         found.append(anim)
+
         out: list[AnimationInfo] = (
             _quick_widgets.animations(action, ms) if _quick.quick_module() is not None else []
         )
+
         for anim in found:
             total = int(anim.totalDuration())
+
             if action != "list" and total >= 0:
                 if action == "finish":
                     target = total
                 else:
                     target = min(int(anim.currentTime()) + int(ms), total)
+
                 anim.setCurrentTime(target)
+
             out.append(
                 {
                     "class": type(anim).__name__,
@@ -454,6 +526,7 @@ class AppControl:
                     "total_ms": total,
                 }
             )
+
         return {"action": action, "count": len(out), "animations": out}  # incl. QML animations
 
     # -- stubs ----------------------------------------------------------------------
@@ -465,6 +538,7 @@ class AppControl:
             original = getattr(owner, name)
         else:
             raise ValueError(f"{owner.__name__} has no {name!r} to stub")
+
         self._originals.setdefault((owner, name), original)
         setattr(owner, name, replacement)
 
@@ -484,6 +558,7 @@ class AppControl:
             "save": ("" if cancel or save is None else save, ""),
             "directory": "" if cancel or directory is None else directory,
         }
+
         for kind, method in _DIALOG_METHODS.items():
 
             def stub(
@@ -492,9 +567,11 @@ class AppControl:
                 self._dialog_calls.append(
                     {"kind": _kind, "args": _plain(args[1:]), "kwargs": _plain(kw)}
                 )
+
                 return _result
 
             self._patch(dlg, method, staticmethod(stub))
+
         return {"stubbed": sorted(_DIALOG_METHODS.values()), "canceling": cancel}
 
     def stub_network(self, rules: list[JsonObject] | None = None) -> StubNetworkReply:
@@ -506,9 +583,12 @@ class AppControl:
         internally.
         """
         self._network_rules = list(rules or [])
+
         if self._reply_factory is None:
             self._reply_factory = _FakeReplyFactory()
+
         mgr_cls = QtNetwork.QNetworkAccessManager
+
         for verb in _NETWORK_VERBS:
 
             def stub(
@@ -520,6 +600,7 @@ class AppControl:
                 return self._fake_reply(mgr, _verb, request, args)
 
             self._patch(mgr_cls, verb, stub)
+
         return {"rules": len(self._network_rules)}
 
     def _fake_reply(
@@ -532,14 +613,19 @@ class AppControl:
         url = request.url()
         text = url.toString()
         status, body = 404, b""
+
         for rule in self._network_rules:
             if str(rule.get("url_contains", "")) in text:
                 status = opt_int(rule, "status") or 200
                 body = str(rule.get("body", "")).encode()
+
                 break
+
         payload = args[0] if args else None
+
         if isinstance(payload, QtCore.QByteArray):
             payload = bytes(payload.data())
+
         self._network_calls.append(
             {
                 "verb": verb,
@@ -558,14 +644,18 @@ class AppControl:
             mgr.finished.emit(reply)
 
         QtCore.QTimer.singleShot(0, finish)
+
         return reply
 
     def unstub(self) -> UnstubReply:
         """Restore every patched Qt method."""
         count = len(self._originals)
+
         for (owner, name), original in self._originals.items():
             setattr(owner, name, original)
+
         self._originals.clear()
+
         return {"restored": count}
 
     def stub_calls(self, clear: bool = False) -> StubCallsReply:
@@ -574,7 +664,9 @@ class AppControl:
             "dialogs": [*self._dialog_calls],
             "network": [*self._network_calls],
         }
+
         if clear:
             self._dialog_calls.clear()
             self._network_calls.clear()
+
         return result

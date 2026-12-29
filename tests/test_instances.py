@@ -50,6 +50,7 @@ def test_several_instances_without_choice_is_an_error_not_a_guess() -> None:
 
     with pytest.raises(InstanceError, match="2 Qt apps are running") as exc:
         run(main)
+
     assert "houdini-111" in str(exc.value)
     assert "blender-222" in str(exc.value)
 
@@ -58,6 +59,7 @@ def test_explicit_instance_by_id_name_pid_and_prefix() -> None:
     async def main() -> list[str]:
         async with probes(("houdini", 111), ("blender", 222), ("maya", 333)):
             mgr = InstanceManager()
+
             return [(await mgr.resolve(q)).id for q in ("blender-222", "maya", "111", "hou")]
 
     assert run(main) == ["blender-222", "maya-333", "houdini-111", "houdini-111"]
@@ -67,8 +69,10 @@ def test_two_of_the_same_app_are_distinguished_by_pid() -> None:
     async def main() -> tuple[str, str]:
         async with probes(("houdini", 111), ("houdini", 222)):
             mgr = InstanceManager()
+
             with pytest.raises(InstanceError, match="ambiguous"):
                 await mgr.resolve("houdini")
+
             return (await mgr.resolve("111")).id, (await mgr.resolve("houdini-222")).id
 
     assert run(main) == ("houdini-111", "houdini-222")
@@ -83,6 +87,7 @@ def test_selected_default_is_used_and_cleared_when_it_exits() -> None:
             await mgr.aclose()
             await blender.stop()  # blender exits; only houdini is left
             second = (await mgr.resolve()).id
+
             return first, second
 
     assert run(main) == ("blender-222", "houdini-111")
@@ -98,6 +103,7 @@ def test_connections_are_cached_per_instance_with_correct_token() -> None:
             a = await ch.call("snapshot")
             c = await cb.call("snapshot")
             await mgr.aclose()
+
             return a["tree"], c["tree"], len(h.requests), len(b.requests)
 
     assert run(main) == ("TREE-OF-houdini", "TREE-OF-blender", 1, 1)
@@ -109,6 +115,7 @@ def test_connected_client_keeps_working_when_discovery_cannot_open_another_socke
     async def main() -> None:
         async with probes(("houdini", 111)) as (app,):
             manager = InstanceManager()
+
             async with await AsyncQtClient.connect("houdini", manager=manager) as client:
                 # The app still answers RPCs on the established connection. Only opening a
                 # new socket for the registry's port check fails.
@@ -116,6 +123,7 @@ def test_connected_client_keeps_working_when_discovery_cannot_open_another_socke
                 assert (await client.snapshot())["tree"] == "TREE-OF-houdini"
                 assert len(app.requests) == 1
                 await manager.drop(client.instance_id)
+
                 with pytest.raises(QtClientError, match="No running instance matches"):
                     await client.snapshot()
 
@@ -129,6 +137,7 @@ def test_wrong_token_is_rejected() -> None:
             h.info.token = "wrong"
             registry.register(h.info)
             mgr = InstanceManager()
+
             try:
                 await (await mgr.client("houdini")).call("snapshot")
             finally:
@@ -146,6 +155,7 @@ def test_tool_list_instances_shows_every_app() -> None:
         async with probes(("houdini", 111), ("blender", 222)):
             text, error = await call("qt_list_instances")
             assert not error
+
             return text
 
     text = run(main)
@@ -169,6 +179,7 @@ def test_requests_are_routed_to_the_instance_argument() -> None:
             a, _ = await call("qt_snapshot", {"instance": "houdini"})
             c, _ = await call("qt_snapshot", {"instance": "blender"})
             counts = [sum(1 for r in p.requests if r["method"] == "snapshot") for p in (h, b)]
+
             return a, c, counts
 
     a, c, counts = run(main)
@@ -194,6 +205,7 @@ def test_select_instance_then_default_routing() -> None:
             sel, _ = await call("qt_select_instance", {"instance": "blender"})
             snap, _ = await call("qt_snapshot")
             listing, _ = await call("qt_list_instances")
+
             return sel, snap, listing
 
     sel, snap, listing = run(main)
@@ -217,6 +229,7 @@ def test_every_tool_accepts_an_instance_argument() -> None:
     async def main() -> list[str]:
         async with Client(mcp_server.mcp) as client:
             tools = (await client.list_tools()).tools
+
             return [
                 t.name
                 for t in tools
@@ -254,6 +267,7 @@ def test_route_by_window_title_then_switch_apps_in_one_conversation() -> None:
     async def main() -> list[str]:
         async with probes(*PIPELINE):
             order = ["PIPE-1234", "DEV-1515", "PIPE-1234", "Blender", "Autodesk"]
+
             return [(await call("qt_snapshot", {"instance": ref}))[0] for ref in order]
 
     out = run(main)
@@ -269,6 +283,7 @@ def test_the_two_houdinis_are_told_apart_by_title_not_just_name() -> None:
             a = (await mgr.resolve("PIPE-1234")).pid
             b = (await mgr.resolve("houdini DEV-1515")).pid
             await mgr.aclose()
+
             return str(a), str(b)
 
     assert run(main) == ("1252151", "1252999")
@@ -283,6 +298,7 @@ def test_route_by_process_id_in_every_spelling(ref: str | int) -> None:
             mgr = InstanceManager()
             pid = (await mgr.resolve(ref)).pid
             await mgr.aclose()
+
             return pid
 
     assert run(main) == 1252151
@@ -293,6 +309,7 @@ def test_pid_routes_the_request_to_that_process_only() -> None:
         async with probes(*PIPELINE) as running:
             text, _ = await call("qt_snapshot", {"instance": 1252999})
             hit = [sum(1 for r in p.requests if r["method"] == "snapshot") for p in running]
+
             return hit, text
 
     hit, text = run(main)
@@ -307,8 +324,10 @@ def test_ambiguous_name_error_lists_pids_and_window_titles_so_the_agent_can_retr
 
     text, is_error = run(main)
     assert is_error
+
     for needle in ("1252151", "1252999", "PIPE-1234", "DEV-1515"):
         assert needle in text
+
     assert "blender" not in text
 
 
@@ -330,6 +349,7 @@ def test_list_instances_shows_titles_for_every_app() -> None:
 
     text = run(main)
     assert "4 instance(s)" in text
+
     for needle in ("PIPE-1234", "Foo bar", "DEV-1515", "layout.blend", "shot_010.ma"):
         assert needle in text
 
@@ -337,12 +357,16 @@ def test_list_instances_shows_titles_for_every_app() -> None:
 def test_apps_that_start_and_stop_mid_conversation_are_tracked() -> None:
     async def main() -> list[str]:
         seen = []
+
         async with probes(("houdini", 1, ("PIPE-1234",))):
             seen.append((await call("qt_snapshot", {"instance": "PIPE-1234"}))[0])
+
             async with probes(("blender", 2, ("DEV-1515",))):
                 seen.append((await call("qt_snapshot", {"instance": "DEV-1515"}))[0])
                 seen.append((await call("qt_snapshot", {"instance": "PIPE-1234"}))[0])
+
             seen.append((await call("qt_snapshot", {"instance": "DEV-1515"}))[0])
+
         return seen
 
     seen = run(main)

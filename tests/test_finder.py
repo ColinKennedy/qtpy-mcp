@@ -43,6 +43,7 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
     win.addDockWidget(scoped(QtCore.Qt).DockWidgetArea.RightDockWidgetArea, dock)
     win.show()
     qapp.processEvents()
+
     yield {"win": win, "label": name_label, "edit": name_edit, "button": publish, "dock": dock}
     win.close()
     qapp.processEvents()
@@ -53,6 +54,7 @@ def _finder() -> Any:
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
     reg = RefRegistry()
+
     return SemanticFinder(reg), reg
 
 
@@ -133,12 +135,14 @@ def test_dock_is_found_by_its_title_and_window_title_scopes_the_search(
     assert reg.resolve_or_raise(info["ref"]) is ui["dock"]
     by_title = finder.find_target(describe="Render Queue")
     assert reg.resolve_or_raise(by_title["ref"]) is ui["dock"]
+
     with pytest.raises(ValueError, match="No widget matched"):
         finder.find_target(window_title="DEV-1515", class_name="QDockWidget")
 
 
 def test_no_match_gives_actionable_error(ui: dict[str, Any]) -> None:
     finder, _ = _finder()
+
     with pytest.raises(ValueError, match="No widget matched"):
         finder.find_target(describe="zzzzzz nothing like this qqqq")
 
@@ -147,5 +151,6 @@ def test_index_selects_a_lower_ranked_match(ui: dict[str, Any]) -> None:
     finder, reg = _finder()
     first = finder.find_target(class_name="QPushButton", index=0)
     assert reg.resolve_or_raise(first["ref"]) is ui["button"]
+
     with pytest.raises(ValueError, match="out of range"):
         finder.find_target(class_name="QPushButton", index=5)

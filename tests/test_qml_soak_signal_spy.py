@@ -34,6 +34,7 @@ def test_qml_spy_bounds_storage_and_stops_after_sender_destruction(
     spy_id = started["spy_id"]
     spy = control._spies[spy_id]
     burst = _SPY_MAX_EVENTS * 5
+
     try:
         for block in range(3):
             actor.invoke_slot(ref, "emitBurst", [block * burst, burst])
@@ -44,6 +45,7 @@ def test_qml_spy_bounds_storage_and_stops_after_sender_destruction(
             ]
             assert read["dropped"] == (block + 1) * (burst - _SPY_MAX_EVENTS)
             assert control.spy_read(spy_id)["events"] == []
+
         actor.invoke_slot(ref, "emitBurst", [3 * burst, 1])
         actor.invoke_slot(root_ref, "unload")
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

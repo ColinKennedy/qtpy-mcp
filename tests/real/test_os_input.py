@@ -35,8 +35,10 @@ def test_os_mouse_click_reaches_the_app(real_app: RealApp) -> None:
     result = real_app.call("qt_mouse", ref=real_app.ref("incrementButton"), input_mode="os")
     assert not result.is_error, text_of(result)
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline and _text(real_app, "counterLabel") == before:
         time.sleep(0.1)
+
     assert _text(real_app, "counterLabel") != before
 
 
@@ -45,8 +47,10 @@ def test_os_keys_type_into_the_focused_field(real_app: RealApp) -> None:
     result = real_app.call("qt_keys", text="osinput", input_mode="os")
     assert not result.is_error, text_of(result)
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline and _text(real_app, "nameEdit") != "osinput":
         time.sleep(0.1)
+
     assert _text(real_app, "nameEdit") == "osinput"
 
 

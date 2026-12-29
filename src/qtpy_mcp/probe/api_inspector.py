@@ -24,6 +24,7 @@ def _is_connected(obj: QtCore.QObject, method: QtCore.QMetaMethod) -> bool | Non
         return bool(obj.isSignalConnected(method))
     except RuntimeError:
         logger.debug("isSignalConnected is not accessible on %s", type(obj).__name__)
+
         return None
 
 
@@ -33,6 +34,7 @@ def _receiver_count_or_none(obj: QtCore.QObject, name: str, signature: str) -> i
         return _receiver_count(obj, name, signature)
     except RuntimeError:
         logger.debug("receivers is not accessible on %s", type(obj).__name__)
+
         return None
 
 
@@ -43,6 +45,7 @@ def _receiver_count(obj: QtCore.QObject, name: str, signature: str) -> int:
     except TypeError:
         if not hasattr(obj, name):
             return 0
+
         try:
             return int(obj.receivers(getattr(obj, name)))
         except TypeError:
@@ -58,6 +61,7 @@ class ApiInspector:
     def signals(self, ref: str) -> SignalsReply:
         """Enumerate all signals on a QObject and report connection state."""
         obj = self._registry.resolve_or_raise(ref)
+
         if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
 
@@ -66,6 +70,7 @@ class ApiInspector:
 
         for i in range(meta.methodCount()):
             method = meta.method(i)
+
             if method.methodType() != _QMetaMethod.MethodType.Signal:
                 continue
 

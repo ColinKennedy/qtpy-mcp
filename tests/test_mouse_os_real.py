@@ -39,8 +39,10 @@ def _run(kind: str) -> dict[str, dict[str, object]]:
     )
     assert done.returncode == 0, done.stderr
     payload = json.loads(done.stdout.strip().splitlines()[-1])
+
     if "skipped" in payload:
         pytest.skip(str(payload["skipped"]))
+
     return {r["scenario"]: r for r in payload["results"]}
 
 
@@ -48,13 +50,16 @@ def _run(kind: str) -> dict[str, dict[str, object]]:
 def test_real_click_never_lands_on_the_covering_window(kind: str) -> None:
     if kind != "widget" and (quick_module() is None or QT_BINDING == "PySide2"):
         pytest.skip("Qt Quick is unavailable here")
+
     results = _run(kind)
 
     free = results["uncovered"]
+
     if free["raised"] and "SINK" not in str(free["error"]):
         # Another application (the user's own window) holds the foreground and Windows will not
         # let this background process raise past it. The tool correctly refused to click it.
         pytest.skip(f"the desktop foreground belongs to another application: {free['error']}")
+
     assert free["raised"] is False
     assert free["target_clicks"] == 1 and free["sink_presses"] == 0
 

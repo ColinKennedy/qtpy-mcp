@@ -28,6 +28,7 @@ def control_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
     window = roots[0]
     assert _quick.is_quick_window(window)
     pump(100)
+
     yield window
     engine.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -40,6 +41,7 @@ def test_spinbox_indicator_does_not_invalidate_the_window(control_window: QuickW
     registry = RefRegistry()
     actions = WidgetActions(registry)
     ref = registry.register(spin)
+
     for goal in (5, 4, 7, 2):
         result = actions.set_value(ref, goal)
         assert result["ok"]

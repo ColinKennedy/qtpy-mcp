@@ -20,6 +20,7 @@ def main() -> int:
     win.setWindowTitle("stubborn-app")
     win.show()
     print("stubborn-app ready", flush=True)
+
     return int(app.exec() if hasattr(app, "exec") else app.exec_())
 
 

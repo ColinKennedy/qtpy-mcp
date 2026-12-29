@@ -26,7 +26,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         config.getoption("-m", default="")
     ):
         return
+
     skip = pytest.mark.skip(reason="opt-in: set QTPY_MCP_REALAPPS=1 or run `-m realapps`")
+
     for item in items:
         if "realapps" in item.keywords:
             item.add_marker(skip)
@@ -40,16 +42,20 @@ class RunningApp:
 
     def hint(self, key: str) -> str:
         value = self.app.hints.get(key, "")
+
         if not value:
             pytest.skip(f"{self.app.name} has no `{key}` target in its start screen")
+
         return value
 
     def find_ref(self, class_name: str, *, text: str = "") -> str:
         found = self.client.find_widget(class_name=class_name, text=text, visible_only=True)
+
         if not found["widgets"]:
             pytest.fail(
                 f"{self.app.name}: no visible item with class_name={class_name!r}, text={text!r}"
             )
+
         return found["widgets"][0]["ref"]
 
 
@@ -57,6 +63,7 @@ def _prepare_app(running: RunningApp) -> RunningApp:
     if running.app.name == "samegame":
         # The board's BoomBlock items are created when a new game starts.
         running.client.click(running.find_ref("Button", text="New Game"))
+
     return running
 
 
@@ -65,12 +72,15 @@ def running_app(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[RunningApp]:
     app: App = request.param
+
     try:
         qml_file = ensure_app(app)
     except FetchError as exc:
         pytest.skip(f"cannot fetch {app.name}: {exc}")
+
     os.environ[registry._ENV_DIR] = str(tmp_path_factory.mktemp("reg"))
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
     try:
         launched = launch_and_wait(
             [
@@ -88,7 +98,9 @@ def running_app(
         )
     except QtClientError as exc:
         pytest.fail(f"{app.name} failed to launch under the probe: {exc}")
+
     client = QtClient.connect(launched.instance.id)
+
     try:
         yield _prepare_app(RunningApp(app, client, qml_file))
     finally:

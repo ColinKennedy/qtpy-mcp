@@ -51,14 +51,19 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[_Spied, _Spied, QtWidg
     view.GetRenderWindow().AddRenderer(renderer)
     target.resize(300, 300)
     target.show()
+
     for _ in range(30):
         qapp.processEvents()
+
     holder.show()
     holder.activateWindow()
+
     for _ in range(60):
         qapp.processEvents()
+
     assert holder.isActiveWindow()
     target.os_requests = holder.os_requests = 0
+
     yield target, holder, view
     holder.close()
     target.close()
@@ -66,6 +71,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[_Spied, _Spied, QtWidg
 
 def test_vtk_tools_work_in_the_background(scene: tuple[_Spied, _Spied, QtWidgets.QWidget]) -> None:
     target, holder, _view = scene
+
     with InProcessQtClient.create() as qt:
         ref = qt.find_widget(object_name="vtk_view")["widgets"][0]["ref"]
 

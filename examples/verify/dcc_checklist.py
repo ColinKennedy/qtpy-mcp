@@ -50,14 +50,20 @@ def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None
         req = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}, "token": token}
         conn.sendall(json.dumps(req).encode() + b"\n")
         buf = b""
+
         while not buf.endswith(b"\n"):
             chunk = conn.recv(1 << 20)
+
             if not chunk:
                 break
+
             buf += chunk
+
     reply = json.loads(buf)
+
     if "error" in reply:
         raise RuntimeError(reply["error"])
+
     return reply["result"]
 
 
@@ -76,6 +82,7 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
     def host_info() -> str:
         got = rpc(port, token, "host_info")
         assert got["host"] == host, got
+
         return got
 
     def screenshot() -> str:
@@ -83,11 +90,13 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
         shot = rpc(port, token, "screenshot", {"ref": target["ref"]})
         assert shot["width"] > 0
         assert shot["image"]
+
         return f"{shot['width']}x{shot['height']}"
 
     def selection() -> str:
         got = rpc(port, token, "host_selection", {"host": host})
         assert isinstance(got["selection"], list), got
+
         return got["selection"]
 
     commands = {
@@ -100,6 +109,7 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
     def run() -> str:
         got = rpc(port, token, "host_run", {"command": commands[host], "host": host})
         assert got["host"] == host, got
+
         return got
 
     def open_panel() -> str:
@@ -118,15 +128,21 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
 
 def main() -> None:
     host = dcc._detect_host()
+
     if host not in ("houdini", "maya", "nuke"):
         print(f"This checklist is for Houdini, Maya or Nuke; detected host: {host!r}")
+
         return
+
     app = QtWidgets.QApplication.instance()
+
     if app is None:
         print(
             "No QApplication yet: run this from the host's GUI session, not a bare mayapy/hython."
         )
+
         return
+
     os.environ["QTPY_MCP_REGISTRY_DIR"] = tempfile.mkdtemp(prefix="qtpy-mcp-verify-")
     window = build_window(TITLE)
     window.show()

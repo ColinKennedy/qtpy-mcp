@@ -20,11 +20,14 @@ def main(mode: str) -> None:
     client = InProcessQtClient.create() if mode == "probe" else None
     frames: set[bytes] = set()
     calls = 0
+
     for _ in range(20):
         deadline = time.monotonic() + 0.04
+
         while time.monotonic() < deadline:
             app.processEvents()
             QtCore.QThread.msleep(1)
+
         if client is not None:
             found = client.find_widget(object_name="animatedRoot")
             assert found["count"] == 1
@@ -37,13 +40,16 @@ def main(mode: str) -> None:
             calls += 2
         else:
             image = view.grabWindow()
+
             if image.isNull():
                 # Qt 5's software backend can expose pixels only through QScreen.
                 screen = view.screen()
                 assert screen is not None
                 image = screen.grabWindow(view.winId()).toImage()
+
             assert not image.isNull()
             assert image.pixelColor(265, 225).name() == "#ed127a"
+
     result = {
         "mode": mode,
         "tick": root.property("tick"),
@@ -60,9 +66,11 @@ def main(mode: str) -> None:
     }
     assert result["tick"] > 0
     assert result["destroyed"] > 0
+
     if client is not None:
         assert len(frames) > 1
         client.close()
+
     view.close()
     view.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

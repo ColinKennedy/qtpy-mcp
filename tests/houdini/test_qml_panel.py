@@ -132,8 +132,10 @@ def test_popup_opens_and_closes(panel: QmlPanel) -> None:
     panel.text("qt_expect", ref=panel.ref("verboseCheck"), kind="checked", expected=True)
     panel.text("qt_click", ref=panel.ref("closeOptions"))
     deadline = time.monotonic() + 5
+
     while "optionsPopup" in panel.text("qt_active_popup") and time.monotonic() < deadline:
         time.sleep(0.2)
+
     assert "optionsPopup" not in panel.text("qt_active_popup")
 
 
@@ -168,10 +170,12 @@ def test_signal_spy_sees_a_qml_signal(panel: QmlPanel) -> None:
     panel.text("qt_set_property", ref=slider, property_name="value", value=77)
 
     spy_id = json.loads(started)["spy_id"] if started.lstrip().startswith("{") else None
+
     if spy_id is None:
         events = panel.text("qt_signal_spy", action="read", ref=slider, signal="valueChanged")
     else:
         events = panel.text("qt_signal_spy", action="read", spy_id=spy_id)
+
     assert "valueChanged" in events or "77" in events
 
 
@@ -206,9 +210,13 @@ def test_scroll_to_the_bottom_of_a_qml_list(panel: QmlPanel) -> None:
 def eventually_visible(panel: QmlPanel, object_name: str) -> bool:
     """Whether the delegate exists (a ListView only creates the rows near the viewport)."""
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline:
         found = panel.call("qt_find_widget", object_name=object_name, visible_only=True)
+
         if not found.is_error and "Found" in text_of(found):
             return True
+
         time.sleep(0.2)
+
     return False

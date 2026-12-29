@@ -37,6 +37,7 @@ def _fit_to_canvas(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     """
     if img.size == size:
         return img
+
     scale = min(size[0] / img.width, size[1] / img.height)
     width = max(1, min(size[0], round(img.width * scale)))
     height = max(1, min(size[1], round(img.height * scale)))
@@ -44,24 +45,31 @@ def _fit_to_canvas(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     corner = img.getpixel((0, 0))
     canvas = Image.new("RGB", size, corner if isinstance(corner, tuple) else (0, 0, 0))
     canvas.paste(resized, ((size[0] - width) // 2, (size[1] - height) // 2))
+
     return canvas
 
 
 def _exact_palette(images: Sequence[Image.Image]) -> Image.Image | None:
     """A palette image holding every colour used by ``images``, or ``None`` above 256."""
     colours: set[tuple[int, int, int]] = set()
+
     for img in images:
         found = img.getcolors(maxcolors=256)
+
         if found is None:
             return None
+
         for _, colour in found:
             if isinstance(colour, tuple) and len(colour) == 3:
                 colours.add((colour[0], colour[1], colour[2]))
+
         if len(colours) > 256:
             return None
+
     flat = [channel for colour in sorted(colours) for channel in colour]
     palette = Image.new("P", (1, 1))
     palette.putpalette(flat + [0] * (768 - len(flat)))
+
     return palette
 
 
@@ -73,16 +81,20 @@ def _shared_palette(images: Sequence[Image.Image]) -> Image.Image:
     exactly; otherwise the palette is fitted to a sample of frames spread over the recording.
     """
     exact = _exact_palette(images)
+
     if exact is not None:
         return exact
+
     step = max(1, len(images) // _PALETTE_SAMPLE_FRAMES)
     sample = list(images[::step])
     width = max(img.width for img in sample)
     montage = Image.new("RGB", (width, sum(img.height for img in sample)))
     top = 0
+
     for img in sample:
         montage.paste(img, (0, top))
         top += img.height
+
     return montage.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 
 
@@ -102,17 +114,24 @@ def encode_gif(
     """
     if not frames:
         raise ValueError("No frames to encode.")
+
     decoded = [Image.open(io.BytesIO(png)).convert("RGB") for png, _ in frames]
     base = decoded[0].size
     out_size = base
+
     if max_width and base[0] > max_width:
         out_size = (max_width, max(1, round(base[1] * max_width / base[0])))
+
     rgb: list[Image.Image] = []
+
     for img in decoded:
         fitted = _fit_to_canvas(img, base)
+
         if out_size != base:
             fitted = fitted.resize(out_size, Image.Resampling.LANCZOS)
+
         rgb.append(fitted)
+
     palette = _shared_palette(rgb)
     mode = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
     images = [img.quantize(palette=palette, dither=mode) for img in rgb]
@@ -133,6 +152,7 @@ def encode_gif(
         loop=0,
         optimize=False,
     )
+
     return EncodedGif(
         data=buf.getvalue(),
         frames=len(images),

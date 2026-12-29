@@ -38,6 +38,7 @@ def static_label(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
     label.setStyleSheet("background-color: #336699;")
     label.show()
     qapp.processEvents()
+
     yield label
     label.close()
     qapp.processEvents()
@@ -97,6 +98,7 @@ def churn_view(qapp: QtWidgets.QApplication) -> Iterator[object]:
     view.show()
     _run_loop(0.3)
     assert view.rootObject() is not None
+
     yield view
     view.close()
     view.deleteLater()

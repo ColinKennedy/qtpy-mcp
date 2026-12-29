@@ -14,16 +14,20 @@ from tests.real.conftest import text_of
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
 def has_item(panel: QmlPanel, object_name: str) -> bool:
     """Whether a QML item with this objectName exists (rows appear when Houdini nodes do)."""
     result = panel.call("qt_find_widget", object_name=object_name, visible_only=False)
+
     return not result.is_error and "Found" in text_of(result)
 
 

@@ -15,10 +15,13 @@ from tests.real.conftest import text_of
 
 def eventually(check: Callable[[], bool], seconds: float = 6.0) -> bool:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
@@ -124,6 +127,7 @@ def test_trace_a_qml_step(demo: QmlDemo) -> None:
 def test_container_select_on_a_qml_tab_bar(demo: QmlDemo) -> None:
     if not demo.is_controls:
         pytest.skip("the plain demo's tabs are rectangles, not a TabBar")
+
     bar = demo.ref("tabControls").replace("", "")
     bars = demo.text("qt_find_widget", class_name="TabBar", visible_only=False)
     found = re.search(r"\[ref=([^\]]+)\]", bars)

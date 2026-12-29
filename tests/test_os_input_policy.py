@@ -29,6 +29,7 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
     monkeypatch.setattr(fakes, "FakeProbe", InputProbe)
     capabilities.apply(capabilities.CapabilitiesConfig(groups=frozenset(capabilities.GROUPS)))
+
     yield
     config.apply(config.Settings())
     capabilities.apply(capabilities.CapabilitiesConfig())
@@ -49,6 +50,7 @@ def _tools() -> dict[str, Tool]:
 def _properties(tool: Tool) -> dict[str, Any]:
     properties = tool.input_schema.get("properties")
     assert isinstance(properties, dict)
+
     return properties
 
 
@@ -85,9 +87,11 @@ def test_refusal_names_the_other_mode() -> None:
 @pytest.mark.parametrize("policy", ["off", "minimal"])
 def test_hidden_tools_do_not_mention_os(policy: str) -> None:
     _use(policy)
+
     for name, tool in _tools().items():
         if os_input._allows(name, "minimal" if policy == "minimal" else "off"):
             continue
+
         assert "input_mode" not in _properties(tool), name
         dumped = json.dumps(tool.model_dump(by_alias=True, mode="json"))
         assert "'os'" not in dumped and '"os"' not in dumped, name
@@ -131,6 +135,7 @@ def _call_os(tool: str, extra: dict[str, Any]) -> tuple[str, bool, list[str]]:
         async with fakes.probes(("app", 4242)) as running:
             text, is_error = await call(tool, {"input_mode": "os", **extra})
             sent = [r["method"] for r in running[0].requests if r["method"] != "instance_info"]
+
             return text, is_error, sent
 
     return run(main)

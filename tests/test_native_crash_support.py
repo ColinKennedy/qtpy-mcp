@@ -14,6 +14,7 @@ def test_native_case_rejects_a_fatal_diagnostic_with_zero_exit(tmp_path: Path) -
         'import sys\nprint("Windows fatal exception: access violation", file=sys.stderr)\n',
         encoding="utf-8",
     )
+
     with pytest.raises(AssertionError, match="Windows fatal exception"):
         run_native_case(script)
 
@@ -24,8 +25,10 @@ def test_native_case_preserves_last_phase_on_timeout(tmp_path: Path) -> None:
         'import time\nprint("waiting for first frame", flush=True)\ntime.sleep(30)\n',
         encoding="utf-8",
     )
+
     with pytest.raises(pytest.fail.Exception, match="waiting for first frame"):
         run_native_case(script, timeout=2, artifact_root=tmp_path / "artifacts")
+
     directory = next((tmp_path / "artifacts").iterdir())
     assert "waiting for first frame" in (directory / "stdout.txt").read_text(encoding="utf-8")
     stderr = (directory / "stderr.txt").read_text(encoding="utf-8")
@@ -51,5 +54,6 @@ def test_native_case_retains_manifest_and_normal_return(tmp_path: Path) -> None:
 def test_required_normal_return_rejects_immediate_exit(tmp_path: Path) -> None:
     script = tmp_path / "immediate.py"
     script.write_text("import os\nos._exit(0)\n", encoding="utf-8")
+
     with pytest.raises(AssertionError, match="script_started"):
         run_native_case(script, require_return=True)

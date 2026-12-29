@@ -23,9 +23,11 @@ def _with_patch(
 ) -> Image.Image:
     """A copy of ``base`` with ``box`` (x0, y0, x1, y1) painted ``color``."""
     img = base.copy()
+
     for x in range(box[0], box[2]):
         for y in range(box[1], box[3]):
             img.putpixel((x, y), color)
+
     return img
 
 
@@ -112,6 +114,7 @@ def test_compute_diff_size_mismatch_reports_error() -> None:
 def test_compute_diff_rejects_out_of_range_tolerance() -> None:
     a = _solid((0, 0, 0))
     b = _solid((0, 0, 0))
+
     with pytest.raises(ValueError, match="tolerance"):
         compute_diff(a, b, tolerance=1.5)
 

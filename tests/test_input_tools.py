@@ -35,6 +35,7 @@ class InputProbe(fakes.FakeProbe):
     def _result(self, req: dict[str, Any]) -> Any:
         if req["method"] in RESULTS:
             return RESULTS[req["method"]]
+
         return super()._result(req)
 
 
@@ -53,6 +54,7 @@ def _drive(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
             text, is_error = await call(tool, args)
             assert not is_error, text
             sent = [r for r in running[0].requests if r["method"] not in ("instance_info", "ping")]
+
             return text, sent[-1]["params"]
 
     return run(main)

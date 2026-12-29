@@ -34,6 +34,7 @@ def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
     generation = registry.generation
     doomed = registry.register(first)
     assert expired != doomed
+
     with pytest.raises(ValueError, match="expired"):
         registry.resolve_or_raise(expired)
 
@@ -45,6 +46,7 @@ def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
     assert destroyed == [True]
     assert registry.generation == generation
     assert root.property("destroyedCount") == 1
+
     with pytest.raises(ValueError, match="no longer exists"):
         registry.resolve_or_raise(doomed)
 
@@ -87,11 +89,13 @@ def test_late_engines_with_duplicate_names_keep_independent_refs(
     second_ref = registry.register(second)
     found = inspector.find_widget(object_name="loadedChild", visible_only=False)
     assert found["count"] == 2
+
     for root_ref in (first_ref, second_ref):
         scoped = inspector.find_widget(
             object_name="loadedChild", visible_only=False, root_ref=root_ref
         )
         assert scoped["count"] == 1
+
     assert first.setProperty("generation", 0)
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     qapp.processEvents()
@@ -103,8 +107,10 @@ def test_late_engines_with_duplicate_names_keep_independent_refs(
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     first_engine.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
     with pytest.raises(ValueError, match="no longer exists"):
         registry.resolve_or_raise(first_ref)
+
     assert registry.resolve_or_raise(second_ref) is second
     assert isinstance(second, QtCore.QObject)
     assert second.setProperty("generation", 3)
@@ -163,6 +169,7 @@ def test_one_hundred_view_lifecycles_expire_their_refs(qapp: QtWidgets.QApplicat
     url = QtCore.QUrl.fromLocalFile(str(source.resolve()))
     registry = RefRegistry()
     destroyed: list[bool] = []
+
     for cycle in range(100):
         view = native("QtQuick").QQuickView()
         view.setSource(url)
@@ -178,8 +185,10 @@ def test_one_hundred_view_lifecycles_expire_their_refs(qapp: QtWidgets.QApplicat
         view.deleteLater()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         qapp.processEvents()
+
         with pytest.raises(ValueError, match="no longer exists"):
             registry.resolve_or_raise(ref)
+
         registry.clear()
         assert len(registry) == 0
         assert len(destroyed) == cycle + 1

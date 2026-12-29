@@ -56,6 +56,8 @@ def test_parentless_item_falls_back_to_an_expression(qapp: QtWidgets.QApplicatio
     assert password is not None
     # A parentless wrapper could hand ownership to the JS engine, so it is refused.
     password.setParent(None)
+
     with pytest.raises(ValueError, match="no parent"):
         _quick.qml_int_property(password, "echoMode")
+
     assert is_secret(password)

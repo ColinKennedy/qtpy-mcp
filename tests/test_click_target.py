@@ -28,6 +28,7 @@ def wide_checkbox(qapp: QtWidgets.QApplication) -> Any:
     host.resize(600, 200)
     host.show()
     qapp.processEvents()
+
     yield box
     host.close()
     qapp.processEvents()

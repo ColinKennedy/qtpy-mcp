@@ -38,6 +38,7 @@ def _scan_cut(budget: Budget, issues: list[Issue]) -> bool:
     """Whether the scan must stop: the issue cap is reached or the time budget is spent."""
     if len(issues) >= MAX_ISSUES:
         budget.truncated = True
+
     return budget.spent()
 
 
@@ -45,13 +46,16 @@ def _safe_text(widget: QWidget) -> str | None:
     """Try to read displayable text from a widget."""
     for attr in ("text", "toPlainText", "title"):
         fn = getattr(widget, attr) if hasattr(widget, attr) else None
+
         if fn is not None and callable(fn):
             try:
                 val = fn()
+
                 if isinstance(val, str) and val:
                     return val
             except (RuntimeError, TypeError):
                 continue
+
     return None
 
 
@@ -63,6 +67,7 @@ class LayoutInspector:
 
     def layout_check(self) -> IssuesReply:
         app = running_app()
+
         if app is None:
             return {"issues": [], "scanned": 0}
 
@@ -75,19 +80,24 @@ class LayoutInspector:
         for window in top_level_widgets(app):
             if not window.isVisible():
                 continue
+
             if _scan_cut(budget, issues):
                 break
+
             scanned += self._check_widget(window, issues, budget)
 
         for quick_window in _quick.quick_windows():
             if _scan_cut(budget, issues):
                 break
+
             if quick_window.isVisible() and _quick.quick_widget_for(quick_window) is None:
                 scanned += self.check_quick_window(quick_window, issues, budget)
 
         reply: IssuesReply = {"issues": issues[:MAX_ISSUES], "scanned": scanned}
+
         if budget.truncated:
             reply["truncated"] = True
+
         return reply
 
     def check_quick_window(
@@ -100,26 +110,36 @@ class LayoutInspector:
         ``budget`` the scan stops at its time or issue cap (``budget.truncated`` is then set).
         """
         root = _quick.content_item(window)
+
         if root is None:
             return 0
+
         width, height = int(window.width()), int(window.height())
         scanned = 0
+
         for item in _quick.iter_items(root, include_root=False):
             if budget is not None and _scan_cut(budget, issues):
                 break
+
             if not _quick.effective_visible(item):
                 continue
+
             scanned += 1
             x, y, w, h = _quick.item_window_rect(item)
+
             if w <= 0 or h <= 0:
                 continue
+
             clipped = x < 0 or y < 0 or x + w > width or y + h > height
             elided = item.property("truncated") is True
+
             if not (clipped or elided):
                 continue  # most items have no issue: do not register a ref for each of them
+
             ref = self._registry.register(item)
             cls = _quick.item_class_name(item)
             name = item.objectName()
+
             if clipped:
                 issues.append(
                     {
@@ -134,6 +154,7 @@ class LayoutInspector:
                         ),
                     }
                 )
+
             if elided:
                 issues.append(
                     {
@@ -146,12 +167,14 @@ class LayoutInspector:
                         "detail": "Text is elided: it does not fit its item",
                     }
                 )
+
         return scanned
 
     def check_window(self, window: QWidget) -> list[Issue]:
         """Issues for one top-level window and its children."""
         issues: list[Issue] = []
         self._check_widget(window, issues)
+
         return issues
 
     def _check_widget(
@@ -164,14 +187,19 @@ class LayoutInspector:
         """
         scanned = 0
         pending = [widget]
+
         while pending:
             if budget is not None and _scan_cut(budget, issues):
                 break
+
             children = self._check_one(pending.pop(), issues)
+
             if children is None:
                 continue
+
             scanned += 1
             pending.extend(reversed(children))
+
         return scanned
 
     def _check_one(self, widget: QWidget, issues: list[Issue]) -> list[QWidget] | None:
@@ -205,12 +233,14 @@ class LayoutInspector:
         # No layout manager but has visible widget children
         child_widgets = [c for c in widget.children() if isinstance(c, QWidget)]
         visible_children = []
+
         for c in child_widgets:
             try:
                 if c.isVisible():
                     visible_children.append(c)
             except RuntimeError:
                 continue
+
         if visible_children and widget.layout() is None:
             issues.append(
                 {
@@ -226,6 +256,7 @@ class LayoutInspector:
         # Smaller than size hint
         try:
             hint = widget.sizeHint()
+
             if hint.isValid() and (w < hint.width() or h < hint.height()):
                 issues.append(
                     {
@@ -245,10 +276,12 @@ class LayoutInspector:
         # Text truncation
         text = _safe_text(widget)
         truncated = False
+
         if text and w > 0:
             try:
                 fm = widget.fontMetrics()
                 text_width = fm.horizontalAdvance(text)
+
                 if text_width > w and not (isinstance(widget, _QLabel) and widget.wordWrap()):
                     truncated = True
                     issues.append(
@@ -274,6 +307,7 @@ class LayoutInspector:
                     try:
                         ga = a.geometry()
                         gb = b.geometry()
+
                         if ga.intersects(gb):
                             ref_a = self._registry.register(a, prefix="w")
                             ref_b = self._registry.register(b, prefix="w")
@@ -317,14 +351,18 @@ class LayoutInspector:
                 text = widget.text()
             except RuntimeError:
                 return  # The underlying Qt object was deleted while walking the widget tree.
+
             if not text:
                 return
+
             rect = widget.contentsRect()
             fm = widget.fontMetrics()
+
             if widget.wordWrap():
                 needed = fm.boundingRect(
                     0, 0, rect.width(), 100000, int(_TEXT_WRAP_FLAGS), text
                 ).height()
+
                 if rect.width() > 0 and needed > rect.height():
                     report(
                         "text_overflow",
@@ -333,6 +371,7 @@ class LayoutInspector:
                     )
             elif "\n" not in text and "<" not in text:
                 needed = fm.horizontalAdvance(text)
+
                 if needed > rect.width():
                     report(
                         "text_overflow",
@@ -344,9 +383,12 @@ class LayoutInspector:
                 text = widget.text()
             except RuntimeError:
                 return  # The underlying Qt object was deleted while walking the widget tree.
+
             text = text.replace("&", "")
+
             if text:
                 needed = widget.fontMetrics().horizontalAdvance(text) + _BUTTON_TEXT_PADDING
+
                 if needed > widget.width():
                     report(
                         "text_overflow",
@@ -358,12 +400,16 @@ class LayoutInspector:
                 elide_mode = widget.elideMode()
             except RuntimeError:
                 return  # The underlying Qt object was deleted while walking the widget tree.
+
             if elide_mode == _ELIDE_NONE:
                 return
+
             fm = widget.fontMetrics()
+
             for i in range(widget.count()):
                 label = widget.tabText(i)
                 avail = widget.tabRect(i).width() - _TAB_TEXT_PADDING
+
                 if label and fm.horizontalAdvance(label) > avail:
                     report(
                         "text_elided",

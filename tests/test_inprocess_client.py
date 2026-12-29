@@ -25,8 +25,10 @@ class _Counter(QtWidgets.QWidget):
         self.edit = QtWidgets.QLineEdit()
         self.edit.setObjectName("Field")
         layout = QtWidgets.QVBoxLayout(self)
+
         for child in (self.button, self.label, self.edit):
             layout.addWidget(child)
+
         self.button.clicked.connect(self._bump)
 
     def _bump(self) -> None:
@@ -39,6 +41,7 @@ def window(qapp: QtWidgets.QApplication) -> Iterator[_Counter]:
     w = _Counter()
     w.show()
     qapp.processEvents()
+
     yield w
     w.close()
 
@@ -46,6 +49,7 @@ def window(qapp: QtWidgets.QApplication) -> Iterator[_Counter]:
 @pytest.fixture
 def qt(qapp: QtWidgets.QApplication, window: _Counter) -> Iterator[InProcessQtClient]:
     client = InProcessQtClient.create()
+
     yield client
     client.close()
 
@@ -80,6 +84,7 @@ def test_screenshot_and_expect_and_snapshot(qt: InProcessQtClient) -> None:
 def test_errors_look_like_the_remote_clients(qt: InProcessQtClient) -> None:
     with pytest.raises(QtClientError, match="Probe error"):
         qt.call("no_such_method")
+
     with pytest.raises(QtClientError, match="Probe error"):
         qt.click("w999")
 

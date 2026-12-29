@@ -16,6 +16,7 @@ MIN_DISTINCT_COLOURS = 8
 
 def distinct_colours(image: object) -> int:
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
+
     return len(colours) if colours is not None else 1_000_000
 
 

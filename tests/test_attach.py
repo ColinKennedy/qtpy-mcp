@@ -46,6 +46,7 @@ def test_mcp_attach_tool_runs_retroactive_attach(monkeypatch: pytest.MonkeyPatch
 
     def fake_attach(pid: int, **kwargs: object) -> AttachResult:
         captured.update(pid=pid, **kwargs)
+
         return AttachResult(pid=pid, message="Probe installation queued on QApplication thread")
 
     monkeypatch.setattr(mcp_server, "attach", fake_attach)
@@ -59,10 +60,13 @@ def test_mcp_attach_tool_runs_retroactive_attach(monkeypatch: pytest.MonkeyPatch
 def test_attach_standalone_qt_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     """Attach to a running non-DCC Qt application using a CPython chosen by CI."""
     target_python = os.environ.get("QTPY_MCP_ATTACH_TEST_PYTHON")
+
     if not target_python:
         pytest.skip("set QTPY_MCP_ATTACH_TEST_PYTHON to run the standalone Frida test")
+
     pytest.importorskip("frida")
     package_root = Path(__file__).parents[1] / "src"
+
     with tempfile.TemporaryDirectory(prefix="qtpy-mcp-attach-") as registry_dir:
         monkeypatch.setenv("QTPY_MCP_REGISTRY_DIR", registry_dir)
         env = os.environ.copy()
@@ -77,24 +81,30 @@ def test_attach_standalone_qt_when_configured(monkeypatch: pytest.MonkeyPatch) -
             ],
             env=env,
         )
+
         try:
             time.sleep(1)
             assert target.poll() is None
             attach(target.pid, package_root=package_root, name="standalone-frida-test")
             deadline = time.monotonic() + 15
             info = None
+
             while time.monotonic() < deadline:
                 info = next(
                     (item for item in registry.list_instances() if item.pid == target.pid), None
                 )
+
                 if info is not None:
                     break
+
                 time.sleep(0.1)
+
             assert info is not None
 
             async def ping() -> str:
                 client = ProbeClient(info.host, info.port, info.token)
                 await client.connect()
+
                 try:
                     return str(await client.call("ping"))
                 finally:
@@ -103,6 +113,7 @@ def test_attach_standalone_qt_when_configured(monkeypatch: pytest.MonkeyPatch) -
             assert asyncio.run(ping()) == "pong"
         finally:
             target.terminate()
+
             try:
                 target.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -115,34 +126,43 @@ def test_attach_standalone_qt_when_configured(monkeypatch: pytest.MonkeyPatch) -
 def test_attach_blender_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     """Real cross-platform smoke test; CI supplies QTPY_MCP_BLENDER when provisioned."""
     blender = os.environ.get("QTPY_MCP_BLENDER")
+
     if not blender:
         pytest.skip("set QTPY_MCP_BLENDER to run the Blender/Frida integration test")
+
     pytest.importorskip("frida")
     package_root = Path(__file__).parents[1] / "src"
+
     with tempfile.TemporaryDirectory(prefix="qtpy-mcp-attach-") as registry_dir:
         monkeypatch.setenv("QTPY_MCP_REGISTRY_DIR", registry_dir)
         env = os.environ.copy()
         env.pop("QTPY_MCP_PROBE", None)
         env["QTPY_MCP_REGISTRY_DIR"] = registry_dir
         target = subprocess.Popen([blender, "--factory-startup"], env=env)
+
         try:
             time.sleep(2)
             assert target.poll() is None
             attach(target.pid, package_root=package_root, name="blender-frida-test")
             deadline = time.monotonic() + 15
             info = None
+
             while time.monotonic() < deadline:
                 info = next(
                     (item for item in registry.list_instances() if item.pid == target.pid), None
                 )
+
                 if info is not None:
                     break
+
                 time.sleep(0.1)
+
             assert info is not None
 
             async def ping() -> str:
                 client = ProbeClient(info.host, info.port, info.token)
                 await client.connect()
+
                 try:
                     return str(await client.call("ping"))
                 finally:
@@ -151,6 +171,7 @@ def test_attach_blender_when_configured(monkeypatch: pytest.MonkeyPatch) -> None
             assert asyncio.run(ping()) == "pong"
         finally:
             target.terminate()
+
             try:
                 target.wait(timeout=10)
             except subprocess.TimeoutExpired:

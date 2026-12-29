@@ -78,8 +78,10 @@ def test_focus_chain_lists_the_window_then_every_widget_once(
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
     kids = [QtWidgets.QPushButton(str(i)) for i in range(4)]
+
     for kid in kids:
         layout.addWidget(kid)
+
     window.show()
     qapp.processEvents()
 

@@ -44,10 +44,13 @@ def test_widget_wait_with_absurd_timeout_is_refused_at_once(
     qapp: QtWidgets.QApplication,
 ) -> None:
     probe = Probe(qapp)
+
     try:
         started = time.monotonic()
+
         with pytest.raises(ValueError, match="timeout_ms"):
             probe._dispatch_guarded("wait_for", {"condition": "exists", "timeout_ms": 10**9})
+
         assert time.monotonic() - started < 2
     finally:
         probe.shutdown()
@@ -58,6 +61,7 @@ def test_widget_wait_with_absurd_timeout_is_refused_at_once(
 
 def test_batch_refuses_an_unusable_wait_without_waiting(qapp: QtWidgets.QApplication) -> None:
     probe = Probe(qapp)
+
     try:
         started = time.monotonic()
         reply = probe._dispatch_guarded(
@@ -90,6 +94,7 @@ def test_quick_click_with_absurd_timeout_is_refused_at_once(
 ) -> None:
     probe = Probe(qapp)
     view = load_view("basic.qml")
+
     try:
         found = probe._dispatch_guarded("find_widget", {"object_name": "box"})
         assert isinstance(found, dict)
@@ -97,8 +102,10 @@ def test_quick_click_with_absurd_timeout_is_refused_at_once(
         assert isinstance(widgets, list) and widgets
         ref = widgets[0]["ref"]
         started = time.monotonic()
+
         with pytest.raises(ValueError, match="timeout_ms"):
             probe._dispatch_guarded("mouse", {"ref": ref, "action": "click", "timeout_ms": 10**9})
+
         assert time.monotonic() - started < 2
     finally:
         view.close()

@@ -139,6 +139,7 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
     # Splitter
     splitter = QSplitter(Qt.Orientation.Horizontal)
     splitter.setObjectName("MainSplitter")
+
     if rearranged:
         wrapper = QFrame()
         wrapper.setObjectName("RightWrapper")
@@ -148,13 +149,16 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
         wrapper_layout.addWidget(right)
         taken = right_layout.takeAt(right_layout.count() - 1)
         moved_widget = taken.widget() if taken is not None else None
+
         if moved_widget is not None:
             right_layout.insertWidget(0, moved_widget)
+
         splitter.addWidget(wrapper)
         splitter.addWidget(left)
     else:
         splitter.addWidget(left)
         splitter.addWidget(right)
+
     root_layout.addWidget(splitter)
 
     return win
@@ -167,6 +171,7 @@ def create_app(rearranged: bool = False) -> tuple[QApplication, QMainWindow]:
     win = build_sample_app(app, rearranged=rearranged)
     win.show()
     app.processEvents()
+
     return app, win
 
 
@@ -178,7 +183,9 @@ if __name__ == "__main__":
     sys.argv = [a for a in sys.argv if a not in ("--serve", "--rearranged")]
     app, win = create_app(rearranged=moved)
     print("Sample app created. Window visible:", win.isVisible())
+
     if serve:
         win.setWindowTitle("qtpy-mcp sample app")
         sys.exit(int(app.exec() if hasattr(app, "exec") else app.exec_()))
+
     sys.exit(0)

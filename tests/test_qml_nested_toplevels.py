@@ -31,6 +31,7 @@ def test_quick_widget_in_nested_top_levels_is_listed_once(qapp: QtWidgets.QAppli
     inner.show()
     quick.show()
     pump(30)
+
     try:
         found = _quick.quick_widgets()
 

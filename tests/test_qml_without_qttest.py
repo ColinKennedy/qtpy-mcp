@@ -22,6 +22,7 @@ def scene(qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch) -> Iter
     s = Scene(qapp, "input_basic.qml")
     monkeypatch.setitem(_quick_input._MODULES, "QtTest", None)
     assert _quick_input.qtest() is None
+
     yield s
     _destroy(qapp, s.window, s.engine)
 

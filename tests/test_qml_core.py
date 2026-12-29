@@ -42,6 +42,7 @@ def test_quick_is_installed() -> None:
 @pytest.fixture
 def view(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     v = load_view()
+
     yield v
     v.close()
     v.deleteLater()
@@ -51,6 +52,7 @@ def view(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 @pytest.fixture
 def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
     w = load_quick_widget()
+
     yield w
     w.close()
     w.deleteLater()
@@ -70,6 +72,7 @@ def named(view: Any, name: Any) -> Any:
     for item in _quick.iter_items(_quick.content_item(view)):
         if item.objectName() == name:
             return item
+
     raise AssertionError(f"no item {name}")
 
 
@@ -128,8 +131,10 @@ def test_properties_signals_methods(view: Any) -> None:
     assert named(view, "cardTitle")  # exists
     assert any(s["name"] == "activated" for s in _quick.list_signals(card))
     assert any(m["name"] == "bump" for m in _quick.list_methods(card))
+
     with pytest.raises(ValueError, match="no property"):
         _quick.read_property(card, "nope")
+
     with pytest.raises(ValueError, match="read-only"):
         _quick.write_property(card, "children", [])
 
@@ -145,8 +150,10 @@ def test_qml_property_tool(view: Any, registry: RefRegistry) -> None:
     assert {"title", "clicks"} <= {p["name"] for p in listing}
     assert any(m["name"] == "bump" for m in actions.qml_property(ref, "methods")["methods"])
     assert any(s["name"] == "activated" for s in actions.qml_property(ref, "signals")["signals"])
+
     with pytest.raises(ValueError, match="Unknown action"):
         actions.qml_property(ref, "nope")
+
     with pytest.raises(ValueError, match="needs name"):
         actions.qml_property(ref, "get")
 
@@ -157,6 +164,7 @@ def test_qml_function_call(view: Any, registry: RefRegistry) -> None:
     out = actions.qml_property(ref, "call", "bump", args=[2])
     assert out["result"] == 2
     assert actions.qml_property(ref, "get", "clicks")["value"] == 2
+
     with pytest.raises(ValueError, match="no invokable method"):
         actions.qml_property(ref, "call", "missing")
 
@@ -238,6 +246,7 @@ def named_widget_item(widget: Any, name: Any) -> Any:
     for item in _quick.iter_items(_quick.content_item(widget)):
         if item.objectName() == name:
             return item
+
     raise AssertionError(name)
 
 

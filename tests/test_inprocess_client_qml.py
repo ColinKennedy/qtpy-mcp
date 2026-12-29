@@ -18,6 +18,7 @@ from tests.test_qml_input import QtQuick, Scene, _destroy
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "os_foreground.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 

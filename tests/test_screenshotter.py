@@ -8,12 +8,16 @@ _REF_PATTERN = re.compile(r"\[ref=([^\]]+)\]")
 
 def _snapshot_and_find_ref(introspector, name):
     tree = introspector.snapshot()["tree"]
+
     for row in tree.splitlines():
         if name not in row:
             continue
+
         match = _REF_PATTERN.search(row)
+
         if match:
             return match.group(1)
+
     raise ValueError(f"Widget '{name}' not found in snapshot")
 
 
@@ -66,6 +70,7 @@ def _filled_pixmap(colors):
     painter = QtGui.QPainter(pixmap)
     painter.fillRect(QtCore.QRect(0, 0, 20, 40), QtGui.QColor(colors[-1]))
     painter.end()
+
     return pixmap
 
 
@@ -100,6 +105,7 @@ def _show_child_panel(qapp, sample_window):
     panel.setGeometry(10, 20, 60, 40)
     panel.show()
     qapp.processEvents()
+
     return panel
 
 
@@ -114,6 +120,7 @@ def test_black_child_widget_falls_back_to_the_screen_rect(qapp, sample_window, m
     class FakeScreen:
         def grabWindow(self, wid, *rect):
             asked.append(rect)
+
             return _filled_pixmap(["red", "blue"])
 
     monkeypatch.setattr(panel, "grab", lambda *a: _filled_pixmap(["black"]))

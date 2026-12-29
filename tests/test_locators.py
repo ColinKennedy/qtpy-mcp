@@ -22,6 +22,7 @@ def _no_leftover_windows(qapp: QtWidgets.QApplication) -> None:
     for widget in qapp.topLevelWidgets():
         widget.close()
         widget.deleteLater()
+
     qapp.processEvents()
     QtCore.QCoreApplication.sendPostedEvents(None, DEFERRED_DELETE)
 
@@ -46,8 +47,10 @@ def small_ui(
     counter = QtWidgets.QLabel("Count: 3")
     twin_a = QtWidgets.QPushButton("OK")
     twin_b = QtWidgets.QPushButton("OK")
+
     for w in (named, texted, accessible, counter, twin_a, twin_b):
         layout.addWidget(w)
+
     win.show()
     qapp.processEvents()
     widgets: dict[str, QtWidgets.QWidget | QtWidgets.QLabel] = {
@@ -59,6 +62,7 @@ def small_ui(
         "twin_a": twin_a,
         "twin_b": twin_b,
     }
+
     yield widgets
     win.close()
     qapp.processEvents()
@@ -68,6 +72,7 @@ def _generate(
     service: LocatorService, widget: QtWidgets.QWidget | QtWidgets.QLabel
 ) -> dict[str, object]:
     ref = service._registry.register(widget)
+
     return dict(service.generate_locator(ref))
 
 
@@ -123,8 +128,10 @@ def test_tree_path_is_the_last_resort(qapp: QtWidgets.QApplication) -> None:
     win = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(win)
     boxes = [QtWidgets.QCheckBox() for _ in range(2)]
+
     for box in boxes:
         layout.addWidget(box)
+
     win.show()
     qapp.processEvents()
     service = LocatorService(RefRegistry())
@@ -141,8 +148,10 @@ def test_tree_path_is_the_last_resort(qapp: QtWidgets.QApplication) -> None:
 def test_unknown_kind_and_strategy_are_rejected(service: LocatorService) -> None:
     with pytest.raises(ValueError, match="kind"):
         service.resolve_locator({"kind": "nope", "strategy": "object_name"})
+
     with pytest.raises(ValueError, match="strategy"):
         service.resolve_locator({"kind": "quick", "strategy": "nope"})
+
     with pytest.raises(ValueError, match="strategy"):
         service.resolve_locator({"strategy": "nope"})
 
@@ -158,11 +167,13 @@ def test_locators_survive_moved_widgets_with_the_same_object_names(
     service = LocatorService(RefRegistry())
     names = ["IncrementButton", "SearchField", "CounterLabel", "ProjectExplorer"]
     locators: dict[str, Locator] = {}
+
     for name in names:
         widget = original.findChild(QtWidgets.QWidget, name)
         assert widget is not None
         locators[name] = service.generate_locator(service._registry.register(widget))["locator"]
         assert locators[name]["strategy"] == "object_name"
+
     inspector = QtWidgets.QLabel
     label = next(w for w in original.findChildren(inspector) if w.text() == "Property Inspector")
     text_locator = service.generate_locator(service._registry.register(label))["locator"]
@@ -178,12 +189,14 @@ def test_locators_survive_moved_widgets_with_the_same_object_names(
     moved.show()
     qapp.processEvents()
     fresh = LocatorService(RefRegistry())
+
     for name, locator in locators.items():
         found = fresh.resolve_locator(locator)
         assert found["count"] == 1, name
         resolved = fresh._registry.resolve(found["refs"][0])
         assert isinstance(resolved, QtWidgets.QWidget)
         assert resolved.objectName() == name
+
     assert fresh.resolve_locator(text_locator)["count"] == 1
     # The tab widget has an objectName, so it is a name locator and survives too.
     assert path_locator["strategy"] == "object_name"

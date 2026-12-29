@@ -34,11 +34,15 @@ def _rpc_call(port, method, params=None, request_id=1, timeout=30):
         }
         conn.sendall(json.dumps(req).encode("utf-8") + b"\n")
         data = b""
+
         while not data.endswith(b"\n"):  # replies (screenshots) can exceed one recv
             chunk = conn.recv(READ_CHUNK_SIZE)
+
             if not chunk:
                 break
+
             data += chunk
+
     return json.loads(data.strip())
 
 
@@ -47,9 +51,12 @@ def _find_ref_in_tree(tree_text, widget_name):
     for row in tree_text.splitlines():
         if widget_name not in row:
             continue
+
         match = _REF_PATTERN.search(row)
+
         if match:
             return match.group(1)
+
     return None
 
 
@@ -67,6 +74,7 @@ class TestFullFlow:
 
         def client_flow():
             time.sleep(CLIENT_START_DELAY_SEC)
+
             try:
                 resp = _rpc_call(port, "snapshot", {"max_depth": SNAPSHOT_DEPTH}, request_id=1)
                 tree = resp["result"]["tree"]
@@ -94,6 +102,7 @@ class TestFullFlow:
                 results["screenshot"] = resp["result"]
 
                 gv_ref = _find_ref_in_tree(results["tree_after"], "TestGraphicsView")
+
                 if gv_ref:
                     resp = _rpc_call(port, "scene_snapshot", {"ref": gv_ref}, request_id=6)
                     results["scene"] = resp["result"]
@@ -107,9 +116,11 @@ class TestFullFlow:
         t.start()
 
         deadline = time.time() + FLOW_TIMEOUT_SEC
+
         while t.is_alive() and time.time() < deadline:
             qapp.processEvents()
             time.sleep(EVENT_LOOP_POLL_SEC)
+
         t.join(timeout=FLOW_JOIN_TIMEOUT_SEC)
 
         # Verify results
@@ -148,6 +159,7 @@ class TestFullFlow:
 
         def client_flow():
             time.sleep(CLIENT_START_DELAY_SEC)
+
             try:
                 resp = _rpc_call(port, "snapshot", {"max_depth": SNAPSHOT_DEPTH}, request_id=1)
                 tree = resp["result"]["tree"]
@@ -174,9 +186,11 @@ class TestFullFlow:
         t.start()
 
         deadline = time.time() + FLOW_TIMEOUT_SEC
+
         while t.is_alive() and time.time() < deadline:
             qapp.processEvents()
             time.sleep(EVENT_LOOP_POLL_SEC)
+
         t.join(timeout=FLOW_JOIN_TIMEOUT_SEC)
 
         assert results.get("ok"), f"Failed: {results.get('error')}"
@@ -196,6 +210,7 @@ class TestFullFlow:
 
         def client_flow():
             time.sleep(CLIENT_START_DELAY_SEC)
+
             try:
                 resp = _rpc_call(port, "list_windows", {}, request_id=1)
                 results["windows"] = resp["result"]["windows"]
@@ -207,9 +222,11 @@ class TestFullFlow:
         t.start()
 
         deadline = time.time() + LIST_TIMEOUT_SEC
+
         while t.is_alive() and time.time() < deadline:
             qapp.processEvents()
             time.sleep(EVENT_LOOP_POLL_SEC)
+
         t.join(timeout=LIST_JOIN_TIMEOUT_SEC)
 
         assert results.get("ok"), f"Failed: {results.get('error')}"

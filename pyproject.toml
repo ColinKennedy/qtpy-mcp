@@ -71,7 +71,12 @@ dev = [
     "lapsed>=3.4,<4",
     "privata>=0.11,<1",
     "ruff>=0.6,<0.18",
+    "make-space>=0.1.0 ; python_full_version >= '3.11'",
 ]
+
+[tool.uv]
+# PyQt5 5.15.13 segfaults in the QML tests on Linux. Only affects development and CI.
+constraint-dependencies = ["pyqt5<5.15.12"]
 
 [tool.hatch.version]
 path = "src/qtpy_mcp/__init__.py"

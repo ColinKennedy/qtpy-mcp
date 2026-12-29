@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "controls_views.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
@@ -29,6 +30,7 @@ def test_swipe_view_pages_are_listed_and_selected_by_label(scene: Scene) -> None
     assert info["pages"] == ["firstPage", "beta", "gamma"]
     assert scene.actions.container(ref, "select", "gamma")["current"] == 2
     assert scene.actions.container(ref, "select", "1")["current"] == 1
+
     with pytest.raises(ValueError, match="No page 'nope'"):
         scene.actions.container(ref, "select", "nope")
 
@@ -38,6 +40,7 @@ def test_stack_view_reports_its_pages(scene: Scene) -> None:
     info = scene.actions.container(ref, "info")
     assert info["count"] == 1
     assert info["pages"] == ["stackRoot"]
+
     with pytest.raises(ValueError, match="only action='info'"):
         scene.actions.container(ref, "select", 0)
 

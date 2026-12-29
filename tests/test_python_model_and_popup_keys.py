@@ -21,6 +21,7 @@ def _wrap(text: str) -> object:
     """
     if QT_BINDING.startswith("PyQt"):
         return native("QtCore").QVariant(text)
+
     return text
 
 
@@ -41,6 +42,7 @@ class _VariantModel(QtCore.QAbstractListModel):
     ) -> object:
         if not index.isValid() or role != QtCore.Qt.ItemDataRole.DisplayRole:
             return None
+
         return _wrap(self._items[index.row()])
 
 
@@ -51,6 +53,7 @@ def variant_view(qapp: QApplication) -> Iterator[QtWidgets.QListView]:
     view.setModel(model)
     view.show()
     qapp.processEvents()
+
     yield view
     view.close()
 
@@ -92,6 +95,7 @@ def dialog_with_popup(qapp: QApplication) -> Iterator[tuple[QtWidgets.QDialog, Q
     menu.addAction("Rename")
     menu.popup(dialog.mapToGlobal(QtCore.QPoint(5, 5)))
     qapp.processEvents()
+
     yield dialog, menu
     menu.close()
     dialog.close()

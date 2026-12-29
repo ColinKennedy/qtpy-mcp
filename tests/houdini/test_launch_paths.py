@@ -35,6 +35,7 @@ def startup_houdini(harness: Harness, _registry_dir: Path, tmp_path: Path) -> It
         stderr=subprocess.DEVNULL,
     )
     app = HoudiniApp(harness, proc)
+
     yield app
     app.stop()
 
@@ -44,10 +45,13 @@ def test_startup_script_registers_the_probe_without_attach(startup_houdini: Houd
 
     deadline = time.monotonic() + 60
     names: list[str] = []
+
     while time.monotonic() < deadline:
         names = [i.name for i in registry.list_instances() if i.pid == startup_houdini.pid]
+
         if names:
             break
+
         time.sleep(1)
 
     assert names == ["houdini-startup"]
@@ -67,6 +71,7 @@ def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+
     try:
         time.sleep(15)  # let hython finish starting and license itself
         result = harness.drive("qt_attach", {"pid": proc.pid, "timeout": 20})

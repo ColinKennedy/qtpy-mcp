@@ -23,12 +23,15 @@ def item_text(item: QtWidgets.QGraphicsItem) -> str | None:
     """
     if isinstance(item, _QGraphicsSimpleTextItem):
         return item.text()
+
     if not hasattr(item, "toPlainText"):
         return None
+
     try:
         return str(item.toPlainText())
     except (RuntimeError, TypeError):
         logger.debug("toPlainText failed on %s", type(item).__name__, exc_info=True)
+
         return ""
 
 
@@ -44,15 +47,18 @@ class SceneInspector:
         _quick.reject_quick(
             obj, ref, "a QGraphicsView", "Inspect Quick items with qt_qml or qt_snapshot."
         )
+
         if not isinstance(obj, _QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 
         # The stubs say scene() is never None; a view without a scene returns None.
         scene = optional(obj.scene())
+
         if scene is None:
             return {"items": []}
 
         items: list[SceneItemSummary] = []
+
         for item in scene.items():
             info: SceneItemSummary = {
                 "class": type(item).__name__,
@@ -63,10 +69,13 @@ class SceneInspector:
             }
             # Try to get text for text items
             text = item_text(item)
+
             if text is not None:
                 info["text"] = text
+
             # Custom data
             data = item.data(0)
+
             if data is not None:
                 info["data"] = repr(data)
 
@@ -77,14 +86,17 @@ class SceneInspector:
     def scene_item_details(self, ref: str, item_index: int) -> SceneItemDetails:
         """Get details of a specific scene item by index."""
         obj = self._registry.resolve_or_raise(ref)
+
         if not isinstance(obj, _QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 
         scene = obj.scene()
+
         if scene is None:
             raise ValueError("No scene attached to view")
 
         all_items = scene.items()
+
         if item_index < 0 or item_index >= len(all_items):
             raise ValueError(f"Item index {item_index} out of range (0..{len(all_items) - 1})")
 
@@ -111,6 +123,7 @@ class SceneInspector:
         }
 
         text = item_text(item)
+
         if text is not None:
             result["text"] = text
 

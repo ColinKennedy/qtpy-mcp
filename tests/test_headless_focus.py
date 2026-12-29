@@ -52,6 +52,7 @@ def windows(qapp: QtWidgets.QApplication) -> Iterator[tuple[_Window, _Window]]:
     _settle(qapp)
     assert holder.isActiveWindow()
     target.os_activations = holder.os_activations = 0
+
     yield target, holder
     target.close()
     holder.close()

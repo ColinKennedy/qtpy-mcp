@@ -51,6 +51,7 @@ def test_screenshot_of_a_docked_widget_in_the_pipe_1234_app() -> None:
             result = await _blocks(
                 instance="PIPE-1234", window_title="PIPE-1234", class_name="QDockWidget"
             )()
+
             return result, running
 
     result, running = run(main)
@@ -77,6 +78,7 @@ def test_two_apps_back_to_back_in_one_conversation() -> None:
         async with probes(*APPS) as running:
             for ref in ("PIPE-1234", "DEV-1515", "PIPE-1234"):
                 await _blocks(instance=ref, describe="Foo bar")()
+
             return running
 
     pipe, dev, _ = run(main)
@@ -90,6 +92,7 @@ def test_process_id_routing_for_semantic_screenshot() -> None:
     async def main() -> list[FakeProbe]:
         async with probes(*APPS) as running:
             await _blocks(instance=1252999, describe="Foo bar")()
+
             return running
 
     pipe, dev, _ = run(main)
@@ -102,6 +105,7 @@ def test_expand_and_index_are_forwarded(expand: str) -> None:
     async def main() -> list[FakeProbe]:
         async with probes(*APPS) as running:
             await _blocks(instance="blender", describe="x", expand=expand, index=2)()
+
             return running
 
     blender = run(main)[2]
@@ -119,6 +123,7 @@ def test_search_fields_and_min_score_are_forwarded() -> None:
                 search_fields=["tooltip", "whats_this", "status_tip"],
                 min_score=0.7,
             )()
+
             return running
 
     sel = _requests(run(main)[2], "find_target")[0]
@@ -131,6 +136,7 @@ def test_find_widget_semantic_mode_shows_score_and_reason() -> None:
         async with probes(*APPS):
             text, error = await call("qt_find_widget", {"describe": "Foo", "instance": "PIPE-1234"})
             assert not error
+
             return text
 
     text = run(main)
@@ -143,6 +149,7 @@ def test_find_widget_without_semantic_args_keeps_the_original_rpc() -> None:
     async def main() -> list[FakeProbe]:
         async with probes(*APPS) as running:
             await call("qt_find_widget", {"text": "Foo", "instance": "PIPE-1234"})
+
             return running
 
     pipe = run(main)[0]
@@ -154,6 +161,7 @@ def test_find_anywhere_searches_every_app_and_names_the_owner() -> None:
         async with probes(*APPS):
             text, error = await call("qt_find_anywhere", {"describe": "Foo bar"})
             assert not error
+
             return text
 
     text = run(main)
@@ -186,6 +194,7 @@ def test_record_gif_produces_a_real_animated_gif_from_the_right_app() -> None:
                     "instance": "DEV-1515",
                 },
             )
+
             return result, running
 
     result, running = run(main)
@@ -213,10 +222,12 @@ def test_record_start_and_stop_route_by_the_recording_id_alone() -> None:
                 {"action": "start", "describe": "Foo bar", "instance": "PIPE-1234"},
             )
             rid = started.split("recording_id=")[1].splitlines()[0]
+
             async with Client(mcp_server.mcp) as client:
                 stopped = await client.call_tool(
                     "qt_record", {"action": "stop", "recording_id": rid}
                 )
+
             return rid, stopped, running
 
     rid, stopped, running = run(main)

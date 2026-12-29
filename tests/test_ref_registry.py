@@ -77,6 +77,7 @@ def test_resolve_or_raise_found():
 
 def test_resolve_or_raise_not_found():
     reg = RefRegistry()
+
     with pytest.raises(ValueError, match="Ref w999 not found"):
         reg.resolve_or_raise("w999")
 
@@ -90,8 +91,10 @@ def test_repeated_holds_retain_one_reference_until_clear() -> None:
     reg = RefRegistry()
     owner = Owner()
     weak = weakref.ref(owner)
+
     for _ in range(100):
         reg.hold(owner)
+
     del owner
     assert weak() is not None
     assert len(reg._held) == 1
@@ -111,6 +114,7 @@ def test_registry_evicts_oldest_refs_past_the_cap(monkeypatch: pytest.MonkeyPatc
     assert reg.resolve(refs[0]) is None
     assert reg.resolve(refs[-1]) is objects[-1]
     assert len(reg._reverse) == len(reg)
+
     with pytest.raises(ValueError, match="evicted"):
         reg.resolve_or_raise(refs[0])
 
@@ -124,16 +128,21 @@ def test_registry_drops_refs_to_destroyed_objects(monkeypatch: pytest.MonkeyPatc
 
     if QT_BINDING not in ("PySide2", "PySide6"):
         pytest.skip("validity of a deleted wrapper is only queryable under PySide")
+
     shiboken = importlib.import_module("shiboken6" if QT_BINDING == "PySide6" else "shiboken2")
     monkeypatch.setattr(ref_registry, "_PRUNE_FLOOR", 10)
     reg = RefRegistry()
     doomed = [QtCore.QObject() for _ in range(5)]
     doomed_refs = [reg.register(obj) for obj in doomed]
+
     for obj in doomed:
         shiboken.delete(obj)
+
     keep = [QtCore.QObject() for _ in range(20)]
+
     for obj in keep:
         reg.register(obj)
+
     assert all(reg.resolve(ref) is None for ref in doomed_refs)
     assert len(reg) == 20
     assert len(reg._reverse) == 20

@@ -17,8 +17,10 @@ def _run_script(script: str, env_vars: dict | None = None) -> subprocess.Complet
     env = os.environ.copy()
     env["QT_QPA_PLATFORM"] = "offscreen"
     env["QTPY_MCP_REGISTRY_DIR"] = tempfile.mkdtemp(prefix="qtpy-mcp-test-")
+
     if env_vars:
         env.update(env_vars)
+
     return subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script)],
         capture_output=True,

@@ -17,10 +17,13 @@ from tests.real.conftest import text_of
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
@@ -28,6 +31,7 @@ def visible_ref(app: NukeApp, **query: str) -> str:
     out = app.text("qt_find_widget", visible_only=True, **query)
     match = re.search(r"\[ref=([^\]]+)\]", out)
     assert match, out
+
     return match.group(1)
 
 
@@ -126,6 +130,7 @@ def test_wait_until_a_window_appears(nuke: NukeApp) -> None:
 
 def _qt(app: NukeApp) -> str:
     has_6 = app.py("__import__('importlib.util').util.find_spec('PySide6') is not None")
+
     return "PySide6" if has_6 == "True" else "PySide2"
 
 
@@ -197,6 +202,7 @@ def test_graphics_and_vtk_tools_refuse_widgets_that_are_not_theirs(nuke: NukeApp
         result = nuke.call(tool, ref=bar)
         assert result.is_error, tool
         assert text_of(result), tool
+
     assert nuke.call("qt_graphics", ref=bar, action="click", item=0).is_error
 
 

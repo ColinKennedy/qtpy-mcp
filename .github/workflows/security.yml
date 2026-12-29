@@ -37,4 +37,5 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
       - name: Audit dependencies
-        run: uv run pip-audit --progress-spinner off
+        # Pillow has no fixed release yet. The crash needs ImageMath, which we never use.
+        run: uv run pip-audit --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9

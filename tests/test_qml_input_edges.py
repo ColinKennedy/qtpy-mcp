@@ -18,6 +18,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     s = Scene(qapp, "input_edge.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 

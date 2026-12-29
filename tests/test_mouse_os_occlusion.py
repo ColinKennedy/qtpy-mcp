@@ -54,6 +54,7 @@ class _Desktop:
 
     def window_id_at(self, point: QtCore.QPoint) -> int | None:
         self.queried.append((point.x(), point.y()))
+
         return int(self.top.winId()) if self.top is not None else None
 
     def window_title_at(self, point: QtCore.QPoint) -> str:
@@ -64,6 +65,7 @@ class _Desktop:
 def recorder() -> Iterator[_Recorder]:
     backend = _Recorder()
     os_input._set_backend(backend)
+
     yield backend
     os_input._set_backend(None)
 
@@ -74,6 +76,7 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> _Desktop:
     monkeypatch.setattr(guard, "_hit_test_supported", lambda: True)
     monkeypatch.setattr(guard, "_window_id_at", sim.window_id_at)
     monkeypatch.setattr(guard, "_window_title_at", sim.window_title_at)
+
     return sim
 
 
@@ -87,12 +90,14 @@ def _pump(qapp: QtWidgets.QApplication, ms: int = 50) -> None:
 def _shown(qapp: QtWidgets.QApplication, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
     widget.show()
     _pump(qapp)
+
     return widget
 
 
 def _handle(widget: QtWidgets.QWidget) -> QtGui.QWindow:
     handle = widget.window().windowHandle()
     assert handle is not None
+
     return handle
 
 
@@ -113,6 +118,7 @@ def widget_target(
     cover.setWindowTitle("COVER")
     _shown(qapp, host)
     _shown(qapp, cover)
+
     yield button, cover
     cover.close()
     host.close()
@@ -132,8 +138,10 @@ def test_widget_click_refused_when_covered(
     clicks: list[bool] = []
     button.clicked.connect(lambda *_: clicks.append(True))
     reg = RefRegistry()
+
     with pytest.raises(ValueError, match="COVER"):
         MouseInput(reg).mouse(reg.register(button), "click", input_mode="os")
+
     assert recorder.calls == []  # nothing injected: it would have hit the cover
     assert clicks == []
     centre = button.mapToGlobal(button.rect().center())
@@ -203,8 +211,10 @@ def test_widget_every_pointer_action_refused_when_covered(
     desktop.top = _handle(cover)
     monkeypatch.setattr(guard, "_REACH_WAIT_S", 0.05)
     reg = RefRegistry()
+
     with pytest.raises(ValueError, match="nothing was sent"):
         MouseInput(reg).mouse(reg.register(button), action, input_mode="os")
+
     assert recorder.calls == []
 
 
@@ -224,8 +234,10 @@ def test_widget_scroll_refused_when_covered_and_exact_when_on_top(
     mouse = MouseInput(reg)
     monkeypatch.setattr(guard, "_REACH_WAIT_S", 0.05)
     desktop.top = _handle(cover)
+
     with pytest.raises(ValueError, match="nothing was sent"):
         mouse.scroll(ref, dy=2, input_mode="os")
+
     assert recorder.calls == []
     desktop.top = _handle(lw)
     mouse.scroll(ref, dy=2, input_mode="os")
@@ -268,6 +280,7 @@ def quick_view(qapp: QtWidgets.QApplication) -> Iterator[tuple[QtGui.QWindow, Qt
     _pump(qapp, 150)
     item = view.rootObject().findChild(QtCore.QObject, "target")
     assert item is not None
+
     yield view, item
     view.close()
     view.deleteLater()
@@ -288,6 +301,7 @@ def quick_widget(
     _pump(qapp, 150)
     item = qw.rootObject().findChild(QtCore.QObject, "target")
     assert item is not None
+
     yield host, item
     host.close()
     host.deleteLater()
@@ -299,6 +313,7 @@ def _item_centre(item: QtCore.QObject) -> QtCore.QPointF:
     centre: QtCore.QPointF = quick_item.mapToScene(
         QtCore.QPointF(quick_item.width() / 2, quick_item.height() / 2)
     )
+
     return centre
 
 
@@ -318,8 +333,10 @@ def test_qquickwindow_item_covered_refused_and_on_top_exact(
     monkeypatch.setattr(guard, "_REACH_WAIT_S", 0.05)
 
     desktop.top = _handle(cover)
+
     with pytest.raises(ValueError, match="nothing was sent"):
         mouse.mouse(ref, "click", input_mode="os")
+
     assert recorder.calls == []
 
     desktop.top = view
@@ -349,8 +366,10 @@ def test_qquickwidget_item_hit_tests_the_host_window(
     monkeypatch.setattr(guard, "_REACH_WAIT_S", 0.05)
 
     desktop.top = _handle(cover)
+
     with pytest.raises(ValueError, match="nothing was sent"):
         mouse.mouse(ref, "click", input_mode="os")
+
     assert recorder.calls == []
 
     desktop.top = _handle(host)  # the host top-level, not the internal offscreen surface

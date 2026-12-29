@@ -40,6 +40,7 @@ CELLS = 400
 @pytest.fixture
 def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
     v: _QuickViewLike = load_view("big_scene.qml")
+
     yield v
     v.close()
     v.deleteLater()
@@ -49,8 +50,10 @@ def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
 def _build(view: _QuickViewLike, **properties: object) -> None:
     root = view.rootObject()
     assert root is not None
+
     for name, value in properties.items():
         root.setProperty(name, value)
+
     pump(150)
 
 
@@ -61,6 +64,7 @@ def _spatial(registry: RefRegistry) -> SpatialInspector:
 def _ref_of(registry: RefRegistry, object_name: str) -> str:
     found = Introspector(registry).find_widget(object_name=object_name, max_results=1)
     assert found["count"] == 1
+
     return found["widgets"][0]["ref"]
 
 
@@ -78,6 +82,7 @@ def test_relations_on_a_deep_chain_ask_for_ancestors_once(
 
     def counting(widget: object) -> set[int]:
         calls.append(1)
+
         return original(widget)
 
     monkeypatch.setattr(spatial, "_ancestors", counting)
@@ -106,6 +111,7 @@ def test_neighbors_scans_the_scene_once_for_all_four_directions(
 
     def counting(self: SpatialInspector, *args: object, **kwargs: object) -> object:
         scans.append(1)
+
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(SpatialInspector, "_scan_relative", counting)
@@ -126,10 +132,12 @@ def _column(count: int) -> list[tuple[object, tuple[int, int, int, int]]]:
 
 def _best_of(runs: int, fn: Callable[[], object]) -> float:
     best = float("inf")
+
     for _ in range(runs):
         start = time.perf_counter()
         fn()
         best = min(best, time.perf_counter() - start)
+
     return best
 
 
@@ -174,6 +182,7 @@ def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = introspector.snapshot(max_depth=10)
     finally:
@@ -191,6 +200,7 @@ def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> No
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = introspector.find_widget(object_name="cell399")
     finally:
@@ -209,6 +219,7 @@ def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = inspector.find_relative("nearest", ref, max_results=500)
         near = inspector.neighbors(ref)
@@ -228,6 +239,7 @@ def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLi
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = inspector.screenshot_annotated()
     finally:
@@ -312,9 +324,12 @@ def test_snapshot_of_a_deep_widget_tree_needs_no_deep_python_stack(
 ) -> None:
     top = QtWidgets.QWidget()
     parent = top
+
     for _ in range(250):
         parent = QtWidgets.QWidget(parent)
+
     top.show()
+
     try:
         introspector = Introspector(RefRegistry())
         reply = _with_stack_headroom(100, lambda: introspector.snapshot(max_depth=300))
@@ -332,10 +347,13 @@ def test_snapshot_lists_the_items_of_a_very_deep_tree_widget(
     """``QTreeWidget`` items were read recursively: 1500 nested levels raised a RecursionError."""
     tree = QtWidgets.QTreeWidget()
     item = QtWidgets.QTreeWidgetItem(tree, ["root"])
+
     for i in range(1500):
         item = QtWidgets.QTreeWidgetItem(item, [str(i)])
+
     tree.resize(300, 300)
     tree.show()
+
     try:
         reply = Introspector(RefRegistry()).snapshot(max_depth=10)
     finally:
