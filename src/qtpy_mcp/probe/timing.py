@@ -10,7 +10,7 @@ from __future__ import annotations
 import contextlib
 import statistics
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped
@@ -20,6 +20,7 @@ from qtpy_mcp.reply_types import (
     PaintTimeReply,
     StatsReply,
 )
+from qtpy_mcp.untyped import AnyCallable
 
 _QEvent = scoped(QtCore.QEvent)
 _QObject = QtCore.QObject
@@ -36,7 +37,7 @@ MAX_SAMPLES = 1000
 
 
 @contextlib.contextmanager
-def _connected(signal: SignalLike, slot: Callable[..., object]) -> Iterator[None]:
+def _connected(signal: SignalLike, slot: AnyCallable) -> Iterator[None]:
     """Keep ``slot`` connected to ``signal`` for the duration of the block."""
     signal.connect(slot)
 

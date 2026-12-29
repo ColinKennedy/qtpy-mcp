@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.spatial import SpatialInspector
 
 pytestmark = pytest.mark.qt
 
 
 @pytest.fixture
-def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
+def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, QtWidgets.QWidget]]:
     """A small form, with its widgets by name."""
     from qtpy_mcp.probe._qt import QtWidgets
 
@@ -55,7 +56,7 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, Any]]:
     qapp.processEvents()
 
 
-def _spatial() -> tuple[Any, Any]:
+def _spatial() -> tuple[SpatialInspector, RefRegistry]:
     from qtpy_mcp.probe.finder import SemanticFinder
     from qtpy_mcp.probe.ref_registry import RefRegistry
     from qtpy_mcp.probe.spatial import SpatialInspector
@@ -65,7 +66,7 @@ def _spatial() -> tuple[Any, Any]:
     return SpatialInspector(reg, SemanticFinder(reg)), reg
 
 
-def _plain_png(widget: Any) -> str:
+def _plain_png(widget: QtWidgets.QWidget) -> str:
     from qtpy_mcp.probe.ref_registry import RefRegistry
     from qtpy_mcp.probe.screenshotter import Screenshotter
 
@@ -74,7 +75,7 @@ def _plain_png(widget: Any) -> str:
     return str(Screenshotter(reg).screenshot(ref=reg.register(widget))["image"])
 
 
-def test_rect_fields_in_summary(ui: dict[str, Any]) -> None:
+def test_rect_fields_in_summary(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Rect fields in summary."""
     from qtpy_mcp.probe.finder import SemanticFinder
     from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -86,7 +87,7 @@ def test_rect_fields_in_summary(ui: dict[str, Any]) -> None:
     assert hit["screen_rect"]["y"] == ok.mapToGlobal(ok.rect().topLeft()).y()
 
 
-def test_widget_details_and_snapshot_have_rects(ui: dict[str, Any]) -> None:
+def test_widget_details_and_snapshot_have_rects(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Widget details and snapshot have rects."""
     from qtpy_mcp.probe.introspector import Introspector
     from qtpy_mcp.probe.ref_registry import RefRegistry
@@ -100,7 +101,7 @@ def test_widget_details_and_snapshot_have_rects(ui: dict[str, Any]) -> None:
     assert "screen_rect" in details
 
 
-def test_below_and_above(ui: dict[str, Any]) -> None:
+def test_below_and_above(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Below and above."""
     sp, reg = _spatial()
     below = sp.find_relative("below", reg.register(ui["name_edit"]))["widgets"]
@@ -111,7 +112,7 @@ def test_below_and_above(ui: dict[str, Any]) -> None:
     assert all(w["gap"] >= 0 for w in above)
 
 
-def test_left_right_with_class_filter_and_description(ui: dict[str, Any]) -> None:
+def test_left_right_with_class_filter_and_description(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Left right with class filter and description."""
     sp, _ = _spatial()
     out = sp.find_relative("right_of", "Name:", class_name="QLineEdit")
@@ -120,7 +121,7 @@ def test_left_right_with_class_filter_and_description(ui: dict[str, Any]) -> Non
     assert left["widgets"][0]["text"] == "Name:"
 
 
-def test_contains_inside_overlaps_nearest(ui: dict[str, Any]) -> None:
+def test_contains_inside_overlaps_nearest(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Contains inside overlaps nearest."""
     sp, reg = _spatial()
     ref = reg.register(ui["ok"])
@@ -133,7 +134,7 @@ def test_contains_inside_overlaps_nearest(ui: dict[str, Any]) -> None:
     assert near[0]["gap"] <= near[-1]["gap"]
 
 
-def test_bad_relation_and_missing_reference(ui: dict[str, Any]) -> None:
+def test_bad_relation_and_missing_reference(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Bad relation and missing reference."""
     sp, _ = _spatial()
 
@@ -144,7 +145,7 @@ def test_bad_relation_and_missing_reference(ui: dict[str, Any]) -> None:
         sp.find_relative("below", "zzzzqqqq nothing like this")
 
 
-def test_neighbors_have_gaps(ui: dict[str, Any]) -> None:
+def test_neighbors_have_gaps(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Neighbors have gaps."""
     sp, reg = _spatial()
     n = sp.neighbors(reg.register(ui["mail_edit"]))
@@ -156,7 +157,7 @@ def test_neighbors_have_gaps(ui: dict[str, Any]) -> None:
     assert n["above"]["gap"] == expected
 
 
-def test_describe_layout(ui: dict[str, Any]) -> None:
+def test_describe_layout(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Describe layout."""
     sp, reg = _spatial()
     out = sp.describe_layout(ref=reg.register(ui["ok"]))
@@ -173,7 +174,7 @@ def test_describe_layout(ui: dict[str, Any]) -> None:
         sp.describe_layout(window_title="nope")
 
 
-def test_occlusion(ui: dict[str, Any]) -> None:
+def test_occlusion(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Occlusion."""
     from qtpy_mcp.probe._qt import QtWidgets
 
@@ -196,7 +197,9 @@ def test_occlusion(ui: dict[str, Any]) -> None:
     assert sp.occlusion(ref)["visible"] is False
 
 
-def test_occlusion_caps_a_huge_grid_instead_of_freezing_the_gui(ui: dict[str, Any]) -> None:
+def test_occlusion_caps_a_huge_grid_instead_of_freezing_the_gui(
+    ui: dict[str, QtWidgets.QWidget],
+) -> None:
     """Occlusion caps a huge grid instead of freezing the GUI."""
     sp, reg = _spatial()
     ref = reg.register(ui["ok"])
@@ -206,7 +209,7 @@ def test_occlusion_caps_a_huge_grid_instead_of_freezing_the_gui(ui: dict[str, An
     assert info["visible"] and info["fully_visible"]
 
 
-def test_occlusion_clipped_by_parent(ui: dict[str, Any]) -> None:
+def test_occlusion_clipped_by_parent(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Occlusion clipped by parent."""
     sp, reg = _spatial()
     ref = reg.register(ui["ok"])
@@ -216,7 +219,7 @@ def test_occlusion_clipped_by_parent(ui: dict[str, Any]) -> None:
     assert not out["fully_visible"]
 
 
-def test_annotated_screenshot(ui: dict[str, Any]) -> None:
+def test_annotated_screenshot(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Annotated screenshot."""
     sp, reg = _spatial()
     plain = _plain_png(ui["win"])
@@ -234,7 +237,7 @@ def test_annotated_screenshot(ui: dict[str, Any]) -> None:
         assert reg.resolve(e["ref"]) is not None
 
 
-def test_probe_dispatch(ui: dict[str, Any], qapp: QtWidgets.QApplication) -> None:
+def test_probe_dispatch(ui: dict[str, QtWidgets.QWidget], qapp: QtWidgets.QApplication) -> None:
     """Probe dispatch."""
     from qtpy_mcp.probe import Probe
 

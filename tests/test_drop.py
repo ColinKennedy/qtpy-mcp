@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 import pytest
 
@@ -16,6 +16,14 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 
+class _Dropped(TypedDict, total=False):
+    """What one drop delivered."""
+
+    urls: list[str]
+    text: str
+    action: object
+
+
 class DropLabel(QtWidgets.QLabel):
     """Accepts drops and remembers what it got."""
 
@@ -24,7 +32,7 @@ class DropLabel(QtWidgets.QLabel):
         super().__init__("drop here")
         self.setAcceptDrops(True)
         self.setObjectName("dropLabel")
-        self.got: dict[str, Any] = {}
+        self.got: _Dropped = {}
 
     def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
         """Accept every drag."""

@@ -31,6 +31,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from qtpy_mcp.untyped import AnyCallable
+
 QML = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "qml" / "numeric_sweep.qml"
 
 #: Messages that mean a raw Python / binding error reached the caller.
@@ -149,7 +151,7 @@ def build_qml_app() -> dict[str, object]:
     return {"engine": engine}
 
 
-def discover(probe: object) -> dict[str, Callable[..., object]]:
+def discover(probe: object) -> dict[str, AnyCallable]:
     """Map every RPC method name to the bound function that serves it."""
     from qtpy_mcp.probe import _APP_CONTROL_METHODS, Probe
 
@@ -218,7 +220,7 @@ def child_main(kind: str, method: str | None) -> None:
     del keep
 
 
-def base_params(func: Callable[..., object], ref: str) -> dict[str, object]:
+def base_params(func: AnyCallable, ref: str) -> dict[str, object]:
     """Fill the ref and other required parameters of a probe method."""
     params: dict[str, object] = {}
 
@@ -232,7 +234,7 @@ def base_params(func: Callable[..., object], ref: str) -> dict[str, object]:
 
 
 def run_cases(
-    probe: object, app: object, method: str, func: Callable[..., object], refs: dict[str, str]
+    probe: object, app: object, method: str, func: AnyCallable, refs: dict[str, str]
 ) -> None:
     """Send every abusive value for every parameter of ``method``; print one line per case."""
     names = [n for n in inspect.signature(func).parameters if n not in REF_NAMES]

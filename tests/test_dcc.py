@@ -7,8 +7,8 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -21,7 +21,7 @@ STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
 
 
 @pytest.fixture
-def host(request: Any) -> Any:
+def host(request: pytest.FixtureRequest) -> Iterator[str]:
     """Install the fake modules of one host application."""
     names = fake_hosts.install(request.param)
 
@@ -150,7 +150,7 @@ def test_stub_process_with_fake_host(tmp_path: Path) -> None:
 
         assert info is not None
 
-        def rpc(method: str, params: dict[str, Any]) -> Any:
+        def rpc(method: str, params: dict[str, object]) -> object:
             with socket.create_connection(("127.0.0.1", info.port), timeout=10) as s:
                 req = {
                     "jsonrpc": "2.0",

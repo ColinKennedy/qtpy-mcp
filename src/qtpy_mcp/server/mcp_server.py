@@ -8,7 +8,6 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, TypeVar
@@ -80,6 +79,7 @@ from qtpy_mcp.server.gif import encode_gif
 from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 from qtpy_mcp.server.schema_docs import SHARED_PARAM_DOCS, split_args
+from qtpy_mcp.untyped import Factory
 
 _log = logging.getLogger(__name__)
 
@@ -320,7 +320,7 @@ def _describe_properties(schema: dict[str, object], described: dict[str, str]) -
             prop["description"] = described[name]
 
 
-class _CompactServer(MCPServer):
+class _CompactServer(MCPServer[object]):
     """MCPServer whose ``tools/list`` omits schema titles (about 15% of the tool list).
 
     It moves each tool's ``Args:`` docstring block into the per-parameter schema
@@ -459,7 +459,7 @@ _R = TypeVar("_R")
 
 async def _call_typed(
     client: ProbeClient,
-    shape: Callable[..., _R],
+    shape: Factory[_R],
     method: str,
     params: JsonObject | None = None,
     *,

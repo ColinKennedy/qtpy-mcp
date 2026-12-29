@@ -18,15 +18,17 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import anyio
 import anyio.from_thread
 import pytest
+from anyio.from_thread import BlockingPortal
 from mcp import Client
+from mcp.types import CallToolResult
 from PIL import Image
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests import flaky
@@ -167,17 +169,17 @@ def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]
                     a.proc.kill()
 
 
-_portal: Any = None
+_portal: BlockingPortal | None = None
 
 
-def _drive(tool: str, args: dict[str, Any]) -> Any:
+def _drive(tool: str, args: JsonObject) -> CallToolResult:
     """Call a tool the way an agent would. All calls in a test share one event loop.
 
     The server keeps its probe connections open between calls, and asyncio streams belong
     to the loop that created them, so a fresh ``anyio.run`` per call would not do.
     """
 
-    async def main() -> Any:
+    async def main() -> CallToolResult:
         async with Client(mcp_server.mcp) as client:
             return await client.call_tool(tool, args)
 
@@ -186,11 +188,11 @@ def _drive(tool: str, args: dict[str, Any]) -> Any:
     return _portal.call(main)
 
 
-def _text(result: Any) -> str:
+def _text(result: CallToolResult) -> str:
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def _png_of(result: Any) -> Image.Image:
+def _png_of(result: CallToolResult) -> Image.Image:
     block = next(c for c in result.content if c.type == "image")
 
     return Image.open(io.BytesIO(base64.b64decode(block.data))).convert("RGB")

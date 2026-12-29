@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -151,7 +150,7 @@ def test_stub_network_replies(control: AppControl, qapp: QtWidgets.QApplication)
     mgr = QtNetwork.QNetworkAccessManager()
     got = {}
 
-    def done(reply: Any) -> None:
+    def done(reply: QtNetwork.QNetworkReply) -> None:
         got["status"] = reply.attribute(QtNetwork.QNetworkRequest.Attribute.HttpStatusCodeAttribute)
         got["body"] = bytes(reply.readAll()).decode()
 

@@ -11,11 +11,11 @@ import base64
 import io
 import os
 from pathlib import Path
-from typing import Any
 
 import pytest
 from PIL import Image
 
+from qtpy_mcp.probe._qt import QtGui, QtWidgets
 from qtpy_mcp.reply_types import DiffReply
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
@@ -42,7 +42,7 @@ def _png(b64: str) -> Image.Image:
     return Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
 
 
-def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> Any:
+def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> QtGui.QImage:
     from qtpy_mcp.probe._qt import QtGui
 
     image = QtGui.QImage(width, height, QtGui.QImage.Format.Format_RGB32)
@@ -51,7 +51,9 @@ def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> Any:
     return image
 
 
-def _paint(image: Any, x: int, y: int, w: int, h: int, colour: tuple[int, int, int]) -> Any:
+def _paint(
+    image: QtGui.QImage, x: int, y: int, w: int, h: int, colour: tuple[int, int, int]
+) -> QtGui.QImage:
     from qtpy_mcp.probe._qt import QtGui
 
     out = image.copy()
@@ -62,14 +64,15 @@ def _paint(image: Any, x: int, y: int, w: int, h: int, colour: tuple[int, int, i
     return out
 
 
-def _diff(a: Any, b: Any, **kwargs: Any) -> DiffReply:
-    args: dict[str, Any] = {"tolerance": 0.0, "pixel_threshold": 30, "ignore_regions": None}
-    args.update(kwargs)
+def _diff(
+    a: QtGui.QImage, b: QtGui.QImage, ignore_regions: list[list[int]] | None = None
+) -> DiffReply:
+    return _qt_image.diff_images(
+        a, b, tolerance=0.0, pixel_threshold=30, ignore_regions=ignore_regions
+    )
 
-    return _qt_image.diff_images(a, b, **args)
 
-
-def test_qt_diff_counts_changed_pixels_like_pillow(qapp: Any) -> None:
+def test_qt_diff_counts_changed_pixels_like_pillow(qapp: QtWidgets.QApplication) -> None:
     """Qt diff counts changed pixels like Pillow."""
     base = _qimage(10, 10, (0, 0, 0))
     changed = _paint(base, 0, 0, 3, 3, (255, 255, 255))
@@ -87,7 +90,7 @@ def test_qt_diff_counts_changed_pixels_like_pillow(qapp: Any) -> None:
     assert overlay.getpixel((9, 9)) == (0, 0, 0)
 
 
-def test_qt_diff_ignore_regions_threshold_and_size(qapp: Any) -> None:
+def test_qt_diff_ignore_regions_threshold_and_size(qapp: QtWidgets.QApplication) -> None:
     """Qt diff ignore regions threshold and size."""
     base = _qimage(10, 10, (0, 0, 0))
     changed = _paint(base, 0, 0, 3, 3, (255, 255, 255))
@@ -101,7 +104,7 @@ def test_qt_diff_ignore_regions_threshold_and_size(qapp: Any) -> None:
         _diff(base, changed, ignore_regions=[[1, 2]])
 
 
-def test_qt_border_matches_pillow_outline(qapp: Any) -> None:
+def test_qt_border_matches_pillow_outline(qapp: QtWidgets.QApplication) -> None:
     """Qt border matches Pillow outline."""
     out = _qt_image.draw_border(_qimage(20, 12, (255, 255, 255)), (255, 0, 0), 2)
     image = _png(_qt_image.encode_png(out))
@@ -113,7 +116,11 @@ def test_qt_border_matches_pillow_outline(qapp: Any) -> None:
 
 
 def test_widget_visual_diff_without_pillow(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path, no_pillow: None
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
+    no_pillow: None,
 ) -> None:
     """Widget visual diff without Pillow."""
     vr = VisualRegression(registry, Screenshotter(registry))
@@ -128,7 +135,10 @@ def test_widget_visual_diff_without_pillow(
 
 
 def test_widget_highlight_without_pillow(
-    qapp: Any, sample_window: Any, registry: RefRegistry, no_pillow: None
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    no_pillow: None,
 ) -> None:
     """Widget highlight without Pillow."""
     from qtpy_mcp.probe._qt import QtWidgets
@@ -151,7 +161,7 @@ needs_quick = pytest.mark.skipif(
 )
 
 
-def _pump(qapp: Any, ms: int = 150) -> None:
+def _pump(qapp: QtWidgets.QApplication, ms: int = 150) -> None:
     loop = QtCore.QEventLoop()
     QtCore.QTimer.singleShot(ms, loop.quit)
     loop.exec() if hasattr(loop, "exec") else loop.exec_()
@@ -160,7 +170,7 @@ def _pump(qapp: Any, ms: int = 150) -> None:
 
 @needs_quick
 def test_qml_item_diff_and_highlight_without_pillow(
-    qapp: Any, registry: RefRegistry, evidence_dir: Path, no_pillow: None
+    qapp: QtWidgets.QApplication, registry: RefRegistry, evidence_dir: Path, no_pillow: None
 ) -> None:
     """QML item diff and highlight without Pillow."""
     widget = native("QtQuickWidgets").QQuickWidget()

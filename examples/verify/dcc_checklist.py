@@ -30,8 +30,10 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+
+from qtpy_mcp.untyped import ProbeResult
 
 sys.path.insert(0, str(Path(globals().get("__file__", ".")).resolve().parents[1]))
 
@@ -45,7 +47,7 @@ TITLE = "PIPE-1234 - qtpy-mcp checklist"
 results: list[tuple[str, str, str]] = []  # step, PASS or FAIL or SKIP, detail
 
 
-def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None) -> Any:
+def rpc(port: int, token: str, method: str, params: dict[str, object] | None = None) -> ProbeResult:
     """Send one JSON-RPC request to the probe and return its result."""
     with socket.create_connection(("127.0.0.1", port), timeout=20) as conn:
         req = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}, "token": token}
@@ -68,7 +70,7 @@ def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None
     return reply["result"]
 
 
-def step(name: str, func: Any) -> None:
+def step(name: str, func: Callable[[], object]) -> None:
     """Run one check and record whether it passed."""
     try:
         detail = func()

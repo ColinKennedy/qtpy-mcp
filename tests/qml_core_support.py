@@ -4,11 +4,62 @@ from __future__ import annotations
 
 import importlib
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickWidgetLike, _QuickViewLike
 
 FIXTURES = Path(__file__).parent / "fixtures" / "qml"
+
+
+class LoadedView(_QuickViewLike, Protocol):
+    """A ``QQuickView`` as the tests use it."""
+
+    def show(self) -> None:
+        """Show the window."""
+
+    def hide(self) -> None:
+        """Hide the window."""
+
+    def resize(self, width: int, height: int) -> None:
+        """Resize the window."""
+
+    def errors(self) -> list[object]:
+        """The QML load errors."""
+
+    def isExposed(self) -> bool:
+        """Whether the window is exposed."""
+
+    def setSource(self, source: QtCore.QUrl) -> None:
+        """Load the QML file at ``source``."""
+
+
+class LoadedQuickWidget(QuickWidgetLike, Protocol):
+    """A ``QQuickWidget`` as the tests use it."""
+
+    def show(self) -> None:
+        """Show the window."""
+
+    def hide(self) -> None:
+        """Hide the window."""
+
+    def close(self) -> bool:
+        """Close the widget."""
+
+    def deleteLater(self) -> None:
+        """Delete the object from the event loop."""
+
+    def resize(self, width: int, height: int) -> None:
+        """Resize the window."""
+
+    def setParent(self, parent: QtWidgets.QWidget) -> None:
+        """Reparent the widget."""
+
+    def rect(self) -> QtCore.QRect:
+        """The widget's local rectangle."""
+
+    def setSource(self, source: QtCore.QUrl) -> None:
+        """Load the QML file at ``source``."""
 
 
 def has_quick() -> bool:
@@ -31,7 +82,7 @@ def pump(ms: int = 50) -> None:
     app.processEvents()
 
 
-def load_view(name: str = "core_main.qml", *, show: bool = True) -> Any:
+def load_view(name: str = "core_main.qml", *, show: bool = True) -> LoadedView:
     """A shown ``QQuickView`` for the fixture; raises if the QML has errors."""
     quick = importlib.import_module(f"{QT_BINDING}.QtQuick")
     view = quick.QQuickView()
@@ -55,10 +106,12 @@ def load_view(name: str = "core_main.qml", *, show: bool = True) -> Any:
 
             pump(50)
 
-    return view
+    loaded: LoadedView = view
+
+    return loaded
 
 
-def load_quick_widget(name: str = "core_main.qml") -> Any:
+def load_quick_widget(name: str = "core_main.qml") -> LoadedQuickWidget:
     """A shown ``QQuickWidget`` for the fixture; raises if the QML has errors."""
     qw = importlib.import_module(f"{QT_BINDING}.QtQuickWidgets")
     widget = qw.QQuickWidget()
@@ -74,4 +127,6 @@ def load_quick_widget(name: str = "core_main.qml") -> Any:
     widget.show()
     pump(150)
 
-    return widget
+    loaded: LoadedQuickWidget = widget
+
+    return loaded

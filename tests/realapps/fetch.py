@@ -13,7 +13,6 @@ import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +60,7 @@ def cache_dir() -> Path:
 
 def load_manifest() -> list[App]:
     """Read the apps listed in the manifest."""
-    tomllib: Any = importlib.import_module("tomllib")  # stdlib on 3.11+
+    tomllib = importlib.import_module("tomllib")  # stdlib on 3.11+
 
     with MANIFEST.open("rb") as handle:
         data = tomllib.load(handle)

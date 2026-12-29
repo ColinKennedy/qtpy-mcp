@@ -7,7 +7,6 @@ fails when a tool does not work on QML; it skips only when the app has no suitab
 from __future__ import annotations
 
 import io
-from typing import Any
 
 import pytest
 from PIL import Image
@@ -20,7 +19,7 @@ pytestmark = [pytest.mark.realapps, pytest.mark.requires_socket, pytest.mark.qt]
 MIN_TREE_NODES = 15  # "non-trivial": a real app, not a single Rectangle
 
 
-def _count(node: Any) -> int:
+def _count(node: object) -> int:
     if isinstance(node, dict):
         return 1 + sum(_count(v) for v in node.get("children", []))
 

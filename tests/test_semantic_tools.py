@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 from mcp import Client
+from mcp.types import CallToolResult
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests.fakes import FakeProbe, call, probes, run
@@ -31,12 +33,12 @@ APPS = (
 )
 
 
-def _requests(probe: FakeProbe, method: str) -> list[dict[str, Any]]:
+def _requests(probe: FakeProbe, method: str) -> list[JsonObject]:
     return [r["params"] for r in probe.requests if r["method"] == method]
 
 
-def _blocks(*, instance: str | int, **args: Any) -> Any:
-    async def main() -> Any:
+def _blocks(*, instance: str | int, **args: object) -> Callable[[], Awaitable[CallToolResult]]:
+    async def main() -> CallToolResult:
         """Run the client calls and return what the test checks."""
         async with Client(mcp_server.mcp) as client:
             return await client.call_tool("qt_screenshot", {"instance": instance, **args})
@@ -47,7 +49,7 @@ def _blocks(*, instance: str | int, **args: Any) -> Any:
 def test_screenshot_of_a_docked_widget_in_the_pipe_1234_app() -> None:
     """Request: "Take a picture of the PIPE-1234 window's docked widget." Routes by title."""
 
-    async def main() -> tuple[Any, list[FakeProbe]]:
+    async def main() -> tuple[CallToolResult, list[FakeProbe]]:
         """Run the client calls and return what the test checks."""
         async with probes(*APPS) as running:
             result = await _blocks(
@@ -206,7 +208,7 @@ def test_find_anywhere_with_no_hits() -> None:
 def test_record_gif_produces_a_real_animated_gif_from_the_right_app() -> None:
     """Record GIF produces a real animated GIF from the right app."""
 
-    async def main() -> tuple[Any, list[FakeProbe]]:
+    async def main() -> tuple[CallToolResult, list[FakeProbe]]:
         """Run the client calls and return what the test checks."""
         async with probes(*APPS) as running, Client(mcp_server.mcp) as client:
             result = await client.call_tool(
@@ -242,7 +244,7 @@ def test_record_gif_produces_a_real_animated_gif_from_the_right_app() -> None:
 def test_record_start_and_stop_route_by_the_recording_id_alone() -> None:
     """Record start and stop route by the recording id alone."""
 
-    async def main() -> tuple[str, Any, list[FakeProbe]]:
+    async def main() -> tuple[str, CallToolResult, list[FakeProbe]]:
         """Run the client calls and return what the test checks."""
         async with probes(*APPS) as running:
             started, _ = await call(
@@ -310,7 +312,7 @@ def test_record_gif_rejects_absurd_durations() -> None:
 def test_gif_json_meta_and_size_are_sane() -> None:
     """GIF JSON meta and size are sane."""
 
-    async def main() -> Any:
+    async def main() -> CallToolResult:
         """Run the client calls and return what the test checks."""
         async with probes(*APPS), Client(mcp_server.mcp) as client:
             return await client.call_tool(

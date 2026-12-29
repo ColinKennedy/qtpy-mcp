@@ -372,7 +372,7 @@ def test_action_timeout_applies_to_requests() -> None:
 def test_wait_timeout_is_the_default_for_qt_wait_for() -> None:
     """Wait timeout is the default for Qt wait for."""
 
-    async def body() -> tuple[int, int]:
+    async def body() -> tuple[object, object]:
         async with probes(("houdini", 111)) as (probe,):
             use(wait_timeout=2.5)
             await call("qt_wait_for", {"condition": "window_count_changed"})

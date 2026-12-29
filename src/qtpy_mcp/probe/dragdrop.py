@@ -49,6 +49,7 @@ from qtpy_mcp.reply_types import (
     InputReply,
     TargetInfo,
 )
+from qtpy_mcp.untyped import Factory
 
 _DropEventT = TypeVar("_DropEventT", bound=QtGui.QDropEvent)
 
@@ -210,7 +211,7 @@ def _path(start: QtCore.QPoint, end: QtCore.QPoint, steps: int, nudge: int) -> l
 
 
 def _drop_event(
-    cls: Callable[..., _DropEventT],
+    cls: Factory[_DropEventT],
     pos: QtCore.QPoint,
     actions: QtCore.Qt.DropAction,
     mime: QtCore.QMimeData,

@@ -11,7 +11,6 @@ through an MCP server or the MCP protocol itself.
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
 from typing import TypeVar
 
 from qtpy_mcp.client.errors import QtClientError
@@ -38,7 +37,7 @@ from qtpy_mcp.reply_types import (
 )
 from qtpy_mcp.server.instances import InstanceError, InstanceManager
 from qtpy_mcp.server.probe_client import ProbeConnectionError, ProbeError
-from qtpy_mcp.untyped import ProbeResult
+from qtpy_mcp.untyped import Factory, ProbeResult
 
 __all__ = ["AsyncQtClient"]
 
@@ -91,7 +90,7 @@ class AsyncQtClient:
         except (ProbeConnectionError, ProbeError) as exc:
             raise QtClientError(str(exc)) from exc
 
-    async def _call_typed(self, shape: Callable[..., _T], method: str, **params: JSON) -> _T:
+    async def _call_typed(self, shape: Factory[_T], method: str, **params: JSON) -> _T:
         """Like :meth:`call`, with the reply checked and typed as the ``TypedDict``."""
         return as_shape(shape, await self.call(method, **params), method)
 

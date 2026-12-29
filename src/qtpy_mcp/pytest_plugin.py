@@ -28,7 +28,7 @@ import contextlib
 import os
 import re
 import subprocess
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 
 import pytest
@@ -36,6 +36,7 @@ import pytest
 from qtpy_mcp.client import QtClient
 from qtpy_mcp.client.inprocess import InProcessQtClient
 from qtpy_mcp.client.launcher import headless_default, headless_env, launch_and_wait, terminate
+from qtpy_mcp.untyped import Factory
 
 __all__ = [
     "pytest_runtest_makereport",
@@ -89,7 +90,7 @@ def qtpy_mcp_settings_env(tmp_path: Path) -> dict[str, str]:
 @pytest.fixture
 def qtpy_mcp_launch(
     request: pytest.FixtureRequest, qtpy_mcp_settings_env: dict[str, str]
-) -> Iterator[Callable[..., QtClient]]:
+) -> Iterator[Factory[QtClient]]:
     """A callable that launches an app, waits for its probe, and returns a ``QtClient``.
 
     ``launch(command, name=None, cwd=None, env=None, timeout=30.0, shell=False, headless=None)

@@ -31,6 +31,8 @@ from typing import Protocol, TypeVar
 
 from mcp.types import ToolAnnotations
 
+from qtpy_mcp.untyped import AnyCallable
+
 _ENV_CAPABILITIES = "QTPY_MCP_CAPABILITIES"
 _ENV_READ_ONLY = "QTPY_MCP_READ_ONLY"
 
@@ -61,7 +63,7 @@ _ALL_BUT_EVAL: frozenset[str] = frozenset(GROUPS) - {"eval"}
 #: Groups that cannot be switched off.
 _ALWAYS_ON: frozenset[str] = frozenset({"core"})
 
-_F = TypeVar("_F", bound=Callable[..., object])
+_F = TypeVar("_F", bound=AnyCallable)
 
 
 class CapabilitiesError(ValueError):
@@ -73,7 +75,7 @@ class _ToolSpec:
     name: str
     group: str
     read_only: bool
-    fn: Callable[..., object]
+    fn: AnyCallable
     annotations: ToolAnnotations
     needs_window: bool = False
     needs_desktop_for_os_input: bool = False
@@ -159,7 +161,7 @@ def _config_from_args(
 class _ToolServer(Protocol):
     def add_tool(
         self,
-        fn: Callable[..., object],
+        fn: AnyCallable,
         name: str | None = None,
         *,
         annotations: ToolAnnotations | None = None,
@@ -275,7 +277,7 @@ def qt_tool(
     return decorator
 
 
-def _annotate_headless(fn: Callable[..., object], needs_window: bool) -> None:
+def _annotate_headless(fn: AnyCallable, needs_window: bool) -> None:
     """Append the window requirement to ``fn``'s docstring (it becomes the tool description).
 
     The ``input_mode="os"`` warning is *not* repeated per tool: it lives once in the server

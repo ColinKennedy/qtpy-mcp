@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 from PIL import Image
@@ -149,7 +148,10 @@ def test_compute_diff_image_is_valid_png() -> None:
 
 
 def test_visual_baseline_save_writes_file(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
     """Visual baseline save writes file."""
     screenshotter = Screenshotter(registry)
@@ -163,7 +165,10 @@ def test_visual_baseline_save_writes_file(
 
 
 def test_visual_diff_first_run_creates_baseline(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
     """Visual diff first run creates baseline."""
     screenshotter = Screenshotter(registry)
@@ -177,7 +182,10 @@ def test_visual_diff_first_run_creates_baseline(
 
 
 def test_visual_diff_matches_unchanged_window(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
     """Visual diff matches unchanged window."""
     screenshotter = Screenshotter(registry)
@@ -196,7 +204,10 @@ def test_visual_diff_matches_unchanged_window(
     reason="PySide2's offscreen grab does not repaint the changed label reliably",
 )
 def test_visual_diff_detects_changed_widget(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
     """Visual diff detects changed widget."""
     screenshotter = Screenshotter(registry)
@@ -219,7 +230,10 @@ def test_visual_diff_detects_changed_widget(
 
 
 def test_visual_diff_update_baseline_overwrites(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
     """Visual diff update baseline overwrites."""
     screenshotter = Screenshotter(registry)

@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JSON, JsonObject, as_json
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests import fakes
 from tests.fakes import call, run
 
-RESULTS: dict[str, Any] = {
+RESULTS: dict[str, JSON] = {
     "mouse": {
         "ok": True,
         "target": {"ref": "w3", "class": "QPushButton", "object_name": "Go", "point": [4, 5]},
@@ -34,11 +34,11 @@ RESULTS: dict[str, Any] = {
 class InputProbe(fakes.FakeProbe):
     """Fake probe that answers the input methods with canned results."""
 
-    def _result(self, req: dict[str, Any]) -> Any:
+    def _result(self, req: JsonObject) -> JSON:
         if req["method"] in RESULTS:
             return RESULTS[req["method"]]
 
-        return super()._result(req)
+        return as_json(super()._result(req))
 
 
 @pytest.fixture(autouse=True)
@@ -50,8 +50,8 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fakes, "FakeProbe", InputProbe)
 
 
-def _drive(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    async def main() -> tuple[str, dict[str, Any]]:
+def _drive(tool: str, args: JsonObject) -> tuple[str, JSON]:
+    async def main() -> tuple[str, JSON]:
         async with fakes.probes(("app", 4242)) as running:
             text, is_error = await call(tool, args)
             assert not is_error, text

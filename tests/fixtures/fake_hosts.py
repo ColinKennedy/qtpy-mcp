@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import sys
 import types
-from typing import Any
 
-CALLS: list[tuple[Any, ...]] = []
+CALLS: list[tuple[object, ...]] = []
 
 
-def _mod(name: str, **attrs: Any) -> types.ModuleType:
+def _mod(name: str, **attrs: object) -> types.ModuleType:
     module = types.ModuleType(name)
     module.__dict__.update(attrs)
     sys.modules[name] = module
@@ -35,10 +34,10 @@ class _Node:
 class _Ops:
     """bpy.ops: attribute chains ending in a callable."""
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> object:
         if name == "mesh":
 
-            def primitive_cube_add(**kw: Any) -> set[str]:
+            def primitive_cube_add(**kw: object) -> set[str]:
                 CALLS.append(("cube", kw))
 
                 return {"FINISHED"}
@@ -81,7 +80,7 @@ def install(host: str) -> list[str]:
     if host == "maya":
         controls = {"outlinerPanel"}
 
-        def workspace_control(name: str, **kw: Any) -> bool:
+        def workspace_control(name: str, **kw: object) -> bool:
             if kw.get("exists"):
                 return name in controls
 

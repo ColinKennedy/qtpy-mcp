@@ -13,7 +13,6 @@ from __future__ import annotations
 import importlib
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -64,7 +63,7 @@ def quick_view(qapp: object) -> Iterator[object]:
     app.processEvents()
 
 
-def _find_node(registry: RefRegistry, name: str) -> dict[str, Any]:
+def _find_node(registry: RefRegistry, name: str) -> dict[str, object]:
     """The ``qt_qml`` node called ``name`` (the tree starts at the window's content item)."""
     stack = list(GraphicsQmlActions(registry).qml_items()["roots"])
 

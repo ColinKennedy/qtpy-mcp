@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
+from typing import TypeVar
 
 import pytest
 
@@ -31,11 +31,14 @@ def inputs(registry: RefRegistry) -> InputController:
     return InputController(registry)
 
 
-def _ref(registry: RefRegistry, widget: Any) -> str:
+_WidgetT = TypeVar("_WidgetT", bound=QtWidgets.QWidget)
+
+
+def _ref(registry: RefRegistry, widget: QtCore.QObject) -> str:
     return str(registry.register(widget))
 
 
-def _show(qapp: QtWidgets.QApplication, widget: Any) -> Any:
+def _show(qapp: QtWidgets.QApplication, widget: _WidgetT) -> _WidgetT:
     widget.show()
     qapp.processEvents()
 
@@ -43,7 +46,7 @@ def _show(qapp: QtWidgets.QApplication, widget: Any) -> Any:
 
 
 @pytest.fixture
-def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+def host(qapp: QtWidgets.QApplication) -> Iterator[QWidget]:
     """A plain top-level window for building ad-hoc widgets."""
     win = QWidget()
     win.resize(400, 400)
@@ -60,35 +63,35 @@ class Recorder(QWidget):
     def __init__(self) -> None:
         """Set up the object."""
         super().__init__()
-        self.events: list[tuple[str, Any]] = []
+        self.events: list[tuple[str, object]] = []
         self.setMouseTracking(True)
         self.resize(100, 100)
 
-    def mousePressEvent(self, e: Any) -> None:
+    def mousePressEvent(self, e: QtGui.QMouseEvent) -> None:
         """Record the press."""
         self.events.append(("press", e.button()))
 
-    def mouseReleaseEvent(self, e: Any) -> None:
+    def mouseReleaseEvent(self, e: QtGui.QMouseEvent) -> None:
         """Record the release."""
         self.events.append(("release", e.button()))
 
-    def mouseDoubleClickEvent(self, e: Any) -> None:
+    def mouseDoubleClickEvent(self, e: QtGui.QMouseEvent) -> None:
         """Record the double click."""
         self.events.append(("double", e.button()))
 
-    def mouseMoveEvent(self, e: Any) -> None:
+    def mouseMoveEvent(self, e: QtGui.QMouseEvent) -> None:
         """Record the move."""
         self.events.append(("move", e.buttons()))
 
-    def wheelEvent(self, e: Any) -> None:
+    def wheelEvent(self, e: QtGui.QWheelEvent) -> None:
         """Record the wheel delta."""
         self.events.append(("wheel", (e.angleDelta().x(), e.angleDelta().y())))
 
-    def enterEvent(self, e: Any) -> None:
+    def enterEvent(self, e: QtCore.QEvent) -> None:
         """Record the pointer entering."""
         self.events.append(("enter", None))
 
-    def leaveEvent(self, e: Any) -> None:
+    def leaveEvent(self, e: QtCore.QEvent) -> None:
         """Record the pointer leaving."""
         self.events.append(("leave", None))
 
@@ -215,7 +218,7 @@ def test_context_menu_choose_nested_entry(
     widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     chosen: list[str] = []
 
-    def show(_pos: Any) -> None:
+    def show(_pos: QtCore.QPoint) -> None:
         menu = QMenu(widget)
         menu.addAction("Open").triggered.connect(lambda: chosen.append("Open"))
         sub = menu.addMenu("Export")
@@ -239,7 +242,7 @@ def test_context_menu_unknown_entry_errors_and_closes(
     widget = _show(qapp, QWidget())
     widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
-    def show(_pos: Any) -> None:
+    def show(_pos: QtCore.QPoint) -> None:
         menu = QMenu(widget)
         menu.addAction("Open")
         pos = QtGui.QCursor.pos()
@@ -257,7 +260,7 @@ def test_context_menu_unknown_entry_errors_and_closes(
 
 
 # ------------------------------------------------------------------------------ scroll
-def _tall_list(qapp: QtWidgets.QApplication) -> Any:
+def _tall_list(qapp: QtWidgets.QApplication) -> QtWidgets.QListWidget:
     lw = QListWidget()
     lw.addItems([f"item {i}" for i in range(100)])
     lw.resize(200, 150)
@@ -347,7 +350,9 @@ def test_horizontal_wheel_reaches_widget(
 
 
 # ---------------------------------------------------------------------------- drag/drop
-def _numbered_list(qapp: QtWidgets.QApplication, mode: Any = None) -> Any:
+def _numbered_list(
+    qapp: QtWidgets.QApplication, mode: QtWidgets.QAbstractItemView.DragDropMode | None = None
+) -> QtWidgets.QListWidget:
     lw = QListWidget()
     lw.addItems(["a", "b", "c", "d"])
     lw.setDragDropMode(mode or QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
@@ -356,7 +361,7 @@ def _numbered_list(qapp: QtWidgets.QApplication, mode: Any = None) -> Any:
     return _show(qapp, lw)
 
 
-def _texts(lw: Any) -> list[str]:
+def _texts(lw: QtWidgets.QListWidget) -> list[str]:
     return [lw.item(i).text() for i in range(lw.count())]
 
 
@@ -482,13 +487,13 @@ def test_mime_mode_with_custom_payload_onto_widget(
     received: list[str] = []
 
     class Sink(QLabelBase):
-        def dragEnterEvent(self, e: Any) -> None:
+        def dragEnterEvent(self, e: QtGui.QDragEnterEvent) -> None:
             e.acceptProposedAction()
 
-        def dragMoveEvent(self, e: Any) -> None:
+        def dragMoveEvent(self, e: QtGui.QDragMoveEvent) -> None:
             e.acceptProposedAction()
 
-        def dropEvent(self, e: Any) -> None:
+        def dropEvent(self, e: QtGui.QDropEvent) -> None:
             received.append(e.mimeData().text())
             e.acceptProposedAction()
 
@@ -683,14 +688,14 @@ def test_key_down_up_and_modifier_state(
     """``down`` and ``up`` send separate events with the modifier state applied."""
     seen: list[tuple[str, int, bool]] = []
 
-    def _shift(e: Any) -> bool:
+    def _shift(e: QtGui.QKeyEvent) -> bool:
         return bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
 
     class Keys(QLineEdit):
-        def keyPressEvent(self, e: Any) -> None:
+        def keyPressEvent(self, e: QtGui.QKeyEvent) -> None:
             seen.append(("down", int(e.key()), _shift(e)))
 
-        def keyReleaseEvent(self, e: Any) -> None:
+        def keyReleaseEvent(self, e: QtGui.QKeyEvent) -> None:
             seen.append(("up", int(e.key()), _shift(e)))
 
     edit = _show(qapp, Keys())
@@ -788,7 +793,7 @@ def test_keys_validation(
 
 
 def test_focus_get_set_and_walk(
-    qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController, host: Any
+    qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController, host: QWidget
 ) -> None:
     """Focus can be read, set and walked forwards and backwards."""
     first, second, third = QLineEdit(), QLineEdit(), QLineEdit()
@@ -824,7 +829,7 @@ class FakeBackend(os_input.OsBackend):
 
     def __init__(self) -> None:
         """Set up the object."""
-        self.calls: list[tuple[Any, ...]] = []
+        self.calls: list[tuple[object, ...]] = []
 
     def move(self, x: int, y: int) -> None:
         """Record a pointer move."""
@@ -926,7 +931,9 @@ def test_os_scroll_keys_and_text(
     lw.close()
 
 
-def _two_windows(qapp: QtWidgets.QApplication, target: Any) -> tuple[Any, Any]:
+def _two_windows(
+    qapp: QtWidgets.QApplication, target: QWidget
+) -> tuple[QtWidgets.QLineEdit, QWidget]:
     """Show ``target`` (with a line edit) and a separate sink window that holds the foreground."""
     edit = QLineEdit(target)
     _show(qapp, target)

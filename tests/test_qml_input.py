@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 
 import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
 from tests import flaky
+from tests.qml_core_support import LoadedView
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -76,12 +77,17 @@ class Scene:
 
         return self.reg.register(item)
 
-    def prop(self, name: str) -> Any:
+    def prop(self, name: str) -> object:
         """A property of the scene's window."""
         return self.window.property(name)
 
 
-def _destroy(qapp: QtWidgets.QApplication, *objects: Any) -> None:
+class _Deletable(Protocol):
+    def deleteLater(self) -> None:
+        """Delete the object from the event loop."""
+
+
+def _destroy(qapp: QtWidgets.QApplication, *objects: _Deletable) -> None:
     """Close and delete Qt Quick objects so later tests see no stray windows."""
     for obj in objects:
         if hasattr(obj, "close"):
@@ -395,18 +401,22 @@ def test_non_quick_ref_still_errors_clearly(scene: Scene) -> None:
 # ---------------------------------------------------------------- other hosts
 
 
-def _load_view(qapp: QtWidgets.QApplication) -> Any:
+def _load_view(qapp: QtWidgets.QApplication) -> LoadedView:
     view = QtQuick.QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "input_view.qml")))
     assert view.status() == QtQuick.QQuickView.Status.Ready, view.errors()
     view.show()
     native("QtTest").QTest.qWaitForWindowExposed(view)
 
-    return view
+    loaded: LoadedView = view
+
+    return loaded
 
 
 @pytest.fixture
-def view_scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, RefRegistry, MouseInput]]:
+def view_scene(
+    qapp: QtWidgets.QApplication,
+) -> Iterator[tuple[LoadedView, RefRegistry, MouseInput]]:
     """A ``QQuickView`` scene with its registry and mouse."""
     view = _load_view(qapp)
     reg = RefRegistry()
@@ -415,14 +425,16 @@ def view_scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[Any, RefRegistry,
     _destroy(qapp, view)
 
 
-def _ref(view: Any, reg: RefRegistry, name: str) -> str:
+def _ref(view: LoadedView, reg: RefRegistry, name: str) -> str:
     item = view.rootObject().findChild(QtCore.QObject, name)
     assert item is not None, name
 
     return reg.register(item)
 
 
-def test_qquickview_click_and_repeater_delegate(view_scene: Any) -> None:
+def test_qquickview_click_and_repeater_delegate(
+    view_scene: tuple[LoadedView, RefRegistry, MouseInput],
+) -> None:
     """Qquickview click and repeater delegate."""
     view, reg, mouse = view_scene
     mouse.mouse(_ref(view, reg, "pad"))
@@ -433,7 +445,9 @@ def test_qquickview_click_and_repeater_delegate(view_scene: Any) -> None:
     assert view.rootObject().property("picked") == "c"
 
 
-def test_qquickview_window_ref_and_text_input(view_scene: Any) -> None:
+def test_qquickview_window_ref_and_text_input(
+    view_scene: tuple[LoadedView, RefRegistry, MouseInput],
+) -> None:
     """Qquickview window ref and text input."""
     view, reg, mouse = view_scene
     keyboard = KeyboardInput(reg)
@@ -449,7 +463,7 @@ def test_qquickview_window_ref_and_text_input(view_scene: Any) -> None:
     QT_BINDING in ("PySide2", "PyQt5"),
     reason="TableView.itemAtCell is Qt 6 only: qt_item_view on a TableView needs Qt 6",
 )
-def test_tableview_cells(view_scene: Any) -> None:
+def test_tableview_cells(view_scene: tuple[LoadedView, RefRegistry, MouseInput]) -> None:
     """Tableview cells."""
     view, reg, mouse = view_scene
     views = ItemViewActions(reg)

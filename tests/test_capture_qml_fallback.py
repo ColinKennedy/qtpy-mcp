@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -47,7 +47,7 @@ def _flat_black() -> QtGui.QPixmap:
 
 
 @pytest.fixture
-def black_window(qapp: QtWidgets.QApplication) -> Any:
+def black_window(qapp: QtWidgets.QApplication) -> Iterator[QtGui.QWindow]:
     """Show a QML window that renders black."""
     engine = native("QtQml").QQmlApplicationEngine()
     engine.load(QtCore.QUrl.fromLocalFile(str(FIXTURES / "black_scene.qml")))
@@ -64,11 +64,13 @@ def black_window(qapp: QtWidgets.QApplication) -> Any:
     _pump(qapp)
 
 
-def test_black_quick_window_falls_back_to_screen(black_window: Any, monkeypatch: Any) -> None:
+def test_black_quick_window_falls_back_to_screen(
+    black_window: QtGui.QWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Black quick window falls back to screen."""
-    calls: list[Any] = []
+    calls: list[object] = []
 
-    def fake(window: Any, screen: Any, crop: Any) -> QtGui.QPixmap:
+    def fake(window: object, screen: object, crop: object) -> QtGui.QPixmap:
         calls.append(crop)
 
         return _two_tone()
@@ -79,11 +81,13 @@ def test_black_quick_window_falls_back_to_screen(black_window: Any, monkeypatch:
     assert calls == [None]
 
 
-def test_black_quick_item_falls_back_with_item_crop(black_window: Any, monkeypatch: Any) -> None:
+def test_black_quick_item_falls_back_with_item_crop(
+    black_window: QtGui.QWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Black quick item falls back with item crop."""
-    calls: list[Any] = []
+    calls: list[object] = []
 
-    def fake(window: Any, screen: Any, crop: Any) -> QtGui.QPixmap:
+    def fake(window: object, screen: object, crop: object) -> QtGui.QPixmap:
         calls.append(crop)
 
         return _two_tone()
@@ -96,7 +100,9 @@ def test_black_quick_item_falls_back_with_item_crop(black_window: Any, monkeypat
     assert calls == [(30, 20, 50, 40)]
 
 
-def test_legitimately_black_quick_window_stays_render(black_window: Any, monkeypatch: Any) -> None:
+def test_legitimately_black_quick_window_stays_render(
+    black_window: QtGui.QWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Legitimately black quick window stays render."""
     monkeypatch.setattr(_capture, "_screen_grab", lambda w, s, c: _flat_black())
     _pixmap, method = _capture.grab_target_with_method(black_window)
