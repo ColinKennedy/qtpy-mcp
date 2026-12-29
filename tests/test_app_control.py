@@ -128,6 +128,7 @@ def test_animations_advance_and_finish(
         control.animations("bogus")
 
 
+# wanna-split: ignore[WS204]
 def test_stub_file_dialogs_and_unstub(control: AppControl, qapp: QtWidgets.QApplication) -> None:
     """Stub file dialogs and unstub."""
     dlg = QtWidgets.QFileDialog

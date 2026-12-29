@@ -4,15 +4,29 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
+from qtpy_mcp.probe import Probe
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.dialogs import DialogActions
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.itemviews import ItemViewActions
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.widget_actions import WidgetActions
+from qtpy_mcp.reply_types import (
+    DialogInfo,
+    ItemViewReply,
+    PopupClickReply,
+    PopupInfo,
+    QmlItem,
+    QmlItemsReply,
+)
+
+if TYPE_CHECKING:
+    from PySide6.QtQuickWidgets import QQuickWidget
+
 
 W = QtWidgets
 Qt = scoped(QtCore.Qt)
@@ -37,14 +51,40 @@ class _HitWindow(QtWidgets.QMainWindow):
     _hits: list[str]
 
 
-@pytest.fixture
-def win(qapp: QtWidgets.QApplication) -> Iterator[_HitWindow]:
-    """A main window with one of each widget kind under test."""
-    w = W.QMainWindow()
-    central = W.QWidget()
-    lay = W.QVBoxLayout(central)
-    w.setCentralWidget(central)
+def _build_scroll_content() -> QtWidgets.QWidget:
+    """Build scroll content."""
+    inner = W.QWidget()
+    inner_lay = W.QVBoxLayout(inner)
 
+    for i in range(30):
+        inner_lay.addWidget(W.QLabel(f"row {i}"))
+
+    return inner
+
+
+def _build_stack() -> QtWidgets.QStackedWidget:
+    """A stack with pages ``pageA`` and ``pageB``."""
+    stack = W.QStackedWidget()
+
+    for name in ("pageA", "pageB"):
+        page = W.QWidget()
+        page.setObjectName(name)
+        stack.addWidget(page)
+
+    return stack
+
+
+def _build_scroll_area() -> QtWidgets.QScrollArea:
+    """A short scroll area over the tall content."""
+    scroll = W.QScrollArea()
+    scroll.setFixedHeight(60)
+    scroll.setWidget(_build_scroll_content())
+
+    return scroll
+
+
+def _add_sample_widgets(lay: QtWidgets.QVBoxLayout) -> None:
+    """Add one named widget of each kind under test to ``lay``."""
     combo = W.QComboBox()
     combo.addItems(["Red", "Green", "Blue"])
     spin = W.QSpinBox()
@@ -58,24 +98,10 @@ def win(qapp: QtWidgets.QApplication) -> Iterator[_HitWindow]:
     tabs = W.QTabWidget()
     tabs.addTab(W.QLabel("a"), "First")
     tabs.addTab(W.QLabel("b"), "Second")
-    stack = W.QStackedWidget()
-
-    for name in ("pageA", "pageB"):
-        page = W.QWidget()
-        page.setObjectName(name)
-        stack.addWidget(page)
-
+    stack = _build_stack()
     group = W.QGroupBox("Opts")
     group.setCheckable(True)
-    scroll = W.QScrollArea()
-    scroll.setFixedHeight(60)
-    inner = W.QWidget()
-    inner_lay = W.QVBoxLayout(inner)
-
-    for i in range(30):
-        inner_lay.addWidget(W.QLabel(f"row {i}"))
-
-    scroll.setWidget(inner)
+    scroll = _build_scroll_area()
     tip = W.QPushButton("Tip")
     tip.setToolTip("hello tip")
 
@@ -89,9 +115,20 @@ def win(qapp: QtWidgets.QApplication) -> Iterator[_HitWindow]:
     }.items():  # fmt: skip
         named.setObjectName(name)
 
+
+@pytest.fixture
+def win(qapp: QtWidgets.QApplication) -> Iterator[_HitWindow]:
+    """A main window with one of each widget kind under test."""
+    w = _HitWindow()
+    central = W.QWidget()
+    lay = W.QVBoxLayout(central)
+    w.setCentralWidget(central)
+
+    _add_sample_widgets(lay)
+
     # Menu bar: File > Export > PNG
     self_hits: list[str] = []
-    w._hits = self_hits  # type: ignore[attr-defined]  # read back by the tests via the Any-typed fixture
+    w._hits = self_hits  # read back by the tests
     file_menu = w.menuBar().addMenu("&File")
     export = file_menu.addMenu("Export")
     png = export.addAction("PNG")
@@ -129,14 +166,19 @@ def actions(registry: RefRegistry) -> WidgetActions:
 # ------------------------------------------------------------------ set_value
 
 
+def _expect_combo_selections(actions: WidgetActions, ref: str) -> None:
+    """Expect combo selections."""
+    assert actions.set_value(ref, "Blue")["new"] == "Blue"
+    assert actions.set_value(ref, 0)["new"] == "Red"
+    assert actions.set_value(ref, step=1)["new"] == "Green"
+
+
 def test_combo_by_text_index_and_step(
     registry: RefRegistry, actions: WidgetActions, win: _HitWindow
 ) -> None:
     """Combo by text index and step."""
     ref = ref_of(registry, win, "combo")
-    assert actions.set_value(ref, "Blue")["new"] == "Blue"
-    assert actions.set_value(ref, 0)["new"] == "Red"
-    assert actions.set_value(ref, step=1)["new"] == "Green"
+    _expect_combo_selections(actions, ref)
     assert actions.set_value(ref, "green")["new"] == "Green"
 
     with pytest.raises(ValueError, match="Items"):
@@ -184,12 +226,17 @@ def test_set_value_needs_value_or_step(
 # ----------------------------------------------------------------- containers
 
 
-def test_tabs_and_stack(registry: RefRegistry, actions: WidgetActions, win: _HitWindow) -> None:
-    """Tabs and stack."""
-    tabs = ref_of(registry, win, "tabs")
+def _expect_tab_selections(actions: WidgetActions, tabs: str) -> None:
+    """Expect tab selections."""
     assert actions.container(tabs)["tabs"] == ["First", "Second"]
     assert actions.container(tabs, "select", "second")["current"] == 1
     assert actions.container(tabs, "select", 0)["label"] == "First"
+
+
+def test_tabs_and_stack(registry: RefRegistry, actions: WidgetActions, win: _HitWindow) -> None:
+    """Tabs and stack."""
+    tabs = ref_of(registry, win, "tabs")
+    _expect_tab_selections(actions, tabs)
     stack = ref_of(registry, win, "stack")
     assert actions.container(stack, "select", "pageB")["current"] == 1
 
@@ -322,6 +369,13 @@ def test_list_widget_count_and_read(registry: RefRegistry, listw: QtWidgets.QLis
     assert found["matches"][0]["path"] == [1]
 
 
+def _expect_table_matches(found: ItemViewReply, iv: ItemViewActions, ref: str) -> None:
+    """Expect table matches."""
+    assert found["matches"][0]["path"] == [1]
+    assert iv.item_view(ref, "find", text="app", exact=True)["count"] == 0
+    assert iv.item_view(ref, "find", text="10", column=1)["count"] == 1
+
+
 def test_table_count_read_find(registry: RefRegistry, table: QtWidgets.QTableView) -> None:
     """Table count read find."""
     iv = ItemViewActions(registry)
@@ -331,9 +385,14 @@ def test_table_count_read_find(registry: RefRegistry, table: QtWidgets.QTableVie
     assert read["headers"] == ["Name", "Size"]
     assert [r["text"] for r in read["rows"]] == ["pear", "apple", "fig"]
     found = iv.item_view(ref, "find", text="app")
-    assert found["matches"][0]["path"] == [1]
-    assert iv.item_view(ref, "find", text="app", exact=True)["count"] == 0
-    assert iv.item_view(ref, "find", text="10", column=1)["count"] == 1
+    _expect_table_matches(found, iv, ref)
+
+
+def _expect_selection_counts(iv: ItemViewActions, ref: str, sel: ItemViewReply) -> None:
+    """Expect selection counts."""
+    assert sel["count"] == 2
+    assert iv.item_view(ref, "select", row=1, mode="add")["count"] == 3
+    assert iv.item_view(ref, "select", row=1)["count"] == 1
 
 
 def test_table_select_multi_edit_sort(registry: RefRegistry, table: QtWidgets.QTableView) -> None:
@@ -341,9 +400,7 @@ def test_table_select_multi_edit_sort(registry: RefRegistry, table: QtWidgets.QT
     iv = ItemViewActions(registry)
     ref = registry.register(table)
     sel = iv.item_view(ref, "select", texts=["pear", "fig"])
-    assert sel["count"] == 2
-    assert iv.item_view(ref, "select", row=1, mode="add")["count"] == 3
-    assert iv.item_view(ref, "select", row=1)["count"] == 1
+    _expect_selection_counts(iv, ref, sel)
     edit = iv.item_view(ref, "edit", row=0, column=1, value="99")
     assert (edit["old"], edit["new"]) == ("3", "99")
     out = iv.item_view(ref, "sort", column=0)
@@ -355,6 +412,13 @@ def test_table_select_multi_edit_sort(registry: RefRegistry, table: QtWidgets.QT
         iv.item_view(ref, "select", text="kiwi")
 
 
+def _expect_tree_expansion(iv: ItemViewActions, ref: str) -> None:
+    """Expect tree expansion."""
+    assert iv.item_view(ref, "expand", text="Wells")["rows"][0]["expanded"] is True
+    assert iv.item_view(ref, "collapse", path=[0])["rows"][0]["expanded"] is False
+    assert iv.item_view(ref, "expand", all=True)["all"] is True
+
+
 def test_tree_expand_collapse_and_paths(registry: RefRegistry, tree: QtWidgets.QTreeWidget) -> None:
     """Tree expand collapse and paths."""
     iv = ItemViewActions(registry)
@@ -362,9 +426,7 @@ def test_tree_expand_collapse_and_paths(registry: RefRegistry, tree: QtWidgets.Q
     assert iv.item_view(ref, "count")["total_rows"] == 4
     hit = iv.item_view(ref, "find", text="SGS-3")["matches"][0]
     assert hit["path"] == [0, 1]
-    assert iv.item_view(ref, "expand", text="Wells")["rows"][0]["expanded"] is True
-    assert iv.item_view(ref, "collapse", path=[0])["rows"][0]["expanded"] is False
-    assert iv.item_view(ref, "expand", all=True)["all"] is True
+    _expect_tree_expansion(iv, ref)
     sel = iv.item_view(ref, "select", path=hit["path"])
     assert sel["rows"][0]["text"] == "SGS-3"
     assert sel["current"] == [0, 1]
@@ -381,6 +443,13 @@ def test_item_view_rejects_non_views(registry: RefRegistry, win: _HitWindow) -> 
 # -------------------------------------------------------------------- dialogs
 
 
+def _expect_message_box(info: DialogInfo | PopupInfo | PopupClickReply) -> None:
+    """Expect message box."""
+    assert info["kind"] == "message"
+    assert info["text"] == "Delete it?"
+    assert set(info["buttons"]) == {"Yes", "No"}
+
+
 def test_message_box_detect_and_click(registry: RefRegistry, qapp: QtWidgets.QApplication) -> None:
     """Message box detect and click."""
     box = W.QMessageBox(W.QMessageBox.Icon.Question, "Sure?", "Delete it?")
@@ -389,9 +458,7 @@ def test_message_box_detect_and_click(registry: RefRegistry, qapp: QtWidgets.QAp
     qapp.processEvents()
     d = DialogActions(registry)
     info = d.dialog("detect")
-    assert info["kind"] == "message"
-    assert info["text"] == "Delete it?"
-    assert set(info["buttons"]) == {"Yes", "No"}
+    _expect_message_box(info)
 
     with pytest.raises(ValueError, match="Buttons"):
         d.dialog("accept", button="Maybe")
@@ -496,49 +563,87 @@ def test_graphics_click_and_drag(registry: RefRegistry, qapp: QtWidgets.QApplica
     view.close()
 
 
-def test_qml_inspection_or_graceful_skip(
-    registry: RefRegistry, qapp: QtWidgets.QApplication
-) -> None:
-    """QML inspection or graceful skip."""
-    g = GraphicsQmlActions(registry)
+def _qml_items_or_skip(g: GraphicsQmlActions) -> QmlItemsReply:
+    """The QML items, skipping the test without QtQuick."""
     result = g.qml_items()
 
     if not result["available"]:
         assert "QtQuick" in result["reason"]
         pytest.skip("QtQuick not installed")
 
+    return result
+
+
+def test_qml_inspection_or_graceful_skip(
+    registry: RefRegistry, qapp: QtWidgets.QApplication
+) -> None:
+    """QML inspection or graceful skip."""
+    g = GraphicsQmlActions(registry)
+    result = _qml_items_or_skip(g)
+
     assert result["roots"] == []  # nothing open yet
 
 
-def test_qml_item_tree(registry: RefRegistry, qapp: QtWidgets.QApplication, tmp_path: Path) -> None:
-    """QML item tree."""
-    pytest.importorskip("PySide6.QtQuickWidgets")
-    from PySide6.QtCore import QUrl
-    from PySide6.QtQuickWidgets import QQuickWidget
-
+def _write_qml(tmp_path: Path) -> Path:
+    """Write a red rectangle with one text item to a QML file."""
     path = tmp_path / "t.qml"
     path.write_text(
         "import QtQuick\n"
         'Rectangle { width: 120; height: 80; color: "red"\n'
         '  Text { objectName: "title"; text: "Hi QML"; x: 5; y: 6 } }\n'
     )
+
+    return path
+
+
+def _quick_widget_showing(path: Path) -> QQuickWidget:
+    """A ``QQuickWidget`` loading the QML file at ``path``."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtQuickWidgets import QQuickWidget
+
     widget = QQuickWidget()
     widget.setSource(QUrl.fromLocalFile(str(path)))
+
+    return widget
+
+
+def _first_qml_root(registry: RefRegistry, widget: QtWidgets.QWidget) -> QmlItem:
+    """The first root item of the widget's QML tree."""
+    g = GraphicsQmlActions(registry)
+    result = g.qml_items(registry.register(widget))
+
+    return result["roots"][0]
+
+
+def _expect_rectangle_with_text(root: QmlItem) -> None:
+    """Expect rectangle with text."""
+    assert root["class"] == "QQuickRectangle"
+    assert root["children"][0]["text"] == "Hi QML"
+    assert root["children"][0]["objectName"] == "title"
+
+
+def test_qml_item_tree(registry: RefRegistry, qapp: QtWidgets.QApplication, tmp_path: Path) -> None:
+    """QML item tree."""
+    pytest.importorskip("PySide6.QtQuickWidgets")
+    widget = _quick_widget_showing(_write_qml(tmp_path))
     qapp.processEvents()
 
     if widget.rootObject() is None:
         pytest.skip("QML could not be loaded in this environment")
 
-    g = GraphicsQmlActions(registry)
-    result = g.qml_items(registry.register(widget))
-    root = result["roots"][0]
-    assert root["class"] == "QQuickRectangle"
-    assert root["children"][0]["text"] == "Hi QML"
-    assert root["children"][0]["objectName"] == "title"
+    root = _first_qml_root(registry, widget)
+    _expect_rectangle_with_text(root)
     widget.close()
 
 
 # ------------------------------------------------------------------ dispatch
+
+
+def _expect_status_and_qml(hint_result: object, probe: Probe) -> None:
+    """Expect status and qml."""
+    assert isinstance(hint_result, dict)
+    assert hint_result["text"] == "Ready"
+    assert probe._dispatch("qml_items", {}) is not None
 
 
 def test_probe_dispatch_routes_new_methods(qapp: QtWidgets.QApplication, win: _HitWindow) -> None:
@@ -553,8 +658,6 @@ def test_probe_dispatch_routes_new_methods(qapp: QtWidgets.QApplication, win: _H
         assert isinstance(set_result, dict)
         assert set_result["new"] == "Green"
         hint_result = probe._dispatch("read_hint", {"kind": "status"})
-        assert isinstance(hint_result, dict)
-        assert hint_result["text"] == "Ready"
-        assert probe._dispatch("qml_items", {}) is not None
+        _expect_status_and_qml(hint_result, probe)
     finally:
         probe.setParent(None)

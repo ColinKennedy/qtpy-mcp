@@ -72,6 +72,7 @@ def test_signals_after_disconnect(qapp, api_inspector, registry):
     assert clicked2["connected"] is False
 
 
+# wanna-split: ignore[WS201]
 def test_signals_non_qobject_raises(qapp, api_inspector, registry):
     """Passing a non-QObject ref should raise ValueError."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
@@ -85,6 +86,7 @@ def test_signals_non_qobject_raises(qapp, api_inspector, registry):
         api_inspector.signals(ref)
 
 
+# wanna-split: ignore[WS201]
 def test_signals_lists_all_signals(qapp, api_inspector, registry):
     """A QLineEdit should have textChanged, returnPressed, etc."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets

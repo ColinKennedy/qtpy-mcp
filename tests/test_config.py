@@ -191,6 +191,7 @@ def test_output_dir_precedence_and_relative_to_config_file(tmp_path: Path) -> No
     assert config.resolve({}, {}).output_dir is None
 
 
+# wanna-split: ignore[WS204]
 def test_secrets_precedence_and_relative_to_config_file(tmp_path: Path) -> None:
     """Secrets precedence and relative to config file."""
     (tmp_path / "file.env").write_text("A=file\n", encoding="utf-8")
@@ -209,6 +210,7 @@ def test_config_path_comes_from_the_environment(tmp_path: Path) -> None:
     assert config.resolve({}, {config.ENV_CONFIG: str(path)}).instance == "from-file"
 
 
+# wanna-split: ignore[WS204]
 def test_defaults() -> None:
     """Defaults."""
     settings = config.resolve({}, {})
@@ -290,6 +292,7 @@ def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.Mo
     assert seen == [expected]
 
 
+# wanna-split: ignore[WS204]
 def test_help_documents_every_option(capsys: pytest.CaptureFixture[str]) -> None:
     """Help documents every option."""
     with pytest.raises(SystemExit):
@@ -818,6 +821,7 @@ def test_warning_when_binding_beyond_loopback(
     assert "0.0.0.0:9000" in caplog.text
 
 
+# wanna-split: ignore[WS204]
 def test_warning_text_only_for_http_beyond_loopback() -> None:
     """Warning text only for HTTP beyond loopback."""
     http = replace(config.Settings(), transport="http")

@@ -15,6 +15,7 @@ from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.probe_client import ProbeClient
 
 
+# wanna-split: ignore[WS204]
 def test_bootstrap_adds_root_and_queues_install() -> None:
     """Bootstrap adds root and queues install."""
     source = _bootstrap_source(Path("C:/work/src"), "attached-app")
@@ -31,6 +32,7 @@ def test_bootstrap_has_blender_main_thread_path() -> None:
     assert "_qtpy_mcp_blender_app.processEvents()" in source
 
 
+# wanna-split: ignore[WS204]
 def test_agent_uses_gil_and_cpython_runner() -> None:
     """Agent uses GIL and CPython runner."""
     source = _agent_source("print('hello')")
@@ -209,6 +211,7 @@ def test_stage_qt_py_without_qt_py_returns_none(
     assert not (tmp_path / "qt_py").exists()
 
 
+# wanna-split: ignore[WS204]
 def test_bootstrap_offers_qt_py_only_when_the_host_has_none(tmp_path: Path) -> None:
     """Bootstrap offers Qt py only when the host has none."""
     offered = _bootstrap_source(Path("C:/work/src"), "app", None, tmp_path)

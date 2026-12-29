@@ -140,6 +140,7 @@ def allow_eval(monkeypatch: pytest.MonkeyPatch) -> None:
         ("echo_list", [[1, 2], {"a": 1}]),
     ],
 )
+# wanna-split: ignore[WS204]
 def test_args_round_trip(sink: Sink, method: str, value: JsonValue) -> None:
     """Args round trip."""
     result = invoke(sink, method, [value])
@@ -182,6 +183,7 @@ def test_void_slot_returns_none(sink: Sink) -> None:
     assert sink.void_calls == 1
 
 
+# wanna-split: ignore[WS204]
 def test_unjsonable_result_is_a_flagged_repr(sink: Sink) -> None:
     """Unjsonable result is a flagged repr."""
     result = invoke(sink, "make_object")
@@ -270,6 +272,7 @@ def test_eval_rejected_without_env_switch(
             evaluator.run("1 + 1")
 
 
+# wanna-split: ignore[WS204]
 def test_eval_runs_expression_with_env_switch(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
@@ -290,6 +293,7 @@ def test_eval_statements_return_result_variable_and_output(
     assert result["output"] == "hi\n"
 
 
+# wanna-split: ignore[WS204]
 def test_eval_scope_has_widget_app_and_qt(
     qapp: QtWidgets.QApplication, allow_eval: None, sink: Sink, refs: tuple[RefRegistry, str]
 ) -> None:
@@ -307,6 +311,7 @@ def test_eval_scope_has_widget_app_and_qt(
         evaluator.run("1", ref="w404")
 
 
+# wanna-split: ignore[WS201]
 def test_eval_can_call_methods_with_arguments(
     qapp: QtWidgets.QApplication, allow_eval: None, sink: Sink, refs: tuple[RefRegistry, str]
 ) -> None:
@@ -339,6 +344,7 @@ def test_eval_reports_a_traceback_instead_of_raising(
     assert any("raised" in record.message for record in caplog.records)  # logged, not silent
 
 
+# wanna-split: ignore[WS204]
 def test_eval_syntax_error_is_reported(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
     """Eval syntax error is reported."""
     result = Evaluator(RefRegistry()).run("def (")
@@ -347,6 +353,7 @@ def test_eval_syntax_error_is_reported(qapp: QtWidgets.QApplication, allow_eval:
     assert "SyntaxError" in result["error"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_timeout_interrupts_and_leaves_no_stray_exception(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
@@ -373,6 +380,7 @@ def test_eval_timeout_cannot_be_swallowed_by_except_exception(
     assert "TimeoutError" in result["error"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_timeout_is_not_lost_inside_a_qt_called_slot(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
@@ -403,6 +411,7 @@ finally:
 
 
 @pytest.mark.parametrize("exit_exc", ["SystemExit(3)", "KeyboardInterrupt()", "GeneratorExit()"])
+# wanna-split: ignore[WS204]
 def test_eval_process_exit_exceptions_are_reported_not_raised(
     qapp: QtWidgets.QApplication, allow_eval: None, exit_exc: str
 ) -> None:
@@ -413,6 +422,7 @@ def test_eval_process_exit_exceptions_are_reported_not_raised(
     assert exit_exc.split("(", maxsplit=1)[0] in result["error"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_result_with_a_failing_repr_is_reported(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
@@ -426,6 +436,7 @@ def test_eval_result_with_a_failing_repr_is_reported(
     assert "SystemExit" in result["value_repr"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_output_is_capped(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
     """Eval output is capped."""
     evaluator = Evaluator(RefRegistry())
@@ -652,6 +663,7 @@ def test_e2e_eval_refused_by_probe_when_env_switch_is_off(
 
 @pytest.mark.requires_socket
 @pytest.mark.qt
+# wanna-split: ignore[WS204]
 def test_e2e_eval_works_with_both_switches(
     app_with_eval: tuple[str, QtClient], default_capabilities: None
 ) -> None:
@@ -707,6 +719,7 @@ def test_e2e_invoke_slot_with_args_through_mcp(
     assert "expected QString" in text
 
 
+# wanna-split: ignore[WS204]
 def test_eval_tool_is_in_the_eval_group_only(default_capabilities: None) -> None:
     """Eval tool is in the eval group only."""
     assert capabilities._tool_group("qt_eval") == "eval"

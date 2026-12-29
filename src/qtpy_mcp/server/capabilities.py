@@ -98,14 +98,8 @@ class CapabilitiesConfig:
         return self.groups == _ALL_BUT_EVAL and not self.read_only
 
 
-def parse_capabilities(value: str | None, base: frozenset[str] = _DEFAULT_GROUPS) -> frozenset[str]:
-    """Turn a ``--capabilities`` string into a set of group names (see the module docstring).
-
-    ``base`` is the set that ``+name`` / ``-name`` change and that an empty value means.
-    """
-    if value is None or not value.strip():
-        return base
-
+def _apply_tokens(base: frozenset[str], value: str) -> set[str]:
+    """Apply a comma-separated capability list to the base groups."""
     tokens = [t.strip() for t in value.split(",") if t.strip()]
     relative = all(t[0] in "+-" for t in tokens)
 
@@ -129,6 +123,19 @@ def parse_capabilities(value: str | None, base: frozenset[str] = _DEFAULT_GROUPS
             groups -= names - _ALWAYS_ON
         else:
             groups |= names
+
+    return groups
+
+
+def parse_capabilities(value: str | None, base: frozenset[str] = _DEFAULT_GROUPS) -> frozenset[str]:
+    """Turn a ``--capabilities`` string into a set of group names (see the module docstring).
+
+    ``base`` is the set that ``+name`` / ``-name`` change and that an empty value means.
+    """
+    if value is None or not value.strip():
+        return base
+
+    groups = _apply_tokens(base, value)
 
     return frozenset(groups | _ALWAYS_ON)
 

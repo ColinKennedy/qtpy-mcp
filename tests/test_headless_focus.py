@@ -9,12 +9,16 @@ window afterwards. ``input_mode="os"`` is the one mode that needs the real foreg
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pytest
 
 from qtpy_mcp.probe._qt import QtGui, QtWidgets
 from qtpy_mcp.probe.keyboard import KeyboardInput
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+if TYPE_CHECKING:
+    from qtpy_mcp.json_types import JsonObject
 
 
 class _Window(QtWidgets.QWidget):
@@ -59,6 +63,13 @@ def windows(qapp: QtWidgets.QApplication) -> Iterator[tuple[_Window, _Window]]:
     holder.close()
 
 
+def _assert_holder_untouched(holder: _Window) -> None:
+    """Assert the holder is still the active window and received no text."""
+    assert holder.isActiveWindow()
+    assert QtWidgets.QApplication.activeWindow() is holder
+    assert holder.edit.text() == ""
+
+
 def test_keys_reach_a_background_window_without_taking_the_foreground(
     qapp: QtWidgets.QApplication, windows: tuple[_Window, _Window]
 ) -> None:
@@ -72,9 +83,14 @@ def test_keys_reach_a_background_window_without_taking_the_foreground(
 
     assert target.edit.text() == "hello"
     assert target.os_activations == 0  # the OS was never asked to move the foreground
-    assert holder.isActiveWindow()
-    assert QtWidgets.QApplication.activeWindow() is holder
-    assert holder.edit.text() == ""
+    _assert_holder_untouched(holder)
+
+
+def _assert_focused_without_activation(reply: JsonObject, target: _Window) -> None:
+    """Assert the focus moved without any OS activation."""
+    assert target.os_activations == 0
+    assert reply["focus"] is not None
+    assert reply["focus"]["object_name"] == "target_edit"
 
 
 def test_focus_set_does_not_ask_the_os_to_activate(
@@ -87,9 +103,7 @@ def test_focus_set_does_not_ask_the_os_to_activate(
 
     reply = keyboard.focus(action="set", ref=registry.register(target.edit))
 
-    assert target.os_activations == 0
-    assert reply["focus"] is not None
-    assert reply["focus"]["object_name"] == "target_edit"
+    _assert_focused_without_activation(reply, target)
 
 
 def test_shortcuts_fire_in_a_background_window(

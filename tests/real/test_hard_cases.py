@@ -7,6 +7,7 @@ import time
 from dataclasses import replace
 
 import pytest
+from mcp.types import CallToolResult
 
 from qtpy_mcp.server import config
 from tests.real.conftest import RealApp, text_of
@@ -77,13 +78,18 @@ def test_blocked_gui_thread_gives_a_clear_error_and_recovers(
     assert fresh_app.text("qt_get_text", ref=fresh_app.ref("statusLabel")).endswith("unblocked")
 
 
+def _assert_prompt_error(result: CallToolResult, started: float) -> None:
+    """The call failed with a message within 20 s."""
+    assert result.is_error
+    assert time.monotonic() - started < 20
+    assert text_of(result).strip() != ""
+
+
 def test_app_exit_mid_call_is_an_error_not_a_hang(fresh_app: RealApp) -> None:
     """App exit mid call is an error not a hang."""
     started = time.monotonic()
     result = fresh_app.call("qt_click", ref=fresh_app.ref("dieButton"))
-    assert result.is_error
-    assert time.monotonic() - started < 20
-    assert text_of(result).strip() != ""
+    _assert_prompt_error(result, started)
     fresh_app.proc.wait(timeout=10)
     assert fresh_app.proc.returncode == 7
     after = fresh_app.call("qt_snapshot")

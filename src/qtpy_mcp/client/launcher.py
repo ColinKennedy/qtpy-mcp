@@ -195,6 +195,36 @@ def launch_and_wait(
 _QML_MODES = ("engine", "view")
 
 
+def _initial_json(initial: str | dict[str, object] | None) -> str:
+    """Return the initial properties as JSON object text, rejecting anything else."""
+    if isinstance(initial, dict):
+        initial_text = json.dumps(initial)
+    elif initial:
+        try:
+            parsed = json.loads(initial)
+        except json.JSONDecodeError as exc:
+            raise QtClientError(f"initial is not valid JSON: {exc}") from exc
+
+        if not isinstance(parsed, dict):
+            raise QtClientError("initial must be a JSON object of property names to values")
+
+        initial_text = initial
+    else:
+        initial_text = "{}"
+
+    return initial_text
+
+
+def _split_context_spec(spec: str) -> str:
+    """Return the file part of a ``Name=file.qml`` context entry."""
+    name, sep, rel = spec.partition("=")
+
+    if not sep or not name.isidentifier() or not rel:
+        raise QtClientError(f"context entries look like Name=file.qml, got {spec!r}")
+
+    return rel
+
+
 def qml_command(
     qml: str,
     mode: str = "engine",
@@ -222,28 +252,12 @@ def qml_command(
     if not os.path.isfile(path):
         raise QtClientError(f"QML file not found: {path}")
 
-    if isinstance(initial, dict):
-        initial_text = json.dumps(initial)
-    elif initial:
-        try:
-            parsed = json.loads(initial)
-        except json.JSONDecodeError as exc:
-            raise QtClientError(f"initial is not valid JSON: {exc}") from exc
-
-        if not isinstance(parsed, dict):
-            raise QtClientError("initial must be a JSON object of property names to values")
-
-        initial_text = initial
-    else:
-        initial_text = "{}"
+    initial_text = _initial_json(initial)
 
     argv = [sys.executable, "-m", "qtpy_mcp._qml_launcher", mode, path, "--initial", initial_text]
 
     for spec in context or []:
-        name, sep, rel = spec.partition("=")
-
-        if not sep or not name.isidentifier() or not rel:
-            raise QtClientError(f"context entries look like Name=file.qml, got {spec!r}")
+        rel = _split_context_spec(spec)
 
         if not os.path.isfile(os.path.join(os.path.dirname(path), rel)):
             raise QtClientError(f"context file {rel!r} not found next to {path}")

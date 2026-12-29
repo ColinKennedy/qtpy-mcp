@@ -21,8 +21,12 @@ import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from qtpy_mcp.json_types import JSON
+
+if TYPE_CHECKING:
+    from qtpy_mcp.json_types import JsonObject
 
 __all__ = ["ENV_AUDIT_LOG", "REDACTED", "JsonValue", "audit_path", "record", "redact_params"]
 
@@ -83,9 +87,8 @@ def _clean(value: object, depth: int = 0) -> JsonValue:
     return f"<{type(value).__name__}>"
 
 
-def redact_params(method: str, params: Mapping[str, object]) -> dict[str, JsonValue]:
-    """A log-safe copy of ``params`` for probe ``method``."""
-    text_keys = _TEXT_PARAMS.get(method, frozenset())
+def _redact_entries(params: Mapping[str, object], text_keys: frozenset[str]) -> JsonObject:
+    """Copy the parameters with secrets and private text masked."""
     out: dict[str, JsonValue] = {}
 
     for key, value in params.items():
@@ -97,6 +100,13 @@ def redact_params(method: str, params: Mapping[str, object]) -> dict[str, JsonVa
             out[key] = _clean(value)
 
     return out
+
+
+def redact_params(method: str, params: Mapping[str, object]) -> dict[str, JsonValue]:
+    """A log-safe copy of ``params`` for probe ``method``."""
+    text_keys = _TEXT_PARAMS.get(method, frozenset())
+
+    return _redact_entries(params, text_keys)
 
 
 def record(event: str, **fields: JsonValue) -> None:

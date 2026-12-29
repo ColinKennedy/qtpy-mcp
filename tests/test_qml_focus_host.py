@@ -8,10 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe._quick_input import QuickInput
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import InputReply
 from tests.qml_core_support import LoadedQuickWidget
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
@@ -32,7 +34,9 @@ def _pump(qapp: QtWidgets.QApplication, ms: int = 50) -> None:
 
 
 @pytest.fixture
-def host(qapp: QtWidgets.QApplication) -> Iterator[tuple[QtWidgets.QWidget, LoadedQuickWidget]]:
+def host(
+    qapp: QtWidgets.QApplication,
+) -> Iterator[tuple[QtWidgets.QWidget, LoadedQuickWidget]]:
     """The window hosting the QML scene under test."""
     window = QtWidgets.QWidget()
     window.setWindowTitle("Host Panel Title")
@@ -50,19 +54,26 @@ def host(qapp: QtWidgets.QApplication) -> Iterator[tuple[QtWidgets.QWidget, Load
     _pump(qapp)
 
 
+def _expect_host_window_reply(reply: InputReply, window: QtWidgets.QWidget) -> None:
+    """Expect host window reply."""
+    assert reply["active_window"] == "Host Panel Title"
+    assert reply["render_surface"] == "Offscreen"
+    assert reply["host_window"] == {"title": "Host Panel Title", "handle": int(window.winId())}
+
+
 def test_focus_reports_host_window_not_offscreen(
     host: tuple[QtWidgets.QWidget, LoadedQuickWidget],
 ) -> None:
     """Focus reports host window not offscreen."""
     window, qw = host
     registry = RefRegistry()
-    edit = qw.rootObject().findChild(QtCore.QObject, "focusEdit")
+    root = qw.rootObject()
+    assert root is not None
+    edit = _quick.as_qobject(root).findChild(QtCore.QObject, "focusEdit")
     assert edit is not None
     ref = registry.register(edit, "q")
     reply = QuickInput(registry).focus("set", ref, 1)
-    assert reply["active_window"] == "Host Panel Title"
-    assert reply["render_surface"] == "Offscreen"
-    assert reply["host_window"] == {"title": "Host Panel Title", "handle": int(window.winId())}
+    _expect_host_window_reply(reply, window)
     focus = reply["focus"]
     assert focus is not None and focus["object_name"] == "focusEdit"
     assert reply["focus_confirmed"] is True

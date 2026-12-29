@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 
 import pytest
+from mcp.types import CallToolResult
 
 from tests.nuke.conftest import QmlDemo
 from tests.real.conftest import text_of
@@ -87,15 +88,20 @@ def test_key_press_reaches_a_qml_field(demo: QmlDemo) -> None:
     assert eventually(lambda: demo.label("nameField") == "a")
 
 
-def test_batch_drives_qml_in_one_round_trip(demo: QmlDemo) -> None:
-    """Batch drives QML in one round trip."""
+def _batch_click_and_type(demo: QmlDemo) -> CallToolResult:
+    """Click the name field and type into it in one batch."""
     field = demo.ref("nameField")
     steps = [
         {"method": "click", "params": {"ref": field}},
         {"method": "type_text", "params": {"ref": field, "text": "batched"}},
     ]
 
-    result = demo.call("qt_batch", steps=steps)
+    return demo.call("qt_batch", steps=steps)
+
+
+def test_batch_drives_qml_in_one_round_trip(demo: QmlDemo) -> None:
+    """Batch drives QML in one round trip."""
+    result = _batch_click_and_type(demo)
 
     assert not result.is_error, text_of(result)
     assert demo.label("nameField") == "batched"

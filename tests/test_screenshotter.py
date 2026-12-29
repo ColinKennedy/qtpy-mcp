@@ -2,6 +2,10 @@
 
 import base64
 import re
+from collections.abc import Sequence
+
+from qtpy_mcp.json_types import JsonObject
+from qtpy_mcp.probe._qt import QtGui
 
 _REF_PATTERN = re.compile(r"\[ref=([^\]]+)\]")
 
@@ -49,13 +53,18 @@ def test_screenshot_graphics_view(qapp, sample_window, introspector, screenshott
     assert result["height"] > 0
 
 
+def _expect_scaled_png(result: JsonObject) -> None:
+    """Expect scaled png."""
+    assert result["width"] <= 100
+    assert result["height"] <= 100
+    assert result["format"] == "png"
+
+
 def test_screenshot_with_max_size(qapp, sample_window, introspector, screenshotter):
     """Screenshot with max size."""
     introspector.snapshot()
     result = screenshotter.screenshot(full_window=True, max_width=100, max_height=100)
-    assert result["width"] <= 100
-    assert result["height"] <= 100
-    assert result["format"] == "png"
+    _expect_scaled_png(result)
 
 
 def test_screenshot_jpeg_format(qapp, sample_window, introspector, screenshotter):
@@ -67,13 +76,20 @@ def test_screenshot_jpeg_format(qapp, sample_window, introspector, screenshotter
     assert img_bytes[:2] == b"\xff\xd8"
 
 
-def _filled_pixmap(colors):
+def _paint_two_colors(colors: Sequence[str]) -> tuple[QtGui.QPainter, QtGui.QPixmap]:
+    """A pixmap split between two colours, and its open painter."""
     from qtpy_mcp.probe._qt import QtCore, QtGui
 
     pixmap = QtGui.QPixmap(40, 40)
     pixmap.fill(QtGui.QColor(colors[0]))
     painter = QtGui.QPainter(pixmap)
     painter.fillRect(QtCore.QRect(0, 0, 20, 40), QtGui.QColor(colors[-1]))
+
+    return painter, pixmap
+
+
+def _filled_pixmap(colors):
+    painter, pixmap = _paint_two_colors(colors)
     painter.end()
 
     return pixmap

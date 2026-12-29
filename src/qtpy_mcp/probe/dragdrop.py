@@ -20,7 +20,7 @@ import logging
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from qtpy_mcp.json_types import JsonObject, opt_float_list, opt_int, opt_str
 from qtpy_mcp.probe import _quick, os_input
@@ -50,6 +50,14 @@ from qtpy_mcp.reply_types import (
     TargetInfo,
 )
 from qtpy_mcp.untyped import Factory
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe._quick_protocols import (
+        QuickItemLike,
+        QuickWidgetLike,
+        QuickWindowLike,
+        WindowLike,
+    )
 
 _DropEventT = TypeVar("_DropEventT", bound=QtGui.QDropEvent)
 
@@ -224,13 +232,8 @@ def _drop_event(
         return cls(pos, actions, mime, buttons, mods)
 
 
-def _external_mime(
-    files: list[str] | None, text: str | None, html: str | None, mime: dict[str, str] | None
-) -> QtCore.QMimeData:
-    """A ``QMimeData`` for data that comes from outside the app."""
-    if not (files or text is not None or html is not None or mime):
-        raise ValueError("Give files, text, html or mime to drop")
-
+def _build_mime(files: list[str] | None, text: str | None) -> QtCore.QMimeData:
+    """Build the mime data for dropped files or text."""
     payload = _QMimeData()
 
     if files:
@@ -243,6 +246,18 @@ def _external_mime(
 
     if text is not None:
         payload.setText(text)
+
+    return payload
+
+
+def _external_mime(
+    files: list[str] | None, text: str | None, html: str | None, mime: dict[str, str] | None
+) -> QtCore.QMimeData:
+    """A ``QMimeData`` for data that comes from outside the app."""
+    if not (files or text is not None or html is not None or mime):
+        raise ValueError("Give files, text, html or mime to drop")
+
+    payload = _build_mime(files, text)
 
     if html is not None:
         payload.setHtml(html)
@@ -296,6 +311,63 @@ def _describe_item(registry: RefRegistry, item: QtObjectLike) -> TargetInfo:
     }
 
 
+def _check_drag_options(drop_position: str, kind: str, mode: str) -> None:
+    """Reject unknown drag kinds, modes and drop positions."""
+    if kind not in _DRAG_KINDS:
+        raise ValueError(f"kind must be one of {_DRAG_KINDS}, got {kind!r}")
+
+    if mode not in _DRAG_MODES:
+        raise ValueError(f"mode must be one of {_DRAG_MODES}, got {mode!r}")
+
+    if drop_position not in ("on", "before", "after"):
+        raise ValueError("drop_position must be on, before or after")
+
+
+def _texts_by_view(
+    dst: Target | None, source_view: QtWidgets.QAbstractItemView | None
+) -> JsonObject:
+    """List the items of the source and destination views."""
+    dest_view = view_of(dst.widget) if dst is not None else None
+    items: JsonObject = {}
+
+    for view in {id(v): v for v in (source_view, dest_view) if v is not None}.values():
+        items[view.objectName() or type(view).__name__] = [*_item_texts(view)]
+
+    return items
+
+
+def _drop_receiver(
+    item: QuickItemLike | QuickWindowLike, position: list[float] | None
+) -> tuple[QtCore.QPoint, QuickWidgetLike | WindowLike | None]:
+    """Return the object that receives a drop and the point in its coordinates."""
+    if _quick.is_item(item):
+        if position is None:
+            scene = _quick.item_center_in_window(item)
+        else:
+            scene = item.mapToScene(_QPointF(position[0], position[1]))
+
+        window = _quick.owning_window(item)
+    else:
+        scene = _QPointF(position[0], position[1]) if position else _QPointF(0, 0)
+        window = item
+
+    host = _quick.quick_widget_for(item) if _quick.is_item(item) else None
+    receiver = host if host is not None else window
+    local = _QPoint(round(scene.x()), round(scene.y()))
+
+    return local, receiver
+
+
+def _require_splitter(widget: QtWidgets.QWidget) -> QtWidgets.QSplitter:
+    """Return the splitter at or under the widget."""
+    splitter = widget if isinstance(widget, _QSplitter) else widget.findChild(_QSplitter)
+
+    if splitter is None:
+        raise ValueError("kind='splitter' needs a QSplitter ref")
+
+    return splitter
+
+
 class DragDrop:
     """``drag`` RPC method."""
 
@@ -332,14 +404,7 @@ class DragDrop:
         check_mode(input_mode)
         check_steps(steps)
 
-        if kind not in _DRAG_KINDS:
-            raise ValueError(f"kind must be one of {_DRAG_KINDS}, got {kind!r}")
-
-        if mode not in _DRAG_MODES:
-            raise ValueError(f"mode must be one of {_DRAG_MODES}, got {mode!r}")
-
-        if drop_position not in ("on", "before", "after"):
-            raise ValueError("drop_position must be on, before or after")
+        _check_drag_options(drop_position, kind, mode)
 
         if button not in BUTTON_MAP:
             raise ValueError(f"button must be one of {sorted(BUTTON_MAP)}")
@@ -464,11 +529,7 @@ class DragDrop:
         if splitter is not None:
             result["sizes"] = [*splitter.sizes()]
 
-        dest_view = view_of(dst.widget) if dst is not None else None
-        items: JsonObject = {}
-
-        for view in {id(v): v for v in (source_view, dest_view) if v is not None}.values():
-            items[view.objectName() or type(view).__name__] = [*_item_texts(view)]
+        items = _texts_by_view(dst, source_view)
 
         if items:
             result["items"] = items
@@ -556,22 +617,8 @@ class DragDrop:
     ) -> InputReply:
         item = self._quick.resolve(str(spec["ref"]))
         position = opt_float_list(spec, "position")
-        window: QtObjectLike | None
 
-        if _quick.is_item(item):
-            if position is None:
-                scene = _quick.item_center_in_window(item)
-            else:
-                scene = item.mapToScene(_QPointF(position[0], position[1]))
-
-            window = _quick.owning_window(item)
-        else:
-            scene = _QPointF(position[0], position[1]) if position else _QPointF(0, 0)
-            window = item
-
-        host = _quick.quick_widget_for(item) if _quick.is_item(item) else None
-        receiver = host if host is not None else window
-        local = _QPoint(round(scene.x()), round(scene.y()))
+        local, receiver = _drop_receiver(item, position)
         accepted, got = _deliver_drop(_quick.as_qobject(receiver), local, payload, wanted, qmods)
         pump(30)
 
@@ -593,10 +640,7 @@ class DragDrop:
             return resolve_spec(self._registry, spec), None
 
         widget = resolve_widget(self._registry, str(spec["ref"]))
-        splitter = widget if isinstance(widget, _QSplitter) else widget.findChild(_QSplitter)
-
-        if splitter is None:
-            raise ValueError("kind='splitter' needs a QSplitter ref")
+        splitter = _require_splitter(widget)
 
         index = 1 if handle is None else int(handle)
 

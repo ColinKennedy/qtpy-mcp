@@ -1,5 +1,7 @@
 """Verify the process supervisor's failure reporting without crashing Qt."""
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
 
@@ -20,6 +22,13 @@ def test_native_case_rejects_a_fatal_diagnostic_with_zero_exit(tmp_path: Path) -
         run_native_case(script)
 
 
+def _assert_timed_out(directory: Path, stderr: str) -> None:
+    """Assert the case recorded the phase reached and the timeout."""
+    assert "script_started" in stderr
+    assert "Timeout" in stderr
+    assert json.loads((directory / "result.json").read_text())["status"] == "timeout"
+
+
 def test_native_case_preserves_last_phase_on_timeout(tmp_path: Path) -> None:
     """A hung script fails with its last output saved."""
     script = tmp_path / "hang.py"
@@ -34,9 +43,14 @@ def test_native_case_preserves_last_phase_on_timeout(tmp_path: Path) -> None:
     directory = next((tmp_path / "artifacts").iterdir())
     assert "waiting for first frame" in (directory / "stdout.txt").read_text(encoding="utf-8")
     stderr = (directory / "stderr.txt").read_text(encoding="utf-8")
-    assert "script_started" in stderr
-    assert "Timeout" in stderr
-    assert json.loads((directory / "result.json").read_text())["status"] == "timeout"
+    _assert_timed_out(directory, stderr)
+
+
+def _assert_manifest(manifest: dict[str, object], script: Path) -> None:
+    """Assert the manifest names the script, Python and environment."""
+    assert manifest["script"] == str(script.resolve())
+    assert manifest["python"]
+    assert "QT_QPA_PLATFORM" in manifest["environment"]
 
 
 def test_native_case_retains_manifest_and_normal_return(tmp_path: Path) -> None:
@@ -47,9 +61,7 @@ def test_native_case_retains_manifest_and_normal_return(tmp_path: Path) -> None:
     assert proc.stdout.strip() == "done"
     directory = next((tmp_path / "artifacts").iterdir())
     manifest = json.loads((directory / "manifest.json").read_text())
-    assert manifest["script"] == str(script.resolve())
-    assert manifest["python"]
-    assert "QT_QPA_PLATFORM" in manifest["environment"]
+    _assert_manifest(manifest, script)
     assert "script_returned" in (directory / "stderr.txt").read_text()
     assert json.loads((directory / "result.json").read_text())["returncode"] == 0
 

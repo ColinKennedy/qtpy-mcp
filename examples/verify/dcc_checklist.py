@@ -33,6 +33,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from qtpy_mcp.probe._qt import optional
 from qtpy_mcp.untyped import ProbeResult
 
 sys.path.insert(0, str(Path(globals().get("__file__", ".")).resolve().parents[1]))
@@ -62,7 +63,7 @@ def rpc(port: int, token: str, method: str, params: dict[str, object] | None = N
 
             buf += chunk
 
-    reply = json.loads(buf)
+    reply: dict[str, ProbeResult] = json.loads(buf)
 
     if "error" in reply:
         raise RuntimeError(reply["error"])
@@ -84,7 +85,7 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
     """Run every check against the probe inside ``host``."""
     port, token = info.port, info.token
 
-    def host_info() -> str:
+    def host_info() -> ProbeResult:
         got = rpc(port, token, "host_info")
         assert got["host"] == host, got
 
@@ -98,7 +99,7 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
 
         return f"{shot['width']}x{shot['height']}"
 
-    def selection() -> str:
+    def selection() -> list[object]:
         got = rpc(port, token, "host_selection", {"host": host})
         assert isinstance(got["selection"], list), got
 
@@ -111,13 +112,13 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
     }
     panels = {"houdini": "NetworkEditor", "maya": "NodeEditorWindow", "nuke": "Node Graph"}
 
-    def run() -> str:
+    def run() -> ProbeResult:
         got = rpc(port, token, "host_run", {"command": commands[host], "host": host})
         assert got["host"] == host, got
 
         return got
 
-    def open_panel() -> str:
+    def open_panel() -> ProbeResult:
         return rpc(port, token, "host_open_panel", {"name": panels[host], "host": host})
 
     step(
@@ -140,7 +141,7 @@ def main() -> None:
 
         return
 
-    app = QtWidgets.QApplication.instance()
+    app = optional(QtWidgets.QApplication.instance())
 
     if app is None:
         print(

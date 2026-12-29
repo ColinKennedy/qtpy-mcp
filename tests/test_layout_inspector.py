@@ -1,13 +1,20 @@
 """Tests for the LayoutInspector module."""
 
+from __future__ import annotations
+
 from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
 QLabel = _QtWidgets.QLabel
 QVBoxLayout = _QtWidgets.QVBoxLayout
 QWidget = _QtWidgets.QWidget
 
+from typing import TYPE_CHECKING
+
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+if TYPE_CHECKING:
+    from qtpy_mcp.reply_types import Issue
 
 
 def test_layout_check_basic(qapp, sample_window):
@@ -20,30 +27,51 @@ def test_layout_check_basic(qapp, sample_window):
     assert isinstance(result["issues"], list)
 
 
-def test_layout_check_no_layout_warning(qapp, sample_window):
-    """NoLayoutContainer in sample_app should trigger a no_layout warning."""
+def _no_layout_issues() -> list[Issue]:
+    """Run a layout check and return the missing-layout issues of the container."""
     registry = RefRegistry()
     inspector = LayoutInspector(registry)
     result = inspector.layout_check()
 
-    no_layout_issues = [
+    return [
         i
         for i in result["issues"]
         if i["type"] == "no_layout" and i["object_name"] == "NoLayoutContainer"
     ]
+
+
+def test_layout_check_no_layout_warning(qapp, sample_window):
+    """NoLayoutContainer in sample_app should trigger a no_layout warning."""
+    no_layout_issues = _no_layout_issues()
     assert len(no_layout_issues) >= 1
     assert no_layout_issues[0]["severity"] == "warning"
 
 
-def test_layout_check_overlapping_siblings(qapp, sample_window):
-    """ChildA and ChildB in NoLayoutContainer overlap and should be flagged."""
+def _overlap_issues() -> list[Issue]:
+    """Run a layout check and return the overlapping-sibling issues."""
     registry = RefRegistry()
     inspector = LayoutInspector(registry)
     result = inspector.layout_check()
 
-    overlap_issues = [i for i in result["issues"] if i["type"] == "overlapping_siblings"]
+    return [i for i in result["issues"] if i["type"] == "overlapping_siblings"]
+
+
+def test_layout_check_overlapping_siblings(qapp, sample_window):
+    """ChildA and ChildB in NoLayoutContainer overlap and should be flagged."""
+    overlap_issues = _overlap_issues()
     # ChildA and ChildB have same geometry, should overlap
     assert len(overlap_issues) >= 1
+
+
+def _zero_size_issues() -> list[Issue]:
+    """Run a layout check and return the zero-size issues of the widget."""
+    registry = RefRegistry()
+    inspector = LayoutInspector(registry)
+    result = inspector.layout_check()
+
+    return [
+        i for i in result["issues"] if i["type"] == "zero_size" and i["object_name"] == "ZeroWidget"
+    ]
 
 
 def test_layout_check_zero_size(qapp):
@@ -54,13 +82,7 @@ def test_layout_check_zero_size(qapp):
     w.show()
     qapp.processEvents()
 
-    registry = RefRegistry()
-    inspector = LayoutInspector(registry)
-    result = inspector.layout_check()
-
-    zero_issues = [
-        i for i in result["issues"] if i["type"] == "zero_size" and i["object_name"] == "ZeroWidget"
-    ]
+    zero_issues = _zero_size_issues()
     assert len(zero_issues) == 1
     assert zero_issues[0]["severity"] == "error"
 
@@ -68,8 +90,18 @@ def test_layout_check_zero_size(qapp):
     qapp.processEvents()
 
 
-def test_layout_check_healthy_layout(qapp):
-    """A properly laid-out widget should produce no issues."""
+def _healthy_widget_issues() -> list[Issue]:
+    """Run a layout check and return the issues of the healthy widgets."""
+    registry = RefRegistry()
+    inspector = LayoutInspector(registry)
+    result = inspector.layout_check()
+
+    # Filter issues to only our test widgets
+    return [i for i in result["issues"] if i["object_name"] in ("HealthyWidget", "HealthyLabel")]
+
+
+def _show_healthy_widget() -> QWidget:
+    """Show a widget with a label in a layout."""
     w = QWidget()
     w.setObjectName("HealthyWidget")
     layout = QVBoxLayout()
@@ -79,20 +111,33 @@ def test_layout_check_healthy_layout(qapp):
     layout.addWidget(label)
     w.resize(200, 100)
     w.show()
+
+    return w
+
+
+def test_layout_check_healthy_layout(qapp):
+    """A properly laid-out widget should produce no issues."""
+    w = _show_healthy_widget()
     qapp.processEvents()
 
-    registry = RefRegistry()
-    inspector = LayoutInspector(registry)
-    result = inspector.layout_check()
-
-    # Filter issues to only our test widgets
-    our_issues = [
-        i for i in result["issues"] if i["object_name"] in ("HealthyWidget", "HealthyLabel")
-    ]
+    our_issues = _healthy_widget_issues()
     assert our_issues == []
 
     w.close()
     qapp.processEvents()
+
+
+def _truncation_issues() -> list[Issue]:
+    """Run a layout check and return the truncation issues of the label."""
+    registry = RefRegistry()
+    inspector = LayoutInspector(registry)
+    result = inspector.layout_check()
+
+    return [
+        i
+        for i in result["issues"]
+        if i["type"] == "text_truncated" and i["object_name"] == "TruncatedLabel"
+    ]
 
 
 def test_layout_check_text_truncation(qapp):
@@ -103,20 +148,21 @@ def test_layout_check_text_truncation(qapp):
     label.show()
     qapp.processEvents()
 
-    registry = RefRegistry()
-    inspector = LayoutInspector(registry)
-    result = inspector.layout_check()
-
-    truncated = [
-        i
-        for i in result["issues"]
-        if i["type"] == "text_truncated" and i["object_name"] == "TruncatedLabel"
-    ]
+    truncated = _truncation_issues()
     assert len(truncated) == 1
     assert truncated[0]["severity"] == "warning"
 
     label.close()
     qapp.processEvents()
+
+
+def _hidden_parent_issues() -> list[Issue]:
+    """Run a layout check and return the issues of the hidden parent."""
+    registry = RefRegistry()
+    inspector = LayoutInspector(registry)
+    result = inspector.layout_check()
+
+    return [i for i in result["issues"] if i["object_name"] == "HiddenParent"]
 
 
 def test_layout_check_skips_hidden(qapp):
@@ -126,11 +172,7 @@ def test_layout_check_skips_hidden(qapp):
     w.hide()
     qapp.processEvents()
 
-    registry = RefRegistry()
-    inspector = LayoutInspector(registry)
-    result = inspector.layout_check()
-
-    our_issues = [i for i in result["issues"] if i["object_name"] == "HiddenParent"]
+    our_issues = _hidden_parent_issues()
     assert our_issues == []
 
     w.close()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -10,6 +11,10 @@ from qtpy_mcp.locator_types import Locator
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.locators import LocatorService
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+if TYPE_CHECKING:
+    from qtpy_mcp.json_types import JsonObject
+
 
 pytestmark = pytest.mark.qt
 
@@ -78,14 +83,19 @@ def _generate(
     return dict(service.generate_locator(ref))
 
 
+def _assert_object_name_strategy(result: JsonObject) -> None:
+    """Assert a unique, stable object-name locator."""
+    assert result["strategy"] == "object_name"
+    assert result["stability"] == "high"
+    assert result["unique"] is True
+
+
 def test_object_name_is_preferred(
     service: LocatorService, small_ui: dict[str, QtWidgets.QWidget | QtWidgets.QLabel]
 ) -> None:
     """A widget with an object name is located by it."""
     result = _generate(service, small_ui["named"])
-    assert result["strategy"] == "object_name"
-    assert result["stability"] == "high"
-    assert result["unique"] is True
+    _assert_object_name_strategy(result)
     assert "objectName" in str(result["explanation"])
 
 

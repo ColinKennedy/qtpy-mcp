@@ -10,6 +10,8 @@ import re
 import time
 from collections.abc import Callable
 
+from mcp.types import CallToolResult
+
 from tests.nuke.conftest import NukeApp
 from tests.nuke.test_native_knobs import grade  # noqa: F401  fixture
 from tests.real.conftest import text_of
@@ -259,15 +261,20 @@ def test_environment_changes_and_resets(nuke: NukeApp) -> None:
     assert not reset.is_error, text_of(reset)
 
 
-def test_batch_runs_steps_in_one_round_trip(nuke: NukeApp, grade: str) -> None:  # noqa: F811
-    """Batch runs steps in one round trip."""
+def _batch_two_clicks(nuke: NukeApp) -> CallToolResult:
+    """Click the invert-mask checkbox twice in one batch."""
     box = nuke.ref(object_name="invert_mask")
     steps = [
         {"method": "click", "params": {"ref": box}},
         {"method": "click", "params": {"ref": box}, "wait_ms": 50},
     ]
 
-    result = nuke.call("qt_batch", steps=steps)
+    return nuke.call("qt_batch", steps=steps)
+
+
+def test_batch_runs_steps_in_one_round_trip(nuke: NukeApp, grade: str) -> None:  # noqa: F811
+    """Batch runs steps in one round trip."""
+    result = _batch_two_clicks(nuke)
 
     assert not result.is_error, text_of(result)
     assert nuke.py("nuke.toNode('native_grade')['invert_mask'].value()") == "False"

@@ -19,6 +19,7 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from qtpy_mcp import registry
 from qtpy_mcp.constant import DRAG_TARGET_KEYS, REF_KEY, REF_PARAM_KEYS
@@ -78,6 +79,9 @@ from qtpy_mcp.reply_types import (
     MessagesReply,
     QtMessage,
 )
+
+if TYPE_CHECKING:
+    from qtpy_mcp.reply_types import InstanceDescription
 
 QObject = QtCore.QObject
 _QThread = QtCore.QThread
@@ -161,6 +165,26 @@ _DCC_METHODS = {
     "host_selection": "_read_selection",
     "host_open_panel": "_open_panel",
 }
+
+
+def _referenced_refs(method: str, params: JsonObject) -> list[str]:
+    """Collect every widget ref that the parameters name."""
+    refs: list[str] = []
+
+    for key in REF_PARAM_KEYS:
+        ref = params.get(key)
+
+        if isinstance(ref, str) and ref:
+            refs.append(ref)
+
+    for key in DRAG_TARGET_KEYS if method in ("drag", "drop") else ():
+        target = params.get(key)
+        ref = target.get(REF_KEY) if isinstance(target, dict) else target
+
+        if isinstance(ref, str) and ref:
+            refs.append(ref)
+
+    return refs
 
 
 class Probe(QObject):
@@ -352,8 +376,8 @@ class Probe(QObject):
             self._handler_installed = False
             QtCore.qInstallMessageHandler(self._previous_handler)
 
-    def _instance_info(self) -> InstanceInfoReply:
-        app = running_app()
+    def _windows_info(self, app: QtWidgets.QApplication | None) -> InstanceDescription:
+        """Return the instance info with the current window titles."""
         active = active_window(app) if app is not None else None
         windows = [
             w.windowTitle()
@@ -366,6 +390,11 @@ class Probe(QObject):
         info["active_window"] = active.windowTitle() if active is not None else None
 
         return info
+
+    def _instance_info(self) -> InstanceInfoReply:
+        app = running_app()
+
+        return self._windows_info(app)
 
     def _dispatch(self, method: str, params: JsonObject) -> object:
         if method == "ping":
@@ -600,20 +629,7 @@ class Probe(QObject):
         self, method: str, params: JsonObject, cause: BaseException | None = None
     ) -> None:
         """Raise the stale-ref ``ValueError`` when a ref in ``params`` is missing or destroyed."""
-        refs: list[str] = []
-
-        for key in REF_PARAM_KEYS:
-            ref = params.get(key)
-
-            if isinstance(ref, str) and ref:
-                refs.append(ref)
-
-        for key in DRAG_TARGET_KEYS if method in ("drag", "drop") else ():
-            target = params.get(key)
-            ref = target.get(REF_KEY) if isinstance(target, dict) else target
-
-            if isinstance(ref, str) and ref:
-                refs.append(ref)
+        refs = _referenced_refs(method, params)
 
         for ref in refs:
             try:

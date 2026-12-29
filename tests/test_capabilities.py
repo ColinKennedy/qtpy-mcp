@@ -40,6 +40,7 @@ def tools_in(*groups: str) -> set[str]:
     return {n for n, spec in capabilities._specs().items() if spec.group in groups}
 
 
+# wanna-split: ignore[WS204]
 def test_every_group_is_known_and_every_tool_is_tagged() -> None:
     """Every group is known and every tool is tagged."""
     registered = set(capabilities._specs())
@@ -48,6 +49,7 @@ def test_every_group_is_known_and_every_tool_is_tagged() -> None:
     assert tools_in(*capabilities._DEFAULT_GROUPS) == names()  # the default list
 
 
+# wanna-split: ignore[WS204]
 def test_default_is_the_core_working_set() -> None:
     """Default is the core working set."""
     assert {
@@ -105,6 +107,7 @@ def test_bad_capabilities_rejected() -> None:
         capabilities.parse_capabilities("input,-app")
 
 
+# wanna-split: ignore[WS204]
 def test_disabled_group_absent_from_tool_list() -> None:
     """Disabled group absent from tool list."""
     capabilities.apply(
@@ -164,6 +167,7 @@ def test_regrouping_adds_tools_back() -> None:
     assert names() == tools_in(*capabilities._DEFAULT_GROUPS)
 
 
+# wanna-split: ignore[WS204]
 def test_read_only_keeps_only_read_only_tools() -> None:
     """Read only keeps only read only tools."""
     capabilities.apply(
@@ -192,6 +196,7 @@ def test_write_tools_rejected_in_read_only_mode() -> None:
     assert "Unknown tool" in run(attempt)
 
 
+# wanna-split: ignore[WS204]
 def test_read_only_combines_with_groups() -> None:
     """Read only combines with groups."""
     capabilities.apply(
@@ -205,6 +210,7 @@ def test_read_only_combines_with_groups() -> None:
     assert "qt_trace" not in listed  # evidence, but writes files
 
 
+# wanna-split: ignore[WS204]
 def test_env_vars() -> None:
     """Env vars."""
     cfg = capabilities._config_from_env(
@@ -216,6 +222,7 @@ def test_env_vars() -> None:
     assert not capabilities._config_from_env({"QTPY_MCP_READ_ONLY": "0"}).read_only
 
 
+# wanna-split: ignore[WS204]
 def test_cli_flags_beat_env() -> None:
     """CLI flags beat env."""
     env = {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "0"}
@@ -297,6 +304,7 @@ def test_late_registration_follows_current_config() -> None:
 # --- qt_batch must not bypass the groups ---
 
 
+# wanna-split: ignore[WS204]
 def test_batch_refuses_steps_from_disabled_groups() -> None:
     """Batch refuses steps from disabled groups."""
     capabilities.apply(
@@ -370,6 +378,7 @@ def test_listed_schemas_have_no_titles() -> None:
     assert '"title":"Max Depth"' not in run(fetch).replace(" ", "")
 
 
+# wanna-split: ignore[WS201]
 def test_readme_lists_every_tool_with_its_group() -> None:
     """Readme lists every tool with its group."""
     readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")

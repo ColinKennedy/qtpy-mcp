@@ -10,7 +10,7 @@ from qtpy_mcp.probe.highlight import Highlighter
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.reply_types import ScreenshotReply
-from tests.qml_core_support import has_quick
+from tests.qml_core_support import LoadedView, has_quick
 
 pytestmark = [
     pytest.mark.qt,
@@ -18,15 +18,22 @@ pytestmark = [
 ]
 
 
+def _show_registry_view() -> LoadedView:
+    """Show registry view."""
+    view: LoadedView = native("QtQuick").QQuickView()
+    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
+    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
+    view.show()
+
+    return view
+
+
 @pytest.mark.parametrize("duration_ms", [0, 30_000])
 def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
     qapp: QtWidgets.QApplication, duration_ms: int
 ) -> None:
     """Failed capture of hidden quick view leaves no overlay."""
-    view = native("QtQuick").QQuickView()
-    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
-    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
-    view.show()
+    view = _show_registry_view()
     qapp.processEvents()
     root = view.rootObject()
     assert root is not None, view.errors()
@@ -103,13 +110,8 @@ def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
         refs.clear()
 
 
-def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> None:
-    """Timed quick highlight still expires."""
-    view = native("QtQuick").QQuickView()
-    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
-    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
-    view.show()
-    qapp.processEvents()
+def _expect_highlight_expires(qapp: QtWidgets.QApplication, view: LoadedView) -> None:
+    """Expect highlight expires."""
     root = view.rootObject()
     assert root is not None, view.errors()
     refs = RefRegistry()
@@ -130,3 +132,10 @@ def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> No
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> None:
+    """Timed quick highlight still expires."""
+    view = _show_registry_view()
+    qapp.processEvents()
+    _expect_highlight_expires(qapp, view)

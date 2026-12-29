@@ -60,6 +60,8 @@ from qtpy_mcp.reply_types import (
 if TYPE_CHECKING:
     from typing_extensions import TypeIs
 
+    from qtpy_mcp.probe._quick_protocols import JsValueLike
+
 _log = logging.getLogger(__name__)
 
 _QWindow = QtGui.QWindow
@@ -344,13 +346,8 @@ def qml_type(obj: QtObjectLike) -> str:
     return type_chain(obj)[0]
 
 
-def _qml_context(scope: QtObjectLike) -> QmlEngineContextLike:
-    """The QML context ``scope`` (or its nearest ancestor with one) lives in."""
-    qml_mod = _qml_module()
-
-    if qml_mod is None:
-        raise ValueError("QtQml is not available")
-
+def _nearest_context(qml_mod: ModuleType, scope: QtObjectLike) -> QmlEngineContextLike | None:
+    """Find the QML context of the object or its closest ancestor that has one."""
     ctx = None
     probe: QtObjectLike | None = scope
 
@@ -365,10 +362,27 @@ def _qml_context(scope: QtObjectLike) -> QmlEngineContextLike:
         parent = probe.parentItem() if is_item(probe) else probe.parent()
         probe = parent if parent is not probe else None
 
+    return ctx
+
+
+def _require_context(qml_mod: ModuleType, scope: QtObjectLike) -> QmlEngineContextLike:
+    """Return the nearest QML context, rejecting an object without an engine."""
+    ctx = _nearest_context(qml_mod, scope)
+
     if ctx is None:
         raise ValueError(f"{type(scope).__name__} does not belong to a QML engine")
 
-    return ctx  # type: ignore[no-any-return]
+    return ctx
+
+
+def _qml_context(scope: QtObjectLike) -> QmlEngineContextLike:
+    """The QML context ``scope`` (or its nearest ancestor with one) lives in."""
+    qml_mod = _qml_module()
+
+    if qml_mod is None:
+        raise ValueError("QtQml is not available")
+
+    return _require_context(qml_mod, scope)
 
 
 def qml_eval(scope: QtObjectLike, expression: str) -> object:
@@ -392,6 +406,36 @@ def qml_eval(scope: QtObjectLike, expression: str) -> object:
     return value[0]
 
 
+def _value_at_path(
+    context: QmlEngineContextLike, path: tuple[str, ...], scope: QtObjectLike
+) -> JsValueLike:
+    """Read a property path from the scope as a JS value."""
+    engine = context.engine()
+    value = engine.newQObject(scope)
+
+    for name in path:
+        value = value.property(name)
+
+    return value
+
+
+def _read_property_path(path: tuple[str, ...], scope: QtObjectLike) -> JsValueLike:
+    """Follow a property path through the object's QML engine."""
+    context = _qml_context(scope)
+
+    return _value_at_path(context, path, scope)
+
+
+def _require_number_value(path: tuple[str, ...], scope: QtObjectLike) -> JsValueLike:
+    """Read a property path, rejecting a value that is not a number."""
+    value = _read_property_path(path, scope)
+
+    if not value.isNumber():
+        raise ValueError(f"{'.'.join(path)} of {type(scope).__name__} is not a number")
+
+    return value
+
+
 def qml_int_property(scope: QtObjectLike, *path: str) -> int:
     """The integer at ``scope.<path>`` (an enum, ``children.length``) without ``QQmlExpression``.
 
@@ -410,15 +454,7 @@ def qml_int_property(scope: QtObjectLike, *path: str) -> int:
 
     # Keep the context wrapper alive while its engine is used: PySide invalidates the engine
     # wrapper when a temporary context is collected.
-    context = _qml_context(scope)
-    engine = context.engine()
-    value = engine.newQObject(scope)
-
-    for name in path:
-        value = value.property(name)
-
-    if not value.isNumber():
-        raise ValueError(f"{'.'.join(path)} of {type(scope).__name__} is not a number")
+    value = _require_number_value(path, scope)
 
     return int(value.toInt())
 
@@ -490,17 +526,22 @@ def effective_opacity(item: QuickItemLike) -> float:
     return value
 
 
-def quick_window_of(obj: object) -> QuickWindowLike:
-    """The ``QQuickWindow`` that owns ``obj`` (an item or the window itself)."""
-    if is_quick_window(obj):
-        return obj
-
+def _require_window(obj: object) -> QuickWindowLike:
+    """Return the window that shows the object, rejecting a detached one."""
     window = window_of(obj) if is_item(obj) else None
 
     if window is None:
         raise ValueError(f"{type(obj).__name__} is not attached to a window")
 
     return window
+
+
+def quick_window_of(obj: object) -> QuickWindowLike:
+    """The ``QQuickWindow`` that owns ``obj`` (an item or the window itself)."""
+    if is_quick_window(obj):
+        return obj
+
+    return _require_window(obj)
 
 
 def is_shown(obj: object) -> bool:
@@ -1000,6 +1041,14 @@ def _keep(window: QuickWindowLike) -> None:
         window.destroyed.connect(lambda *_args, wid=window_id: _forget(wid))
 
 
+def _forget_closed_windows(windows: list[QuickWindowLike]) -> None:
+    """Forget kept wrappers of windows that no longer exist."""
+    live = {id(w) for w in windows}
+
+    for stale in [wid for wid in _KEPT if wid not in live]:
+        _forget(stale)
+
+
 def quick_windows() -> list[QuickWindowLike]:
     """Every live ``QQuickWindow`` in the app.
 
@@ -1020,10 +1069,7 @@ def quick_windows() -> list[QuickWindowLike]:
         if isinstance(window, quick.QQuickWindow) and is_alive(window)
     ]
     # Only windows created by QML/C++: holding a Python-owned wrapper would keep its window alive.
-    live = {id(w) for w in windows}
-
-    for stale in [wid for wid in _KEPT if wid not in live]:
-        _forget(stale)
+    _forget_closed_windows(windows)
 
     for window in windows:
         if not owned_by_python(window):
@@ -1056,23 +1102,27 @@ def _keep_host(host: QtWidgets.QWidget) -> None:
     host.destroyed.connect(lambda *_args, hid=host_id: _forget_host(hid))
 
 
-def quick_widgets() -> list[QuickWidgetLike]:
-    qw = _quickwidgets_module()
-
-    if qw is None:
-        return []
-
-    # Walk the live widget tree: ``allWidgets()`` also lists widgets that are being destroyed,
-    # and wrapping one of those crashes PySide (segfault in the Linux CI suite).
-    # Hosts such as Houdini nest top-level windows inside each other, so one QQuickWidget can be
-    # a descendant of several top-level widgets; list each exactly once.
-    found: list[QuickWidgetLike] = []
-    seen: set[int] = set()
-    tops = QtWidgets.QApplication.topLevelWidgets()
+def _forget_closed_hosts(tops: list[QtWidgets.QWidget]) -> None:
+    """Forget host widgets that are no longer top level."""
     live_hosts = {id(top) for top in tops}
 
     for stale in [hid for hid in _KEPT_HOSTS if hid not in live_hosts]:
         _forget_host(stale)
+
+
+def _top_levels_after_cleanup() -> list[QtWidgets.QWidget]:
+    """Forget gone host widgets and return the current top-level widgets."""
+    tops = QtWidgets.QApplication.topLevelWidgets()
+    _forget_closed_hosts(tops)
+
+    return tops
+
+
+def _collect_quick_widgets(qw: ModuleType) -> list[QuickWidgetLike]:
+    """Find every ``QQuickWidget`` under the top-level widgets."""
+    found: list[QuickWidgetLike] = []
+    seen: set[int] = set()
+    tops = _top_levels_after_cleanup()
 
     for top in tops:
         candidates = [top] if is_quick_widget(top) else []
@@ -1089,8 +1139,21 @@ def quick_widgets() -> list[QuickWidgetLike]:
     return found
 
 
-def quick_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
-    """Root items of every Quick window and QQuickWidget in the app."""
+def quick_widgets() -> list[QuickWidgetLike]:
+    qw = _quickwidgets_module()
+
+    if qw is None:
+        return []
+
+    # Walk the live widget tree: ``allWidgets()`` also lists widgets that are being destroyed,
+    # and wrapping one of those crashes PySide (segfault in the Linux CI suite).
+    # Hosts such as Houdini nest top-level windows inside each other, so one QQuickWidget can be
+    # a descendant of several top-level widgets; list each exactly once.
+    return _collect_quick_widgets(qw)
+
+
+def _collect_roots(visible_only: bool) -> list[QuickItemLike]:
+    """Collect the root items of every Quick window and widget."""
     roots: list[QuickItemLike] = []
 
     for window in quick_windows():
@@ -1110,6 +1173,13 @@ def quick_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
 
         if root is not None:
             roots.append(root)
+
+    return roots
+
+
+def quick_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
+    """Root items of every Quick window and QQuickWidget in the app."""
+    roots = _collect_roots(visible_only)
 
     return _unique(roots)
 
@@ -1142,8 +1212,8 @@ def _unique(items: list[QuickItemLike]) -> list[QuickItemLike]:
     return unique
 
 
-def content_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
-    """``contentItem`` of every Quick window and QQuickWidget (so popups are included)."""
+def _collect_content_roots(visible_only: bool) -> list[QuickItemLike]:
+    """Collect the content items of every Quick window and widget."""
     out: list[QuickItemLike] = []
 
     for window in quick_windows():
@@ -1153,6 +1223,13 @@ def content_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
     for widget in quick_widgets():
         if not visible_only or widget.isVisible():
             out.append(widget.quickWindow().contentItem())
+
+    return out
+
+
+def content_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
+    """``contentItem`` of every Quick window and QQuickWidget (so popups are included)."""
+    out = _collect_content_roots(visible_only)
 
     # A window being torn down can still hand out a wrapper for its deleted content item. A
     # QQuickWidget's backing window is also a Quick window, so one root may be listed twice.
@@ -1164,11 +1241,8 @@ def content_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
 _popup_walk: list[QuickItemLike] = []
 
 
-def popup_items(*, visible_only: bool = True) -> list[QuickItemLike]:
-    """Open ``Popup`` content items (every popup with ``visible_only=False``).
-
-    They live under the window overlay, not under their parent item.
-    """
+def _walk_popups(visible_only: bool) -> tuple[list[QuickItemLike], list[QuickItemLike]]:
+    """Find popup items and list every item visited on the way."""
     found: list[QuickItemLike] = []
     walked: list[QuickItemLike] = []
 
@@ -1188,6 +1262,16 @@ def popup_items(*, visible_only: bool = True) -> list[QuickItemLike]:
                     not visible_only or item.isVisible()
                 ):
                     found.append(item)
+
+    return found, walked
+
+
+def popup_items(*, visible_only: bool = True) -> list[QuickItemLike]:
+    """Open ``Popup`` content items (every popup with ``visible_only=False``).
+
+    They live under the window overlay, not under their parent item.
+    """
+    found, walked = _walk_popups(visible_only)
 
     _popup_walk[:] = walked
 
@@ -1245,18 +1329,25 @@ def list_signals(obj: QtObjectLike, *, include_base: bool = False) -> list[Metho
     ]
 
 
-def _base_method_count(obj: QtObjectLike) -> int:
-    """Number of methods inherited from QQuickItem (or QObject) that are not interesting.
-
-    Read from the object's own class chain: ``QQuickItem.staticMetaObject`` is cached by the
-    binding and can be a wrapper of a deleted object after QML types came and went.
-    """
+def _first_base_meta_object(obj: QtObjectLike) -> QtCore.QMetaObject | None:
+    """Walk the meta-objects down to the Qt base class of the object."""
     quick = quick_module()
     stop = "QQuickItem" if quick is not None and isinstance(obj, quick.QQuickItem) else "QObject"
     meta: QtCore.QMetaObject | None = _meta_object(obj)
 
     while meta is not None and text_of(meta.className()) != stop:
         meta = meta.superClass()
+
+    return meta
+
+
+def _base_method_count(obj: QtObjectLike) -> int:
+    """Number of methods inherited from QQuickItem (or QObject) that are not interesting.
+
+    Read from the object's own class chain: ``QQuickItem.staticMetaObject`` is cached by the
+    binding and can be a wrapper of a deleted object after QML types came and went.
+    """
+    meta = _first_base_meta_object(obj)
 
     return int(meta.methodCount()) if meta is not None else 0
 
@@ -1467,13 +1558,18 @@ def _screen_grab(window: QuickWindowLike) -> QtGui.QImage:
     return screen.grabWindow(window.winId()).toImage()
 
 
-def grab_item(target: object) -> QtGui.QPixmap:
-    """Pixmap of a QML item, Quick window or QQuickWidget (items are cropped from the window)."""
+def _require_owning_window(target: object) -> QuickWindowLike:
+    """Return the Quick window that shows the target."""
     window = owning_window(target)
 
     if window is None or not is_quick_window(window):
         raise ValueError(f"{type(target).__name__} is not shown in a Quick window")
 
+    return window
+
+
+def _grab_full_window(window: QuickWindowLike) -> QtGui.QPixmap:
+    """Grab the whole content of a Quick window."""
     hosting = quick_widget_for(window)
 
     if hosting is not None:
@@ -1481,13 +1577,11 @@ def grab_item(target: object) -> QtGui.QPixmap:
     else:
         pixmap = QtGui.QPixmap.fromImage(grab_window_image(window))
 
-    if pixmap.isNull():
-        raise ValueError("grab returned a null image")
+    return pixmap
 
-    if not is_item(target):
-        return pixmap
 
-    x, y, w, h = item_visual_window_rect(target)
+def _crop_scale(pixmap: QtGui.QPixmap, window: QuickWindowLike) -> tuple[float, float]:
+    """Return the horizontal and vertical pixel scale of a grabbed window."""
     dpr = pixmap.devicePixelRatio()
     logical_size = QtCore.QSizeF(window.width(), window.height())
 
@@ -1498,12 +1592,45 @@ def grab_item(target: object) -> QtGui.QPixmap:
         sx = pixmap.width() / max(1.0, window.width())
         sy = pixmap.height() / max(1.0, window.height())
 
+    return sx, sy
+
+
+def _crop_rect(
+    pixmap: QtGui.QPixmap, target: QuickItemLike, window: QuickWindowLike
+) -> QtCore.QRect:
+    """Return the target's visible area in the grabbed pixmap's pixels."""
+    x, y, w, h = item_visual_window_rect(target)
+    sx, sy = _crop_scale(pixmap, window)
+
     # Only what lies inside the grabbed window: ``QPixmap.copy`` of a rect that misses the pixmap
     # returned the whole window (an item at x=-5000) and a 0x0 item came back as one pixel of its
     # neighbour. No visible area is a null pixmap, which callers report as such.
     left, top = math.floor(x * sx + 1e-6), math.floor(y * sy + 1e-6)
     right, bottom = math.ceil((x + w) * sx - 1e-6), math.ceil((y + h) * sy - 1e-6)
-    wanted = QtCore.QRect(left, top, right - left, bottom - top)
+
+    return QtCore.QRect(left, top, right - left, bottom - top)
+
+
+def _require_window_pixmap(window: QuickWindowLike) -> QtGui.QPixmap:
+    """Grab a Quick window, rejecting a null image."""
+    pixmap = _grab_full_window(window)
+
+    if pixmap.isNull():
+        raise ValueError("grab returned a null image")
+
+    return pixmap
+
+
+def grab_item(target: object) -> QtGui.QPixmap:
+    """Pixmap of a QML item, Quick window or QQuickWidget (items are cropped from the window)."""
+    window = _require_owning_window(target)
+
+    pixmap = _require_window_pixmap(window)
+
+    if not is_item(target):
+        return pixmap
+
+    wanted = _crop_rect(pixmap, target, window)
     visible = wanted.intersected(pixmap.rect())
 
     if wanted.width() <= 0 or wanted.height() <= 0 or visible.isEmpty():

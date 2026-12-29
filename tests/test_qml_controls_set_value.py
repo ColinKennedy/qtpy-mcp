@@ -10,6 +10,7 @@ from collections.abc import Iterator
 import pytest
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
+from qtpy_mcp.reply_types import SetValueReply
 from tests.test_qml_input import QtQuick, Scene, _destroy  # noqa: F401 (skips without QtQuick)
 
 pytestmark = pytest.mark.skipif(
@@ -31,6 +32,13 @@ def _prop(scene: Scene, name: str, prop: str) -> object:
     return scene.window.findChild(QtCore.QObject, name).property(prop)
 
 
+def _expect_ordered_range(reply: SetValueReply) -> None:
+    """Expect ordered range."""
+    assert reply["ok"]
+    assert reply["value"][0] > 95
+    assert reply["value"][1] > reply["value"][0]
+
+
 @pytest.mark.slow
 def test_range_slider_takes_first_and_second(scene: Scene) -> None:
     """Range slider takes first and second."""
@@ -41,9 +49,7 @@ def test_range_slider_takes_first_and_second(scene: Scene) -> None:
     assert reply["value"] == [30.0, 95.0]
     # moving first past the old second must move second out of the way first
     reply = scene.actions.set_value(scene.ref("range"), [96, 99])
-    assert reply["ok"]
-    assert reply["value"][0] > 95
-    assert reply["value"][1] > reply["value"][0]
+    _expect_ordered_range(reply)
 
 
 def test_range_slider_rejects_a_scalar_and_a_step(scene: Scene) -> None:
@@ -91,12 +97,17 @@ def test_editable_combo_accepts_text_that_is_not_an_entry(scene: Scene) -> None:
     assert reply["ok"] and reply["current"] == 1
 
 
-def test_text_field_reports_what_the_validator_kept(scene: Scene) -> None:
-    """Text field reports what the validator kept."""
-    reply = scene.actions.set_value(scene.ref("limited"), "500")
+def _expect_rejected_text(reply: SetValueReply, scene: Scene) -> None:
+    """Expect rejected text."""
     assert reply["text"] == "50"
     assert reply["ok"] is False
     assert scene.actions.set_value(scene.ref("plainField"), "new")["ok"] is True
+
+
+def test_text_field_reports_what_the_validator_kept(scene: Scene) -> None:
+    """Text field reports what the validator kept."""
+    reply = scene.actions.set_value(scene.ref("limited"), "500")
+    _expect_rejected_text(reply, scene)
 
 
 def test_typing_into_read_only_or_disabled_fields_is_an_error(scene: Scene) -> None:

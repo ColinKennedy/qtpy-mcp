@@ -37,6 +37,7 @@ class _Spied:
 
 
 class _Main(_Spied, QtWidgets.QMainWindow):
+    # wanna-split: ignore[WS209]
     def __init__(self) -> None:
         super().__init__()
         self.os_requests = 0
@@ -238,6 +239,7 @@ CASES = [
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c.tool}:{c.method}")
+# wanna-split: ignore[WS204]
 def test_tool_works_with_its_window_in_the_background(
     rig: Rig, case: Case, monkeypatch: pytest.MonkeyPatch, tmp_path: object
 ) -> None:
@@ -258,6 +260,7 @@ def test_tool_works_with_its_window_in_the_background(
         assert case.check(rig), f"{case.tool} did not have its effect"
 
 
+# wanna-split: ignore[WS201]
 def test_every_window_tool_is_in_the_matrix() -> None:
     """Every window tool is in the matrix."""
     import qtpy_mcp.server.mcp_server  # noqa: F401

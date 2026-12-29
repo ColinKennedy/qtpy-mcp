@@ -11,6 +11,7 @@ from collections.abc import Iterator
 import pytest
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
+from qtpy_mcp.reply_types import ContainerReply, ItemViewReply, SetValueReply
 from tests.test_qml_input import QtQuick, Scene, _destroy  # noqa: F401 (skips without QtQuick)
 
 pytestmark = pytest.mark.skipif(
@@ -27,13 +28,18 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     _destroy(qapp, s.window, s.engine)
 
 
+def _expect_pages_selectable(info: ContainerReply | SetValueReply, ref: str, scene: Scene) -> None:
+    """Expect pages selectable."""
+    assert info["pages"] == ["firstPage", "beta", "gamma"]
+    assert scene.actions.container(ref, "select", "gamma")["current"] == 2
+    assert scene.actions.container(ref, "select", "1")["current"] == 1
+
+
 def test_swipe_view_pages_are_listed_and_selected_by_label(scene: Scene) -> None:
     """Swipe view pages are listed and selected by label."""
     ref = scene.ref("swipe")
     info = scene.actions.container(ref, "info")
-    assert info["pages"] == ["firstPage", "beta", "gamma"]
-    assert scene.actions.container(ref, "select", "gamma")["current"] == 2
-    assert scene.actions.container(ref, "select", "1")["current"] == 1
+    _expect_pages_selectable(info, ref, scene)
 
     with pytest.raises(ValueError, match="No page 'nope'"):
         scene.actions.container(ref, "select", "nope")
@@ -62,14 +68,19 @@ def test_scroll_view_scrolls_and_clamps(scene: Scene) -> None:
     assert moved["scrolled"] and moved["after"] is not None
 
 
+def _expect_truncated_miss(miss: ItemViewReply) -> None:
+    """Expect truncated miss."""
+    assert miss["count"] == 0
+    assert miss["truncated"] is True
+    assert miss["searched"] == 2000
+
+
 @pytest.mark.slow
 def test_find_in_a_huge_model_says_when_it_stopped_searching(scene: Scene) -> None:
     """Find in a huge model says when it stopped searching."""
     ref = scene.ref("big")
     miss = scene.views.item_view(ref, action="find", text="Row 40000")
-    assert miss["count"] == 0
-    assert miss["truncated"] is True
-    assert miss["searched"] == 2000
+    _expect_truncated_miss(miss)
     hit = scene.views.item_view(ref, action="find", text="Row 150", exact=True)
     assert hit["count"] == 1
 

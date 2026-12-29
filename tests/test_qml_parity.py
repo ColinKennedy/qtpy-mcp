@@ -18,6 +18,7 @@ os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
+from qtpy_mcp.probe.locators import LocatorService
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.window_control import WindowControl
 from tests.test_qml_input import QtQuick, Scene, _destroy
@@ -131,15 +132,10 @@ def test_locator_falls_back_to_tree_path_for_an_unnamed_item(scene: ParityScene)
     assert service.resolve_locator(result["locator"])["count"] == 1
 
 
-def test_window_ref_survives_a_locator_resolve(scene: ParityScene) -> None:
-    """Walking items must not turn an earlier ref to their window into a deleted wrapper.
-
-    PySide made ``item.window()`` a wrapper child of the item, so freeing the item wrappers at
-    the end of a walk invalidated the window wrapper held by the registry.
-    """
-    from qtpy_mcp.probe.locators import LocatorService
-
-    window_ref = scene.reg.register(scene.window)
+def _resolve_locator_twice(
+    LocatorService: type[LocatorService], scene: ParityScene, window_ref: str
+) -> None:
+    """Resolve locator twice."""
     service = LocatorService(scene.reg)
 
     for _ in range(2):
@@ -150,6 +146,18 @@ def test_window_ref_survives_a_locator_resolve(scene: ParityScene) -> None:
         gc.collect()
         assert scene.reg.resolve(window_ref) is not None
         assert scene.window.title() == "QmlParity"
+
+
+def test_window_ref_survives_a_locator_resolve(scene: ParityScene) -> None:
+    """Walking items must not turn an earlier ref to their window into a deleted wrapper.
+
+    PySide made ``item.window()`` a wrapper child of the item, so freeing the item wrappers at
+    the end of a walk invalidated the window wrapper held by the registry.
+    """
+    from qtpy_mcp.probe.locators import LocatorService
+
+    window_ref = scene.reg.register(scene.window)
+    _resolve_locator_twice(LocatorService, scene, window_ref)
 
 
 def test_qml_eval_keeps_the_scope_wrapper_valid(scene: ParityScene) -> None:

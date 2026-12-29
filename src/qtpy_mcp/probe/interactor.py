@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
 from qtpy_mcp.probe import _quick, _quick_widgets
 from qtpy_mcp.probe._json import JsonValue, limit_text
@@ -30,6 +31,9 @@ from qtpy_mcp.reply_types import (
     TriggerActionReply,
     WaitReply,
 )
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe._quick_protocols import QtObjectLike
 
 _QEvent = scoped(QtCore.QEvent)
 _QObject = QtCore.QObject
@@ -191,6 +195,196 @@ def _shown_window_count(app: QtCore.QCoreApplication) -> int:
     return len(widgets) + _quick_widgets.window_count()
 
 
+def _select_and_make_delete(widget: QtWidgets.QWidget) -> QtGui.QKeyEvent:
+    """Select all text and build the Delete key press."""
+    ctrl = _Qt.KeyboardModifier.ControlModifier
+    no_mod = _Qt.KeyboardModifier.NoModifier
+    select_all = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_A, ctrl, "")
+    _QApplication.sendEvent(widget, select_all)
+
+    return _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Delete, no_mod, "")
+
+
+def _paste_text(text: str, widget: QtWidgets.QWidget) -> None:
+    """Type text by pasting it, then restore the clipboard."""
+    clipboard = _QApplication.clipboard()
+    previous = clipboard.text()
+
+    try:
+        clipboard.setText(text)
+        ctrl = _Qt.KeyboardModifier.ControlModifier
+        paste = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_V, ctrl, "")
+        paste_rel = _QKeyEvent(_QEvent.Type.KeyRelease, _Qt.Key.Key_V, ctrl, "")
+        _QApplication.sendEvent(widget, paste)
+        _QApplication.sendEvent(widget, paste_rel)
+        _QApplication.processEvents()
+    finally:
+        clipboard.setText(previous)  # always restore previous clipboard content
+
+
+def _type_characters(text: str, widget: QtWidgets.QWidget) -> None:
+    """Type text one key event at a time."""
+    for char in text:
+        key_press = _QKeyEvent(_QEvent.Type.KeyPress, 0, _Qt.KeyboardModifier.NoModifier, char)
+        key_release = _QKeyEvent(_QEvent.Type.KeyRelease, 0, _Qt.KeyboardModifier.NoModifier, char)
+        _QApplication.sendEvent(widget, key_press)
+        _QApplication.sendEvent(widget, key_release)
+
+
+def _press_and_make_release(key: str, widget: QtWidgets.QWidget) -> QtGui.QKeyEvent:
+    """Send the key press and build the matching release."""
+    qt_key, qt_mods, text = _parse_key(key)
+    press = _QKeyEvent(_QEvent.Type.KeyPress, qt_key, qt_mods, text)
+    release = _QKeyEvent(_QEvent.Type.KeyRelease, qt_key, qt_mods, text)
+    _QApplication.sendEvent(widget, press)
+
+    return release
+
+
+def _cut_qml_reply(obj: QtObjectLike, qml_text: str) -> GetTextReply:
+    """Fill the reply for a QML object's text, noting any cut."""
+    shown, cut = limit_text(qml_text)
+    qml_reply: GetTextReply = {
+        "text": shown,
+        "length": len(qml_text),
+        "line_count": qml_text.count(chr(10)) + 1,
+        "read_only": bool(obj.property("readOnly")),
+        "qml": True,
+    }
+
+    if cut:
+        qml_reply["truncated"] = True
+
+    return qml_reply
+
+
+def _qml_text_reply(obj: QtObjectLike) -> GetTextReply:
+    """Read a QML object's text into a reply."""
+    qml_text = _quick_widgets.read_text(obj)
+
+    return _cut_qml_reply(obj, qml_text)
+
+
+def _line_count(document: object, obj: object, full_text: str) -> int:
+    """Count lines with the widget's document when it has one."""
+    if document is None and hasattr(obj, "document"):
+        document = obj.document()
+
+    if document is not None and hasattr(document, "lineCount"):
+        lines: int = document.lineCount()
+
+        return lines
+    elif document is not None and hasattr(document, "blockCount"):
+        blocks: int = document.blockCount()
+
+        return blocks
+
+    return full_text.count("\n") + 1
+
+
+def _cut_text_reply(full_text: str) -> GetTextReply:
+    """Start a text reply with the text cut to the reply limit."""
+    text_value, cut = limit_text(full_text)
+    result: GetTextReply = {"text": text_value, "length": len(full_text), "line_count": 1}
+
+    if cut:
+        result["truncated"] = True
+
+    return result
+
+
+def _describe_text(document: object, obj: object, full_text: str) -> GetTextReply:
+    """Build the reply describing a widget's extracted text."""
+    result = _cut_text_reply(full_text)
+    result["line_count"] = _line_count(document, obj, full_text)
+
+    return result
+
+
+def _extract_text(obj: object) -> tuple[object, object]:
+    """Return the widget's text, and its document if that was needed to get it."""
+    text = None
+    document = None
+
+    if hasattr(obj, "toPlainText"):
+        text = obj.toPlainText()
+    elif hasattr(obj, "text") and callable(obj.text):
+        text = obj.text()
+    elif hasattr(obj, "currentText") and callable(obj.currentText):
+        text = obj.currentText()
+    elif hasattr(obj, "document"):
+        document = obj.document()
+
+        if document is not None and hasattr(document, "toPlainText"):
+            text = document.toPlainText()
+
+    if text is None:
+        raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
+
+    return text, document
+
+
+def _widget_text_reply(obj: object) -> GetTextReply:
+    """Read a widget's text into a reply."""
+    text, document = _extract_text(obj)
+
+    full_text = redact_text(obj, str(text))
+
+    return _describe_text(document, obj, full_text)
+
+
+def _require_actions(obj: object) -> list[QtGui.QAction]:
+    """Return the widget's actions, rejecting a widget without any."""
+    actions: list[QtGui.QAction] = obj.actions()  # type: ignore[attr-defined]  # caller checked
+
+    if not actions:
+        raise ValueError("Widget has no actions")
+
+    return actions
+
+
+def _pick_action(
+    action_index: int | None, action_text: str | None, actions: list[QtGui.QAction]
+) -> QtGui.QAction | None:
+    """Choose an action by index or text."""
+    target: QtGui.QAction | None = None
+
+    if action_index is not None:
+        if action_index < 0 or action_index >= len(actions):
+            raise ValueError(f"action_index {action_index} out of range (0..{len(actions) - 1})")
+
+        target = actions[action_index]
+    elif action_text is not None:
+        clean = action_text.replace("&", "").strip()
+
+        for action in actions:
+            if action.text().replace("&", "").strip() == clean:
+                target = action
+
+                break
+
+        if target is None:
+            available = [a.text() for a in actions if not a.isSeparator()]
+
+            raise ValueError(f"No action matching '{action_text}'. Available: {available}")
+
+    return target
+
+
+def _require_triggerable(target: QtGui.QAction | None) -> QtGui.QAction:
+    """Reject a missing, separator or disabled action."""
+    if target is None:
+        raise ValueError("Provide exactly one of action_text or action_index")
+
+    if target.isSeparator():
+        raise ValueError("Cannot trigger a separator")
+
+    if not target.isEnabled():
+        raise ValueError(f"Action '{target.text()}' is disabled")
+
+    return target
+
+
 class Interactor:
     """Synthesizes Qt events for widget interaction."""
 
@@ -263,38 +457,14 @@ class Interactor:
         _QApplication.processEvents()
 
         if clear_first:
-            ctrl = _Qt.KeyboardModifier.ControlModifier
-            no_mod = _Qt.KeyboardModifier.NoModifier
-            select_all = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_A, ctrl, "")
-            _QApplication.sendEvent(widget, select_all)
-            delete = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Delete, no_mod, "")
+            delete = _select_and_make_delete(widget)
             _QApplication.sendEvent(widget, delete)
             _QApplication.processEvents()
 
         if use_clipboard:
-            clipboard = _QApplication.clipboard()
-            previous = clipboard.text()
-
-            try:
-                clipboard.setText(text)
-                ctrl = _Qt.KeyboardModifier.ControlModifier
-                paste = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_V, ctrl, "")
-                paste_rel = _QKeyEvent(_QEvent.Type.KeyRelease, _Qt.Key.Key_V, ctrl, "")
-                _QApplication.sendEvent(widget, paste)
-                _QApplication.sendEvent(widget, paste_rel)
-                _QApplication.processEvents()
-            finally:
-                clipboard.setText(previous)  # always restore previous clipboard content
+            _paste_text(text, widget)
         else:
-            for char in text:
-                key_press = _QKeyEvent(
-                    _QEvent.Type.KeyPress, 0, _Qt.KeyboardModifier.NoModifier, char
-                )
-                key_release = _QKeyEvent(
-                    _QEvent.Type.KeyRelease, 0, _Qt.KeyboardModifier.NoModifier, char
-                )
-                _QApplication.sendEvent(widget, key_press)
-                _QApplication.sendEvent(widget, key_release)
+            _type_characters(text, widget)
 
         _QApplication.processEvents()
 
@@ -318,24 +488,33 @@ class Interactor:
 
             widget = focused
 
-        qt_key, qt_mods, text = _parse_key(key)
-        press = _QKeyEvent(_QEvent.Type.KeyPress, qt_key, qt_mods, text)
-        release = _QKeyEvent(_QEvent.Type.KeyRelease, qt_key, qt_mods, text)
-        _QApplication.sendEvent(widget, press)
+        release = _press_and_make_release(key, widget)
         _QApplication.sendEvent(widget, release)
         _QApplication.processEvents()
 
         return {"ok": True}
 
-    def set_property(self, ref: str, property_name: str, value: object) -> SetPropertyReply:
-        """Set a Qt property on a QObject."""
+    def _require_ref(self, ref: str) -> object:
+        """Resolve a ref, rejecting an unknown one."""
         obj = self._registry.resolve(ref)
 
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
 
+        return obj
+
+    def _require_qobject_ref(self, ref: str) -> QtCore.QObject:
+        """Resolve a ref that must name a QObject."""
+        obj = self._require_ref(ref)
+
         if not isinstance(obj, _QObject):
             raise ValueError(f"Ref {ref} is not a QObject")
+
+        return obj
+
+    def set_property(self, ref: str, property_name: str, value: object) -> SetPropertyReply:
+        """Set a Qt property on a QObject."""
+        obj = self._require_qobject_ref(ref)
 
         require_object_thread(obj, f"set property {property_name!r}")
         old_value = _quick.read_value(obj, property_name)
@@ -359,13 +538,7 @@ class Interactor:
         self, ref: str, method_name: str, args: list[JsonValue] | None = None
     ) -> InvokeResult:
         """Call a slot, signal or ``Q_INVOKABLE`` with JSON ``args`` converted to its types."""
-        obj = self._registry.resolve(ref)
-
-        if obj is None:
-            raise ValueError(f"Ref not found: {ref}")
-
-        if not isinstance(obj, _QObject):
-            raise ValueError(f"Ref {ref} is not a QObject")
+        obj = self._require_qobject_ref(ref)
 
         result = invoke_method(obj, method_name, args)
         _QApplication.processEvents()
@@ -437,13 +610,7 @@ class Interactor:
             if not ref or not property_name:
                 raise ValueError("ref and property_name required for property_equals condition")
 
-            obj = self._registry.resolve(ref)
-
-            if obj is None:
-                raise ValueError(f"Ref not found: {ref}")
-
-            if not isinstance(obj, _QObject):
-                raise ValueError(f"Ref {ref} is not a QObject")
+            obj = self._require_qobject_ref(ref)
 
             while time.monotonic() < deadline:
                 app.processEvents()
@@ -465,61 +632,12 @@ class Interactor:
 
     def get_text(self, ref: str) -> GetTextReply:
         """Extract text content from a text-bearing widget."""
-        obj = self._registry.resolve(ref)
-
-        if obj is None:
-            raise ValueError(f"Ref not found: {ref}")
+        obj = self._require_ref(ref)
 
         if (_quick.is_item(obj) or _quick.is_quick_window(obj)) and isinstance(obj, QtCore.QObject):
-            qml_text = _quick_widgets.read_text(obj)
-            shown, cut = limit_text(qml_text)
-            qml_reply: GetTextReply = {
-                "text": shown,
-                "length": len(qml_text),
-                "line_count": qml_text.count(chr(10)) + 1,
-                "read_only": bool(obj.property("readOnly")),
-                "qml": True,
-            }
+            return _qml_text_reply(obj)
 
-            if cut:
-                qml_reply["truncated"] = True
-
-            return qml_reply
-
-        text = None
-        document = None
-
-        if hasattr(obj, "toPlainText"):
-            text = obj.toPlainText()
-        elif hasattr(obj, "text") and callable(obj.text):
-            text = obj.text()
-        elif hasattr(obj, "currentText") and callable(obj.currentText):
-            text = obj.currentText()
-        elif hasattr(obj, "document"):
-            document = obj.document()
-
-            if document is not None and hasattr(document, "toPlainText"):
-                text = document.toPlainText()
-
-        if text is None:
-            raise ValueError(f"Widget {type(obj).__name__} does not support text extraction")
-
-        full_text = redact_text(obj, str(text))
-        text_value, cut = limit_text(full_text)
-        result: GetTextReply = {"text": text_value, "length": len(full_text), "line_count": 1}
-
-        if cut:
-            result["truncated"] = True
-
-        if document is None and hasattr(obj, "document"):
-            document = obj.document()
-
-        if document is not None and hasattr(document, "lineCount"):
-            result["line_count"] = document.lineCount()
-        elif document is not None and hasattr(document, "blockCount"):
-            result["line_count"] = document.blockCount()
-        else:
-            result["line_count"] = full_text.count("\n") + 1
+        result = _widget_text_reply(obj)
 
         if hasattr(obj, "isReadOnly"):
             result["read_only"] = obj.isReadOnly()
@@ -533,10 +651,7 @@ class Interactor:
         action_index: int | None = None,
     ) -> TriggerActionReply:
         """Trigger a QAction by text or index from any widget with actions()."""
-        obj = self._registry.resolve(ref)
-
-        if obj is None:
-            raise ValueError(f"Ref not found: {ref}")
+        obj = self._require_ref(ref)
 
         if isinstance(obj, QtCore.QObject) and _quick_widgets.is_quick_actionable(obj):
             return _quick_widgets.trigger_action(self._quick, obj, action_text, action_index)
@@ -544,56 +659,31 @@ class Interactor:
         if not hasattr(obj, "actions"):
             raise ValueError(f"Widget {type(obj).__name__} has no actions()")
 
-        actions = obj.actions()
-
-        if not actions:
-            raise ValueError("Widget has no actions")
+        actions = _require_actions(obj)
 
         if (action_text is None) == (action_index is None):
             raise ValueError("Provide exactly one of action_text or action_index")
 
-        target: QtGui.QAction | None = None
+        target = _pick_action(action_index, action_text, actions)
 
-        if action_index is not None:
-            if action_index < 0 or action_index >= len(actions):
-                raise ValueError(
-                    f"action_index {action_index} out of range (0..{len(actions) - 1})"
-                )
+        action = _require_triggerable(target)
 
-            target = actions[action_index]
-        elif action_text is not None:
-            clean = action_text.replace("&", "").strip()
-
-            for action in actions:
-                if action.text().replace("&", "").strip() == clean:
-                    target = action
-
-                    break
-
-            if target is None:
-                available = [a.text() for a in actions if not a.isSeparator()]
-
-                raise ValueError(f"No action matching '{action_text}'. Available: {available}")
-
-        if target is None:
-            raise ValueError("Provide exactly one of action_text or action_index")
-
-        if target.isSeparator():
-            raise ValueError("Cannot trigger a separator")
-
-        if not target.isEnabled():
-            raise ValueError(f"Action '{target.text()}' is disabled")
-
-        target.trigger()
+        action.trigger()
         _QApplication.processEvents()
 
-        return {"ok": True, "action_text": target.text()}
+        return {"ok": True, "action_text": action.text()}
 
-    def _resolve_widget(self, ref: str) -> _QWidget:
+    def _require_widget_ref(self, ref: str) -> object:
+        """Resolve a widget ref, rejecting an unknown one."""
         obj = self._registry.resolve(ref)
 
         if obj is None:
             raise ValueError(f"Widget ref not found: {ref}")
+
+        return obj
+
+    def _resolve_widget(self, ref: str) -> _QWidget:
+        obj = self._require_widget_ref(ref)
 
         if not isinstance(obj, _QWidget):
             raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget")

@@ -73,6 +73,7 @@ def _run_generated(test_file: Path, tmp_path: Path) -> subprocess.CompletedProce
 
 
 @pytest.mark.slow
+# wanna-split: ignore[WS201, WS204]
 def test_generated_test_replays_unmodified_and_after_a_ui_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -133,6 +134,7 @@ async def _record_two_apps(first: str, second: str) -> str:
 
 
 @pytest.mark.slow
+# wanna-split: ignore[WS201]
 def test_one_recording_spans_two_apps_and_replays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

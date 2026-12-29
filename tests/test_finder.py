@@ -52,9 +52,6 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, QtWidgets.QWidget]]:
 
 
 def _finder() -> tuple[SemanticFinder, RefRegistry]:
-    from qtpy_mcp.probe.finder import SemanticFinder
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
     reg = RefRegistry()
 
     return SemanticFinder(reg), reg
@@ -107,6 +104,7 @@ def test_find_by_tooltip_whatsthis_statustip_and_id(
     assert reg.resolve_or_raise(hits[0]["ref"]) is ui["button"]
 
 
+# wanna-split: ignore[WS201]
 def test_find_reports_which_field_matched(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Find reports which field matched."""
     finder, _ = _finder()

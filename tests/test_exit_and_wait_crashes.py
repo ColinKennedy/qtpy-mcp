@@ -75,6 +75,7 @@ def test_qml_waits_survive_the_item_being_destroyed(scenario: str, exit_mode: st
     _assert_wait_survives(scenario, exit_mode)
 
 
+# wanna-split: ignore[WS204]
 def test_focus_chain_lists_the_window_then_every_widget_once(
     qapp: QtWidgets.QApplication,
 ) -> None:

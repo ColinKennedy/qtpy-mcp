@@ -1,10 +1,18 @@
 """Tests for the Interactor module."""
 
+from __future__ import annotations
+
 import re
+from typing import TYPE_CHECKING
 
 import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
+
+if TYPE_CHECKING:
+    from qtpy_mcp.json_types import JsonObject
+    from qtpy_mcp.probe._qt import QtGui, QtWidgets
+
 
 QLabel = _QtWidgets.QLabel
 QLineEdit = _QtWidgets.QLineEdit
@@ -61,13 +69,18 @@ def test_type_text_use_clipboard_line_edit(qapp, sample_window, introspector, in
     assert edit.text() == "clipboard text"
 
 
-def test_type_text_use_clipboard_multiline_text_edit(qapp, sample_window, introspector, interactor):
-    """Multiline clipboard text reaches a text edit unchanged."""
+def _notes_field(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QTextEdit:
+    """Return the notes field of the sample window."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     _QTE = _QtWidgets.QTextEdit
 
-    text_edit = sample_window.findChild(_QTE, "NotesField")
+    return sample_window.findChild(_QTE, "NotesField")
+
+
+def test_type_text_use_clipboard_multiline_text_edit(qapp, sample_window, introspector, interactor):
+    """Multiline clipboard text reaches a text edit unchanged."""
+    text_edit = _notes_field(sample_window)
 
     if text_edit is None:
         pytest.skip("NotesField not in sample_app")
@@ -78,13 +91,18 @@ def test_type_text_use_clipboard_multiline_text_edit(qapp, sample_window, intros
     assert text_edit.toPlainText() == multiline
 
 
-def test_type_text_clipboard_restores_previous(qapp, sample_window, introspector, interactor):
-    """Clipboard content before the call should be restored after."""
+def _application_clipboard() -> QtGui.QClipboard:
+    """Return the application clipboard."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     _QApp = _QtWidgets.QApplication
 
-    clipboard = _QApp.clipboard()
+    return _QApp.clipboard()
+
+
+def test_type_text_clipboard_restores_previous(qapp, sample_window, introspector, interactor):
+    """Clipboard content before the call should be restored after."""
+    clipboard = _application_clipboard()
     clipboard.setText("sentinel")
 
     edit_ref = _snapshot_and_find_ref(introspector, "SearchField")
@@ -193,6 +211,13 @@ def test_get_text_unsupported(qapp, sample_window, introspector, interactor):
         interactor.get_text(ref)
 
 
+def _assert_two_line_text(expected_text: str, result: JsonObject) -> None:
+    """Assert the reply holds the whole two-line text."""
+    assert result["text"] == expected_text
+    assert result["length"] == len(expected_text)
+    assert result["line_count"] == 2
+
+
 def test_get_text_text_edit(qapp, registry, interactor):
     """A text edit reply includes the length and line count."""
     editor = QTextEdit()
@@ -201,9 +226,7 @@ def test_get_text_text_edit(qapp, registry, interactor):
     ref = registry.register(editor, prefix="w")
 
     result = interactor.get_text(ref)
-    assert result["text"] == expected_text
-    assert result["length"] == len(expected_text)
-    assert result["line_count"] == 2
+    _assert_two_line_text(expected_text, result)
 
     editor.deleteLater()
     qapp.processEvents()
@@ -272,13 +295,18 @@ def test_trigger_action_ampersand_stripping(qapp, registry, interactor):
     qapp.processEvents()
 
 
-def test_trigger_action_disabled(qapp, registry, interactor):
-    """A disabled action is refused."""
+def _test_menu() -> QtWidgets.QMenu:
+    """Build an empty menu titled "Test"."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QMenu = _QtWidgets.QMenu
 
-    menu = QMenu("Test")
+    return QMenu("Test")
+
+
+def test_trigger_action_disabled(qapp, registry, interactor):
+    """A disabled action is refused."""
+    menu = _test_menu()
     act = menu.addAction("Save")
     act.setEnabled(False)
 
@@ -293,11 +321,7 @@ def test_trigger_action_disabled(qapp, registry, interactor):
 
 def test_trigger_action_not_found(qapp, registry, interactor):
     """Text that matches no action raises."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QMenu = _QtWidgets.QMenu
-
-    menu = QMenu("Test")
+    menu = _test_menu()
     menu.addAction("Open")
 
     ref = registry.register(menu, prefix="w")
@@ -311,11 +335,7 @@ def test_trigger_action_not_found(qapp, registry, interactor):
 
 def test_trigger_action_requires_exactly_one_selector(qapp, registry, interactor):
     """Giving both or neither selector raises."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QMenu = _QtWidgets.QMenu
-
-    menu = QMenu("Test")
+    menu = _test_menu()
     menu.addAction("Open")
 
     ref = registry.register(menu, prefix="w")

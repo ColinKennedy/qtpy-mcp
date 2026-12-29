@@ -115,10 +115,17 @@ def _relative_luminance(color: QtGui.QColor) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-def _wcag_contrast_ratio(a: QtGui.QColor, b: QtGui.QColor) -> float:
-    """WCAG 2.x contrast ratio between two ``QColor``s: 1.0 (none) to 21.0 (max)."""
+def _order_luminance(a: QtGui.QColor, b: QtGui.QColor) -> tuple[float, float]:
+    """Return the two colors' luminances as darker then lighter."""
     la, lb = _relative_luminance(a), _relative_luminance(b)
     lighter, darker = max(la, lb), min(la, lb)
+
+    return darker, lighter
+
+
+def _wcag_contrast_ratio(a: QtGui.QColor, b: QtGui.QColor) -> float:
+    """WCAG 2.x contrast ratio between two ``QColor``s: 1.0 (none) to 21.0 (max)."""
+    darker, lighter = _order_luminance(a, b)
 
     return (lighter + 0.05) / (darker + 0.05)
 
@@ -276,8 +283,8 @@ class AccessibilityAuditor:
 
         return None
 
-    def _check_item_tab_order(self, root: QuickItemLike) -> list[Issue]:
-        chain = SpatialInspector._item_tab_order(root)
+    def _item_order_issues(self, chain: list[QuickItemLike]) -> list[Issue]:
+        """Report places where the item focus chain jumps upward."""
         issues: list[Issue] = []
 
         for a, b in itertools.pairwise(chain):
@@ -300,6 +307,11 @@ class AccessibilityAuditor:
                 )
 
         return issues
+
+    def _check_item_tab_order(self, root: QuickItemLike) -> list[Issue]:
+        chain = SpatialInspector._item_tab_order(root)
+
+        return self._item_order_issues(chain)
 
     def _collect_buddies(self, widget: _QWidget, buddies: set[int]) -> None:
         """Add the id of every label buddy under ``widget`` (iterative: trees may be deep)."""
@@ -423,18 +435,10 @@ class AccessibilityAuditor:
 
         return _wcag_contrast_ratio(foreground, background)
 
-    def _check_tab_order(self, window: _QWidget) -> list[Issue]:
-        focusable = self._focusable_descendants(window)
-
-        if len(focusable) < 2:
-            return []
-
-        focusable_ids = {id(w) for w in focusable}
-
-        # Walk the whole chain (not step by step from a focusable widget): PySide2 5.15 leaks
-        # and crashes at exit when nextInFocusChain() returns a Python-owned window.
-        chain = [w for w in focus_chain(window, _MAX_TAB_CHAIN_STEPS) if id(w) in focusable_ids]
-
+    def _jump_issues(
+        self, chain: list[QtWidgets.QWidget], window: QtWidgets.QWidget
+    ) -> list[Issue]:
+        """Report each pair in the chain where focus moves upward."""
         issues: list[Issue] = []
 
         for a, b in itertools.pairwise(chain):
@@ -465,6 +469,30 @@ class AccessibilityAuditor:
                 )
 
         return issues
+
+    def _vertical_jumps(self, focusable_ids: set[int], window: QtWidgets.QWidget) -> list[Issue]:
+        """Report places where the window's focus chain jumps upward."""
+        chain = [w for w in focus_chain(window, _MAX_TAB_CHAIN_STEPS) if id(w) in focusable_ids]
+
+        return self._jump_issues(chain, window)
+
+    def _widget_order_issues(
+        self, focusable: list[QtWidgets.QWidget], window: QtWidgets.QWidget
+    ) -> list[Issue]:
+        """Report places where the widget focus chain jumps upward."""
+        focusable_ids = {id(w) for w in focusable}
+
+        # Walk the whole chain (not step by step from a focusable widget): PySide2 5.15 leaks
+        # and crashes at exit when nextInFocusChain() returns a Python-owned window.
+        return self._vertical_jumps(focusable_ids, window)
+
+    def _check_tab_order(self, window: _QWidget) -> list[Issue]:
+        focusable = self._focusable_descendants(window)
+
+        if len(focusable) < 2:
+            return []
+
+        return self._widget_order_issues(focusable, window)
 
     def _focusable_descendants(self, widget: _QWidget) -> list[_QWidget]:
         """Visible, enabled, focusable widgets under ``widget``, parents before children."""

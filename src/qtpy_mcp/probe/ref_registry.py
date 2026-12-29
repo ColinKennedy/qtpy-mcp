@@ -67,9 +67,9 @@ class RefRegistry:
         return self._generation
 
     def clear(self) -> None:
-        """Drop every ref and start a new generation."""
         # The counter keeps counting: restarting at 1 made a ref taken before a snapshot
         # (``w5``) silently name a different widget afterwards instead of reporting it expired.
+        """Drop every ref and start a new generation."""
         self._generation += 1
         self._refs.clear()
         self._reverse.clear()
@@ -122,8 +122,8 @@ class RefRegistry:
         """Return the object behind a ref, or None."""
         return self._refs.get(ref)
 
-    def resolve_or_raise(self, ref: str) -> object:
-        """Return the object behind a ref, raising if it is gone."""
+    def _require_live_object(self, ref: str) -> object:
+        """Return the object behind a ref, rejecting an expired one."""
         obj = self._refs.get(ref)
 
         if obj is None:
@@ -131,6 +131,12 @@ class RefRegistry:
                 f"Ref {ref} not found — it may have expired or been evicted. "
                 f"Call qt_snapshot to get fresh refs (current generation: {self._generation})"
             )
+
+        return obj
+
+    def resolve_or_raise(self, ref: str) -> object:
+        """Return the object behind a ref, raising if it is gone."""
+        obj = self._require_live_object(ref)
 
         # Imported here: _quick imports this module.
         from qtpy_mcp.probe import _quick

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from typing import TYPE_CHECKING
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets
@@ -15,6 +16,9 @@ from qtpy_mcp.reply_types import (
     VtkScreenshotReply,
 )
 from qtpy_mcp.untyped import VtkObject
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe._qt import QtCore, QtGui
 
 _QWidget = QtWidgets.QWidget
 
@@ -31,6 +35,96 @@ def _invoke(obj: VtkObject | None, method_name: str) -> VtkObject | None:
     result: VtkObject = method()
 
     return result
+
+
+def _actor_info(actor: VtkObject) -> VtkActorInfo:
+    """Summarize one VTK actor."""
+    info: VtkActorInfo = {
+        "class": type(actor).__name__,
+        "visibility": bool(_invoke(actor, "GetVisibility")),
+        "bounds": list(_invoke(actor, "GetBounds") or []),
+    }
+    mapper = _invoke(actor, "GetMapper")
+    dataset = _invoke(mapper, "GetInput")
+
+    if mapper and dataset:
+        info["points"] = int(_invoke(dataset, "GetNumberOfPoints") or 0)
+        info["cells"] = int(_invoke(dataset, "GetNumberOfCells") or 0)
+        info["scalar_range"] = list(_invoke(mapper, "GetScalarRange") or [])
+
+    return info
+
+
+def _open_png_buffer() -> QtCore.QBuffer:
+    """Create a writable Qt buffer."""
+    from qtpy_mcp.probe._qt import QtCore as _QtC
+    from qtpy_mcp.probe._qt import scoped
+
+    buf = _QtC.QBuffer()
+    buf.open(scoped(_QtC.QIODevice).OpenModeFlag.WriteOnly)
+
+    return buf
+
+
+def _pixmap_reply(pixmap: QtGui.QPixmap) -> VtkScreenshotReply:
+    """Encode a pixmap as a PNG screenshot reply."""
+    buf = _open_png_buffer()
+    pixmap.save(buf, "PNG")
+    png_bytes = bytes(buf.data())
+    buf.close()
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+
+    return {"image": b64, "width": pixmap.width(), "height": pixmap.height()}
+
+
+def _window_image(render_window: VtkObject) -> VtkObject:
+    """Return an updated image filter over the render window."""
+    from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+
+    w2i: VtkObject = vtkWindowToImageFilter()
+    w2i.SetInput(render_window)
+    w2i.Update()
+
+    return w2i
+
+
+def _written_png(image_filter: VtkObject) -> VtkObject:
+    """Write the filter's image to an in-memory PNG writer."""
+    from vtkmodules.vtkIOImage import vtkPNGWriter
+
+    writer: VtkObject = vtkPNGWriter()
+    writer.SetInputConnection(image_filter.GetOutputPort())
+    writer.WriteToMemoryOn()
+    writer.Write()
+
+    return writer
+
+
+def _render_window_png(render_window: VtkObject) -> bytes:
+    """Capture a VTK render window as PNG bytes."""
+    writer = _written_png(_window_image(render_window))
+
+    return bytes(writer.GetResult())
+
+
+def _actor_infos(renderer: VtkObject) -> list[VtkActorInfo]:
+    """Summarize every actor of the renderer."""
+    actors: list[VtkActorInfo] = []
+    actor_collection = _invoke(renderer, "GetActors")
+    _invoke(actor_collection, "InitTraversal")
+    actor_count = int(_invoke(actor_collection, "GetNumberOfItems") or 0)
+
+    for _ in range(actor_count):
+        actor = _invoke(actor_collection, "GetNextActor")
+
+        if actor is None:
+            break
+
+        info = _actor_info(actor)
+
+        actors.append(info)
+
+    return actors
 
 
 class VtkInspector:
@@ -64,31 +158,7 @@ class VtkInspector:
             }
 
         # Actors
-        actors: list[VtkActorInfo] = []
-        actor_collection = _invoke(renderer, "GetActors")
-        _invoke(actor_collection, "InitTraversal")
-        actor_count = int(_invoke(actor_collection, "GetNumberOfItems") or 0)
-
-        for _ in range(actor_count):
-            actor = _invoke(actor_collection, "GetNextActor")
-
-            if actor is None:
-                break
-
-            info: VtkActorInfo = {
-                "class": type(actor).__name__,
-                "visibility": bool(_invoke(actor, "GetVisibility")),
-                "bounds": list(_invoke(actor, "GetBounds") or []),
-            }
-            mapper = _invoke(actor, "GetMapper")
-            dataset = _invoke(mapper, "GetInput")
-
-            if mapper and dataset:
-                info["points"] = int(_invoke(dataset, "GetNumberOfPoints") or 0)
-                info["cells"] = int(_invoke(dataset, "GetNumberOfCells") or 0)
-                info["scalar_range"] = list(_invoke(mapper, "GetScalarRange") or [])
-
-            actors.append(info)
+        actors = _actor_infos(renderer)
 
         # Background
         bg = list(_invoke(renderer, "GetBackground") or [])
@@ -110,48 +180,29 @@ class VtkInspector:
         pixmap = widget.grab()
 
         if not pixmap.isNull():
-            from qtpy_mcp.probe._qt import QtCore as _QtC
-            from qtpy_mcp.probe._qt import scoped
-
-            QBuffer = _QtC.QBuffer
-            QIODevice = scoped(_QtC.QIODevice)
-
-            buf = QBuffer()
-            buf.open(QIODevice.OpenModeFlag.WriteOnly)
-            pixmap.save(buf, "PNG")
-            png_bytes = bytes(buf.data())
-            buf.close()
-            b64 = base64.b64encode(png_bytes).decode("ascii")
-
-            return {"image": b64, "width": pixmap.width(), "height": pixmap.height()}
+            return _pixmap_reply(pixmap)
 
         # Fallback: use vtkWindowToImageFilter
         render_window = self._get_render_window(widget)
         render_window.Render()
 
-        from vtkmodules.vtkIOImage import vtkPNGWriter
-        from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
-
-        w2i = vtkWindowToImageFilter()
-        w2i.SetInput(render_window)
-        w2i.Update()
-
-        writer = vtkPNGWriter()
-        writer.SetInputConnection(w2i.GetOutputPort())
-        writer.WriteToMemoryOn()
-        writer.Write()
-
-        png_bytes = bytes(writer.GetResult())
+        png_bytes = _render_window_png(render_window)
         b64 = base64.b64encode(png_bytes).decode("ascii")
         size = render_window.GetSize()
 
         return {"image": b64, "width": size[0], "height": size[1]}
 
-    def _resolve(self, ref: str) -> _QWidget:
+    def _require_ref(self, ref: str) -> object:
+        """Resolve a ref, rejecting an unknown one."""
         obj = self._registry.resolve(ref)
 
         if obj is None:
             raise ValueError(f"Ref not found: {ref}")
+
+        return obj
+
+    def _resolve(self, ref: str) -> _QWidget:
+        obj = self._require_ref(ref)
 
         _quick.reject_quick(obj, ref, "a VTK widget", "Capture Quick items with qt_screenshot.")
 

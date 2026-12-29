@@ -214,8 +214,10 @@ _WHY: dict[Strategy, str] = {
 }
 
 
-def generate(registry: RefRegistry, ref: str, item: QuickItemLike) -> LocatorResult:
-    """The most stable locator for ``item`` that matches only that item right now."""
+def _try_strategies(
+    item: QuickItemLike,
+) -> tuple[tuple[Strategy, Locator, int] | None, list[LocatorAttempt]]:
+    """Try each locator strategy and pick the first that matches only this item."""
     tried: list[LocatorAttempt] = []
     chosen: tuple[Strategy, Locator, int] | None = None
 
@@ -237,6 +239,13 @@ def generate(registry: RefRegistry, ref: str, item: QuickItemLike) -> LocatorRes
 
         if is_it and chosen is None:
             chosen = (strategy, candidate, len(found))
+
+    return chosen, tried
+
+
+def generate(registry: RefRegistry, ref: str, item: QuickItemLike) -> LocatorResult:
+    """The most stable locator for ``item`` that matches only that item right now."""
+    chosen, tried = _try_strategies(item)
 
     if chosen is None:
         raise ValueError(f"Could not build a unique locator for {ref} (item may be gone)")

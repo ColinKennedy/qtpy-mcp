@@ -18,6 +18,7 @@ from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe.recording import RecordingManager
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import RecordStopReply
 
 FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
@@ -46,8 +47,8 @@ def static_label(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
 
 
 def test_recording_keeps_to_the_requested_frame_rate(static_label: QtWidgets.QLabel) -> None:
-    """Recording keeps to the requested frame rate."""
     # Each interval used to start after the previous grab finished, so 30 fps ran at ~22.
+    """Recording keeps to the requested frame rate."""
     reg = RefRegistry()
     manager = RecordingManager(reg)
     started = manager.record_start(ref=reg.register(static_label), fps=30, max_seconds=5)
@@ -114,6 +115,13 @@ def _decode(frame: dict[str, object]) -> Image.Image:
     return Image.open(io.BytesIO(base64.b64decode(str(frame["png"])))).convert("RGB")
 
 
+def _expect_destroyed_error(result: RecordStopReply) -> None:
+    """Expect destroyed error."""
+    assert result["frames"], "frames from before the deletion are kept"
+    assert "destroyed" in str(result["error"])
+    assert "libshiboken" not in str(result["error"])
+
+
 @needs_quick
 def test_recording_survives_a_destroyed_qml_item(churn_view: object) -> None:
     """Recording survives a destroyed QML item."""
@@ -126,9 +134,7 @@ def test_recording_survives_a_destroyed_qml_item(churn_view: object) -> None:
     QtCore.QMetaObject.invokeMethod(root, "destroyDoomed")
     _run_loop(0.5)
     result = manager.record_stop(started["recording_id"])
-    assert result["frames"], "frames from before the deletion are kept"
-    assert "destroyed" in str(result["error"])
-    assert "libshiboken" not in str(result["error"])
+    _expect_destroyed_error(result)
     assert _decode(result["frames"][0]).getpixel((30, 30)) == (255, 0, 0)
 
 

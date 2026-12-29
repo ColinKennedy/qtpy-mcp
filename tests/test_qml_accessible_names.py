@@ -44,6 +44,13 @@ def test_items_without_a_name_fall_back_to_their_text(scene: Scene) -> None:
     assert _name(scene, "bare") == ""
 
 
+def _expect_accessible_names(scene: Scene) -> None:
+    """Expect accessible names."""
+    assert _name(scene, "named") == "Save file"
+    assert _name(scene, "namedField") == "Your name"
+    assert _name(scene, "bareField") == ""
+
+
 def test_reading_names_never_evaluates_a_qml_expression(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -56,9 +63,7 @@ def test_reading_names_never_evaluates_a_qml_expression(
     monkeypatch.setattr(_quick, "qml_eval", forbidden)
 
     for _ in range(50):
-        assert _name(scene, "named") == "Save file"
-        assert _name(scene, "namedField") == "Your name"
-        assert _name(scene, "bareField") == ""
+        _expect_accessible_names(scene)
 
 
 def test_audit_flags_only_the_control_with_no_name(scene: Scene) -> None:

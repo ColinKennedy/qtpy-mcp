@@ -38,8 +38,8 @@ def test_widgets_under_a_window_created_by_cpp_stay_valid(
     real_top_level_widgets = QtWidgets.QApplication.topLevelWidgets
 
     def only_the_popup() -> list[QtWidgets.QWidget]:
-        """List the top-level widgets without the combo box."""
         # Like Maya's Home window: a window C++ made, with no Python object holding it.
+        """List the top-level widgets without the combo box."""
         return [top for top in real_top_level_widgets() if top is not combo]
 
     monkeypatch.setattr(QtWidgets.QApplication, "topLevelWidgets", only_the_popup)

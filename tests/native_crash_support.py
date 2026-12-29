@@ -56,6 +56,15 @@ def _save_output(directory: Path, stdout: str | bytes | None, stderr: str | byte
     (directory / "stderr.txt").write_text(_text(stderr), encoding="utf-8")
 
 
+def _assert_no_native_crash(diagnostics: str, require_return: bool, stderr: str) -> None:
+    """Assert the case shows no fatal error and, if required, that the script returned."""
+    assert "fatal python error" not in stderr, diagnostics
+    assert "windows fatal exception" not in stderr, diagnostics
+
+    if require_return:
+        assert '"phase": "script_returned"' in stderr, diagnostics
+
+
 def run_native_case(
     script: Path,
     *args: str,
@@ -130,11 +139,7 @@ def run_native_case(
     )
     assert result.returncode == 0, diagnostics
     stderr = result.stderr.lower()
-    assert "fatal python error" not in stderr, diagnostics
-    assert "windows fatal exception" not in stderr, diagnostics
-
-    if require_return:
-        assert '"phase": "script_returned"' in stderr, diagnostics
+    _assert_no_native_crash(diagnostics, require_return, stderr)
 
     logger.debug("Native regression completed; artifacts retained at %s", directory)
 

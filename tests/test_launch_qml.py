@@ -60,6 +60,24 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
 # ------------------------------------------------------------ command building (no Qt)
 
 
+def _assert_launcher_options(argv: list[str], extra: dict[str, str]) -> None:
+    """Assert the launcher options and extra environment."""
+    assert json.loads(argv[argv.index("--initial") + 1]) == {"label": "x"}
+    assert argv[argv.index("--context") + 1] == "Theme=theme.qml"
+    assert extra == {
+        "QTPY_MCP_PROBE": "0",
+        "QT_FORCE_STDERR_LOGGING": "1",
+        "QT_QUICK_CONTROLS_STYLE": "Basic",
+    }
+
+
+def _assert_launcher_argv(argv: list[str]) -> None:
+    """Assert the launcher module, mode and QML file."""
+    assert argv[:3] == [sys.executable, "-m", "qtpy_mcp._qml_launcher"]
+    assert argv[3] == "view"
+    assert Path(argv[4]) == QML_DIR / "app.qml"
+
+
 def test_qml_command_builds_launcher_argv_and_disables_the_auto_hook() -> None:
     """QML command builds launcher argv and disables the auto hook."""
     argv, extra = qml_command(
@@ -70,16 +88,8 @@ def test_qml_command_builds_launcher_argv_and_disables_the_auto_hook() -> None:
         context=["Theme=theme.qml"],
         cwd=str(QML_DIR),
     )
-    assert argv[:3] == [sys.executable, "-m", "qtpy_mcp._qml_launcher"]
-    assert argv[3] == "view"
-    assert Path(argv[4]) == QML_DIR / "app.qml"
-    assert json.loads(argv[argv.index("--initial") + 1]) == {"label": "x"}
-    assert argv[argv.index("--context") + 1] == "Theme=theme.qml"
-    assert extra == {
-        "QTPY_MCP_PROBE": "0",
-        "QT_FORCE_STDERR_LOGGING": "1",
-        "QT_QUICK_CONTROLS_STYLE": "Basic",
-    }
+    _assert_launcher_argv(argv)
+    _assert_launcher_options(argv, extra)
 
 
 @pytest.mark.parametrize(

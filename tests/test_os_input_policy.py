@@ -151,6 +151,13 @@ def _call_os(tool: str, extra: JsonObject) -> tuple[str, bool, list[str]]:
     return run(main)
 
 
+def _assert_nothing_sent(sent: list[str], text: str) -> None:
+    """Assert the refusal message and that no input reached the app."""
+    assert "input_mode='qt'" in text
+    assert "mouse" not in sent and "drag" not in sent and "keys" not in sent
+    assert "scroll" not in sent
+
+
 @pytest.mark.parametrize(
     ("tool", "extra"),
     [
@@ -165,9 +172,7 @@ def test_off_refuses_os_before_reaching_the_app(tool: str, extra: JsonObject) ->
     _use("off")
     text, is_error, sent = _call_os(tool, extra)
     assert is_error
-    assert "input_mode='qt'" in text
-    assert "mouse" not in sent and "drag" not in sent and "keys" not in sent
-    assert "scroll" not in sent
+    _assert_nothing_sent(sent, text)
 
 
 def test_minimal_refuses_mouse_but_not_keys() -> None:

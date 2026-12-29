@@ -99,6 +99,14 @@ def _spawn(app: App, reg_dir: Path) -> None:
     )
 
 
+def _fail_on_exited_app(apps: list[App]) -> None:
+    """Fail the test if any app process has already exited."""
+    for a in apps:
+        if a.proc is not None and a.proc.poll() is not None:
+            err = a.proc.stderr.read().decode() if a.proc.stderr else ""
+            pytest.fail(f"{a.title} exited early ({a.proc.returncode}):\n{err}")
+
+
 def _wait_registered(apps: list[App]) -> None:
     deadline = time.monotonic() + STARTUP_TIMEOUT
     want: set[int] = set()
@@ -117,10 +125,7 @@ def _wait_registered(apps: list[App]) -> None:
         if len(want) == len(apps) and want <= have:
             return
 
-        for a in apps:
-            if a.proc is not None and a.proc.poll() is not None:
-                err = a.proc.stderr.read().decode() if a.proc.stderr else ""
-                pytest.fail(f"{a.title} exited early ({a.proc.returncode}):\n{err}")
+        _fail_on_exited_app(apps)
 
         time.sleep(0.2)
 
@@ -269,15 +274,20 @@ def test_find_anywhere_names_the_owning_process_for_every_hit(fleet: list[App]) 
         assert f"{app.name}-{app.pid}" in text
 
 
+def _assert_lists_candidates(fleet: list[App], text: str) -> None:
+    """Assert the error names both candidate processes."""
+    assert str(fleet[0].pid) in text
+    assert str(fleet[1].pid) in text
+    assert "PIPE-1234" in text
+
+
 @flaky.SLOW_APP_REGISTRATION
 def test_ambiguous_name_is_an_error_that_lists_candidates(fleet: list[App]) -> None:
     """A shared name errors and lists each candidate's pid and title."""
     result = _drive("qt_screenshot", {"instance": "houdini", "describe": "Foo bar"})
     assert result.is_error
     text = _text(result)
-    assert str(fleet[0].pid) in text
-    assert str(fleet[1].pid) in text
-    assert "PIPE-1234" in text
+    _assert_lists_candidates(fleet, text)
     assert "DEV-1515" in text
 
 

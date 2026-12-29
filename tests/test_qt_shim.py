@@ -8,11 +8,16 @@ def test_binding_detection():
     assert QT_BINDING in ("PySide2", "PySide6", "PyQt5", "PyQt6")
 
 
-def test_core_modules_available():
-    """Core modules available."""
+def _expect_core_classes() -> None:
+    """Expect core classes."""
     assert hasattr(QtCore, "QObject")
     assert hasattr(QtCore, "Slot")
     assert hasattr(QtWidgets, "QApplication")
+
+
+def test_core_modules_available():
+    """Core modules available."""
+    _expect_core_classes()
     assert hasattr(QtGui, "QKeyEvent")
     assert hasattr(QtNetwork, "QTcpServer")
 

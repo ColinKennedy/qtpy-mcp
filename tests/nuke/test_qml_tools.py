@@ -218,8 +218,8 @@ def test_locator_names_the_item(demo: QmlDemo) -> None:
 
 
 def test_layout_and_visibility_tools_work_on_qml(demo: QmlDemo) -> None:
-    """Layout and visibility tools work on QML."""
     # A fresh ref per call: Controls may rebuild an item between two calls.
+    """Layout and visibility tools work on QML."""
     assert "visible" in demo.text("qt_check_visible", ref=demo.ref("amountSlider")).lower()
     assert demo.text("qt_describe_layout", ref=demo.ref("amountSlider"))
     assert demo.text("qt_neighbors", ref=demo.ref("amountSlider"))

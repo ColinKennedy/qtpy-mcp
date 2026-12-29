@@ -11,12 +11,16 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from queue import Queue
+from typing import TYPE_CHECKING
 
 from qtpy_mcp import registry
-from qtpy_mcp.client import QtClient
+from qtpy_mcp.client import InProcessQtClient, QtClient
 from qtpy_mcp.json_types import as_json_object
 from qtpy_mcp.probe import Probe, install
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, native
+
+if TYPE_CHECKING:
+    from PySide6.QtQuick import QQuickView
 
 MODES = ("app", "fixed", "idle", "find", "rooted", "full")
 
@@ -26,6 +30,29 @@ def _barrier(queue: Queue[tuple[str, Future[dict[str, int]]]], action: str) -> d
     queue.put((action, result))
 
     return result.result(timeout=10)
+
+
+def _timed_queries(client: InProcessQtClient, mode: str) -> float:
+    """Run one cycle of probe queries and return its duration in milliseconds."""
+    started = time.perf_counter()
+
+    if mode == "full":
+        client.snapshot()
+
+    found = as_json_object(client.call("find_semantic", object_name="permanentSentinel"))
+    assert found["count"] == 1, found
+    missing = as_json_object(client.call("find_semantic", object_name="absentSentinel"))
+    assert missing["count"] == 0, missing
+
+    if mode == "rooted":
+        root = as_json_object(client.call("find_semantic", object_name="soakRoot"))
+        matches = root["widgets"]
+        assert isinstance(matches, list) and root["count"] == 1, root
+        ref = as_json_object(matches[0])["ref"]
+        assert isinstance(ref, str)
+        client.snapshot(root_ref=ref)
+
+    return (time.perf_counter() - started) * 1000
 
 
 def _drive(
@@ -40,27 +67,7 @@ def _drive(
         if instance is not None and mode != "idle":
             # Each visit reconnects to the same host. Even an unsuccessful search walks the tree.
             with QtClient.connect(instance) as client:
-                started = time.perf_counter()
-
-                if mode == "full":
-                    client.snapshot()
-
-                found = as_json_object(
-                    client.call("find_semantic", object_name="permanentSentinel")
-                )
-                assert found["count"] == 1, found
-                missing = as_json_object(client.call("find_semantic", object_name="absentSentinel"))
-                assert missing["count"] == 0, missing
-
-                if mode == "rooted":
-                    root = as_json_object(client.call("find_semantic", object_name="soakRoot"))
-                    matches = root["widgets"]
-                    assert isinstance(matches, list) and root["count"] == 1, root
-                    ref = as_json_object(matches[0])["ref"]
-                    assert isinstance(ref, str)
-                    client.snapshot(root_ref=ref)
-
-                latency_ms = (time.perf_counter() - started) * 1000
+                latency_ms = _timed_queries(client, mode)
         else:
             latency_ms = 0.0
 
@@ -95,8 +102,8 @@ def _sample(root: QtCore.QObject, probe: Probe | None) -> dict[str, int]:
     }
 
 
-def _run(mode: str, cycles: int) -> None:
-    app = QtWidgets.QApplication([])
+def _show_view() -> QQuickView:
+    """Show the soak scene with its editor loader active."""
     view = native("QtQuick").QQuickView()
     source = Path(__file__).resolve().parent / "qml" / "soak_registry.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(source)))
@@ -106,6 +113,13 @@ def _run(mode: str, cycles: int) -> None:
     loader = root.findChild(QtCore.QObject, "editorLoader")
     assert loader is not None
     assert loader.setProperty("active", True)
+
+    return view
+
+
+def _run(mode: str, cycles: int) -> None:
+    app = QtWidgets.QApplication([])
+    view = _show_view()
     probe = None
 
     if mode != "app":

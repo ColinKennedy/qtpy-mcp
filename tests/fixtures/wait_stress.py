@@ -289,14 +289,8 @@ def qml_auto_wait(registry: RefRegistry) -> str:
 _VIEW: list[QuickViewLike] = []
 
 
-def main(scenario: str) -> None:
-    """Run one wait scenario and print its outcome."""
-    faulthandler.enable()
-
-    if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
-        faulthandler.dump_traceback_later(float(stack_after))
-
-    app = QtWidgets.QApplication(sys.argv)
+def _run_scenario(app: QtWidgets.QApplication, scenario: str) -> RefRegistry:
+    """Run the scenario and print its outcome; QML runs exit here unless ``normal``."""
     is_qml = scenario.startswith("qml_")
 
     if is_qml:
@@ -317,6 +311,19 @@ def main(scenario: str) -> None:
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(0)
+
+    return registry
+
+
+def main(scenario: str) -> None:
+    """Run one wait scenario and print its outcome."""
+    faulthandler.enable()
+
+    if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
+        faulthandler.dump_traceback_later(float(stack_after))
+
+    app = QtWidgets.QApplication(sys.argv)
+    registry = _run_scenario(app, scenario)
 
     _tear_down_view(registry)
 

@@ -56,11 +56,18 @@ def as_spec(value: object) -> JsonObject:
     raise ValueError(f"Expected a ref string or an object, got {type(value).__name__}")
 
 
-def resolve_widget(registry: RefRegistry, ref: str) -> QtWidgets.QWidget:
+def _require_ref(ref: str, registry: RefRegistry) -> object:
+    """Resolve a ref, rejecting an unknown one."""
     obj = registry.resolve(ref)
 
     if obj is None:
         raise ValueError(f"Widget ref not found: {ref}")
+
+    return obj
+
+
+def resolve_widget(registry: RefRegistry, ref: str) -> QtWidgets.QWidget:
+    obj = _require_ref(ref, registry)
 
     if not isinstance(obj, _QWidget):
         raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget")
@@ -81,6 +88,16 @@ def view_of(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractItemView | None:
     return widget.findChild(_QAbstractItemView)
 
 
+def _require_index(column: int, model: QtCore.QAbstractItemModel, row: int) -> QtCore.QModelIndex:
+    """Return the model index of a row, rejecting one out of range."""
+    index = model.index(int(row), column)
+
+    if not index.isValid():
+        raise ValueError(f"Row {row} out of range (model has {model.rowCount()} rows)")
+
+    return index
+
+
 def find_index(
     view: QtWidgets.QAbstractItemView, row: int | None, text: str | None, column: int = 0
 ) -> QtCore.QModelIndex:
@@ -91,12 +108,7 @@ def find_index(
         raise ValueError("The view has no model")
 
     if row is not None:
-        index = model.index(int(row), column)
-
-        if not index.isValid():
-            raise ValueError(f"Row {row} out of range (model has {model.rowCount()} rows)")
-
-        return index
+        return _require_index(column, model, row)
 
     start = model.index(0, column)
     flags = _Qt.MatchFlag
@@ -148,6 +160,43 @@ def default_point(widget: QtWidgets.QWidget) -> QtCore.QPoint:
     return _QPoint(hits[len(hits) // 2], middle)
 
 
+def _matching_tab_indexes(bar: QtWidgets.QTabBar, tab: str) -> list[int]:
+    """Return the indexes of matching tabs, rejecting no match."""
+    matches = [i for i in range(bar.count()) if tab.lower() in bar.tabText(i).lower()]
+
+    if not matches:
+        raise ValueError(f"No tab with text {tab!r}")
+
+    return matches
+
+
+def _tab_target(tab: int | str, widget: QtWidgets.QWidget) -> Target:
+    """Resolve a tab given by index or label to a click target."""
+    bar = _tab_bar(widget)
+
+    if isinstance(tab, str):
+        matches = _matching_tab_indexes(bar, tab)
+
+        tab = matches[0]
+
+    if not 0 <= int(tab) < bar.count():
+        raise ValueError(f"Tab {tab} out of range (0..{bar.count() - 1})")
+
+    rect = bar.tabRect(int(tab))
+
+    return Target(bar, rect.center(), rect)
+
+
+def _require_view(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractItemView:
+    """Return the item view behind a widget."""
+    view = view_of(widget)
+
+    if view is None:
+        raise ValueError(f"{type(widget).__name__} is not an item view; row/text unsupported")
+
+    return view
+
+
 def resolve_target(
     widget: QtWidgets.QWidget,
     position: list[int] | None = None,
@@ -165,28 +214,10 @@ def resolve_target(
     bottom edge, which is where a drop must land to insert between rows.
     """
     if tab is not None:
-        bar = _tab_bar(widget)
-
-        if isinstance(tab, str):
-            matches = [i for i in range(bar.count()) if tab.lower() in bar.tabText(i).lower()]
-
-            if not matches:
-                raise ValueError(f"No tab with text {tab!r}")
-
-            tab = matches[0]
-
-        if not 0 <= int(tab) < bar.count():
-            raise ValueError(f"Tab {tab} out of range (0..{bar.count() - 1})")
-
-        rect = bar.tabRect(int(tab))
-
-        return Target(bar, rect.center(), rect)
+        return _tab_target(tab, widget)
 
     if row is not None or text is not None:
-        view = view_of(widget)
-
-        if view is None:
-            raise ValueError(f"{type(widget).__name__} is not an item view; row/text unsupported")
+        view = _require_view(widget)
 
         index = find_index(view, row, text, column)
         view.scrollTo(index)

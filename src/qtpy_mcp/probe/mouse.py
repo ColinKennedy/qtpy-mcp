@@ -87,35 +87,27 @@ class Pointer(Protocol):
 
     def move(self, global_pt: QtCore.QPoint) -> None:
         """Move the pointer with a button possibly held."""
-        ...
 
     def hover(self, global_pt: QtCore.QPoint) -> None:
         """Move the pointer with no button held."""
-        ...
 
     def press(self, global_pt: QtCore.QPoint, button: str) -> None:
         """Press a mouse button."""
-        ...
 
     def release(self, global_pt: QtCore.QPoint, button: str) -> None:
         """Release a mouse button."""
-        ...
 
     def double(self, global_pt: QtCore.QPoint, button: str) -> None:
         """Double-click a mouse button."""
-        ...
 
     def modifiers_down(self, names: list[str]) -> None:
         """Hold the named modifier keys down."""
-        ...
 
     def modifiers_up(self, names: list[str]) -> None:
         """Release the named modifier keys."""
-        ...
 
     def wait(self) -> None:
         """Wait for the application to take in the last event."""
-        ...
 
 
 @dataclass

@@ -103,8 +103,8 @@ def test_close_shuts_the_probe_down(qapp: QtWidgets.QApplication, window: _Count
     assert client.probe.is_down
 
 
-def test_qtpy_mcp_inprocess_fixture_is_headless_when_it_makes_the_app() -> None:
-    """A fresh interpreter with no QApplication gets one on the offscreen platform."""
+def _run_click_script() -> subprocess.CompletedProcess[str]:
+    """Click a button in a subprocess that has no Qt platform set."""
     code = (
         "from qtpy_mcp.client import InProcessQtClient\n"
         "from qtpy_mcp.probe._qt import QtWidgets, QtGui\n"
@@ -119,8 +119,14 @@ def test_qtpy_mcp_inprocess_fixture_is_headless_when_it_makes_the_app() -> None:
     env = {k: v for k, v in os.environ.items() if k not in ("QT_QPA_PLATFORM", "QTPY_MCP_HEADLESS")}
     src = os.path.join(os.path.dirname(os.path.dirname(__file__)), "src")
     env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
-    done = subprocess.run(
+
+    return subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False
     )
+
+
+def test_qtpy_mcp_inprocess_fixture_is_headless_when_it_makes_the_app() -> None:
+    """A fresh interpreter with no QApplication gets one on the offscreen platform."""
+    done = _run_click_script()
     assert done.returncode == 0, done.stderr
     assert "PLATFORM offscreen" in done.stdout

@@ -81,6 +81,30 @@ class _OriginalEnvironment:
     locale: QtCore.QLocale
 
 
+def _check_environment(
+    app: QtWidgets.QApplication, direction: str | None, palette: str | None
+) -> None:
+    """Reject a missing application or unknown palette or direction."""
+    if app is None:
+        raise ValueError("No QApplication running")
+
+    if palette is not None and palette not in _PALETTES:
+        raise ValueError(f"palette must be one of {', '.join(_PALETTES)}")
+
+    if direction is not None and direction not in ("ltr", "rtl"):
+        raise ValueError("direction must be 'ltr' or 'rtl'")
+
+
+def _require_locale(locale: str) -> QtCore.QLocale:
+    """Build a locale, rejecting an unknown name."""
+    loc = _QLocale(locale)
+
+    if loc.name() == "C" and locale not in ("C", "c"):
+        raise ValueError(f"Unknown locale {locale!r} (try e.g. de_DE, ar_SA, ja_JP)")
+
+    return loc
+
+
 class EnvironmentSimulator:
     """Applies and reverts application-wide appearance settings."""
 
@@ -133,14 +157,7 @@ class EnvironmentSimulator:
         """Change the application's locale, direction, palette or font."""
         app = _QApplication.instance()
 
-        if app is None:
-            raise ValueError("No QApplication running")
-
-        if palette is not None and palette not in _PALETTES:
-            raise ValueError(f"palette must be one of {', '.join(_PALETTES)}")
-
-        if direction is not None and direction not in ("ltr", "rtl"):
-            raise ValueError("direction must be 'ltr' or 'rtl'")
+        _check_environment(app, direction, palette)
 
         if scale is not None and not 0.25 <= scale <= 8:
             raise ValueError("scale must be between 0.25 and 8")
@@ -187,10 +204,7 @@ class EnvironmentSimulator:
                 )
 
             if locale is not None:
-                loc = _QLocale(locale)
-
-                if loc.name() == "C" and locale not in ("C", "c"):
-                    raise ValueError(f"Unknown locale {locale!r} (try e.g. de_DE, ar_SA, ja_JP)")
+                loc = _require_locale(locale)
 
                 _QLocale.setDefault(loc)
 

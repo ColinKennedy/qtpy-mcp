@@ -28,13 +28,12 @@ pytestmark = [
 ]
 
 
-def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
-    qapp: QtWidgets.QApplication,
-) -> None:
-    """Second request is answered while the first runs a nested loop."""
+def _start_nested_loop_server() -> JsonRpcServer:
+    """Start nested loop server."""
     release = {"flag": False}
 
     def handler(method: str, params: JsonObject) -> str:
+        """Answer one RPC request on the GUI thread."""
         if method == "block":  # like QMessageBox.exec(): returns only when told to
             loop = QtCore.QEventLoop()
             ticker = QtCore.QTimer()
@@ -50,13 +49,19 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
 
         return method
 
-    server = JsonRpcServer(handler)
-    assert server.start(0)
+    return JsonRpcServer(handler)
+
+
+def _exchange_while_blocked(
+    qapp: QtWidgets.QApplication, server: JsonRpcServer
+) -> list[JsonObject]:
+    """Exchange while blocked."""
     port = server.port()
     replies: list[JsonObject] = []
     errors: list[BaseException] = []
 
     def client() -> None:
+        """Send this client's requests and collect the replies."""
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
                 reader = conn.makefile("rb")
@@ -86,4 +91,15 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
     assert not errors, errors
     by_id = {r["id"]: r["result"] for r in replies}
     assert by_id == {1: "unblocked", 2: "ping", 3: "release"}
+
+    return replies
+
+
+def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
+    qapp: QtWidgets.QApplication,
+) -> None:
+    """Second request is answered while the first runs a nested loop."""
+    server = _start_nested_loop_server()
+    assert server.start(0)
+    replies = _exchange_while_blocked(qapp, server)
     assert replies[0]["id"] == 2, "ping should be answered before the dialog closes"

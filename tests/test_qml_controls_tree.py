@@ -25,15 +25,7 @@ class TreeScene:
 
     def __init__(self) -> None:
         """Build the model and load the scene."""
-        gui = native("QtGui")
-        self.model = gui.QStandardItemModel()
-
-        for name in ("a", "b"):
-            parent = gui.QStandardItem(name)
-            self.model.appendRow(parent)
-
-            for child in ("c1", "c2"):
-                parent.appendRow(gui.QStandardItem(name + child))
+        self._fill_model()
 
         self.engine = QtQml.QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("treeModel", self.model)
@@ -45,6 +37,18 @@ class TreeScene:
         self.views = ItemViewActions(self.reg)
         self.tree = self.window.findChild(QtCore.QObject, "tree")
         self.ref = self.reg.register(self.tree)
+
+    def _fill_model(self) -> None:
+        """Fill model."""
+        gui = native("QtGui")
+        self.model = gui.QStandardItemModel()
+
+        for name in ("a", "b"):
+            parent = gui.QStandardItem(name)
+            self.model.appendRow(parent)
+
+            for child in ("c1", "c2"):
+                parent.appendRow(gui.QStandardItem(name + child))
 
     def expand(self, row: int) -> None:
         """Expand ``row`` and wait for the view to relayout."""

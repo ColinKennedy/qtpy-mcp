@@ -15,13 +15,12 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from qtpy_mcp.probe._qt import QtGui, QtWidgets
 from qtpy_mcp.reply_types import DiffReply
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 from qtpy_mcp.probe import _qt_image
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, native
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe.evidence import VisualRegression, compute_diff
 from qtpy_mcp.probe.highlight import Highlighter
@@ -43,8 +42,6 @@ def _png(b64: str) -> Image.Image:
 
 
 def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> QtGui.QImage:
-    from qtpy_mcp.probe._qt import QtGui
-
     image = QtGui.QImage(width, height, QtGui.QImage.Format.Format_RGB32)
     image.fill(QtGui.QColor(*colour))
 
@@ -54,8 +51,6 @@ def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> QtGui.QIma
 def _paint(
     image: QtGui.QImage, x: int, y: int, w: int, h: int, colour: tuple[int, int, int]
 ) -> QtGui.QImage:
-    from qtpy_mcp.probe._qt import QtGui
-
     out = image.copy()
     painter = QtGui.QPainter(out)
     painter.fillRect(x, y, w, h, QtGui.QColor(*colour))
@@ -72,6 +67,7 @@ def _diff(
     )
 
 
+# wanna-split: ignore[WS204]
 def test_qt_diff_counts_changed_pixels_like_pillow(qapp: QtWidgets.QApplication) -> None:
     """Qt diff counts changed pixels like Pillow."""
     base = _qimage(10, 10, (0, 0, 0))
@@ -104,6 +100,7 @@ def test_qt_diff_ignore_regions_threshold_and_size(qapp: QtWidgets.QApplication)
         _diff(base, changed, ignore_regions=[[1, 2]])
 
 
+# wanna-split: ignore[WS204]
 def test_qt_border_matches_pillow_outline(qapp: QtWidgets.QApplication) -> None:
     """Qt border matches Pillow outline."""
     out = _qt_image.draw_border(_qimage(20, 12, (255, 255, 255)), (255, 0, 0), 2)
@@ -115,6 +112,7 @@ def test_qt_border_matches_pillow_outline(qapp: QtWidgets.QApplication) -> None:
     assert image.getpixel((10, 6)) == (255, 255, 255)
 
 
+# wanna-split: ignore[WS204]
 def test_widget_visual_diff_without_pillow(
     qapp: QtWidgets.QApplication,
     sample_window: QtWidgets.QMainWindow,
@@ -141,8 +139,6 @@ def test_widget_highlight_without_pillow(
     no_pillow: None,
 ) -> None:
     """Widget highlight without Pillow."""
-    from qtpy_mcp.probe._qt import QtWidgets
-
     button = sample_window.findChild(QtWidgets.QPushButton, "IncrementButton")
     ref = registry.register(button, prefix="w")
     highlighter = Highlighter(registry, Screenshotter(registry))

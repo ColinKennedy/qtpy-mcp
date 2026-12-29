@@ -168,13 +168,18 @@ def test_locator_names_the_item(panel: QmlPanel) -> None:
     assert "createButton" in out
 
 
+def _assert_layout_tools_answer(panel: QmlPanel, slider: str) -> None:
+    """The visibility and layout tools answer for the QML item."""
+    assert "visible" in panel.text("qt_check_visible", ref=slider).lower()
+    assert panel.text("qt_describe_layout", ref=slider)
+    assert panel.text("qt_neighbors", ref=slider)
+
+
 def test_layout_and_visibility_tools_work_on_qml(panel: QmlPanel) -> None:
     """Layout and visibility tools work on QML."""
     slider = panel.ref("amountSlider")
 
-    assert "visible" in panel.text("qt_check_visible", ref=slider).lower()
-    assert panel.text("qt_describe_layout", ref=slider)
-    assert panel.text("qt_neighbors", ref=slider)
+    _assert_layout_tools_answer(panel, slider)
 
 
 def test_signal_spy_sees_a_qml_signal(panel: QmlPanel) -> None:

@@ -12,12 +12,11 @@ from typing import Protocol
 import pytest
 from PIL import Image
 
-from qtpy_mcp.probe._qt import QtGui, QtWidgets
-from qtpy_mcp.reply_types import ScreenshotReply
+from qtpy_mcp.probe._qt import QtWidgets
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, native
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe.evidence import VisualRegression
 from qtpy_mcp.probe.highlight import Highlighter
@@ -25,6 +24,7 @@ from qtpy_mcp.probe.recording import RecordingManager, _grab_png
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.spatial import SpatialInspector
+from qtpy_mcp.reply_types import ScreenshotReply
 
 FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
@@ -207,6 +207,7 @@ def test_record_default_target_uses_quick_window(
     assert result["frames"] and result["width"] > 0
 
 
+# wanna-split: ignore[WS204]
 def test_highlight_quick_item_boxes_the_item(
     registry: RefRegistry, scene: QtGui.QWindow, qapp: QtWidgets.QApplication
 ) -> None:
@@ -263,6 +264,7 @@ def test_annotated_quick_window_lists_items(registry: RefRegistry, scene: QtGui.
     assert {"OK", "Blue"} <= texts
 
 
+# wanna-split: ignore[WS201]
 def test_annotated_quick_widget_skips_hidden(
     registry: RefRegistry, quick_widget: _QuickHost
 ) -> None:

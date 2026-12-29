@@ -113,6 +113,7 @@ class FakeProbe:
             self._writers.discard(writer)
             writer.close()
 
+    # wanna-split: ignore[WS205]
     def _result(self, req: dict[str, JSON]) -> object:
         method = req["method"]
 

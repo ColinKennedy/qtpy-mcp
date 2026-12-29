@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 import pytest
 
@@ -11,6 +11,12 @@ from qtpy_mcp.probe import os_input
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.inputs import InputController
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from qtpy_mcp.json_types import JsonObject
+
 
 Qt = scoped(QtCore.Qt)
 QApplication = QtWidgets.QApplication
@@ -510,6 +516,13 @@ def test_mime_mode_with_custom_payload_onto_widget(
     sink.close()
 
 
+def _assert_stepped_drag(kinds: list[str]) -> None:
+    """Assert a press, several moves and a release."""
+    assert kinds[0] == "press"
+    assert kinds[-1] == "release"
+    assert kinds.count("move") >= 8
+
+
 def test_drag_mouse_mode_sends_intermediate_moves(
     qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
 ) -> None:
@@ -524,9 +537,7 @@ def test_drag_mouse_mode_sends_intermediate_moves(
         mode="mouse",
     )
     kinds = rec.kinds()
-    assert kinds[0] == "press"
-    assert kinds[-1] == "release"
-    assert kinds.count("move") >= 8
+    _assert_stepped_drag(kinds)
     rec.close()
 
 
@@ -602,15 +613,22 @@ def test_splitter_bad_handle(
     splitter.close()
 
 
-def test_drag_tab_to_reorder(
-    qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
-) -> None:
-    """Dragging a movable tab changes the tab order."""
+def _three_tab_bar() -> QTabBar:
+    """Build a movable tab bar with three tabs."""
     bar = QTabBar()
     bar.setMovable(True)
 
     for name in ("one", "two", "three"):
         bar.addTab(name)
+
+    return bar
+
+
+def test_drag_tab_to_reorder(
+    qapp: QtWidgets.QApplication, registry: RefRegistry, inputs: InputController
+) -> None:
+    """Dragging a movable tab changes the tab order."""
+    bar = _three_tab_bar()
 
     _show(qapp, bar)
     ref = _ref(registry, bar)
@@ -862,6 +880,13 @@ def fake_os() -> Iterator[FakeBackend]:
     os_input._set_backend(None)
 
 
+def _assert_os_click(fake_os: FakeBackend, gx: int, gy: int) -> None:
+    """Assert the backend moved to the point, then pressed and released."""
+    assert fake_os.calls[0] == ("move", gx, gy)
+    assert ("button", "left", True) in fake_os.calls
+    assert fake_os.calls[-1] == ("button", "left", False)
+
+
 def test_os_click_moves_cursor_and_presses(
     qapp: QtWidgets.QApplication,
     registry: RefRegistry,
@@ -872,9 +897,7 @@ def test_os_click_moves_cursor_and_presses(
     rec = _show(qapp, Recorder())
     result = inputs.mouse.mouse(_ref(registry, rec), input_mode="os", position=[5, 6])
     gx, gy = result["target"]["global"]
-    assert fake_os.calls[0] == ("move", gx, gy)
-    assert ("button", "left", True) in fake_os.calls
-    assert fake_os.calls[-1] == ("button", "left", False)
+    _assert_os_click(fake_os, gx, gy)
     assert rec.kinds() == []  # nothing was synthesized in Qt
     rec.close()
 
@@ -950,6 +973,13 @@ def _two_windows(
     return edit, sink
 
 
+def _assert_typed_into_target(fake_os: FakeBackend, result: JsonObject, target: QWidget) -> None:
+    """Assert the target was activated and the text was injected."""
+    assert result["ok"] is True
+    assert target.isActiveWindow()
+    assert fake_os.calls == [("text", "abc")]
+
+
 def test_os_keys_activate_target_window_before_injecting(
     qapp: QtWidgets.QApplication,
     registry: RefRegistry,
@@ -960,9 +990,7 @@ def test_os_keys_activate_target_window_before_injecting(
     target = QWidget()
     edit, sink = _two_windows(qapp, target)
     result = inputs.keyboard.keys(ref=_ref(registry, edit), text="abc", input_mode="os")
-    assert result["ok"] is True
-    assert target.isActiveWindow()
-    assert fake_os.calls == [("text", "abc")]
+    _assert_typed_into_target(fake_os, result, target)
     target.close()
     sink.close()
 
@@ -1004,10 +1032,17 @@ def test_os_mode_unavailable_offscreen(
 
 
 def test_os_backend_import_is_safe() -> None:
-    """The OS input module loads and its error type is a ``RuntimeError``."""
     # Importing and constructing nothing must never touch platform libraries.
+    """The OS input module loads and its error type is a ``RuntimeError``."""
     assert os_input.get_backend is not None
     assert issubclass(os_input._OsInputError, RuntimeError)
+
+
+def _assert_chords(parse_chord: Callable[[str], tuple[list[str], str]]) -> None:
+    """Assert the modifier and key split of several chords."""
+    assert parse_chord("Ctrl+Shift+P") == (["ctrl", "shift"], "P")
+    assert parse_chord("Ctrl++") == (["ctrl"], "+")
+    assert parse_chord("+") == ([], "+")
 
 
 # --------------------------------------------------------------------------- dispatch
@@ -1015,8 +1050,6 @@ def test_chord_parsing() -> None:
     """Chord strings split into modifiers and key, including a literal plus."""
     from qtpy_mcp.probe.keyboard import parse_chord
 
-    assert parse_chord("Ctrl+Shift+P") == (["ctrl", "shift"], "P")
-    assert parse_chord("Ctrl++") == (["ctrl"], "+")
-    assert parse_chord("+") == ([], "+")
+    _assert_chords(parse_chord)
     assert parse_chord("Return") == ([], "Return")
     assert parse_chord("Cmd+K") == (["meta"], "K")

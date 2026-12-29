@@ -15,7 +15,12 @@ from qtpy_mcp.probe._qt import QtWidgets
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
+from typing import TYPE_CHECKING, Protocol
+
 from tests.test_qml_input import QtQuick, Scene, _destroy
+
+if TYPE_CHECKING:
+    from qtpy_mcp.json_types import JsonObject
 
 
 @pytest.fixture
@@ -60,6 +65,20 @@ def test_qml_keys_type_into_a_background_window_without_foreground(
     assert not scene.window.isActive()
 
 
+class _Focusable(Protocol):
+    """An item that reports whether it holds the focus."""
+
+    def hasFocus(self) -> bool:
+        """Return whether the item has the focus."""
+
+
+def _assert_unconfirmed_focus(field: _Focusable, reply: JsonObject) -> None:
+    """Assert the field has focus and the reply does not claim it is confirmed."""
+    assert field.hasFocus()
+    assert reply["focus_confirmed"] is False
+    assert reply["requested"]["object_name"] == "field"
+
+
 def test_qml_focus_set_does_not_take_the_foreground(
     scene: Scene, holder: QtWidgets.QWidget
 ) -> None:
@@ -69,7 +88,5 @@ def test_qml_focus_set_does_not_take_the_foreground(
     field = scene.window.findChild(QtQuick.QQuickItem, "field")
     # Qt Quick only reports *active* focus in a window the OS activated; the item still holds
     # the scene's logical focus and the reply says so instead of pretending.
-    assert field.hasFocus()
-    assert reply["focus_confirmed"] is False
-    assert reply["requested"]["object_name"] == "field"
+    _assert_unconfirmed_focus(field, reply)
     assert holder.isActiveWindow()

@@ -44,14 +44,19 @@ def test_registry_dir_honours_override(tmp_path: Path) -> None:
     assert (tmp_path / "reg").is_dir()
 
 
+def _expect_registered_instance(found: list[InstanceInfo], port: int) -> None:
+    """Expect registered instance."""
+    assert [i.id for i in found] == [f"houdini-{os.getpid()}"]
+    assert found[0].port == port
+    assert found[0].token == "secret"
+
+
 def test_register_and_list_round_trip(listener: socket.socket) -> None:
     """Register and list round trip."""
     port = listener.getsockname()[1]
     registry.register(_info("houdini", port))
     found = registry.list_instances()
-    assert [i.id for i in found] == [f"houdini-{os.getpid()}"]
-    assert found[0].port == port
-    assert found[0].token == "secret"
+    _expect_registered_instance(found, port)
 
 
 def test_public_view_hides_the_token(listener: socket.socket) -> None:
@@ -139,6 +144,20 @@ def test_pid_alive() -> None:
     assert not registry.pid_alive(2_000_000_000)
 
 
+def _expect_exact_matches(items: list[InstanceInfo]) -> None:
+    """Expect exact matches."""
+    assert [i.pid for i in registry.match_instance(items, "blender-300")] == [300]
+    assert [i.pid for i in registry.match_instance(items, "300")] == [300]
+    assert [i.pid for i in registry.match_instance(items, "BLEN")] == [300]
+
+
+def _expect_ambiguous_and_missing_matches(items: list[InstanceInfo]) -> None:
+    """Expect ambiguous and missing matches."""
+    assert {i.pid for i in registry.match_instance(items, "houdini")} == {100, 200}  # ambiguous
+    assert registry.match_instance(items, "nothing") == []
+    assert registry.match_instance(items, "  ") == []
+
+
 def test_match_instance_rules() -> None:
     """Match instance rules."""
     items = [
@@ -146,9 +165,5 @@ def test_match_instance_rules() -> None:
         InstanceInfo(id="houdini-200", name="houdini", pid=200, port=2),
         InstanceInfo(id="blender-300", name="blender", pid=300, port=3),
     ]
-    assert [i.pid for i in registry.match_instance(items, "blender-300")] == [300]
-    assert [i.pid for i in registry.match_instance(items, "300")] == [300]
-    assert [i.pid for i in registry.match_instance(items, "BLEN")] == [300]
-    assert {i.pid for i in registry.match_instance(items, "houdini")} == {100, 200}  # ambiguous
-    assert registry.match_instance(items, "nothing") == []
-    assert registry.match_instance(items, "  ") == []
+    _expect_exact_matches(items)
+    _expect_ambiguous_and_missing_matches(items)

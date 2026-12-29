@@ -24,6 +24,13 @@ from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import SpatialInspector
+from qtpy_mcp.reply_types import (
+    AnnotatedScreenshotReply,
+    FindRelativeReply,
+    IssuesReply,
+    NeighborsReply,
+    SnapshotReply,
+)
 from qtpy_mcp.server.mcp_server import _SCAN_CUT_NOTE, _format_widgets
 from tests.qml_core_support import has_quick, load_view, pump
 
@@ -69,6 +76,14 @@ def _ref_of(registry: RefRegistry, object_name: str) -> str:
     return found["widgets"][0]["ref"]
 
 
+def _expect_only_references(found: FindRelativeReply, near: NeighborsReply, ref: str) -> None:
+    """Expect only references."""
+    assert found["reference"]["ref"] == ref
+    # Ancestors and descendants of the reference are never "near" it: the chain has no others.
+    assert found["widgets"] == []
+    assert near["reference"]["ref"] == ref
+
+
 # ------------------------------------------------------------------ scaling
 def test_relations_on_a_deep_chain_ask_for_ancestors_once(
     view: _QuickViewLike, monkeypatch: pytest.MonkeyPatch
@@ -93,12 +108,16 @@ def test_relations_on_a_deep_chain_ask_for_ancestors_once(
     near = inspector.neighbors(ref)
 
     assert len(calls) <= 2, f"{len(calls)} _ancestors calls for {CHAIN} items"
-    assert found["reference"]["ref"] == ref
-    # Ancestors and descendants of the reference are never "near" it: the chain has no others.
-    assert found["widgets"] == []
-    assert near["reference"]["ref"] == ref
+    _expect_only_references(found, near, ref)
     assert "truncated" not in found
     assert "truncated" not in near
+
+
+def _expect_right_neighbor(reply: NeighborsReply) -> None:
+    """Expect right neighbor."""
+    assert reply["right_of"] is not None
+    assert reply["right_of"]["objectName"] == "cell6"
+    assert reply["left_of"] is not None
 
 
 def test_neighbors_scans_the_scene_once_for_all_four_directions(
@@ -123,9 +142,7 @@ def test_neighbors_scans_the_scene_once_for_all_four_directions(
     reply = inspector.neighbors(ref)
 
     assert len(scans) == 1
-    assert reply["right_of"] is not None
-    assert reply["right_of"]["objectName"] == "cell6"
-    assert reply["left_of"] is not None
+    _expect_right_neighbor(reply)
     assert reply["left_of"]["objectName"] == "cell4"
 
 
@@ -177,6 +194,13 @@ def spent_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_limits, "_SCAN_BUDGET_SECONDS", -1.0)
 
 
+def _expect_truncated_snapshot(complete: SnapshotReply, partial: SnapshotReply) -> None:
+    """Expect truncated snapshot."""
+    assert partial["truncated"] is True
+    assert partial["widget_count"] < complete["widget_count"]
+    assert "time budget" in partial["tree"].splitlines()[-1]
+
+
 def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
     """Snapshot stops at its budget and says so."""
     _build(view, flatCount=CELLS)
@@ -194,9 +218,7 @@ def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
     finally:
         _limits._SCAN_BUDGET_SECONDS = original
 
-    assert partial["truncated"] is True
-    assert partial["widget_count"] < complete["widget_count"]
-    assert "time budget" in partial["tree"].splitlines()[-1]
+    _expect_truncated_snapshot(complete, partial)
 
 
 def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
@@ -217,6 +239,15 @@ def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> No
     assert partial["count"] == 0
 
 
+def _expect_truncated_relations(
+    complete: FindRelativeReply, near: NeighborsReply, partial: FindRelativeReply
+) -> None:
+    """Expect truncated relations."""
+    assert partial["truncated"] is True
+    assert partial["count"] < complete["count"]
+    assert near["truncated"] is True
+
+
 def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None:
     """Relations stop at their budget and say so."""
     _build(view, flatCount=CELLS)
@@ -234,9 +265,16 @@ def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None
     finally:
         _limits._SCAN_BUDGET_SECONDS = original
 
+    _expect_truncated_relations(complete, near, partial)
+
+
+def _expect_truncated_legend(
+    complete: AnnotatedScreenshotReply, partial: AnnotatedScreenshotReply
+) -> None:
+    """Expect truncated legend."""
     assert partial["truncated"] is True
-    assert partial["count"] < complete["count"]
-    assert near["truncated"] is True
+    assert len(partial["legend"]) < len(complete["legend"])
+    assert partial["image"]
 
 
 def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
@@ -254,9 +292,14 @@ def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLi
     finally:
         _limits._SCAN_BUDGET_SECONDS = original
 
-    assert partial["truncated"] is True
-    assert len(partial["legend"]) < len(complete["legend"])
-    assert partial["image"]
+    _expect_truncated_legend(complete, partial)
+
+
+def _expect_capped_issues(registry: RefRegistry, reply: IssuesReply) -> None:
+    """Expect capped issues."""
+    assert reply["truncated"] is True
+    assert len(reply["issues"]) == 25
+    assert len(registry) <= 40  # the refs of the issues, not one per item scanned
 
 
 def test_layout_check_caps_its_issues_and_registers_a_ref_only_for_each(
@@ -269,9 +312,7 @@ def test_layout_check_caps_its_issues_and_registers_a_ref_only_for_each(
 
     reply = LayoutInspector(registry).layout_check()
 
-    assert reply["truncated"] is True
-    assert len(reply["issues"]) == 25
-    assert len(registry) <= 40  # the refs of the issues, not one per item scanned
+    _expect_capped_issues(registry, reply)
     assert reply["scanned"] < CELLS
 
 
@@ -317,6 +358,13 @@ def _with_stack_headroom(frames: int, fn: Callable[[], object]) -> object:
     return descend(spare)
 
 
+def _expect_complete_deep_snapshot(snapshot: object, tree: object) -> None:
+    """Expect complete deep snapshot."""
+    assert isinstance(snapshot, dict)
+    assert isinstance(tree, dict)
+    assert f'"chain{DEEP - 1}"' in snapshot["tree"]
+
+
 def test_snapshot_of_a_deep_scene_needs_no_deep_python_stack(view: _QuickViewLike) -> None:
     """A deep scene must not need a deep Python stack.
 
@@ -329,9 +377,7 @@ def test_snapshot_of_a_deep_scene_needs_no_deep_python_stack(view: _QuickViewLik
     snapshot = _with_stack_headroom(100, lambda: introspector.snapshot(max_depth=500))
     tree = _with_stack_headroom(100, lambda: introspector.object_tree(max_depth=500))
 
-    assert isinstance(snapshot, dict)
-    assert isinstance(tree, dict)
-    assert f'"chain{DEEP - 1}"' in snapshot["tree"]
+    _expect_complete_deep_snapshot(snapshot, tree)
     assert f'"chain{DEEP - 1}"' in tree["tree"]
 
 

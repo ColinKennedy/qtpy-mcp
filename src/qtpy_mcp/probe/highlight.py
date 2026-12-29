@@ -21,6 +21,7 @@ import io
 import itertools
 import logging
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from qtpy_mcp.probe import _qt_image
 from qtpy_mcp.probe._activation import keep_active_window
@@ -30,6 +31,9 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, scoped
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.reply_types import HighlightReply, HighlightStopReply
+
+if TYPE_CHECKING:
+    from PIL import Image, ImageDraw
 
 logger = logging.getLogger(__name__)
 
@@ -69,11 +73,18 @@ def box_rect(
     return (x - padding, y - padding, width + 2 * padding, height + 2 * padding)
 
 
-def _parse_color(color: str) -> tuple[int, int, int]:
+def _require_color(color: str) -> QtGui.QColor:
+    """Parse a color name, rejecting an invalid one."""
     qcolor = _QColor(color)
 
     if not qcolor.isValid():
         raise ValueError(f"Invalid color: {color!r}")
+
+    return qcolor
+
+
+def _parse_color(color: str) -> tuple[int, int, int]:
+    qcolor = _require_color(color)
 
     return qcolor.red(), qcolor.green(), qcolor.blue()
 
@@ -122,24 +133,37 @@ class _Overlay(_QWidget):
         self.close()
         self.deleteLater()
 
-    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+    def _paint_outline(self) -> QtGui.QPainter:
+        """Draw the highlight rectangle and return the still-active painter."""
         painter = _QPainter(self)
         pen = _QPen(self._color)
         pen.setWidth(self._line_width)
         painter.setPen(pen)
         half = max(1, self._line_width // 2)
         painter.drawRect(self.rect().adjusted(half, half, -half, -half))
+
+        return painter
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = self._paint_outline()
         painter.end()
+
+
+def _open_annotation_image(b64_png: str) -> tuple[ImageDraw.ImageDraw, Image.Image]:
+    """Decode a PNG and return a drawing context with its image."""
+    from PIL import Image, ImageDraw
+
+    image = Image.open(io.BytesIO(base64.b64decode(b64_png))).convert("RGB")
+    draw = ImageDraw.Draw(image)
+
+    return draw, image
 
 
 def _annotate_pillow(
     b64_png: str, rgb: tuple[int, int, int], line_width: int
 ) -> tuple[str, int, int]:
     """The screenshot with a border drawn on it (Pillow), as a base64 PNG with its size."""
-    from PIL import Image, ImageDraw
-
-    image = Image.open(io.BytesIO(base64.b64decode(b64_png))).convert("RGB")
-    draw = ImageDraw.Draw(image)
+    draw, image = _open_annotation_image(b64_png)
     inset = max(0, line_width // 2)
     draw.rectangle(
         [inset, inset, image.width - 1 - inset, image.height - 1 - inset],

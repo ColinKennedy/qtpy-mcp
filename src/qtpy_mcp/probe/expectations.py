@@ -26,6 +26,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 from qtpy_mcp.json_types import JSON, JsonObject, opt_int, to_int
 from qtpy_mcp.probe import _quick, _quick_widgets
@@ -45,6 +46,9 @@ from qtpy_mcp.reply_types import (
     ExpectReply,
     WaitUntilReply,
 )
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe._quick_protocols import QuickItemLike
 
 
 def _window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
@@ -121,6 +125,14 @@ def _ref_from(value: object) -> str | None:
     return None
 
 
+def _rounded_rect(widget: QuickItemLike) -> tuple[int, int, int, int]:
+    """Return the item's rounded scene rectangle."""
+    qx, qy, qw, qh = _quick.item_scene_rect(widget)
+    fr = _quick.finite_round
+
+    return (fr(qx), fr(qy), fr(qw), fr(qh))
+
+
 class AutoWaiter:
     """Waits for a widget to be ready before an input/action RPC method runs."""
 
@@ -171,9 +183,7 @@ class AutoWaiter:
                     visible = visible and _quick.effective_opacity(widget) > 0.0
                     # isVisible() stays true after the window is closed or hidden.
                     visible = visible and (widget.window() is None or _quick.is_shown(widget))
-                    qx, qy, qw, qh = _quick.item_scene_rect(widget)
-                    fr = _quick.finite_round
-                    rect = (fr(qx), fr(qy), fr(qw), fr(qh))
+                    rect = _rounded_rect(widget)
                 else:
                     rect = _window_rect(widget)
             except RuntimeError:
@@ -263,15 +273,18 @@ class _ExpectationError(AssertionError):
     """Raised by :meth:`Expectations.expect`; the message is a readable diff."""
 
 
-def _require(obj: object, attr: str) -> Callable[[], object]:
-    fn = getattr(obj, attr) if hasattr(obj, attr) else None
+def _require_method(attr: str, obj: object) -> Callable[[], object]:
+    """Return a callable attribute of the object."""
+    fn: Callable[[], object] | None = getattr(obj, attr) if hasattr(obj, attr) else None
 
     if not callable(fn):
         raise ValueError(f"{type(obj).__name__} has no {attr}()")
 
-    method: Callable[[], object] = fn
+    return fn
 
-    return method
+
+def _require(obj: object, attr: str) -> Callable[[], object]:
+    return _require_method(attr, obj)
 
 
 def _widget_text(obj: object) -> str:
@@ -312,11 +325,20 @@ def _count_of(obj: object) -> int:
     raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
 
 
-def _model_data(obj: object, row: int, column: int) -> object:
-    model_fn = obj.model if hasattr(obj, "model") else None
+def _require_model_method(obj: object) -> Callable[[], QtCore.QAbstractItemModel | None]:
+    """Return the object's ``model`` method."""
+    model_fn: Callable[[], QtCore.QAbstractItemModel | None] | None = (
+        obj.model if hasattr(obj, "model") else None
+    )
 
     if not callable(model_fn):
         raise ValueError(f"{type(obj).__name__} has no model()")
+
+    return model_fn
+
+
+def _model_data(obj: object, row: int, column: int) -> object:
+    model_fn = _require_model_method(obj)
 
     model = model_fn()
 

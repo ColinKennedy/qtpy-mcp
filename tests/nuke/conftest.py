@@ -449,6 +449,19 @@ class QmlDemo:
             )  # fmt: skip
 
 
+def _wait_until_gone(nuke: NukeApp) -> None:
+    """Wait up to 15 s for the demo's QML items to leave Nuke."""
+    gone = time.monotonic() + 15
+
+    while time.monotonic() < gone:
+        found = nuke.call("qt_find_widget", object_name="nameField", visible_only=False)
+
+        if found.is_error or "Found" not in text_of(found):
+            break
+
+        time.sleep(0.3)
+
+
 @pytest.fixture(
     scope="module", params=VARIANTS, ids=lambda v: f"{v[0].removeprefix('demo_')}-{v[1]}"
 )
@@ -483,15 +496,7 @@ def qml_demo(request: pytest.FixtureRequest, nuke: NukeApp, qml_imports: str) ->
     yield demo
     nuke.run_script(FIXTURES / "scripts" / "close_qml_demo.py", HOSTING=hosting)
     # The next module opens its own copy: a lookup must not see two while this one dies.
-    gone = time.monotonic() + 15
-
-    while time.monotonic() < gone:
-        found = nuke.call("qt_find_widget", object_name="nameField", visible_only=False)
-
-        if found.is_error or "Found" not in text_of(found):
-            break
-
-        time.sleep(0.3)
+    _wait_until_gone(nuke)
 
 
 @pytest.fixture

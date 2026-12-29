@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from qtpy_mcp.json_types import JSON
 from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, optional, scoped
@@ -17,6 +19,9 @@ from qtpy_mcp.reply_types import (
     ViewSelectedReply,
     ViewSortReply,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 _QApplication = QtWidgets.QApplication
 _QAbstractItemView = QtWidgets.QAbstractItemView
@@ -59,6 +64,90 @@ def _column_count(model: _Model, parent: _Index | None = None) -> int:
 
 _Model = QtCore.QAbstractItemModel
 _Index = QtCore.QModelIndex
+
+
+def _require_model(view: QtWidgets.QAbstractItemView) -> QtCore.QAbstractItemModel:
+    """Return the view's model, rejecting a view without one."""
+    model = view.model()
+
+    if model is None:
+        raise ValueError("View has no model")
+
+    return model
+
+
+def _row_cells(
+    index: QtCore.QModelIndex, model: QtCore.QAbstractItemModel
+) -> list[int | float | Sequence[JSON] | Mapping[str, JSON] | None]:
+    """Read the display values of one row."""
+    parent = index.parent()
+    columns = _column_count(model, parent)
+
+    return [
+        _plain(model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole))
+        for c in range(columns)
+    ]
+
+
+def _wanted_texts(text: str | None, texts: list[str] | None) -> list[str]:
+    """Return the row texts to address."""
+    wanted = list(texts or ([text] if text is not None else []))
+
+    if not wanted:
+        raise ValueError("Address a row with text, texts, row or path")
+
+    return wanted
+
+
+def _require_live_model(view: QtWidgets.QAbstractItemView) -> QtCore.QAbstractItemModel:
+    """Return the view's model, rejecting a view without one."""
+    model = optional(view.model())
+
+    if model is None:
+        raise ValueError("View has no model")
+
+    return model
+
+
+def _require_selection_model(view: QtWidgets.QAbstractItemView) -> QtCore.QItemSelectionModel:
+    """Return the view's selection model."""
+    sel = optional(view.selectionModel())
+
+    if sel is None:
+        raise ValueError("View has no selection model")
+
+    return sel
+
+
+def _apply_selection(
+    mode: str, targets: list[QtCore.QModelIndex], view: QtWidgets.QAbstractItemView
+) -> QtCore.QItemSelectionModel:
+    """Select the target rows according to the mode."""
+    sel = _require_selection_model(view)
+
+    flags = {
+        "replace": _QItemSelectionModel.SelectionFlag.ClearAndSelect,
+        "add": _QItemSelectionModel.SelectionFlag.Select,
+        "toggle": _QItemSelectionModel.SelectionFlag.Toggle,
+    }[mode]
+    rows = _QItemSelectionModel.SelectionFlag.Rows
+
+    for n, index in enumerate(targets):
+        # Multi-target replace: only the first clears.
+        use = (
+            flags
+            if n == 0
+            else _QItemSelectionModel.SelectionFlag.Toggle
+            if mode == "toggle"
+            else _QItemSelectionModel.SelectionFlag.Select
+        )
+
+        if view.selectionMode() == _QAbstractItemView.SelectionMode.NoSelection:
+            raise ValueError("View selection mode is NoSelection")
+
+        sel.select(index, use | rows)
+
+    return sel
 
 
 class ItemViewActions:
@@ -110,10 +199,7 @@ class ItemViewActions:
             )  # fmt: skip
 
         view = self._view(ref)
-        model = view.model()
-
-        if model is None:
-            raise ValueError("View has no model")
+        model = _require_model(view)
 
         if action == "count":
             return self._count(model)
@@ -191,12 +277,7 @@ class ItemViewActions:
         return rows[::-1]
 
     def _describe(self, model: _Model, index: _Index) -> RowInfo:
-        parent = index.parent()
-        columns = _column_count(model, parent)
-        cells = [
-            _plain(model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole))
-            for c in range(columns)
-        ]
+        cells = _row_cells(index, model)
 
         return {"path": self._row_path(index), "cells": cells, "text": cells[0] if cells else None}
 
@@ -251,10 +332,7 @@ class ItemViewActions:
         if row is not None:
             return [self._index_at(model, [row], col)]
 
-        wanted = list(texts or ([text] if text is not None else []))
-
-        if not wanted:
-            raise ValueError("Address a row with text, texts, row or path")
+        wanted = _wanted_texts(text, texts)
 
         out: list[_Index] = []
 
@@ -294,13 +372,10 @@ class ItemViewActions:
             "rows": [self._describe(model, i) for i in rows[:limit]],
         }
 
-    def _selected(self, view: _QAbstractItemView) -> ViewSelectedReply:
-        model = optional(view.model())
-
-        if model is None:
-            raise ValueError("View has no model")
-
-        sel = optional(view.selectionModel())
+    def _first_columns(
+        self, model: QtCore.QAbstractItemModel, sel: QtCore.QItemSelectionModel | None
+    ) -> list[QtCore.QModelIndex]:
+        """Return the first-column index of each selected row once."""
         seen: list[_Index] = []
         keys: set[tuple[int, ...]] = set()
 
@@ -311,6 +386,21 @@ class ItemViewActions:
             if key not in keys:
                 keys.add(key)
                 seen.append(first)
+
+        return seen
+
+    def _selected_rows(
+        self, model: QtCore.QAbstractItemModel, view: QtWidgets.QAbstractItemView
+    ) -> list[QtCore.QModelIndex]:
+        """Return one index for each selected row."""
+        sel = optional(view.selectionModel())
+
+        return self._first_columns(model, sel)
+
+    def _selected(self, view: _QAbstractItemView) -> ViewSelectedReply:
+        model = _require_live_model(view)
+
+        seen = self._selected_rows(model, view)
 
         current = view.currentIndex()
 
@@ -326,32 +416,7 @@ class ItemViewActions:
         if mode not in ("replace", "add", "toggle"):
             raise ValueError("mode must be replace, add or toggle")
 
-        sel = optional(view.selectionModel())
-
-        if sel is None:
-            raise ValueError("View has no selection model")
-
-        flags = {
-            "replace": _QItemSelectionModel.SelectionFlag.ClearAndSelect,
-            "add": _QItemSelectionModel.SelectionFlag.Select,
-            "toggle": _QItemSelectionModel.SelectionFlag.Toggle,
-        }[mode]
-        rows = _QItemSelectionModel.SelectionFlag.Rows
-
-        for n, index in enumerate(targets):
-            # Multi-target replace: only the first clears.
-            use = (
-                flags
-                if n == 0
-                else _QItemSelectionModel.SelectionFlag.Toggle
-                if mode == "toggle"
-                else _QItemSelectionModel.SelectionFlag.Select
-            )
-
-            if view.selectionMode() == _QAbstractItemView.SelectionMode.NoSelection:
-                raise ValueError("View selection mode is NoSelection")
-
-            sel.select(index, use | rows)
+        sel = _apply_selection(mode, targets, view)
 
         sel.setCurrentIndex(targets[-1], _QItemSelectionModel.SelectionFlag.NoUpdate)
         view.scrollTo(targets[-1])

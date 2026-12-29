@@ -84,6 +84,13 @@ def _call(conn: socket.socket, method: str, request_id: int = 1) -> None:
     conn.sendall(json.dumps(request).encode() + b"\n")
 
 
+def _expect_unserialisable_error(reply: dict[str, object]) -> None:
+    """Expect unserialisable error."""
+    assert reply["id"] == 7
+    assert isinstance(reply["error"], dict)
+    assert reply["error"]["code"] == _ERROR_REPLY_UNSERIALISABLE
+
+
 def test_a_result_json_cannot_hold_becomes_an_error_reply(
     qapp: QtWidgets.QApplication, served: tuple[JsonRpcServer, socket.socket]
 ) -> None:
@@ -93,10 +100,15 @@ def test_a_result_json_cannot_hold_becomes_an_error_reply(
 
     reply = _read_line(qapp, conn)
 
-    assert reply["id"] == 7
-    assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == _ERROR_REPLY_UNSERIALISABLE
+    _expect_unserialisable_error(reply)
     assert "not JSON-serialisable" in reply["error"]["message"]
+
+
+def _expect_too_large_error(reply: dict[str, object]) -> None:
+    """Expect too large error."""
+    assert reply["id"] == 3
+    assert isinstance(reply["error"], dict)
+    assert reply["error"]["code"] == _ERROR_REQUEST_TOO_LARGE
 
 
 def test_a_reply_over_the_client_limit_becomes_an_error_reply(
@@ -108,9 +120,14 @@ def test_a_reply_over_the_client_limit_becomes_an_error_reply(
 
     reply = _read_line(qapp, conn)
 
-    assert reply["id"] == 3
+    _expect_too_large_error(reply)
+
+
+def _expect_parse_error(reply: dict[str, object]) -> None:
+    """Expect parse error."""
     assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == _ERROR_REQUEST_TOO_LARGE
+    assert reply["error"]["code"] == _ERROR_PARSE
+    assert reply["id"] is None
 
 
 @pytest.mark.parametrize(
@@ -127,9 +144,7 @@ def test_an_undecodable_line_gets_a_parse_error_and_the_connection_survives(
 
     reply = _read_line(qapp, conn)
 
-    assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == _ERROR_PARSE
-    assert reply["id"] is None
+    _expect_parse_error(reply)
     _call(conn, "ok", request_id=9)
     follow_up = _read_line(qapp, conn)
     assert follow_up["result"] == "fine"

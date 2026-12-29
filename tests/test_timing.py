@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.timing import MAX_SAMPLES, TimingProbe
+from qtpy_mcp.reply_types import PaintTimeReply, StatsReply
+
+
+def _expect_three_samples(result: StatsReply) -> None:
+    """Expect three samples."""
+    assert result["iterations"] == 3
+    assert len(result["samples_ms"]) == 3
+    assert result["avg_ms"] >= 0.0
 
 
 def test_event_loop_latency_returns_stats(
@@ -17,9 +25,7 @@ def test_event_loop_latency_returns_stats(
 
     result = probe.event_loop_latency(iterations=3, timeout_ms=1000)
 
-    assert result["iterations"] == 3
-    assert len(result["samples_ms"]) == 3
-    assert result["avg_ms"] >= 0.0
+    _expect_three_samples(result)
     assert result["min_ms"] <= result["avg_ms"] <= result["max_ms"]
 
 
@@ -54,18 +60,21 @@ def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
         TimingProbe(registry).paint_time(ref, repaints=10**9)
 
 
+def _time_button_paint(
+    registry: RefRegistry, sample_window: QtWidgets.QMainWindow
+) -> tuple[str, PaintTimeReply]:
+    """Time two repaints of the sample window's button; returns its ref and the reply."""
+    ref = _register_increment_button(registry, sample_window)
+    probe = TimingProbe(registry)
+
+    return ref, probe.paint_time(ref, repaints=2, timeout_ms=1000)
+
+
 def test_paint_time_returns_stats_or_note(
     qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """Paint time returns stats or note."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
-
-    probe = TimingProbe(registry)
-    result = probe.paint_time(ref, repaints=2, timeout_ms=1000)
+    ref, result = _time_button_paint(registry, sample_window)
 
     assert result["ref"] == ref
 
@@ -85,15 +94,27 @@ def test_paint_time_rejects_non_widget_ref(registry: RefRegistry) -> None:
         probe.paint_time(ref)
 
 
+def _increment_button(sample_window: QtWidgets.QMainWindow) -> QtCore.QObject:
+    """The sample window's ``IncrementButton``."""
+    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
+
+    QPushButton = _QtWidgets.QPushButton
+
+    return sample_window.findChild(QPushButton, "IncrementButton")
+
+
+def _register_increment_button(registry: RefRegistry, sample_window: QtWidgets.QMainWindow) -> str:
+    """Register the sample window's button and return its ref."""
+    button = _increment_button(sample_window)
+
+    return registry.register(button, prefix="w")
+
+
 def test_paint_time_rejects_zero_repaints(
     qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """Paint time rejects zero repaints."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    ref = _register_increment_button(registry, sample_window)
 
     probe = TimingProbe(registry)
 

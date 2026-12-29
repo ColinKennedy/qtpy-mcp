@@ -27,6 +27,7 @@ def test_clear_empties_the_recording() -> None:
     assert rec.calls == []
 
 
+# wanna-split: ignore[WS204]
 def test_emitted_file_is_valid_python_calling_the_fixture(tmp_path: Path) -> None:
     """Emitted file is valid python calling the fixture."""
     rec = Recorder()
@@ -55,6 +56,7 @@ def test_custom_test_name_is_used(tmp_path: Path) -> None:
     assert "def test_my_scenario(" in out.read_text(encoding="utf-8")
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_locators_replace_refs_in_generated_code() -> None:
     """Locators replace refs in generated code."""
     rec = Recorder()
@@ -77,6 +79,7 @@ def test_locators_replace_refs_in_generated_code() -> None:
     assert "assert qt.call('get_text', ref=locate(qt, GO))[\"text\"] == 'hi'" in source
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_calls_for_several_apps_launch_each_and_go_to_their_own_client() -> None:
     """Calls for several apps launch each and go to their own client."""
     rec = Recorder()
@@ -98,6 +101,7 @@ def test_calls_for_several_apps_launch_each_and_go_to_their_own_client() -> None
     assert source.count("qt_app2.call('click'") == 1
 
 
+# wanna-split: ignore[WS201]
 def test_an_app_without_a_command_gets_a_placeholder() -> None:
     """An app without a command gets a placeholder."""
     rec = Recorder()

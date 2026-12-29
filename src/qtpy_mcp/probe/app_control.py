@@ -277,6 +277,41 @@ class _FakeReplyFactory:
         self.cls = FakeReply
 
 
+def _limited_text_reply(full_text: str) -> ClipboardReply:
+    """Build the reply for clipboard text, noting any cut."""
+    text_value, cut = limit_text(full_text)
+    reply: ClipboardReply = {"text": text_value}
+
+    if cut:
+        reply["length"] = len(full_text)
+        reply["truncated"] = True
+
+    return reply
+
+
+def _clipboard_reply(cb: QtGui.QClipboard) -> ClipboardReply:
+    """Report the clipboard text, cut to the reply limit."""
+    full_text = cb.text()
+
+    return _limited_text_reply(full_text)
+
+
+def _find_animations() -> list[QtCore.QAbstractAnimation]:
+    """Find every animation owned by the application or its windows."""
+    app = QtWidgets.QApplication.instance()
+    found: list[QtCore.QAbstractAnimation] = []
+
+    if app is not None:
+        roots: list[QtCore.QObject] = [app, *top_level_widgets(app)]
+
+        for root in roots:
+            for anim in root.findChildren(QtCore.QAbstractAnimation):
+                if not any(anim is seen for seen in found):
+                    found.append(anim)
+
+    return found
+
+
 class AppControl:
     """Signals, spies, settings, clipboard, animation time, dialog and network stubs."""
 
@@ -474,15 +509,7 @@ class AppControl:
         if text is not None:
             cb.setText(text)
 
-        full_text = cb.text()
-        text_value, cut = limit_text(full_text)
-        reply: ClipboardReply = {"text": text_value}
-
-        if cut:
-            reply["length"] = len(full_text)
-            reply["truncated"] = True
-
-        return reply
+        return _clipboard_reply(cb)
 
     # -- animations (best-effort fake time) -----------------------------------------
 
@@ -496,16 +523,7 @@ class AppControl:
         if action not in ("list", "advance", "finish"):
             raise ValueError("action must be list, advance or finish")
 
-        app = QtWidgets.QApplication.instance()
-        found: list[QtCore.QAbstractAnimation] = []
-
-        if app is not None:
-            roots: list[QtCore.QObject] = [app, *top_level_widgets(app)]
-
-            for root in roots:
-                for anim in root.findChildren(QtCore.QAbstractAnimation):
-                    if not any(anim is seen for seen in found):
-                        found.append(anim)
+        found = _find_animations()
 
         out: list[AnimationInfo] = (
             _quick_widgets.animations(action, ms) if _quick.quick_module() is not None else []
@@ -652,12 +670,16 @@ class AppControl:
 
         return reply
 
+    def _restore_originals(self) -> None:
+        """Put back every replaced attribute."""
+        for (owner, name), original in self._originals.items():
+            setattr(owner, name, original)
+
     def unstub(self) -> UnstubReply:
         """Restore every patched Qt method."""
         count = len(self._originals)
 
-        for (owner, name), original in self._originals.items():
-            setattr(owner, name, original)
+        self._restore_originals()
 
         self._originals.clear()
 

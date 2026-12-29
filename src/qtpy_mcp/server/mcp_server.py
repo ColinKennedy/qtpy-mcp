@@ -10,7 +10,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
@@ -30,7 +30,6 @@ from qtpy_mcp.reply_types import (
     AnnotatedScreenshotReply,
     BatchReply,
     DescribeLayoutReply,
-    DockInfo,
     DockListing,
     DockStateReply,
     ExpectReply,
@@ -80,6 +79,17 @@ from qtpy_mcp.server.instances import InstanceManager
 from qtpy_mcp.server.probe_client import ProbeClient, ProbeConnectionError
 from qtpy_mcp.server.schema_docs import SHARED_PARAM_DOCS, split_args
 from qtpy_mcp.untyped import Factory
+
+if TYPE_CHECKING:
+    from qtpy_mcp.reply_types import (
+        BatchResult,
+        DockInfo,
+        InstanceDescription,
+        MenuEntry,
+        ScoredWidget,
+    )
+    from qtpy_mcp.server.gif import EncodedGif
+    from qtpy_mcp.untyped import ProbeResult
 
 _log = logging.getLogger(__name__)
 
@@ -481,12 +491,23 @@ def _format_widgets(result: FindReply | FindRelativeReply, *, header: str = "") 
     return f"{text}\n{_SCAN_CUT_NOTE}" if result.get("truncated") else text
 
 
-def _format_widget_lines(result: FindReply | FindRelativeReply, *, header: str) -> str:
-    widgets = result.get("widgets", [])
+def _flag_suffix(w: ScoredWidget) -> str:
+    """Format the hidden and disabled flags of a widget."""
+    flags = []
 
-    if not widgets:
-        return "No widgets found matching criteria."
+    if not w.get("visible", True):
+        flags.append("hidden")
 
+    if not w.get("enabled", True):
+        flags.append("disabled")
+
+    return f" [{', '.join(flags)}]" if flags else ""
+
+
+def _widget_lines(
+    header: str, result: FindReply | FindRelativeReply, widgets: list[ScoredWidget]
+) -> list[str]:
+    """Format one line for each widget."""
     lines = [header or f"Found {result.get('count', len(widgets))} widget(s):"]
 
     for w in widgets:
@@ -494,15 +515,7 @@ def _format_widget_lines(result: FindReply | FindRelativeReply, *, header: str) 
         size = f"{g.get('width', 0)}x{g.get('height', 0)}"
         name = f' "{w["objectName"]}"' if w.get("objectName") else ""
         text_val = f' text="{w["text"]}"' if w.get("text") else ""
-        flags = []
-
-        if not w.get("visible", True):
-            flags.append("hidden")
-
-        if not w.get("enabled", True):
-            flags.append("disabled")
-
-        flag_str = f" [{', '.join(flags)}]" if flags else ""
+        flag_str = _flag_suffix(w)
         why = ""
 
         if w.get("matched_field"):
@@ -516,6 +529,17 @@ def _format_widget_lines(result: FindReply | FindRelativeReply, *, header: str) 
         lines.append(
             f"  - {w['class']}{name} [ref={w['ref']}] {size}{text_val}{flag_str}{why}{near}"
         )
+
+    return lines
+
+
+def _format_widget_lines(result: FindReply | FindRelativeReply, *, header: str) -> str:
+    widgets = result.get("widgets", [])
+
+    if not widgets:
+        return "No widgets found matching criteria."
+
+    lines = _widget_lines(header, result, widgets)
 
     return "\n".join(lines)
 
@@ -587,21 +611,8 @@ async def qt_attach(pid: int, name: str = "", timeout: float = 10.0) -> str:
     return f"Attached to pid {result.pid}: {result.message}. Use qt_list_instances to confirm it."
 
 
-@qt_tool(group="core", read_only=True)
-async def qt_list_instances() -> str:
-    """List running Qt apps that have the qtpy-mcp probe (Houdini, Blender, Maya, ...).
-
-    Shows each instance id, process, binding and visible window titles. Use the id with
-    the `instance` argument of any tool, or with qt_select_instance.
-    """
-    items = await instance_manager.describe_all()
-
-    if not items:
-        return (
-            "No running Qt app with the qtpy-mcp probe was found. Start the app with "
-            "QTPY_MCP_PROBE=1 or call `qtpy_mcp.probe.install()` inside it."
-        )
-
+def _instance_lines(items: list[InstanceDescription]) -> list[str]:
+    """Format the list of running instances."""
     lines = [f"{len(items)} instance(s):"]
 
     for it in items:
@@ -624,6 +635,26 @@ async def qt_list_instances() -> str:
 
         if isinstance(windows, list) and windows:
             lines.append("      windows: " + "; ".join(str(w) for w in windows[:8]))
+
+    return lines
+
+
+@qt_tool(group="core", read_only=True)
+async def qt_list_instances() -> str:
+    """List running Qt apps that have the qtpy-mcp probe (Houdini, Blender, Maya, ...).
+
+    Shows each instance id, process, binding and visible window titles. Use the id with
+    the `instance` argument of any tool, or with qt_select_instance.
+    """
+    items = await instance_manager.describe_all()
+
+    if not items:
+        return (
+            "No running Qt app with the qtpy-mcp probe was found. Start the app with "
+            "QTPY_MCP_PROBE=1 or call `qtpy_mcp.probe.install()` inside it."
+        )
+
+    lines = _instance_lines(items)
 
     return "\n".join(lines)
 
@@ -1087,16 +1118,20 @@ async def qt_screenshot(
 # --- GIF recording ---
 
 
-def _gif_result(rec: RecordStopReply, note: str = "") -> _ContentBlocks:
+def _recorded_frames(rec: RecordStopReply) -> list[tuple[bytes, float]]:
+    """Decode a recording's frames, rejecting an empty one."""
     frames = [(base64.b64decode(f["png"]), float(f["t"])) for f in rec["frames"]]
 
     if not frames:
         raise ToolError("The recording captured no frames.")
 
-    fps = float(rec.get("fps") or 10.0)
-    encoded = encode_gif(frames, last_frame_ms=int(1000 / fps), max_width=GIF_MAX_WIDTH)
+    return frames
+
+
+def _gif_notes(encoded: EncodedGif, frame_count: int, rec: RecordStopReply, note: str) -> list[str]:
+    """Describe the encoded GIF and anything that went wrong while recording."""
     notes = [
-        f"GIF: {encoded.width}x{encoded.height}, {len(frames)} frame(s), {encoded.duration_s:.1f}s"
+        f"GIF: {encoded.width}x{encoded.height}, {frame_count} frame(s), {encoded.duration_s:.1f}s"
     ]
 
     if note:
@@ -1108,10 +1143,27 @@ def _gif_result(rec: RecordStopReply, note: str = "") -> _ContentBlocks:
     if rec.get("error"):
         notes.append(str(rec["error"]))
 
+    return notes
+
+
+def _encode_recording(note: str, rec: RecordStopReply) -> tuple[EncodedGif, list[str]]:
+    """Encode a recording as a GIF and describe it."""
+    frames = _recorded_frames(rec)
+
+    fps = float(rec.get("fps") or 10.0)
+    encoded = encode_gif(frames, last_frame_ms=int(1000 / fps), max_width=GIF_MAX_WIDTH)
+    notes = _gif_notes(encoded, len(frames), rec, note)
+
     saved = _save_output("recording", encoded.data, "gif")
 
     if saved:
         notes.append(f"Saved: {saved}")
+
+    return encoded, notes
+
+
+def _gif_result(rec: RecordStopReply, note: str = "") -> _ContentBlocks:
+    encoded, notes = _encode_recording(note, rec)
 
     return [
         ImageContent(
@@ -1378,19 +1430,8 @@ async def qt_find_anywhere(
     return "\n".join(blocks)
 
 
-@qt_tool(group="core", read_only=True)
-async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
-    """Get the full detail of one widget: Qt properties, geometry, size hints, layout, parent chain.
-
-    Read-only. For a whole tree use qt_object_tree or qt_snapshot, for neighbours and layout use
-    qt_neighbors or qt_describe_layout, and for only the text use qt_get_text.
-
-    Args:
-        ref: Widget ref from qt_snapshot (e.g., 'w5').
-        instance: Target app: id, pid, name or window-title words.
-    """
-    client = await _ensure_connected(instance)
-    result = await _call_typed(client, WidgetDetailsReply, "widget_details", {"ref": ref})
+def _widget_detail_lines(result: WidgetDetailsReply) -> list[str]:
+    """Format widget details as text lines."""
     lines = [f"Class: {result.get('class', '?')}"]
 
     if result.get("objectName"):
@@ -1418,6 +1459,24 @@ async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
     if "margins" in result:
         m = result["margins"]
         lines.append(f"Margins: left={m[0]} top={m[1]} right={m[2]} bottom={m[3]}")
+
+    return lines
+
+
+@qt_tool(group="core", read_only=True)
+async def qt_widget_details(ref: str, instance: str | int | None = None) -> str:
+    """Get the full detail of one widget: Qt properties, geometry, size hints, layout, parent chain.
+
+    Read-only. For a whole tree use qt_object_tree or qt_snapshot, for neighbours and layout use
+    qt_neighbors or qt_describe_layout, and for only the text use qt_get_text.
+
+    Args:
+        ref: Widget ref from qt_snapshot (e.g., 'w5').
+        instance: Target app: id, pid, name or window-title words.
+    """
+    client = await _ensure_connected(instance)
+    result = await _call_typed(client, WidgetDetailsReply, "widget_details", {"ref": ref})
+    lines = _widget_detail_lines(result)
 
     if result.get("parent_chain"):
         lines.append(f"Parent chain: {' > '.join(result['parent_chain'])}")
@@ -1800,23 +1859,8 @@ def _expand_step(step: JsonObject) -> JsonObject:
     return {**step, "params": {**params, "text": _expand_secrets(text)}}
 
 
-@qt_tool(group="core", read_only=True, mutates=True)
-async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = None) -> str:
-    """Run several operations in one round trip. Stops at the first error.
-
-    Each step: {"method": str, "params": dict (optional), "wait_ms": int (optional)}.
-    Methods: click, type_text, key_press, set_property, invoke_slot, get_text,
-    trigger_action, wait_for, snapshot, find_widget, screenshot (size only), and "wait"
-    with {"ms": N}. Refs must already be known: steps cannot use earlier results.
-    Steps whose capability group is disabled are refused.
-
-    Example: [{"method": "click", "params": {"ref": "w5"}},
-              {"method": "get_text", "params": {"ref": "w12"}}]
-
-    Args:
-        steps: Operations to run in order, each {"method", "params", "wait_ms"}.
-        instance: Target app: id, pid, name or window-title words.
-    """
+def _check_batch_steps(steps: list[dict[str, object]]) -> None:
+    """Reject batch steps that the server's settings do not allow."""
     for i, step in enumerate(steps):
         refusal = capabilities.batch_step_error(str(step.get("method", "")))
 
@@ -1831,20 +1875,11 @@ async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = 
             if os_refusal:
                 raise os_input.OsInputDisabledError(f"step {i}: {os_refusal}")
 
-    expanded = [_expand_step(as_json_object(step)) for step in steps]
-    client = await _ensure_connected(instance)
-    result = await _call_typed(client, BatchReply, "batch", {"steps": expanded})
 
-    results = result.get("results", [])
-    completed = result.get("completed", 0)
-    failed_at = result.get("failed_at")
-    total = len(steps)
-
-    header = f"Batch: {completed}/{total} steps completed"
-
-    if failed_at is not None:
-        header += f", failed at step {failed_at}"
-
+def _batch_result_lines(
+    header: str, results: list[BatchResult], steps: list[dict[str, object]]
+) -> list[str]:
+    """Format the result of each batch step."""
     lines = [header]
 
     for i, r in enumerate(results):
@@ -1897,6 +1932,44 @@ async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = 
         else:
             summary = ", ".join(f"{k}={v!r}" for k, v in list(res.items())[:4])
             lines.append(f"  [{i}] {method}: {summary}")
+
+    return lines
+
+
+@qt_tool(group="core", read_only=True, mutates=True)
+async def qt_batch(steps: list[dict[str, object]], instance: str | int | None = None) -> str:
+    """Run several operations in one round trip. Stops at the first error.
+
+    Each step: {"method": str, "params": dict (optional), "wait_ms": int (optional)}.
+    Methods: click, type_text, key_press, set_property, invoke_slot, get_text,
+    trigger_action, wait_for, snapshot, find_widget, screenshot (size only), and "wait"
+    with {"ms": N}. Refs must already be known: steps cannot use earlier results.
+    Steps whose capability group is disabled are refused.
+
+    Example: [{"method": "click", "params": {"ref": "w5"}},
+              {"method": "get_text", "params": {"ref": "w12"}}]
+
+    Args:
+        steps: Operations to run in order, each {"method", "params", "wait_ms"}.
+        instance: Target app: id, pid, name or window-title words.
+    """
+    _check_batch_steps(steps)
+
+    expanded = [_expand_step(as_json_object(step)) for step in steps]
+    client = await _ensure_connected(instance)
+    result = await _call_typed(client, BatchReply, "batch", {"steps": expanded})
+
+    results = result.get("results", [])
+    completed = result.get("completed", 0)
+    failed_at = result.get("failed_at")
+    total = len(steps)
+
+    header = f"Batch: {completed}/{total} steps completed"
+
+    if failed_at is not None:
+        header += f", failed at step {failed_at}"
+
+    lines = _batch_result_lines(header, results, steps)
 
     return "\n".join(lines)
 
@@ -1994,6 +2067,19 @@ async def qt_active_popup(instance: str | int | None = None) -> str:
     return "\n".join(parts) or "No active popup or modal."
 
 
+def _action_suffix(a: MenuEntry) -> str:
+    """Format the disabled and checked flags of a menu action."""
+    flags = []
+
+    if not a.get("enabled", True):
+        flags.append("disabled")
+
+    if a.get("checked"):
+        flags.append("checked")
+
+    return f" [{', '.join(flags)}]" if flags else ""
+
+
 @qt_tool(group="core", read_only=True)
 async def qt_menu_items(ref: str, instance: str | int | None = None) -> str:
     """List the actions of a QMenu you hold a ref for.
@@ -2023,15 +2109,7 @@ async def qt_menu_items(ref: str, instance: str | int | None = None) -> str:
 
             continue
 
-        flags = []
-
-        if not a.get("enabled", True):
-            flags.append("disabled")
-
-        if a.get("checked"):
-            flags.append("checked")
-
-        suffix = f" [{', '.join(flags)}]" if flags else ""
+        suffix = _action_suffix(a)
         lines.append(f"  - {a['text']}{suffix}")
 
     return "\n".join(lines)
@@ -2074,6 +2152,35 @@ async def qt_messages(
     return "\n".join(lines)
 
 
+def _thread_summary_lines(result: ThreadCheckReply) -> list[str]:
+    """Start the report with the GUI thread and each thread."""
+    lines = [f"GUI thread: {result['gui_thread']}"]
+    lines.append(f"\nThreads ({len(result['threads'])}):")
+
+    for t in result["threads"]:
+        lines.append(
+            f"  - {t['name']} (id={t['id']}): "
+            f"{t['object_count']} objects, {t['widget_count']} widgets"
+        )
+
+    return lines
+
+
+def _thread_lines(result: ThreadCheckReply) -> list[str]:
+    """Format the thread report as text lines."""
+    lines = _thread_summary_lines(result)
+
+    if result.get("warnings"):
+        lines.append(f"\nWARNINGS ({len(result['warnings'])}):")
+
+        for w in result["warnings"]:
+            lines.append(f'  - {w["class"]} "{w["object_name"]}" on thread {w["thread_name"]}')
+    else:
+        lines.append("\nNo threading issues detected.")
+
+    return lines
+
+
 @qt_tool(group="core", read_only=True)
 async def qt_thread_check(instance: str | int | None = None) -> str:
     """Check thread affinity of all QObjects to detect threading issues.
@@ -2085,22 +2192,7 @@ async def qt_thread_check(instance: str | int | None = None) -> str:
     """
     client = await _ensure_connected(instance)
     result = await _call_typed(client, ThreadCheckReply, "thread_check", {})
-    lines = [f"GUI thread: {result['gui_thread']}"]
-    lines.append(f"\nThreads ({len(result['threads'])}):")
-
-    for t in result["threads"]:
-        lines.append(
-            f"  - {t['name']} (id={t['id']}): "
-            f"{t['object_count']} objects, {t['widget_count']} widgets"
-        )
-
-    if result.get("warnings"):
-        lines.append(f"\nWARNINGS ({len(result['warnings'])}):")
-
-        for w in result["warnings"]:
-            lines.append(f'  - {w["class"]} "{w["object_name"]}" on thread {w["thread_name"]}')
-    else:
-        lines.append("\nNo threading issues detected.")
+    lines = _thread_lines(result)
 
     if result.get("qthreads"):
         lines.append(f"\nQThread instances ({len(result['qthreads'])}):")
@@ -2824,6 +2916,40 @@ async def qt_window(
     return _format_window(await _call_typed(client, WindowInfo, "window_control", params))
 
 
+def _sweep_heading(point: ProbeResult) -> str:
+    """Name the size, noting a forced minimum."""
+    req, act = point["requested"], point["actual"]
+    head = f"{req[0]}x{req[1]}"
+
+    if point["constrained"]:
+        head += f" (window minimum forced {act[0]}x{act[1]})"
+
+    return head
+
+
+def _sweep_heading_lines(point: ProbeResult) -> list[str]:
+    """Format the heading for one window size."""
+    head = _sweep_heading(point)
+
+    return [f"{head}: {point['clipping']} clipping issue(s), {len(point['issues'])} total"]
+
+
+def _sweep_point_lines(point: ProbeResult) -> list[str]:
+    """Format the result for one window size."""
+    lines = _sweep_heading_lines(point)
+
+    for issue in point["issues"]:
+        if issue["type"] == "overlapping_siblings":
+            continue
+
+        lines.append(
+            f"  [{issue['severity'].upper()}] {issue['type']}: {issue['widget_class']} "
+            f'"{issue.get("object_name", "")}" [ref={issue["ref"]}] - {issue["detail"]}'
+        )
+
+    return lines
+
+
 @qt_tool(group="window", needs_window=True)
 async def qt_resize_sweep(
     sizes: list[list[int]],
@@ -2852,22 +2978,7 @@ async def qt_resize_sweep(
     content: _ContentBlocks = []
 
     for point in result["points"]:
-        req, act = point["requested"], point["actual"]
-        head = f"{req[0]}x{req[1]}"
-
-        if point["constrained"]:
-            head += f" (window minimum forced {act[0]}x{act[1]})"
-
-        lines = [f"{head}: {point['clipping']} clipping issue(s), {len(point['issues'])} total"]
-
-        for issue in point["issues"]:
-            if issue["type"] == "overlapping_siblings":
-                continue
-
-            lines.append(
-                f"  [{issue['severity'].upper()}] {issue['type']}: {issue['widget_class']} "
-                f'"{issue.get("object_name", "")}" [ref={issue["ref"]}] - {issue["detail"]}'
-            )
+        lines = _sweep_point_lines(point)
 
         content.append(TextContent(type="text", text="\n".join(lines)))
         shot = point.get("screenshot")
@@ -2921,6 +3032,32 @@ async def qt_find_min_size(
         f"Started from {result['start'][0]}x{result['start'][1]}, "
         f"ignored {result['preexisting_issues']} pre-existing issue(s)."
     )
+
+
+def _dock_item_lines(items: list[DockInfo | ToolbarInfo]) -> list[str]:
+    """Format one line for each dock or toolbar."""
+    lines = []
+
+    for item in items:
+        flags = "floating" if item["floating"] else item["area"]
+        tabbed = item.get("tabbed_with")  # only docks have it
+        tabs = f", tabbed with {tabbed}" if isinstance(tabbed, list) and tabbed else ""
+        lines.append(
+            f'{item["kind"]} "{item["title"] or item["object_name"]}" '
+            f"[ref={item['ref']}]: {flags}{tabs}"
+        )
+
+    return lines
+
+
+def _dock_lines(raw: JsonObject) -> list[str]:
+    """Format the docks and toolbars in a dock reply."""
+    if "items" in raw:
+        items = as_shape(DockListing, raw, "dock_control")["items"]
+    else:  # float, dock, tabify ...: the one dock or toolbar that changed
+        items = [as_shape(ToolbarInfo, raw, "dock_control")]  # the keys docks and toolbars share
+
+    return _dock_item_lines(items)
 
 
 @qt_tool(group="window")
@@ -2980,23 +3117,7 @@ async def qt_dock(
 
         return f'Saved layout "{saved["name"]}" ({saved["bytes"]} bytes). state={saved["state"]}'
 
-    items: list[DockInfo | ToolbarInfo]
-
-    if "items" in raw:
-        items = as_shape(DockListing, raw, "dock_control")["items"]
-    else:  # float, dock, tabify ...: the one dock or toolbar that changed
-        items = [as_shape(ToolbarInfo, raw, "dock_control")]  # the keys docks and toolbars share
-
-    lines = []
-
-    for item in items:
-        flags = "floating" if item["floating"] else item["area"]
-        tabbed = item.get("tabbed_with")  # only docks have it
-        tabs = f", tabbed with {tabbed}" if isinstance(tabbed, list) and tabbed else ""
-        lines.append(
-            f'{item["kind"]} "{item["title"] or item["object_name"]}" '
-            f"[ref={item['ref']}]: {flags}{tabs}"
-        )
+    lines = _dock_lines(raw)
 
     return "\n".join(lines) or "No docks or toolbars."
 

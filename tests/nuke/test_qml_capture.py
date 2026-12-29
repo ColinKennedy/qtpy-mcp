@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from qtpy_mcp.client import QtClient
 from tests.nuke.conftest import QmlDemo
@@ -34,13 +35,18 @@ def test_screenshot_of_a_qml_item(demo: QmlDemo) -> None:
     assert image.height > 5
 
 
+def _assert_demo_window_painted(image: Image.Image) -> None:
+    """The image covers the QML window and shows real content."""
+    assert image.width >= 300
+    assert image.height >= 300
+    assert distinct_colours(image) >= 8
+
+
 def test_screenshot_of_the_whole_qml_window(demo: QmlDemo) -> None:
     """Screenshot of the whole QML window."""
     image = png_of(demo.call("qt_screenshot", ref=demo.ref("demoRoot"), full_window=True))
 
-    assert image.width >= 300
-    assert image.height >= 300
-    assert distinct_colours(image) >= 8
+    _assert_demo_window_painted(image)
 
 
 def test_recording_a_qml_item(demo: QmlDemo) -> None:
@@ -51,13 +57,20 @@ def test_recording_a_qml_item(demo: QmlDemo) -> None:
     assert "GIF:" in text_of(result)
 
 
-def test_visual_regression_on_a_qml_item(demo: QmlDemo) -> None:
-    """Visual regression on a QML item."""
+def _diff_status_label_twice(demo: QmlDemo) -> tuple[str, str]:
+    """Create a visual baseline of the status label, then compare against it."""
     label = demo.ref("statusLabel")
     name = f"nuke-qml-{demo.qml}-{demo.hosting}-{int(time.time())}"
 
     created = demo.text("qt_visual_diff", ref=label, name=name)
     same = demo.text("qt_visual_diff", ref=label, name=name)
+
+    return created, same
+
+
+def test_visual_regression_on_a_qml_item(demo: QmlDemo) -> None:
+    """Visual regression on a QML item."""
+    created, same = _diff_status_label_twice(demo)
 
     assert "match: true" in created.lower()
     assert "match: true" in same.lower()
@@ -89,13 +102,18 @@ def record_session(demo: QmlDemo, saved: Path) -> str:
     return saved.read_text(encoding="utf-8")
 
 
+def _assert_recorded_script(script: str) -> None:
+    """The script holds the recorded slider test."""
+    assert f"def {TEST_NAME}" in script
+    assert "amountSlider" in script
+    assert "recorded" in script
+
+
 def test_recording_a_qml_session_yields_a_valid_script(demo: QmlDemo, tmp_path: Path) -> None:
     """Recording a QML session yields a valid script."""
     script = record_session(demo, tmp_path / "test_recorded.py")
 
-    assert f"def {TEST_NAME}" in script
-    assert "amountSlider" in script
-    assert "recorded" in script
+    _assert_recorded_script(script)
     compile(script, "<recorded>", "exec")
 
 

@@ -13,6 +13,8 @@ import pytest
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
+from qtpy_mcp.reply_types import InputReply
 from tests.test_qml_input import QtQuick, Scene, _destroy  # noqa: F401 (skips without QtQuick)
 
 pytestmark = pytest.mark.skipif(
@@ -36,18 +38,28 @@ def _prop(scene: Scene, name: str, prop: str) -> float:
     return float(item.property(prop))
 
 
+def _expect_two_notches(name: str, reply: InputReply, scene: Scene) -> None:
+    """Expect two notches."""
+    assert reply["ok"] and reply["scrolled"]
+    assert reply["value_before"] == 0 and reply["value_after"] == 2
+    assert _prop(scene, name, "currentIndex") == 2
+
+
+def _expect_index_steps_both_ways(name: str, ref: str, scene: Scene) -> None:
+    """Expect index steps both ways."""
+    assert scene.mouse.scroll(ref, dy=-1)["value_after"] == 1
+    assert _prop(scene, name, "currentIndex") == 1
+    # Horizontal notches step too (dx > 0 is forward).
+    assert scene.mouse.scroll(ref, dx=1)["value_after"] == 2
+
+
 @pytest.mark.parametrize("name", ["path", "swipe", "tumbler", "wrapTumbler"])
 def test_wheel_notches_step_the_current_index(scene: Scene, name: str) -> None:
     """Wheel notches step the current index."""
     ref = scene.ref(name)
     reply = scene.mouse.scroll(ref, dy=2)
-    assert reply["ok"] and reply["scrolled"]
-    assert reply["value_before"] == 0 and reply["value_after"] == 2
-    assert _prop(scene, name, "currentIndex") == 2
-    assert scene.mouse.scroll(ref, dy=-1)["value_after"] == 1
-    assert _prop(scene, name, "currentIndex") == 1
-    # Horizontal notches step too (dx > 0 is forward).
-    assert scene.mouse.scroll(ref, dx=1)["value_after"] == 2
+    _expect_two_notches(name, reply, scene)
+    _expect_index_steps_both_ways(name, ref, scene)
 
 
 @pytest.mark.parametrize(("name", "last"), [("path", 7), ("swipe", 2), ("tumbler", 9)])
@@ -94,12 +106,17 @@ def test_scrolling_nothing_is_rejected_not_reported_ok(scene: Scene) -> None:
         scene.mouse.scroll(scene.ref("path"))
 
 
-def test_scroll_bar_moves_its_position_and_clamps(scene: Scene) -> None:
-    """Scroll bar moves its position and clamps."""
-    ref = scene.ref("bar")  # size 0.2, so position runs 0..0.8, default step 0.1
+def _expect_position_clamped(ref: str, scene: Scene) -> None:
+    """Expect position clamped."""
     assert scene.mouse.scroll(ref, dy=3)["value_after"] == pytest.approx(0.3)
     assert _prop(scene, "bar", "position") == pytest.approx(0.3)
     assert scene.mouse.scroll(ref, dy=100)["value_after"] == pytest.approx(0.8)
+
+
+def test_scroll_bar_moves_its_position_and_clamps(scene: Scene) -> None:
+    """Scroll bar moves its position and clamps."""
+    ref = scene.ref("bar")  # size 0.2, so position runs 0..0.8, default step 0.1
+    _expect_position_clamped(ref, scene)
     assert scene.mouse.scroll(ref, to="top")["value_after"] == 0
     assert scene.mouse.scroll(ref, to="end")["value_after"] == pytest.approx(0.8)
 
@@ -112,13 +129,25 @@ def test_an_attached_scroll_bar_scrolls_its_list(scene: Scene) -> None:
     assert _prop(scene, "listWithBar", "contentY") > before
 
 
+def _inner_leaf(name: str, scene: Scene) -> QuickItemLike:
+    """The deepest item of the list inside the control called ``name``."""
+    tumbler = scene.window.findChild(QtCore.QObject, name)
+    inner = tumbler.property("contentItem")  # a ListView, or a PathView when it wraps
+
+    return list(_quick.iter_items(inner))[-1]
+
+
+def _scroll_inner_leaf(name: str, scene: Scene) -> InputReply:
+    """Scroll one notch on the inner leaf of the control called ``name``."""
+    leaf = _inner_leaf(name, scene)
+
+    return scene.mouse.scroll(scene.reg.register(leaf), dy=1)
+
+
 @pytest.mark.parametrize("name", ["tumbler", "wrapTumbler", "swipe"])
 def test_an_inner_item_scrolls_its_control_not_the_list_inside_it(scene: Scene, name: str) -> None:
     """An inner item scrolls its control not the list inside it."""
-    tumbler = scene.window.findChild(QtCore.QObject, name)
-    inner = tumbler.property("contentItem")  # a ListView, or a PathView when it wraps
-    leaf = list(_quick.iter_items(inner))[-1]
-    reply = scene.mouse.scroll(scene.reg.register(leaf), dy=1)
+    reply = _scroll_inner_leaf(name, scene)
     assert reply["control"] == _quick.qml_type(scene.window.findChild(QtCore.QObject, name))
     assert _prop(scene, name, "currentIndex") == 1
 

@@ -33,6 +33,7 @@ def _with_patch(
 # --- compute_diff: pure, numeric, no Qt ---
 
 
+# wanna-split: ignore[WS204]
 def test_compute_diff_identical_images_match() -> None:
     """Compute diff identical images match."""
     a = _solid((10, 20, 30))
@@ -46,6 +47,7 @@ def test_compute_diff_identical_images_match() -> None:
     assert "diff_image" in result
 
 
+# wanna-split: ignore[WS204]
 def test_compute_diff_counts_differing_pixels_exactly() -> None:
     """A 10x10 image with a 3x3 patch changed should report exactly 9/100 different."""
     base = _solid((0, 0, 0))
@@ -103,6 +105,7 @@ def test_compute_diff_invalid_ignore_region_raises() -> None:
         compute_diff(base, changed, ignore_regions=[[0, 0, 3]])  # missing height
 
 
+# wanna-split: ignore[WS204]
 def test_compute_diff_size_mismatch_reports_error() -> None:
     """Compute diff size mismatch reports error."""
     a = _solid((0, 0, 0), size=(10, 10))
@@ -124,6 +127,7 @@ def test_compute_diff_rejects_out_of_range_tolerance() -> None:
         compute_diff(a, b, tolerance=1.5)
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_compute_diff_image_is_valid_png() -> None:
     """Compute diff image is valid PNG."""
     base = _solid((0, 0, 0))
@@ -147,6 +151,7 @@ def test_compute_diff_image_is_valid_png() -> None:
 # --- VisualRegression: baseline save + diff, through real Qt widgets ---
 
 
+# wanna-split: ignore[WS204]
 def test_visual_baseline_save_writes_file(
     qapp: QtWidgets.QApplication,
     sample_window: QtWidgets.QMainWindow,
@@ -164,6 +169,7 @@ def test_visual_baseline_save_writes_file(
     assert result["height"] > 0
 
 
+# wanna-split: ignore[WS204]
 def test_visual_diff_first_run_creates_baseline(
     qapp: QtWidgets.QApplication,
     sample_window: QtWidgets.QMainWindow,
@@ -181,6 +187,7 @@ def test_visual_diff_first_run_creates_baseline(
     assert Path(result["baseline_path"]).is_file()
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_visual_diff_matches_unchanged_window(
     qapp: QtWidgets.QApplication,
     sample_window: QtWidgets.QMainWindow,
@@ -203,6 +210,7 @@ def test_visual_diff_matches_unchanged_window(
     QT_BINDING == "PySide2",
     reason="PySide2's offscreen grab does not repaint the changed label reliably",
 )
+# wanna-split: ignore[WS201]
 def test_visual_diff_detects_changed_widget(
     qapp: QtWidgets.QApplication,
     sample_window: QtWidgets.QMainWindow,
@@ -229,6 +237,7 @@ def test_visual_diff_detects_changed_widget(
     assert result["diff_ratio"] > 0.0
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_visual_diff_update_baseline_overwrites(
     qapp: QtWidgets.QApplication,
     sample_window: QtWidgets.QMainWindow,

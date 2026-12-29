@@ -12,6 +12,7 @@ import itertools
 import logging
 import math
 import time
+from typing import TYPE_CHECKING
 
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._capture import default_quick_window, grab_target, supported_target
@@ -21,6 +22,9 @@ from qtpy_mcp.reply_types import (
     RecordStartReply,
     RecordStopReply,
 )
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe._qt import QtGui
 
 _QApplication = QtWidgets.QApplication
 _QBuffer = QtCore.QBuffer
@@ -43,12 +47,19 @@ _MAX_FRAME_BYTES = 10 * 1024 * 1024  # stays well under the RPC line limit once 
 _MAX_RECORDINGS = 8
 
 
-def _grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, int]:
-    """Render a widget, QML item or window to PNG bytes, downscaled to ``max_width`` if wider."""
+def _require_pixmap(widget: object) -> QtGui.QPixmap:
+    """Grab the widget, rejecting one without a size."""
     pixmap = grab_target(widget)
 
     if pixmap.isNull() or pixmap.width() == 0 or pixmap.height() == 0:
         raise ValueError("The widget has no size yet (not shown or laid out).")
+
+    return pixmap
+
+
+def _grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, int]:
+    """Render a widget, QML item or window to PNG bytes, downscaled to ``max_width`` if wider."""
+    pixmap = _require_pixmap(widget)
 
     if max_width and pixmap.width() > max_width:
         height = max(1, round(pixmap.height() * max_width / pixmap.width()))
@@ -210,14 +221,8 @@ class RecordingManager:
 
         return max(windows, key=lambda w: int(w.width()) * int(w.height()))
 
-    def record_start(
-        self,
-        ref: str | None = None,
-        fps: float = 10.0,
-        max_seconds: float = 10.0,
-        max_width: int = 640,
-    ) -> RecordStartReply:
-        """Start recording a widget, QML item or window."""
+    def _check_record_start(self, fps: float, max_seconds: float) -> None:
+        """Reject recording after shutdown or with out-of-range limits."""
         if self._closed:
             raise ValueError("The recording service has shut down")
 
@@ -227,18 +232,34 @@ class RecordingManager:
         if not 0 < max_seconds <= _MAX_SECONDS:
             raise ValueError(f"max_seconds must be in (0, {_MAX_SECONDS:g}]")
 
+    def _require_recordable(self, ref: str) -> object:
+        """Resolve a ref that can be recorded."""
+        widget = self._registry.resolve_or_raise(ref)
+
+        if not supported_target(widget):
+            raise ValueError(
+                f"Ref {ref} ({type(widget).__name__}) is not a widget, QML item or window"
+            )
+
+        return widget
+
+    def record_start(
+        self,
+        ref: str | None = None,
+        fps: float = 10.0,
+        max_seconds: float = 10.0,
+        max_width: int = 640,
+    ) -> RecordStartReply:
+        """Start recording a widget, QML item or window."""
+        self._check_record_start(fps, max_seconds)
+
         if len(self._recordings) >= _MAX_RECORDINGS:
             raise ValueError(
                 "Too many recordings in progress; stop some with qt_record(action='stop')."
             )
 
         if ref:
-            widget = self._registry.resolve_or_raise(ref)
-
-            if not supported_target(widget):
-                raise ValueError(
-                    f"Ref {ref} ({type(widget).__name__}) is not a widget, QML item or window"
-                )
+            widget = self._require_recordable(ref)
         else:
             widget = self._default_window()
             ref = self._registry.register(widget, prefix="w")
@@ -266,12 +287,18 @@ class RecordingManager:
 
         self._recordings.clear()
 
-    def record_stop(self, recording_id: str) -> RecordStopReply:
-        """Stop a recording and return its frames."""
+    def _pop_recording(self, recording_id: str) -> _Recording:
+        """Remove and return an active recording."""
         rec = self._recordings.pop(recording_id, None)
 
         if rec is None:
             raise ValueError(f"Unknown recording {recording_id!r} (already stopped?)")
+
+        return rec
+
+    def _finish_recording(self, recording_id: str) -> _Recording:
+        """Stop the recording and capture its final frame."""
+        rec = self._pop_recording(recording_id)
 
         was_running = rec.running and rec.elapsed() <= rec.max_seconds
         rec.halt()
@@ -282,6 +309,12 @@ class RecordingManager:
             except (ValueError, RuntimeError) as exc:
                 _log.warning("recording %s final frame failed: %s", rec.ref, exc)
                 rec.error = rec.error or f"final frame failed: {exc}"
+
+        return rec
+
+    def record_stop(self, recording_id: str) -> RecordStopReply:
+        """Stop a recording and return its frames."""
+        rec = self._finish_recording(recording_id)
 
         return {
             "frames": [

@@ -49,6 +49,7 @@ def _make_view(grab_calls: list[str]) -> object:
     return SpyView()
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_embedded_view_is_not_grabbed_with_grab_window(qapp: QtWidgets.QApplication) -> None:
     """Embedded view is not grabbed with grab window."""
     grab_calls: list[str] = []
