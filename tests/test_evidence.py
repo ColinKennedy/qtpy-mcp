@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 from PIL import Image
@@ -23,16 +22,20 @@ def _with_patch(
 ) -> Image.Image:
     """A copy of ``base`` with ``box`` (x0, y0, x1, y1) painted ``color``."""
     img = base.copy()
+
     for x in range(box[0], box[2]):
         for y in range(box[1], box[3]):
             img.putpixel((x, y), color)
+
     return img
 
 
 # --- compute_diff: pure, numeric, no Qt ---
 
 
+# wanna-split: ignore[WS204]
 def test_compute_diff_identical_images_match() -> None:
+    """Compute diff identical images match."""
     a = _solid((10, 20, 30))
     b = _solid((10, 20, 30))
     result = compute_diff(a, b)
@@ -44,6 +47,7 @@ def test_compute_diff_identical_images_match() -> None:
     assert "diff_image" in result
 
 
+# wanna-split: ignore[WS204]
 def test_compute_diff_counts_differing_pixels_exactly() -> None:
     """A 10x10 image with a 3x3 patch changed should report exactly 9/100 different."""
     base = _solid((0, 0, 0))
@@ -58,6 +62,7 @@ def test_compute_diff_counts_differing_pixels_exactly() -> None:
 
 
 def test_compute_diff_within_tolerance_matches() -> None:
+    """Compute diff within tolerance matches."""
     base = _solid((0, 0, 0))
     changed = _with_patch(base, (0, 0, 3, 3), (255, 255, 255))
 
@@ -79,6 +84,7 @@ def test_compute_diff_pixel_threshold_ignores_small_differences() -> None:
 
 
 def test_compute_diff_ignore_regions_excludes_patch() -> None:
+    """Compute diff ignore regions excludes patch."""
     base = _solid((0, 0, 0))
     changed = _with_patch(base, (0, 0, 3, 3), (255, 255, 255))
 
@@ -91,6 +97,7 @@ def test_compute_diff_ignore_regions_excludes_patch() -> None:
 
 
 def test_compute_diff_invalid_ignore_region_raises() -> None:
+    """Compute diff invalid ignore region raises."""
     base = _solid((0, 0, 0))
     changed = _solid((0, 0, 0))
 
@@ -98,7 +105,9 @@ def test_compute_diff_invalid_ignore_region_raises() -> None:
         compute_diff(base, changed, ignore_regions=[[0, 0, 3]])  # missing height
 
 
+# wanna-split: ignore[WS204]
 def test_compute_diff_size_mismatch_reports_error() -> None:
+    """Compute diff size mismatch reports error."""
     a = _solid((0, 0, 0), size=(10, 10))
     b = _solid((0, 0, 0), size=(20, 10))
 
@@ -110,13 +119,17 @@ def test_compute_diff_size_mismatch_reports_error() -> None:
 
 
 def test_compute_diff_rejects_out_of_range_tolerance() -> None:
+    """Compute diff rejects out of range tolerance."""
     a = _solid((0, 0, 0))
     b = _solid((0, 0, 0))
+
     with pytest.raises(ValueError, match="tolerance"):
         compute_diff(a, b, tolerance=1.5)
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_compute_diff_image_is_valid_png() -> None:
+    """Compute diff image is valid PNG."""
     base = _solid((0, 0, 0))
     changed = _with_patch(base, (0, 0, 3, 3), (255, 255, 255))
 
@@ -138,9 +151,14 @@ def test_compute_diff_image_is_valid_png() -> None:
 # --- VisualRegression: baseline save + diff, through real Qt widgets ---
 
 
+# wanna-split: ignore[WS204]
 def test_visual_baseline_save_writes_file(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Visual baseline save writes file."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -151,9 +169,14 @@ def test_visual_baseline_save_writes_file(
     assert result["height"] > 0
 
 
+# wanna-split: ignore[WS204]
 def test_visual_diff_first_run_creates_baseline(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Visual diff first run creates baseline."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -164,9 +187,14 @@ def test_visual_diff_first_run_creates_baseline(
     assert Path(result["baseline_path"]).is_file()
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_visual_diff_matches_unchanged_window(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Visual diff matches unchanged window."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -182,9 +210,14 @@ def test_visual_diff_matches_unchanged_window(
     QT_BINDING == "PySide2",
     reason="PySide2's offscreen grab does not repaint the changed label reliably",
 )
+# wanna-split: ignore[WS201]
 def test_visual_diff_detects_changed_widget(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Visual diff detects changed widget."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 
@@ -204,9 +237,14 @@ def test_visual_diff_detects_changed_widget(
     assert result["diff_ratio"] > 0.0
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_visual_diff_update_baseline_overwrites(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Visual diff update baseline overwrites."""
     screenshotter = Screenshotter(registry)
     vr = VisualRegression(registry, screenshotter)
 

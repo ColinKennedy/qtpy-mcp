@@ -26,7 +26,9 @@ def _socket_supported() -> bool:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     except OSError:
         return False
+
     sock.close()
+
     return True
 
 
@@ -42,6 +44,7 @@ def _every_tool_but_eval() -> None:
 
 
 def pytest_configure(config) -> None:
+    """Register the custom markers."""
     config.addinivalue_line("markers", "requires_socket: requires socket creation support")
 
 
@@ -75,6 +78,7 @@ _PYSIDE2_QML_MODULES = {
 
 
 def pytest_collection_modifyitems(config, items) -> None:
+    """Skip tests that this environment cannot run."""
     try:
         from qtpy_mcp.probe._qt import QT_BINDING
     except ImportError:  # the no-Qt unit job
@@ -82,7 +86,9 @@ def pytest_collection_modifyitems(config, items) -> None:
 
     if QT_BINDING != "PySide2":
         return
+
     skip = pytest.mark.skip(reason="Qt Quick is unstable on PySide2 offscreen")
+
     for item in items:
         if item.path.name in _PYSIDE2_QML_MODULES:
             item.add_marker(skip)
@@ -101,8 +107,10 @@ def qapp():
     from qtpy_mcp.probe._qt import running_app
 
     app = running_app()
+
     if app is None:
         app = _QtWidgets.QApplication(sys.argv)
+
     return app
 
 
@@ -114,6 +122,7 @@ def sample_window(qapp):
     win = build_sample_app(qapp)
     win.show()
     qapp.processEvents()
+
     yield win
     win.close()
     qapp.processEvents()
@@ -121,6 +130,7 @@ def sample_window(qapp):
 
 @pytest.fixture
 def registry():
+    """Provide a fresh ref registry."""
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
     return RefRegistry()
@@ -128,6 +138,7 @@ def registry():
 
 @pytest.fixture
 def introspector(registry):
+    """Provide an introspector over the registry."""
     from qtpy_mcp.probe.introspector import Introspector
 
     return Introspector(registry)
@@ -135,6 +146,7 @@ def introspector(registry):
 
 @pytest.fixture
 def interactor(registry):
+    """Provide an interactor over the registry."""
     from qtpy_mcp.probe.interactor import Interactor
 
     return Interactor(registry)
@@ -142,6 +154,7 @@ def interactor(registry):
 
 @pytest.fixture
 def screenshotter(registry):
+    """Provide a screenshotter over the registry."""
     from qtpy_mcp.probe.screenshotter import Screenshotter
 
     return Screenshotter(registry)
@@ -149,6 +162,7 @@ def screenshotter(registry):
 
 @pytest.fixture
 def scene_inspector(registry):
+    """Provide a scene inspector over the registry."""
     from qtpy_mcp.probe.scene_inspector import SceneInspector
 
     return SceneInspector(registry)
@@ -158,11 +172,13 @@ def scene_inspector(registry):
 def evidence_dir(tmp_path, monkeypatch):
     """Isolated QTPY_MCP_EVIDENCE_DIR for a single test (baselines, traces)."""
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", str(tmp_path))
+
     return tmp_path
 
 
 @pytest.fixture
 def visual_regression(registry, screenshotter):
+    """Provide a visual regression checker."""
     from qtpy_mcp.probe.evidence import VisualRegression
 
     return VisualRegression(registry, screenshotter)
@@ -170,6 +186,7 @@ def visual_regression(registry, screenshotter):
 
 @pytest.fixture
 def trace_recorder(registry, screenshotter, introspector):
+    """Provide a trace recorder."""
     from qtpy_mcp.probe.trace import TraceRecorder
 
     return TraceRecorder(registry, screenshotter, introspector)
@@ -177,6 +194,7 @@ def trace_recorder(registry, screenshotter, introspector):
 
 @pytest.fixture
 def highlighter(registry, screenshotter):
+    """Provide a highlighter."""
     from qtpy_mcp.probe.highlight import Highlighter
 
     return Highlighter(registry, screenshotter)
@@ -184,6 +202,7 @@ def highlighter(registry, screenshotter):
 
 @pytest.fixture
 def accessibility_auditor(registry):
+    """Provide an accessibility auditor."""
     from qtpy_mcp.probe.accessibility import AccessibilityAuditor
 
     return AccessibilityAuditor(registry)
@@ -191,15 +210,18 @@ def accessibility_auditor(registry):
 
 @pytest.fixture
 def timing_probe(registry):
+    """Provide a timing probe."""
     from qtpy_mcp.probe.timing import TimingProbe
 
     return TimingProbe(registry)
 
 
+# wanna-split: ignore[WS208]
 def pytest_sessionstart(session: pytest.Session) -> None:
     """With QTPY_MCP_REQUIRE_QUICK=1 (CI), a binding without Qt Quick fails the run."""
     if os.environ.get("QTPY_MCP_REQUIRE_QUICK") != "1":
         return
+
     from qtpy_mcp.probe._qt import QT_BINDING, native
 
     for name in ("QtQuick", "QtQml", "QtQuickWidgets", "QtTest"):

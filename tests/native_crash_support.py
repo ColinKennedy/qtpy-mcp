@@ -47,12 +47,22 @@ print("QTPY_MCP_PHASE " + json.dumps({"phase": "script_returned", "modules": mod
 def _text(output: str | bytes | None) -> str:
     if isinstance(output, bytes):
         return output.decode("utf-8", errors="replace")
+
     return output or ""
 
 
 def _save_output(directory: Path, stdout: str | bytes | None, stderr: str | bytes | None) -> None:
     (directory / "stdout.txt").write_text(_text(stdout), encoding="utf-8")
     (directory / "stderr.txt").write_text(_text(stderr), encoding="utf-8")
+
+
+def _assert_no_native_crash(diagnostics: str, require_return: bool, stderr: str) -> None:
+    """Assert the case shows no fatal error and, if required, that the script returned."""
+    assert "fatal python error" not in stderr, diagnostics
+    assert "windows fatal exception" not in stderr, diagnostics
+
+    if require_return:
+        assert '"phase": "script_returned"' in stderr, diagnostics
 
 
 def run_native_case(
@@ -62,15 +72,19 @@ def run_native_case(
     artifact_root: Path | None = None,
     require_return: bool = False,
 ) -> subprocess.CompletedProcess[str]:
+    """Run a native test script in a subprocess and return its result."""
     env = dict(os.environ)
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.setdefault("QT_QUICK_BACKEND", "software")
     # Request Python stacks before subprocess.run enforces its hard deadline.
     env["QTPY_MCP_TEST_STACK_AFTER"] = str(timeout * 0.85)
+
     if artifact_root is None and (configured_root := env.get("QTPY_MCP_NATIVE_ARTIFACTS")):
         artifact_root = Path(configured_root)
+
     if artifact_root is not None:
         artifact_root.mkdir(parents=True, exist_ok=True)
+
     directory = Path(tempfile.mkdtemp(prefix=f"qtpy-mcp-{script.stem}-", dir=artifact_root))
     command = [sys.executable, "-X", "faulthandler", "-c", _BOOTSTRAP, str(script), *args]
     manifest: dict[str, object] = {
@@ -94,6 +108,7 @@ def run_native_case(
     }
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     started = time.monotonic()
+
     try:
         result = subprocess.run(
             command, capture_output=True, text=True, timeout=timeout, env=env, check=False
@@ -110,6 +125,7 @@ def run_native_case(
             f"stdout:\n{exc.stdout!r}\nstderr:\n{exc.stderr!r}\nArtifacts: {directory}",
             pytrace=False,
         )
+
     _save_output(directory, result.stdout, result.stderr)
     (directory / "result.json").write_text(
         json.dumps(
@@ -123,9 +139,8 @@ def run_native_case(
     )
     assert result.returncode == 0, diagnostics
     stderr = result.stderr.lower()
-    assert "fatal python error" not in stderr, diagnostics
-    assert "windows fatal exception" not in stderr, diagnostics
-    if require_return:
-        assert '"phase": "script_returned"' in stderr, diagnostics
+    _assert_no_native_crash(diagnostics, require_return, stderr)
+
     logger.debug("Native regression completed; artifacts retained at %s", directory)
+
     return result

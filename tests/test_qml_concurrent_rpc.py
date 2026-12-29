@@ -25,6 +25,7 @@ pytestmark = [
 
 @pytest.mark.slow
 def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplication) -> None:
+    """Concurrent clients mutate QML on the GUI thread."""
     view = native("QtQuick").QQuickView()
     path = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(path.resolve())))
@@ -36,6 +37,7 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
     observed: list[int] = []
 
     def handler(method: str, params: JsonObject) -> int:
+        """Answer one RPC request on the GUI thread."""
         assert QtCore.QThread.currentThread() == qapp.thread()
         assert method == "set"
         value = params["value"]
@@ -44,6 +46,7 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
         actor.set_property(ref, name, value)
         assert root.property(name) == value
         observed.append(value)
+
         return value
 
     server = JsonRpcServer(handler)
@@ -51,10 +54,13 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
     port = server.port()
 
     def client(index: int) -> list[int]:
+        """Send this client's requests and collect the replies."""
         replies: list[int] = []
+
         for iteration in range(10):
             # Reconnect repeatedly, including several clients arriving together.
             value = index * 100 + iteration
+
             with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
                 payload = {
                     "jsonrpc": "2.0",
@@ -63,22 +69,28 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
                     "id": value,
                 }
                 conn.sendall(json.dumps(payload).encode() + b"\n")
+
                 with conn.makefile("rb") as reader:
                     reply = json.loads(reader.readline())
+
                 assert reply["id"] == value
                 assert "result" in reply, reply
                 assert reply["result"] == value
                 replies.append(value)
+
         return replies
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures = [pool.submit(client, index) for index in range(6)]
         deadline = time.monotonic() + 20
+
         while not all(future.done() for future in futures) and time.monotonic() < deadline:
             qapp.processEvents()
             time.sleep(0.001)
+
         assert all(future.done() for future in futures), "concurrent RPC calls stalled"
         expected = [value for future in futures for value in future.result()]
+
     assert sorted(observed) == sorted(expected)
     assert len(set(observed)) == 60
     server._server.close()
@@ -91,6 +103,7 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
 def test_second_client_destroys_target_during_a_property_wait(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Second client destroys target during a property wait."""
     view = native("QtQuick").QQuickView()
     path = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(path.resolve())))
@@ -106,17 +119,23 @@ def test_second_client_destroys_target_during_a_property_wait(
     target.destroyed.connect(lambda: destroyed.append(True))
 
     def handler(method: str, params: JsonObject) -> object:
+        """Answer one RPC request on the GUI thread."""
         if method == "wait":
             waiting.set()
+
             return actor.wait_for(
                 "property_equals", ref=ref, property_name="modelKey", value=999, timeout_ms=3000
             )
+
         if method == "destroy":
             assert root.setProperty("generation", 0)
             QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
             assert destroyed == [True]
+
             return "destroyed"
+
         assert method == "ping"
+
         return "alive"
 
     server = JsonRpcServer(handler)
@@ -124,34 +143,43 @@ def test_second_client_destroys_target_during_a_property_wait(
     port = server.port()
 
     def request(method: str) -> JsonObject:
+        """Send one RPC request and return the reply."""
         with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
             payload = {"jsonrpc": "2.0", "method": method, "id": method}
             conn.sendall(json.dumps(payload).encode() + b"\n")
+
             with conn.makefile("rb") as reader:
                 return as_json_object(json.loads(reader.readline()))
 
     def destroy_after_wait_started() -> JsonObject:
+        """Request destruction once the property wait is running."""
         assert waiting.wait(3), "property wait never started"
+
         return request("destroy")
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         wait_reply = pool.submit(request, "wait")
         destroy_reply = pool.submit(destroy_after_wait_started)
         deadline = time.monotonic() + 8
+
         while not (wait_reply.done() and destroy_reply.done()) and time.monotonic() < deadline:
             qapp.processEvents()
             time.sleep(0.001)
+
         assert wait_reply.done() and destroy_reply.done(), "nested RPC wait stalled"
         assert destroy_reply.result()["result"] == "destroyed"
         failure = wait_reply.result()
         assert "no longer exists" in str(failure), failure
         ping = pool.submit(request, "ping")
         deadline = time.monotonic() + 5
+
         while not ping.done() and time.monotonic() < deadline:
             qapp.processEvents()
             time.sleep(0.001)
+
         assert ping.done()
         assert ping.result()["result"] == "alive"
+
     assert registry.generation == 0
     server._server.close()
     server.deleteLater()

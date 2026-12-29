@@ -31,6 +31,8 @@ from tests.fakes import run
 
 
 class Status(enum.Enum):
+    """How a tool treats Qt Quick refs."""
+
     HANDLES = "handles Quick refs"
     REJECTS = "rejects Quick refs with a documented error"
     NOT_REF_BASED = "not ref-based"
@@ -38,6 +40,8 @@ class Status(enum.Enum):
 
 
 class Declaration(NamedTuple):
+    """A tool's Qt Quick support and the test proving it."""
+
     status: Status
     note: str
     # Proof (HANDLES/REJECTS): a test in BEHAVIOUR_FILE, or "<file>.py::<name>" in tests/.
@@ -290,8 +294,10 @@ def _registered_tools() -> dict[str, frozenset[str]]:
     capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
 
     async def main() -> dict[str, frozenset[str]]:
+        """Run the client calls and return what the test checks."""
         async with Client(mcp_server.mcp) as client:
             tools = (await client.list_tools()).tools
+
             return {t.name: frozenset(t.input_schema.get("properties") or {}) for t in tools}
 
     try:
@@ -302,13 +308,22 @@ def _registered_tools() -> dict[str, frozenset[str]]:
 
 def _tests_in(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
+
     return {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+
+
+def _split_proof(proof: str) -> tuple[str, Path]:
+    """The test name and file that ``proof`` points at."""
+    file_name, _, name = proof.rpartition("::")
+    path = BEHAVIOUR_FILE if not file_name else BEHAVIOUR_FILE.parent / file_name
+
+    return name, path
 
 
 def _proof_exists(proof: str) -> bool:
     """``name`` (in BEHAVIOUR_FILE) or ``file.py::name`` (in tests/) names a real test."""
-    file_name, _, name = proof.rpartition("::")
-    path = BEHAVIOUR_FILE if not file_name else BEHAVIOUR_FILE.parent / file_name
+    name, path = _split_proof(proof)
+
     return path.is_file() and name in _tests_in(path)
 
 
@@ -320,6 +335,7 @@ TOOLS = _registered_tools()
 
 
 def test_every_tool_is_declared() -> None:
+    """Every tool is declared."""
     undeclared = sorted(set(TOOLS) - set(DECLARATIONS))
     stale = sorted(set(DECLARATIONS) - set(TOOLS))
     assert not undeclared, (
@@ -332,12 +348,14 @@ def test_every_tool_is_declared() -> None:
 
 @pytest.mark.parametrize("tool", sorted(t for t, d in DECLARATIONS.items() if d.status is N))
 def test_not_ref_based_tools_take_no_ref(tool: str) -> None:
+    """Not ref based tools take no ref."""
     ref_params = sorted(p for p in TOOLS[tool] if _is_ref_like(p))
     assert not ref_params, f"{tool} is declared not ref-based but takes {ref_params}"
 
 
 @pytest.mark.parametrize("tool", sorted(t for t, d in DECLARATIONS.items() if d.status in (H, R)))
 def test_declared_support_has_a_proving_test(tool: str) -> None:
+    """Declared support has a proving test."""
     proof = DECLARATIONS[tool].test
     assert proof is not None, f"{tool} claims {DECLARATIONS[tool].status.value} without a proof"
     assert _proof_exists(proof), f"{tool}: proof test {proof} not found"
@@ -345,6 +363,7 @@ def test_declared_support_has_a_proving_test(tool: str) -> None:
 
 @pytest.mark.parametrize("tool", sorted(t for t, d in DECLARATIONS.items() if d.test is not None))
 def test_named_tests_exist(tool: str) -> None:
+    """Named tests exist."""
     test = DECLARATIONS[tool].test
     assert test is not None
     assert _proof_exists(test)
@@ -353,8 +372,10 @@ def test_named_tests_exist(tool: str) -> None:
 def _status_param(tool: str) -> object:
     decl = DECLARATIONS[tool]
     marks = []
+
     if decl.status is U:
         marks.append(pytest.mark.xfail(strict=True, reason=f"{tool}: {decl.note}"))
+
     return pytest.param(tool, marks=marks, id=tool)
 
 

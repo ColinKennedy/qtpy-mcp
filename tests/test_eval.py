@@ -45,61 +45,79 @@ class Sink(QtCore.QObject):
     """A QObject with typed slots that return what they were given."""
 
     def __init__(self) -> None:
+        """Set up the object."""
         super().__init__()
         self.last: object = None
         self.void_calls = 0
 
     @QtCore.Slot(int, result=int)
     def echo_int(self, value: int) -> int:
+        """Record and return an int."""
         self.last = value
+
         return value
 
     @QtCore.Slot(str, result=str)
     def echo_str(self, value: str) -> str:
+        """Record and return a string."""
         self.last = value
+
         return value
 
     @QtCore.Slot(bool, result=bool)
     def echo_bool(self, value: bool) -> bool:
+        """Record and return a bool."""
         self.last = value
+
         return value
 
     @QtCore.Slot(float, result=float)
     def echo_float(self, value: float) -> float:
+        """Record and return a float."""
         self.last = value
+
         return value
 
     @QtCore.Slot(list, result=list)
     def echo_list(self, value: list[JsonValue]) -> list[JsonValue]:
+        """Record and return a list."""
         self.last = value
+
         return value
 
     @QtCore.Slot(int, int, result=int)
     def add(self, a: int, b: int) -> int:
+        """Return the sum of two ints."""
         return a + b
 
     @QtCore.Slot()
     def bump(self) -> None:
+        """Count a call that returns nothing."""
         self.void_calls += 1
 
     @QtCore.Slot(result=QtCore.QObject)
     def make_object(self) -> QtCore.QObject:
+        """Return a QObject, which JSON cannot hold."""
         return self
 
 
 @pytest.fixture
 def sink(qapp: QtWidgets.QApplication) -> Sink:
+    """Provide a slot target."""
     return Sink()
 
 
 @pytest.fixture
 def refs(sink: Sink) -> tuple[RefRegistry, str]:
+    """Register the slot target and return the registry and its ref."""
     registry_ = RefRegistry()
+
     return registry_, registry_.register(sink)
 
 
 @pytest.fixture
 def allow_eval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set the environment switch that allows eval."""
     monkeypatch.setenv(_ENV_ALLOW_EVAL, "1")
 
 
@@ -122,7 +140,9 @@ def allow_eval(monkeypatch: pytest.MonkeyPatch) -> None:
         ("echo_list", [[1, 2], {"a": 1}]),
     ],
 )
+# wanna-split: ignore[WS204]
 def test_args_round_trip(sink: Sink, method: str, value: JsonValue) -> None:
+    """Args round trip."""
     result = invoke(sink, method, [value])
     assert result["ok"]
     assert result["result"] == value
@@ -132,32 +152,40 @@ def test_args_round_trip(sink: Sink, method: str, value: JsonValue) -> None:
 
 
 def test_round_trip_survives_json_encoding(sink: Sink) -> None:
+    """Round trip survives JSON encoding."""
     wire = json.loads(json.dumps({"args": [1.0, 7]}))
     assert invoke(sink, "echo_float", [wire["args"][0]])["result"] == 1.0
     assert invoke(sink, "add", wire["args"])["result"] == 8
 
 
 def test_int_param_accepts_whole_float_but_not_fraction_string_or_bool(sink: Sink) -> None:
+    """Int param accepts whole float but not fraction string or bool."""
     assert invoke(sink, "echo_int", [3.0])["result"] == 3
+
     for bad in (3.5, "3", True, None):
         with pytest.raises(ValueError, match="expected int"):
             invoke(sink, "echo_int", [bad])
 
 
 def test_float_param_accepts_int_but_not_bool_or_string(sink: Sink) -> None:
+    """Float param accepts int but not bool or string."""
     assert invoke(sink, "echo_float", [2])["result"] == 2.0
+
     for bad in (True, "2.0"):
         with pytest.raises(ValueError, match="expected double"):
             invoke(sink, "echo_float", [bad])
 
 
 def test_void_slot_returns_none(sink: Sink) -> None:
+    """Void slot returns none."""
     result = invoke(sink, "bump")
     assert result == {"ok": True, "result": None, "result_type": "void", "lossy": False}
     assert sink.void_calls == 1
 
 
+# wanna-split: ignore[WS204]
 def test_unjsonable_result_is_a_flagged_repr(sink: Sink) -> None:
+    """Unjsonable result is a flagged repr."""
     result = invoke(sink, "make_object")
     assert result["lossy"]
     assert isinstance(result["result"], str)
@@ -165,21 +193,26 @@ def test_unjsonable_result_is_a_flagged_repr(sink: Sink) -> None:
 
 
 def test_unknown_method_and_wrong_arity_are_errors(sink: Sink) -> None:
+    """Unknown method and wrong arity are errors."""
     with pytest.raises(ValueError, match="no slot, signal or invokable 'nope'"):
         invoke(sink, "nope")
+
     with pytest.raises(ValueError, match=r"takes \[2\] argument"):
         invoke(sink, "add", [1])
 
 
 def test_only_meta_methods_are_callable(sink: Sink) -> None:
+    """Only meta methods are callable."""
     # A real Python attribute that is not a Qt slot must not be reachable.
     with pytest.raises(ValueError, match="no slot, signal or invokable"):
         invoke(sink, "__class__")
+
     with pytest.raises(ValueError, match="no slot, signal or invokable"):
         invoke(sink, "make_object_not_a_slot")
 
 
 def test_builtin_qt_slot_with_args(qapp: QtWidgets.QApplication) -> None:
+    """Builtin Qt slot with args."""
     edit = QtWidgets.QLineEdit()
     assert invoke(edit, "setText", ["from json"])["ok"]
     assert edit.text() == "from json"
@@ -189,24 +222,30 @@ def test_builtin_qt_slot_with_args(qapp: QtWidgets.QApplication) -> None:
 
 
 def test_interactor_invoke_slot_resolves_refs(sink: Sink, refs: tuple[RefRegistry, str]) -> None:
+    """Interactor invoke slot resolves refs."""
     from qtpy_mcp.probe.interactor import Interactor
 
     registry_, ref = refs
     result = Interactor(registry_).invoke_slot(ref, "add", [2, 3])
     assert result["result"] == 5
+
     with pytest.raises(ValueError, match="not found"):
         Interactor(registry_).invoke_slot("w999", "add", [2, 3])
 
 
 def test_coerce_rejects_unsupported_parameter_types() -> None:
+    """Coerce rejects unsupported parameter types."""
     with pytest.raises(ArgumentError, match="cannot be given as JSON"):
         coerce_arg(1, "QWidget*")
+
     assert coerce_arg(["a", "b"], "QStringList") == ["a", "b"]
+
     with pytest.raises(ArgumentError):
         coerce_arg(["a", 1], "QStringList")
 
 
 def test_to_json_marks_lossy_values() -> None:
+    """To JSON marks lossy values."""
     assert to_json({"a": [1, (2, 3)]}) == ({"a": [1, [2, 3]]}, True)
     value, exact = to_json(float("nan"))
     assert value == "nan"
@@ -219,19 +258,25 @@ def test_to_json_marks_lossy_values() -> None:
 def test_eval_rejected_without_env_switch(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Eval rejected without env switch."""
     evaluator = Evaluator(RefRegistry())
     monkeypatch.delenv(_ENV_ALLOW_EVAL, raising=False)
+
     with pytest.raises(_EvalDisabledError, match=_ENV_ALLOW_EVAL):
         evaluator.run("1 + 1")
+
     for not_one in ("0", "true", "yes", ""):
         monkeypatch.setenv(_ENV_ALLOW_EVAL, not_one)
+
         with pytest.raises(_EvalDisabledError):
             evaluator.run("1 + 1")
 
 
+# wanna-split: ignore[WS204]
 def test_eval_runs_expression_with_env_switch(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
+    """Eval runs expression with env switch."""
     result = Evaluator(RefRegistry()).run("1 + 1")
     assert result["ok"]
     assert result["value"] == 2
@@ -242,14 +287,17 @@ def test_eval_runs_expression_with_env_switch(
 def test_eval_statements_return_result_variable_and_output(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
+    """Eval statements return result variable and output."""
     result = Evaluator(RefRegistry()).run("print('hi')\nresult = [1, 2, 3]")
     assert result["value"] == [1, 2, 3]
     assert result["output"] == "hi\n"
 
 
+# wanna-split: ignore[WS204]
 def test_eval_scope_has_widget_app_and_qt(
     qapp: QtWidgets.QApplication, allow_eval: None, sink: Sink, refs: tuple[RefRegistry, str]
 ) -> None:
+    """Eval scope has widget app and Qt."""
     registry_, ref = refs
     evaluator = Evaluator(registry_)
     assert evaluator.run("type(widget).__name__", ref=ref)["value"] == "Sink"
@@ -258,19 +306,23 @@ def test_eval_scope_has_widget_app_and_qt(
     assert evaluator.run("Qt.__binding__")["value"] == QT_BINDING
     assert evaluator.run("QtCore.QObject.__name__")["value"] == "QObject"
     assert evaluator.run("QtWidgets.QApplication.instance() is app")["value"] is True
+
     with pytest.raises(ValueError, match="not found"):
         evaluator.run("1", ref="w404")
 
 
+# wanna-split: ignore[WS201]
 def test_eval_can_call_methods_with_arguments(
     qapp: QtWidgets.QApplication, allow_eval: None, sink: Sink, refs: tuple[RefRegistry, str]
 ) -> None:
+    """Eval can call methods with arguments."""
     registry_, ref = refs
     result = Evaluator(registry_).run("widget.add(20, 22)", ref=ref)
     assert result["value"] == 42
 
 
 def test_eval_runs_on_the_gui_thread(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
+    """Eval runs on the GUI thread."""
     result = Evaluator(RefRegistry()).run(
         "__import__('threading').get_ident(), QtCore.QThread.currentThread() == app.thread()"
     )
@@ -280,8 +332,10 @@ def test_eval_runs_on_the_gui_thread(qapp: QtWidgets.QApplication, allow_eval: N
 def test_eval_reports_a_traceback_instead_of_raising(
     qapp: QtWidgets.QApplication, allow_eval: None, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Eval reports a traceback instead of raising."""
     with caplog.at_level("WARNING"):
         result = Evaluator(RefRegistry()).run("1 / 0")
+
     assert not result["ok"]
     assert result["value"] is None
     assert result["error"] is not None
@@ -290,16 +344,20 @@ def test_eval_reports_a_traceback_instead_of_raising(
     assert any("raised" in record.message for record in caplog.records)  # logged, not silent
 
 
+# wanna-split: ignore[WS204]
 def test_eval_syntax_error_is_reported(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
+    """Eval syntax error is reported."""
     result = Evaluator(RefRegistry()).run("def (")
     assert not result["ok"]
     assert result["error"] is not None
     assert "SyntaxError" in result["error"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_timeout_interrupts_and_leaves_no_stray_exception(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
+    """Eval timeout interrupts and leaves no stray exception."""
     evaluator = Evaluator(RefRegistry())
     started = time.monotonic()
     result = evaluator.run("while True:\n    pass", timeout_ms=150)
@@ -315,12 +373,14 @@ def test_eval_timeout_interrupts_and_leaves_no_stray_exception(
 def test_eval_timeout_cannot_be_swallowed_by_except_exception(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
+    """Eval timeout cannot be swallowed by except exception."""
     code = "while True:\n    try:\n        while True: pass\n    except Exception:\n        pass"
     result = Evaluator(RefRegistry()).run(code, timeout_ms=150)
     assert result["error"] is not None
     assert "TimeoutError" in result["error"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_timeout_is_not_lost_inside_a_qt_called_slot(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
@@ -351,6 +411,7 @@ finally:
 
 
 @pytest.mark.parametrize("exit_exc", ["SystemExit(3)", "KeyboardInterrupt()", "GeneratorExit()"])
+# wanna-split: ignore[WS204]
 def test_eval_process_exit_exceptions_are_reported_not_raised(
     qapp: QtWidgets.QApplication, allow_eval: None, exit_exc: str
 ) -> None:
@@ -361,9 +422,11 @@ def test_eval_process_exit_exceptions_are_reported_not_raised(
     assert exit_exc.split("(", maxsplit=1)[0] in result["error"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_result_with_a_failing_repr_is_reported(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
+    """Eval result with a failing repr is reported."""
     code = (
         "class Hostile:\n    def __repr__(self):\n        raise SystemExit(1)\nresult = Hostile()"
     )
@@ -373,7 +436,9 @@ def test_eval_result_with_a_failing_repr_is_reported(
     assert "SystemExit" in result["value_repr"]
 
 
+# wanna-split: ignore[WS204]
 def test_eval_output_is_capped(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
+    """Eval output is capped."""
     evaluator = Evaluator(RefRegistry())
     printed = evaluator.run("print('x' * 100000)", max_output_chars=100)
     assert len(printed["output"]) == 100
@@ -389,6 +454,7 @@ def test_eval_output_is_capped(qapp: QtWidgets.QApplication, allow_eval: None) -
 
 
 def test_eval_oversized_code_is_refused(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
+    """Eval oversized code is refused."""
     with pytest.raises(ValueError, match="limit"):
         Evaluator(RefRegistry()).run("1" + " " * 200_000)
 
@@ -402,12 +468,17 @@ def _rpc(port: int, method: str, params: dict[str, object]) -> dict[str, object]
         request["token"] = TEST_TOKEN
         sock.sendall(json.dumps(request).encode() + b"\n")
         data = b""
+
         while not data.endswith(b"\n"):
             chunk = sock.recv(65536)
+
             if not chunk:
                 break
+
             data += chunk
+
         parsed: dict[str, object] = json.loads(data)
+
         return parsed
 
 
@@ -423,6 +494,7 @@ def _serve_while(
 
     def client() -> None:
         time.sleep(0.2)
+
         try:
             out.update(work(probe.port()))
         except OSError as exc:
@@ -431,11 +503,14 @@ def _serve_while(
     thread = threading.Thread(target=client)
     thread.start()
     deadline = time.monotonic() + 15
+
     while thread.is_alive() and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
+
     thread.join(3)
     assert "transport_error" not in out, out.get("transport_error")
+
     return out
 
 
@@ -443,6 +518,7 @@ def _serve_while(
 def test_rpc_eval_runs_on_gui_thread_not_the_connection_thread(
     qapp: QtWidgets.QApplication, allow_eval: None
 ) -> None:
+    """RPC eval runs on GUI thread not the connection thread."""
     code = "__import__('threading').get_ident()"
     reply = _serve_while(qapp, lambda port: _rpc(port, "eval", {"code": code}))
     result = reply["result"]
@@ -454,6 +530,7 @@ def test_rpc_eval_runs_on_gui_thread_not_the_connection_thread(
 def test_rpc_eval_rejected_without_probe_switch(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """RPC eval rejected without probe switch."""
     monkeypatch.delenv(_ENV_ALLOW_EVAL, raising=False)
     reply = _serve_while(qapp, lambda port: _rpc(port, "eval", {"code": "1"}))
     error = reply["error"]
@@ -467,6 +544,7 @@ def test_rpc_eval_rejected_without_probe_switch(
     reason="PySide2 aborts while invoking a Qt slot through the threaded probe",
 )
 def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
+    """RPC invoke slot args over JSON."""
     edit = QtWidgets.QLineEdit()
     edit.setObjectName("rpc_edit_for_invoke")
     edit.show()
@@ -479,6 +557,7 @@ def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
         widgets = result["widgets"]
         assert isinstance(widgets, list)
         ref = widgets[0]["ref"]
+
         return _rpc(port, "invoke_slot", {"ref": ref, "method_name": "setText", "args": ["hi"]})
 
     reply = _serve_while(qapp, work)
@@ -495,15 +574,18 @@ def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
 @pytest.fixture(scope="module")
 def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     path = tmp_path_factory.mktemp("reg")
+
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(registry._ENV_DIR, str(path))
         patch.delenv("QTPY_MCP_PORT", raising=False)
+
         yield path
 
 
 def _launch(name: str, env: dict[str, str]) -> Iterator[tuple[str, QtClient]]:
     result = launch_and_wait([sys.executable, str(CLIENT_APP)], name=name, env=env, timeout=40)
     client = QtClient.connect(result.instance.id)
+
     try:
         yield result.instance.id, client
     finally:
@@ -513,19 +595,23 @@ def _launch(name: str, env: dict[str, str]) -> Iterator[tuple[str, QtClient]]:
 
 @pytest.fixture(scope="module")
 def app_with_eval(_registry_dir: Path) -> Iterator[tuple[str, QtClient]]:
+    """Launch an app that allows eval."""
     yield from _launch("eval-on", {_ENV_ALLOW_EVAL: "1"})
 
 
 @pytest.fixture(scope="module")
 def app_without_eval(_registry_dir: Path) -> Iterator[tuple[str, QtClient]]:
+    """Launch an app that does not allow eval."""
     yield from _launch("eval-off", {_ENV_ALLOW_EVAL: ""})
 
 
 @pytest.fixture
 def default_capabilities(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Restore the default capabilities around a test."""
     # Other tests leave connections bound to closed event loops in the shared manager.
     monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     capabilities.apply(capabilities.CapabilitiesConfig())
+
     yield
     capabilities.apply(capabilities.CapabilitiesConfig())
 
@@ -546,6 +632,7 @@ def _call(name: str, args: dict[str, object]) -> tuple[str, bool]:
 def test_e2e_eval_hidden_and_refused_when_group_is_off(
     app_with_eval: tuple[str, QtClient], default_capabilities: None
 ) -> None:
+    """E2e eval hidden and refused when group is off."""
     instance, _ = app_with_eval
 
     async def attempt() -> str:
@@ -553,6 +640,7 @@ def test_e2e_eval_hidden_and_refused_when_group_is_off(
             text, _is_error = await _tool("qt_eval", {"code": "1", "instance": instance})
         except MCPError as exc:
             return str(exc)
+
         return text
 
     assert "Unknown tool" in run(attempt)  # probe switch on, server group off: still refused
@@ -563,6 +651,7 @@ def test_e2e_eval_hidden_and_refused_when_group_is_off(
 def test_e2e_eval_refused_by_probe_when_env_switch_is_off(
     app_without_eval: tuple[str, QtClient], default_capabilities: None
 ) -> None:
+    """E2e eval refused by probe when env switch is off."""
     instance, _ = app_without_eval
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("+eval"))
@@ -574,9 +663,11 @@ def test_e2e_eval_refused_by_probe_when_env_switch_is_off(
 
 @pytest.mark.requires_socket
 @pytest.mark.qt
+# wanna-split: ignore[WS204]
 def test_e2e_eval_works_with_both_switches(
     app_with_eval: tuple[str, QtClient], default_capabilities: None
 ) -> None:
+    """E2e eval works with both switches."""
     instance, client = app_with_eval
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("+eval"))
@@ -610,6 +701,7 @@ def test_e2e_eval_works_with_both_switches(
 def test_e2e_invoke_slot_with_args_through_mcp(
     app_with_eval: tuple[str, QtClient], default_capabilities: None
 ) -> None:
+    """E2e invoke slot with args through MCP."""
     instance, client = app_with_eval
     edit = client.find_widget(object_name="NameEdit")["widgets"][0]["ref"]
     text, is_error = _call(
@@ -627,7 +719,9 @@ def test_e2e_invoke_slot_with_args_through_mcp(
     assert "expected QString" in text
 
 
+# wanna-split: ignore[WS204]
 def test_eval_tool_is_in_the_eval_group_only(default_capabilities: None) -> None:
+    """Eval tool is in the eval group only."""
     assert capabilities._tool_group("qt_eval") == "eval"
     assert capabilities._tool_group("qt_invoke_slot") == "input"
     config = capabilities.current_config()
@@ -637,6 +731,7 @@ def test_eval_tool_is_in_the_eval_group_only(default_capabilities: None) -> None
 
 
 def test_eval_result_type_documents_its_fields() -> None:
+    """Eval result type documents its fields."""
     assert set(EvalResult.__annotations__) == {
         "ok",
         "value",

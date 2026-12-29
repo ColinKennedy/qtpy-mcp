@@ -23,6 +23,18 @@ def _pump(ms: int) -> None:
     loop.exec()
 
 
+def _half_colors(capture: dict[str, str], dpr: float, name: str) -> tuple[str, str]:
+    """Check the capture's size and sample the colour of each half."""
+    image = QImage.fromData(base64.b64decode(capture["image"]))
+    assert image.size() == QSize(round(60 * dpr), round(40 * dpr)), (name, image.size())
+    y = image.height() // 2
+
+    return (
+        image.pixelColor(image.width() // 4, y).name(),
+        image.pixelColor(3 * image.width() // 4, y).name(),
+    )
+
+
 def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuickView) -> None:
     root = view.rootObject()
     assert root is not None
@@ -45,13 +57,16 @@ def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuic
         ("base", None),
         ("fractional", QSize(305, 215)),
     )
+
     for index, (name, size) in enumerate(transitions, start=1):
         screen = screens[name]
         owner.setScreen(screen)
         owner.setPosition(screen.geometry().topLeft() + QPoint(24, 32))
+
         if size is not None:
             view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
             host.resize(size)
+
         _pump(150)
         dpr = {"base": 1, "fractional": 1.5, "double": 2}[name]
         assert view.screen() is screen and view.devicePixelRatio() == dpr, name
@@ -68,26 +83,12 @@ def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuic
             assert (viewport["width"], viewport["height"]) == (458, 323)
 
         capture = shooter.screenshot(target_ref)
-        image = QImage.fromData(base64.b64decode(capture["image"]))
-        assert image.size() == QSize(round(60 * dpr), round(40 * dpr)), (name, image.size())
-        y = image.height() // 2
-        colors = (
-            image.pixelColor(image.width() // 4, y).name(),
-            image.pixelColor(3 * image.width() // 4, y).name(),
-        )
+        colors = _half_colors(capture, dpr, name)
         assert colors == ("#2b70d8", "#22aa77"), (name, colors)
 
 
-def main(config: Path) -> None:
-    source = Path(__file__).resolve().parent / "qml" / "embedded_mixed_dpi.qml"
-    # The offscreen plugin parses colons as argument separators. Use a relative
-    # config path so a Windows drive letter cannot split the platform argument.
-    os.chdir(config.parent)
-    app = QApplication(["dpi-test", "-platform", f"offscreen:configfile={config.name}"])
-    view = QQuickView()
-    view.setSource(QUrl.fromLocalFile(str(source)))
-    assert view.status() == QQuickView.Status.Ready, view.errors()
-
+def _embed(view: QQuickView) -> QWidget:
+    """Show the view inside a widget window container."""
     host = QWidget()
     layout = QVBoxLayout(host)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -95,9 +96,27 @@ def main(config: Path) -> None:
     layout.addWidget(container)
     host.resize(240, 180)
     host.show()
+
+    return host
+
+
+def main(config: Path) -> None:
+    """Capture an embedded Quick window under mixed screen scaling."""
+    source = Path(__file__).resolve().parent / "qml" / "embedded_mixed_dpi.qml"
+    # The offscreen plugin parses colons as argument separators. Use a relative
+    # config path so a Windows drive letter cannot split the platform argument.
+    os.chdir(config.parent)
+    app = QApplication(["dpi-test", "-platform", f"offscreen:configfile={config.name}"])
+
+    view = QQuickView()
+    view.setSource(QUrl.fromLocalFile(str(source)))
+    assert view.status() == QQuickView.Status.Ready, view.errors()
+
+    host = _embed(view)
     _pump(150)
     owner = host.windowHandle()
     assert owner is not None
+
     try:
         _check_screens(app, host, owner, view)
     finally:

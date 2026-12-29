@@ -65,15 +65,19 @@ def resolve_token(environ: dict[str, str] | None = None) -> str:
     """The probe's auth token: ``QTPY_MCP_TOKEN`` if long enough, else a fresh random one."""
     env = os.environ if environ is None else environ
     supplied = env.get(ENV_TOKEN, "")
+
     if not supplied:
         return generate_token()
+
     if len(supplied) < MIN_TOKEN_LENGTH:
         logger.warning(
             "%s is shorter than %d characters; ignoring it and generating a random token",
             ENV_TOKEN,
             MIN_TOKEN_LENGTH,
         )
+
         return generate_token()
+
     return supplied
 
 
@@ -81,10 +85,20 @@ def is_loopback(host: str) -> bool:
     """Whether ``host`` is a loopback address (``localhost`` or 127.0.0.0/8 or ::1)."""
     if host.casefold() == "localhost":
         return True
+
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def _icacls_command(path: Path, user: str) -> list[str]:
+    """Build the command that leaves only the user with access."""
+    domain = os.environ.get("USERDOMAIN")
+    account = rf"{domain}\{user}" if domain else user
+
+    # Drop inherited entries, then grant only the owner (inherited by files created inside).
+    return ["icacls", str(path), "/inheritance:r", "/grant:r", f"{account}:(OI)(CI)F"]
 
 
 def _restrict_to_owner(path: Path) -> None:
@@ -98,15 +112,18 @@ def _restrict_to_owner(path: Path) -> None:
             path.chmod(0o700)
         except OSError as exc:
             logger.warning("could not restrict %s to its owner: %s", path, exc)
+
         return
+
     user = os.environ.get("USERNAME")
+
     if not user:
         logger.warning("could not restrict %s: USERNAME is not set", path)
+
         return
-    domain = os.environ.get("USERDOMAIN")
-    account = rf"{domain}\{user}" if domain else user
-    # Drop inherited entries, then grant only the owner (inherited by files created inside).
-    cmd = ["icacls", str(path), "/inheritance:r", "/grant:r", f"{account}:(OI)(CI)F"]
+
+    cmd = _icacls_command(path, user)
+
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -117,17 +134,21 @@ def _owned_by_current_user(path: Path) -> bool:
     """POSIX: whether ``path`` belongs to us and is not group/world accessible."""
     if os.name == "nt":
         return True  # access is enforced by the directory ACL set in registry_dir()
+
     try:
         st = path.stat()
     except OSError:
         return False
+
     uid = os.getuid()  # type: ignore[attr-defined,unused-ignore]
+
     return st.st_uid == uid and not st.st_mode & 0o077
 
 
-def registry_dir() -> Path:
-    """Directory holding one ``<id>.json`` per live probe (created on demand)."""
+def _registry_base() -> Path:
+    """Choose the registry folder before it is created."""
     override = os.environ.get(_ENV_DIR)
+
     if override:
         base = Path(override)
     elif sys.platform == "win32":
@@ -142,9 +163,18 @@ def registry_dir() -> Path:
             if root
             else (Path.home() / ".local" / "state" / "qtpy-mcp" / "instances")
         )
+
+    return base
+
+
+def registry_dir() -> Path:
+    """Directory holding one ``<id>.json`` per live probe (created on demand)."""
+    base = _registry_base()
+
     if not base.is_dir():
         base.mkdir(parents=True, exist_ok=True)
         _restrict_to_owner(base)
+
     return base
 
 
@@ -166,12 +196,15 @@ class InstanceInfo:
     extra: JsonObject = field(default_factory=dict)
 
     def to_json(self) -> str:
+        """Serialize the instance for its registry file."""
         return json.dumps(asdict(self), indent=1)
 
     @classmethod
     def from_dict(cls, data: JsonObject) -> InstanceInfo:
+        """Build an instance from registry data, ignoring unknown keys."""
         known = set(cls.__dataclass_fields__)
         fields = {k: v for k, v in data.items() if k in known}
+
         return cls(**fields)  # type: ignore[arg-type]  # fields come from a trusted registry file
 
     def public(self) -> InstanceDescription:
@@ -193,6 +226,7 @@ class InstanceInfo:
 
 def _path_for(instance_id: str) -> Path:
     safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in instance_id)
+
     return registry_dir() / f"{safe}.json"
 
 
@@ -200,16 +234,21 @@ def register(info: InstanceInfo) -> Path:
     """Atomically write ``info`` to the registry (owner-only permissions)."""
     path = _path_for(info.id)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".json")
+
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(info.to_json())
+
         with contextlib.suppress(OSError):
             Path(tmp).chmod(0o600)
+
         os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             Path(tmp).unlink()
+
         raise
+
     return path
 
 
@@ -219,29 +258,40 @@ def unregister(instance_id: str) -> None:
         _path_for(instance_id).unlink()
 
 
+def _windows_pid_alive(pid: int) -> bool:
+    """Ask Windows whether a process is still running."""
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+
+    if not handle:
+        return False
+
+    try:
+        code = ctypes.c_ulong()
+        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def pid_alive(pid: int) -> bool:
     """Whether a process exists. Never signals the process (unsafe on Windows)."""
     if pid <= 0:
         return False
-    if os.name == "nt":
-        import ctypes
 
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return False
-        try:
-            code = ctypes.c_ulong()
-            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-            return bool(ok) and code.value == 259  # STILL_ACTIVE
-        finally:
-            kernel32.CloseHandle(handle)
+    if os.name == "nt":
+        return _windows_pid_alive(pid)
+
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
+
     return True
 
 
@@ -263,17 +313,23 @@ def list_instances(
     """Live instances, oldest first. Skip dialing endpoints with an open RPC connection."""
     endpoints = connected if connected is not None else {}
     found: list[InstanceInfo] = []
+
     for path in sorted(registry_dir().glob("*.json")):
         if not _owned_by_current_user(path):
             logger.warning("ignoring registry entry %s: not private to the current user", path)
+
             continue
+
         try:
             info = InstanceInfo.from_dict(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
             continue  # half-written or foreign file: leave it alone
+
         if not is_loopback(info.host):
             logger.warning("ignoring registry entry %s: host %r is not loopback", path, info.host)
+
             continue
+
         if not pid_alive(info.pid):
             if prune:
                 with contextlib.suppress(OSError):
@@ -286,7 +342,9 @@ def list_instances(
             # DCC in the middle of a long cook, say) may just be slow to accept this once.
             with contextlib.suppress(OSError):
                 path.unlink()
+
     found.sort(key=lambda i: i.started_at)
+
     return found
 
 
@@ -296,12 +354,18 @@ def match_instance(instances: list[InstanceInfo], query: str) -> list[InstanceIn
     Returns every candidate so callers can report ambiguity instead of guessing.
     """
     q = query.strip().casefold()
+
     if not q:
         return []
+
     exact = [i for i in instances if q in (i.id.casefold(), i.name.casefold(), str(i.pid))]
+
     if exact:
         return exact
+
     prefix = [i for i in instances if i.id.casefold().startswith(q)]
+
     if prefix:
         return prefix
+
     return [i for i in instances if q in i.id.casefold() or q in i.name.casefold()]

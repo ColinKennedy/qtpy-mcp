@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from mcp.types import CallToolResult
 
 from qtpy_mcp import registry
 from tests.houdini.conftest import (
@@ -35,27 +36,32 @@ def startup_houdini(harness: Harness, _registry_dir: Path, tmp_path: Path) -> It
         stderr=subprocess.DEVNULL,
     )
     app = HoudiniApp(harness, proc)
+
     yield app
     app.stop()
 
 
 def test_startup_script_registers_the_probe_without_attach(startup_houdini: HoudiniApp) -> None:
+    """Startup script registers the probe without attach."""
     wait_for_main_window(startup_houdini)
 
     deadline = time.monotonic() + 60
     names: list[str] = []
+
     while time.monotonic() < deadline:
         names = [i.name for i in registry.list_instances() if i.pid == startup_houdini.pid]
+
         if names:
             break
+
         time.sleep(1)
 
     assert names == ["houdini-startup"]
     assert "RE_Window" in startup_houdini.text("qt_list_windows")
 
 
-def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_path: Path) -> None:
-    """``hython`` is Houdini without a UI: no ``QApplication`` exists to attach to."""
+def _attach_to_hython(harness: Harness, tmp_path: Path) -> CallToolResult:
+    """Start an idle hython, try to attach to it, then kill it."""
     env = clean_environment(tmp_path / "prefs", Path(os.environ[registry._ENV_DIR]))
     proc = subprocess.Popen(
         [
@@ -67,12 +73,20 @@ def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+
     try:
         time.sleep(15)  # let hython finish starting and license itself
         result = harness.drive("qt_attach", {"pid": proc.pid, "timeout": 20})
     finally:
         proc.kill()
         proc.wait(timeout=15)
+
+    return result
+
+
+def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_path: Path) -> None:
+    """``hython`` is Houdini without a UI: no ``QApplication`` exists to attach to."""
+    result = _attach_to_hython(harness, tmp_path)
 
     assert result.is_error
     assert "QApplication" in text_of(result) or "Qt" in text_of(result)

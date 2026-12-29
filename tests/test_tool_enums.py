@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Sequence
+from types import FunctionType
 from typing import Literal, get_args, get_origin, get_type_hints
 
 import pytest
@@ -26,13 +27,20 @@ from qtpy_mcp.probe.window_control import _DOCK_ACTIONS, _WINDOW_ACTIONS
 from qtpy_mcp.server import mcp_server
 
 
+def _literal_choices(function: FunctionType, parameter: str) -> list[object]:
+    """The ``Literal`` types in ``parameter``'s annotation."""
+    annotation = get_type_hints(function)[parameter]
+    candidates = [annotation, *get_args(annotation)]
+
+    return [c for c in candidates if get_origin(c) is Literal]
+
+
 def _choices(tool: str, parameter: str) -> set[str]:
     """The ``Literal`` values of ``tool``'s ``parameter`` (``| None`` allowed)."""
     function = getattr(mcp_server, tool)
-    annotation = get_type_hints(function)[parameter]
-    candidates = [annotation, *get_args(annotation)]
-    literals = [c for c in candidates if get_origin(c) is Literal]
+    literals = _literal_choices(function, parameter)
     assert literals, f"{tool}({parameter}) is not a Literal: {inspect.signature(function)}"
+
     return {value for literal in literals for value in get_args(literal)}
 
 
@@ -67,14 +75,17 @@ def _choices(tool: str, parameter: str) -> set[str]:
 def test_schema_choices_match_the_probe(
     tool: str, parameter: str, probe_values: Sequence[str]
 ) -> None:
+    """Schema choices match the probe."""
     assert _choices(tool, parameter) == set(probe_values)
 
 
 @pytest.mark.parametrize("area", ["left", "right", "top", "bottom"])
 def test_dock_areas(area: str) -> None:
+    """Dock areas."""
     assert area in _choices("qt_dock", "area")
 
 
 def test_drop_position_accepts_what_the_probe_checks() -> None:
+    """Drop position accepts what the probe checks."""
     assert _choices("qt_drop", "drop_position") == {"on", "before", "after"}
     assert _choices("qt_drag", "drop_position") == {"on", "before", "after"}

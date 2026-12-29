@@ -39,6 +39,7 @@ def running_app() -> Iterator[QtClient]:
         [sys.executable, str(CLIENT_APP)], name="client-test-app", timeout=STARTUP_TIMEOUT
     )
     client = QtClient.connect(result.instance.id)
+
     try:
         yield client
     finally:
@@ -47,17 +48,20 @@ def running_app() -> Iterator[QtClient]:
 
 
 def test_launch_attaches_with_no_code_change_in_the_target(running_app: QtClient) -> None:
+    """Launch attaches with no code change in the target."""
     info = running_app.instance_info()
     assert any("client-test-app" in title for title in info.get("windows", []))
 
 
 def test_find_widget_returns_a_usable_ref(running_app: QtClient) -> None:
+    """Find widget returns a usable ref."""
     found = running_app.find_widget(object_name="IncrementButton")
     assert found["count"] == 1
     assert found["widgets"][0]["ref"]
 
 
 def test_click_updates_the_label(running_app: QtClient) -> None:
+    """Click updates the label."""
     button = running_app.find_widget(object_name="IncrementButton")["widgets"][0]["ref"]
     label = running_app.find_widget(object_name="CounterLabel")["widgets"][0]["ref"]
     assert running_app.get_text(label)["text"] == "Count: 0"
@@ -69,12 +73,15 @@ def test_click_updates_the_label(running_app: QtClient) -> None:
 
 
 def test_type_text_writes_into_a_line_edit(running_app: QtClient) -> None:
+    """Type text writes into a line edit."""
     edit = running_app.find_widget(object_name="NameEdit")["widgets"][0]["ref"]
     running_app.type_text(edit, "hello qtpy-mcp")
     assert running_app.get_text(edit)["text"] == "hello qtpy-mcp"
 
 
+# wanna-split: ignore[WS204]
 def test_snapshot_mentions_every_widget(running_app: QtClient) -> None:
+    """Snapshot mentions every widget."""
     tree = running_app.snapshot()["tree"]
     assert "IncrementButton" in tree
     assert "CounterLabel" in tree
@@ -82,30 +89,36 @@ def test_snapshot_mentions_every_widget(running_app: QtClient) -> None:
 
 
 def test_screenshot_returns_decoded_image_bytes(running_app: QtClient) -> None:
+    """Screenshot returns decoded image bytes."""
     png = running_app.screenshot(full_window=True)
     assert png.startswith(b"\x89PNG")
 
 
 def test_generic_call_reaches_the_same_probe_methods(running_app: QtClient) -> None:
+    """Generic call reaches the same probe methods."""
     pong = running_app.call("ping")
     assert pong == "pong"
 
 
 def test_unknown_instance_raises_qt_client_error() -> None:
+    """Unknown instance raises Qt client error."""
     with pytest.raises(QtClientError):
         QtClient.connect("no-such-instance")
 
 
 @flaky.WINDOWS_INSTANCE_DISCOVERY
 def test_async_client_drives_the_same_app() -> None:
+    """Async client drives the same app."""
     import anyio
 
     async def run() -> None:
         result = launch_and_wait(
             [sys.executable, str(CLIENT_APP)], name="client-test-app-async", timeout=STARTUP_TIMEOUT
         )
+
         try:
             client = await AsyncQtClient.connect(result.instance.id)
+
             try:
                 found = await client.find_widget(object_name="IncrementButton")
                 assert found["count"] == 1

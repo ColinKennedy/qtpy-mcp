@@ -36,11 +36,20 @@ class CallObserver(Protocol):
     ignore this call. ``after_call`` then reports the outcome for a token.
     """
 
-    async def before_call(
-        self, client: ProbeClient, method: str, params: JsonObject
-    ) -> int | None: ...
+    async def before_call(self, client: ProbeClient, method: str, params: JsonObject) -> int | None:
+        """Note a call about to be made and return a token for it."""
 
-    def after_call(self, token: int, result: object, ok: bool) -> None: ...
+    def after_call(self, token: int, result: object, ok: bool) -> None:
+        """Receive the outcome of the call that returned the token."""
+
+
+def _raise_probe_error(resp: JsonObject) -> None:
+    """Raise ``ProbeError`` if the reply carries an error."""
+    if "error" in resp:
+        err = resp["error"]
+        message = err.get("message", err) if isinstance(err, dict) else err
+
+        raise ProbeError(f"Probe error: {message}")
 
 
 class ProbeClient:
@@ -56,6 +65,7 @@ class ProbeClient:
     observer: ClassVar[CallObserver | None] = None
 
     def __init__(self, host: str = "127.0.0.1", port: int = 0, token: str = "") -> None:
+        """Prepare a client. The connection is made on first use."""
         self._host = host
         self._port = port
         self._token = token
@@ -68,6 +78,7 @@ class ProbeClient:
     async def connect(self, retries: int = 5, delay: float = 1.0) -> None:
         """Connect to the probe with retries."""
         last_err: Exception | None = None
+
         for attempt in range(retries):
             try:
                 # 16MB limit to handle large base64-encoded screenshots
@@ -77,11 +88,14 @@ class ProbeClient:
                     limit=_SCREENSHOT_STREAM_LIMIT_BYTES,
                 )
                 self._reader_task = asyncio.create_task(self._read_replies(self._reader))
+
                 return
             except (OSError, ConnectionRefusedError) as exc:
                 last_err = exc
+
                 if attempt < retries - 1:
                     await asyncio.sleep(delay)
+
         raise ProbeConnectionError(
             f"Failed to connect to probe at {self._host}:{self._port} "
             f"after {retries} attempts: {last_err}"
@@ -89,14 +103,17 @@ class ProbeClient:
 
     @property
     def port(self) -> int:
+        """Return the probe's port."""
         return self._port
 
     @property
     def endpoint(self) -> tuple[str, int]:
+        """Return the probe's host and port."""
         return self._host, self._port
 
     @property
     def connected(self) -> bool:
+        """Return whether the connection is open."""
         return (
             self._writer is not None
             and not self._writer.is_closing()
@@ -107,28 +124,37 @@ class ProbeClient:
     async def _read_replies(self, reader: asyncio.StreamReader) -> None:
         """Hand each reply line to the call waiting for its id, until the socket closes."""
         reason = "Connection closed by probe (the app exited or crashed)"
+
         while True:
             try:
                 line = await reader.readline()
             except (OSError, ValueError) as exc:
                 reason = f"Connection to probe lost: {exc}"
+
                 break
+
             if not line:
                 break
+
             try:
                 resp = json.loads(line)
             except json.JSONDecodeError:
                 logger.warning("Dropped a malformed reply from the probe: %r", line[:200])
+
                 continue
+
             reply_id = resp.get("id") if isinstance(resp, dict) else None
             waiter = self._pending.pop(reply_id, None) if isinstance(reply_id, int) else None
+
             if waiter is None:
                 logger.debug("Dropped a late reply for an abandoned request: %r", line[:200])
             elif not waiter.done():
                 waiter.set_result(resp)
+
         for waiter in self._pending.values():
             if not waiter.done():
                 waiter.set_exception(ProbeConnectionError(reason))
+
         self._pending.clear()
 
     async def call(
@@ -139,9 +165,11 @@ class ProbeClient:
         ``timeout`` (seconds) defaults to the configured action timeout.
         """
         outcome = "error"
+
         try:
             result = await self._observed(method, params, timeout)
             outcome = "ok"
+
             return result
         finally:
             audit.record(
@@ -156,17 +184,23 @@ class ProbeClient:
         self, method: str, params: JsonObject | None = None, timeout: float | None = None
     ) -> ProbeResult:
         observer = ProbeClient.observer
+
         if observer is None:
             return await self._send(method, params, timeout)
+
         token = await observer.before_call(self, method, dict(params or {}))
+
         try:
             result = await self._send(method, params, timeout)
         except ToolError:
             if token is not None:
                 observer.after_call(token, None, ok=False)
+
             raise
+
         if token is not None:
             observer.after_call(token, result, ok=True)
+
         return result
 
     async def _send(
@@ -183,15 +217,18 @@ class ProbeClient:
             "params": params or {},
             "id": request_id,
         }
+
         if self._token:
             req["token"] = self._token
 
         waiter: asyncio.Future[JsonObject] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = waiter
+
         try:
             self._writer.write(json.dumps(req).encode("utf-8") + b"\n")
             await self._writer.drain()
             timeout = config.current().action_timeout if timeout is None else timeout
+
             try:
                 resp = await asyncio.wait_for(waiter, timeout=timeout)
             except asyncio.TimeoutError as exc:  # builtin TimeoutError only from Python 3.11
@@ -206,22 +243,25 @@ class ProbeClient:
         finally:
             self._pending.pop(request_id, None)
 
-        if "error" in resp:
-            err = resp["error"]
-            message = err.get("message", err) if isinstance(err, dict) else err
-            raise ProbeError(f"Probe error: {message}")
+        _raise_probe_error(resp)
+
         return resp.get("result")  # type: ignore[return-value]  # shape is per method
 
     async def close(self) -> None:
+        """Close the connection and stop reading."""
         if self._reader_task is not None:
             self._reader_task.cancel()
+
             try:
                 await self._reader_task
             except asyncio.CancelledError:
                 pass
+
             self._reader_task = None
+
         if self._writer is not None:
             self._writer.close()
+
             try:
                 await self._writer.wait_closed()
             except (OSError, ConnectionError):

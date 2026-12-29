@@ -60,6 +60,7 @@ def set_policy(policy: OsInput) -> None:
     """Make ``policy`` the active setting (called when the configuration is applied)."""
     global _policy
     _policy = policy
+
     for listener in _listeners:
         listener()
 
@@ -72,8 +73,10 @@ def on_change(listener: Callable[[], None]) -> None:
 def _allows(tool: str, setting: OsInput | None = None) -> bool:
     """Whether ``tool`` offers ``input_mode="os"`` under ``setting`` (default: the active one)."""
     active = _policy if setting is None else setting
+
     if active == "on":
         return True
+
     return active == "minimal" and tool in _OS_REQUIRED_TOOLS
 
 
@@ -85,10 +88,12 @@ def _any_allowed(setting: OsInput | None = None) -> bool:
 def _refusal(tool: str, setting: OsInput | None = None) -> str:
     """The message for an agent that asked ``tool`` for ``input_mode="os"``."""
     active = _policy if setting is None else setting
+
     if active == "minimal":
         scope = f"is only available on {', '.join(sorted(_OS_REQUIRED_TOOLS))}"
     else:
         scope = "is disabled on this server"
+
     return (
         f"input_mode='os' {scope} (os_input={active}), so {tool} cannot use it. "
         "Use input_mode='qt' (the default) instead: it sends synthesized Qt events that work "
@@ -103,8 +108,10 @@ def resolve(tool: str, input_mode: str) -> str | None:
     """
     if input_mode == "qt":
         return None
+
     if input_mode == "os" and not _allows(tool):
         raise OsInputDisabledError(_refusal(tool))
+
     return input_mode
 
 
@@ -112,7 +119,9 @@ def check_batch_step(method: str, params: Mapping[str, object]) -> str | None:
     """Why a ``qt_batch`` step may not run under the policy, or ``None``."""
     if params.get(_PARAMETER) != "os":
         return None
+
     tool = _BATCH_METHOD_TOOLS.get(method, method)
+
     return None if _allows(tool) else _refusal(tool)
 
 
@@ -120,10 +129,14 @@ def hide_parameter(tool: str, schema: dict[str, object]) -> None:
     """Remove ``input_mode`` from a tool's input schema (in place) unless the tool offers os."""
     if _allows(tool):
         return
+
     properties = schema.get("properties")
+
     if isinstance(properties, dict):
         properties.pop(_PARAMETER, None)
+
     required = schema.get("required")
+
     if isinstance(required, list) and _PARAMETER in required:
         required.remove(_PARAMETER)
 
@@ -134,8 +147,10 @@ def _render_text(text: str, *, visible: bool) -> str:
 
 
 def render_for_tool(tool: str, text: str) -> str:
+    """Fill in the OS input text for one tool's description."""
     return _render_text(text, visible=_allows(tool))
 
 
 def render_global(text: str) -> str:
+    """Fill in the OS input text for the server instructions."""
     return _render_text(text, visible=_any_allowed())

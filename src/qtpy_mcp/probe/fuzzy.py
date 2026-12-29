@@ -53,35 +53,49 @@ def normalize(text: str) -> str:
     """Lower-case, split camelCase, drop punctuation (``"Name:"`` -> ``"name"``)."""
     text = _CAMEL.sub(" ", text)
     text = _NON_WORD.sub(" ", text.casefold())
+
     return " ".join(text.split())
 
 
-def score(query: str, candidate: str, *, fuzzy: bool = True) -> float:
-    """Similarity in ``[0, 1]`` between a description and some widget text."""
-    q = normalize(query[:_MAX_QUERY_LEN])
-    c = normalize(candidate[:_MAX_CANDIDATE_LEN])
-    if not q or not c:
-        return 0.0
-    if q == c:
-        return 1.0
-    if q in c:
-        # The description appears inside the candidate text.
-        return 0.85 + 0.14 * (len(q) / len(c))
-    if len(c) >= 3 and c in q:
-        # The candidate text appears inside a longer description.
-        return 0.6 + 0.3 * (len(c) / len(q))
-
+def _base_score(c: str, fuzzy: bool, q: str) -> float:
+    """Score the candidate by shared words and, optionally, similarity."""
     q_tokens = q.split()
     c_tokens = c.split()
     c_set = set(c_tokens)
     overlap = sum(1 for t in q_tokens if t in c_set) / len(q_tokens)
     best = 0.8 * overlap
+
     if fuzzy and len(c) <= _MAX_FUZZY_LEN and len(q) <= _MAX_FUZZY_LEN:
         best = max(best, difflib.SequenceMatcher(None, q, c).ratio())
         per_token = [
             max(difflib.SequenceMatcher(None, t, ct).ratio() for ct in c_tokens) for t in q_tokens
         ]
         best = max(best, 0.9 * (sum(per_token) / len(per_token)))
+
+    return best
+
+
+def score(query: str, candidate: str, *, fuzzy: bool = True) -> float:
+    """Similarity in ``[0, 1]`` between a description and some widget text."""
+    q = normalize(query[:_MAX_QUERY_LEN])
+    c = normalize(candidate[:_MAX_CANDIDATE_LEN])
+
+    if not q or not c:
+        return 0.0
+
+    if q == c:
+        return 1.0
+
+    if q in c:
+        # The description appears inside the candidate text.
+        return 0.85 + 0.14 * (len(q) / len(c))
+
+    if len(c) >= 3 and c in q:
+        # The candidate text appears inside a longer description.
+        return 0.6 + 0.3 * (len(c) / len(q))
+
+    best = _base_score(c, fuzzy, q)
+
     return min(best, 0.99)
 
 
@@ -94,6 +108,14 @@ class FieldMatch:
     score: float
 
 
+def _weighted_score(name: str, query: str, value: str) -> float:
+    """Score one field's value and apply the field's weight."""
+    weight = FIELD_WEIGHTS.get(name, 0.5)
+    raw = score(query, value, fuzzy=name not in _EXACT_ONLY_FIELDS)
+
+    return raw * weight
+
+
 def best_match(
     query: str,
     fields: Mapping[str, str],
@@ -102,12 +124,14 @@ def best_match(
 ) -> FieldMatch | None:
     """Score ``query`` against every (allowed) field and return the winner."""
     best: FieldMatch | None = None
+
     for name, value in fields.items():
         if not value or (only is not None and name not in only):
             continue
-        weight = FIELD_WEIGHTS.get(name, 0.5)
-        raw = score(query, value, fuzzy=name not in _EXACT_ONLY_FIELDS)
-        weighted = raw * weight
+
+        weighted = _weighted_score(name, query, value)
+
         if weighted > 0 and (best is None or weighted > best.score):
             best = FieldMatch(name, value, weighted)
+
     return best

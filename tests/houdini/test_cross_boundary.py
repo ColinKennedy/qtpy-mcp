@@ -13,27 +13,34 @@ from tests.real.conftest import text_of
 
 
 def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
+    """Poll ``check`` until it is true or the time runs out."""
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         if check():
             return True
+
         time.sleep(0.2)
+
     return False
 
 
 def has_item(panel: QmlPanel, object_name: str) -> bool:
     """Whether a QML item with this objectName exists (rows appear when Houdini nodes do)."""
     result = panel.call("qt_find_widget", object_name=object_name, visible_only=False)
+
     return not result.is_error and "Found" in text_of(result)
 
 
 def test_qml_slider_drives_a_houdini_parameter(panel: QmlPanel) -> None:
+    """QML slider drives a Houdini parameter."""
     panel.text("qt_set_property", ref=panel.ref("amountSlider"), property_name="value", value=60)
 
     assert eventually(lambda: panel.app.parm("/obj/qml_demo/tx") == 60.0)
 
 
 def test_slider_keyboard_steps_reach_houdini(panel: QmlPanel) -> None:
+    """Slider keyboard steps reach Houdini."""
     slider = panel.ref("amountSlider")
     panel.text("qt_set_property", ref=slider, property_name="value", value=20)
     panel.text("qt_keys", ref=slider, keys="Right")
@@ -42,6 +49,7 @@ def test_slider_keyboard_steps_reach_houdini(panel: QmlPanel) -> None:
 
 
 def test_houdini_parameter_drives_the_qml_slider(panel: QmlPanel) -> None:
+    """Houdini parameter drives the QML slider."""
     panel.app.hscript("opparm /obj/qml_demo tx 15")
 
     assert eventually(lambda: panel.label("amountLabel") == "15")
@@ -56,6 +64,7 @@ def test_houdini_parameter_drives_the_qml_slider(panel: QmlPanel) -> None:
 
 
 def test_qml_button_creates_a_houdini_node(panel: QmlPanel) -> None:
+    """QML button creates a Houdini node."""
     field = panel.ref("nameField")
     panel.text("qt_click", ref=field)
     panel.text("qt_type", ref=field, text="alpha")
@@ -66,6 +75,7 @@ def test_qml_button_creates_a_houdini_node(panel: QmlPanel) -> None:
 
 
 def test_houdini_node_appears_in_the_qml_list(panel: QmlPanel) -> None:
+    """Houdini node appears in the QML list."""
     panel.app.hscript("opcf /obj")
     panel.app.hscript("opadd geo beta")
 
@@ -76,6 +86,7 @@ def test_houdini_node_appears_in_the_qml_list(panel: QmlPanel) -> None:
 
 
 def test_drag_a_qml_row_onto_the_drop_area(panel: QmlPanel) -> None:
+    """Drag a QML row onto the drop area."""
     panel.app.hscript("opcf /obj")
     panel.app.hscript("opadd geo gamma")
     panel.show_page("tabNodes")
@@ -88,6 +99,7 @@ def test_drag_a_qml_row_onto_the_drop_area(panel: QmlPanel) -> None:
 
 
 def test_external_text_dropped_on_the_drop_area(panel: QmlPanel) -> None:
+    """External text dropped on the drop area."""
     panel.show_page("tabNodes")
 
     panel.text("qt_drop", target=panel.ref("dropArea"), text="delta")
@@ -108,6 +120,7 @@ def test_alternating_houdini_and_qml_calls_need_no_instance_switch(panel: QmlPan
 
 
 def test_popup_choice_in_qml_does_not_disturb_houdini(panel: QmlPanel) -> None:
+    """Popup choice in QML does not disturb Houdini."""
     before = panel.app.children()
     panel.text("qt_click", ref=panel.ref("optionsButton"))
     panel.text("qt_set_value", ref=panel.ref("verboseCheck"), value=True)

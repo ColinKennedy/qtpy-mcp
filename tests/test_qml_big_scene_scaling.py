@@ -24,6 +24,13 @@ from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.layout_inspector import LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import SpatialInspector
+from qtpy_mcp.reply_types import (
+    AnnotatedScreenshotReply,
+    FindRelativeReply,
+    IssuesReply,
+    NeighborsReply,
+    SnapshotReply,
+)
 from qtpy_mcp.server.mcp_server import _SCAN_CUT_NOTE, _format_widgets
 from tests.qml_core_support import has_quick, load_view, pump
 
@@ -39,7 +46,9 @@ CELLS = 400
 
 @pytest.fixture
 def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
+    """A shown ``QQuickView``, closed after the test."""
     v: _QuickViewLike = load_view("big_scene.qml")
+
     yield v
     v.close()
     v.deleteLater()
@@ -49,8 +58,10 @@ def view(qapp: QtWidgets.QApplication) -> Iterator[_QuickViewLike]:
 def _build(view: _QuickViewLike, **properties: object) -> None:
     root = view.rootObject()
     assert root is not None
+
     for name, value in properties.items():
         root.setProperty(name, value)
+
     pump(150)
 
 
@@ -61,7 +72,16 @@ def _spatial(registry: RefRegistry) -> SpatialInspector:
 def _ref_of(registry: RefRegistry, object_name: str) -> str:
     found = Introspector(registry).find_widget(object_name=object_name, max_results=1)
     assert found["count"] == 1
+
     return found["widgets"][0]["ref"]
+
+
+def _expect_only_references(found: FindRelativeReply, near: NeighborsReply, ref: str) -> None:
+    """Expect only references."""
+    assert found["reference"]["ref"] == ref
+    # Ancestors and descendants of the reference are never "near" it: the chain has no others.
+    assert found["widgets"] == []
+    assert near["reference"]["ref"] == ref
 
 
 # ------------------------------------------------------------------ scaling
@@ -77,7 +97,9 @@ def test_relations_on_a_deep_chain_ask_for_ancestors_once(
     original = spatial._ancestors
 
     def counting(widget: object) -> set[int]:
+        """Count the call, then run the real function."""
         calls.append(1)
+
         return original(widget)
 
     monkeypatch.setattr(spatial, "_ancestors", counting)
@@ -86,17 +108,22 @@ def test_relations_on_a_deep_chain_ask_for_ancestors_once(
     near = inspector.neighbors(ref)
 
     assert len(calls) <= 2, f"{len(calls)} _ancestors calls for {CHAIN} items"
-    assert found["reference"]["ref"] == ref
-    # Ancestors and descendants of the reference are never "near" it: the chain has no others.
-    assert found["widgets"] == []
-    assert near["reference"]["ref"] == ref
+    _expect_only_references(found, near, ref)
     assert "truncated" not in found
     assert "truncated" not in near
+
+
+def _expect_right_neighbor(reply: NeighborsReply) -> None:
+    """Expect right neighbor."""
+    assert reply["right_of"] is not None
+    assert reply["right_of"]["objectName"] == "cell6"
+    assert reply["left_of"] is not None
 
 
 def test_neighbors_scans_the_scene_once_for_all_four_directions(
     view: _QuickViewLike, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Neighbors scans the scene once for all four directions."""
     _build(view, flatCount=CELLS)
     registry = RefRegistry()
     inspector = _spatial(registry)
@@ -105,7 +132,9 @@ def test_neighbors_scans_the_scene_once_for_all_four_directions(
     original = SpatialInspector._scan_relative
 
     def counting(self: SpatialInspector, *args: object, **kwargs: object) -> object:
+        """Count the call, then run the real function."""
         scans.append(1)
+
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(SpatialInspector, "_scan_relative", counting)
@@ -113,9 +142,7 @@ def test_neighbors_scans_the_scene_once_for_all_four_directions(
     reply = inspector.neighbors(ref)
 
     assert len(scans) == 1
-    assert reply["right_of"] is not None
-    assert reply["right_of"]["objectName"] == "cell6"
-    assert reply["left_of"] is not None
+    _expect_right_neighbor(reply)
     assert reply["left_of"]["objectName"] == "cell4"
 
 
@@ -126,10 +153,12 @@ def _column(count: int) -> list[tuple[object, tuple[int, int, int, int]]]:
 
 def _best_of(runs: int, fn: Callable[[], object]) -> float:
     best = float("inf")
+
     for _ in range(runs):
         start = time.perf_counter()
         fn()
         best = min(best, time.perf_counter() - start)
+
     return best
 
 
@@ -145,6 +174,7 @@ def test_row_grouping_of_a_tall_column_scales_linearly() -> None:
 
 
 def test_row_grouping_keeps_items_that_share_a_row_together() -> None:
+    """Row grouping keeps items that share a row together."""
     items = [
         (object(), (0, 0, 10, 10)),
         (object(), (20, 2, 10, 10)),
@@ -164,7 +194,15 @@ def spent_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_limits, "_SCAN_BUDGET_SECONDS", -1.0)
 
 
+def _expect_truncated_snapshot(complete: SnapshotReply, partial: SnapshotReply) -> None:
+    """Expect truncated snapshot."""
+    assert partial["truncated"] is True
+    assert partial["widget_count"] < complete["widget_count"]
+    assert "time budget" in partial["tree"].splitlines()[-1]
+
+
 def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
+    """Snapshot stops at its budget and says so."""
     _build(view, flatCount=CELLS)
     registry = RefRegistry()
     introspector = Introspector(registry)
@@ -174,23 +212,24 @@ def test_snapshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = introspector.snapshot(max_depth=10)
     finally:
         _limits._SCAN_BUDGET_SECONDS = original
 
-    assert partial["truncated"] is True
-    assert partial["widget_count"] < complete["widget_count"]
-    assert "time budget" in partial["tree"].splitlines()[-1]
+    _expect_truncated_snapshot(complete, partial)
 
 
 def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
+    """Find widget stops at its budget and says so."""
     _build(view, flatCount=CELLS)
     introspector = Introspector(RefRegistry())
     assert "truncated" not in introspector.find_widget(object_name="nothing_has_this_name")
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = introspector.find_widget(object_name="cell399")
     finally:
@@ -200,7 +239,17 @@ def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> No
     assert partial["count"] == 0
 
 
+def _expect_truncated_relations(
+    complete: FindRelativeReply, near: NeighborsReply, partial: FindRelativeReply
+) -> None:
+    """Expect truncated relations."""
+    assert partial["truncated"] is True
+    assert partial["count"] < complete["count"]
+    assert near["truncated"] is True
+
+
 def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None:
+    """Relations stop at their budget and say so."""
     _build(view, flatCount=CELLS)
     registry = RefRegistry()
     inspector = _spatial(registry)
@@ -209,18 +258,27 @@ def test_relations_stop_at_their_budget_and_say_so(view: _QuickViewLike) -> None
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = inspector.find_relative("nearest", ref, max_results=500)
         near = inspector.neighbors(ref)
     finally:
         _limits._SCAN_BUDGET_SECONDS = original
 
+    _expect_truncated_relations(complete, near, partial)
+
+
+def _expect_truncated_legend(
+    complete: AnnotatedScreenshotReply, partial: AnnotatedScreenshotReply
+) -> None:
+    """Expect truncated legend."""
     assert partial["truncated"] is True
-    assert partial["count"] < complete["count"]
-    assert near["truncated"] is True
+    assert len(partial["legend"]) < len(complete["legend"])
+    assert partial["image"]
 
 
 def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> None:
+    """Annotated screenshot stops at its budget and says so."""
     _build(view, flatCount=CELLS)
     inspector = _spatial(RefRegistry())
     complete = inspector.screenshot_annotated()
@@ -228,14 +286,20 @@ def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLi
 
     original = _limits._SCAN_BUDGET_SECONDS
     _limits._SCAN_BUDGET_SECONDS = -1.0
+
     try:
         partial = inspector.screenshot_annotated()
     finally:
         _limits._SCAN_BUDGET_SECONDS = original
 
-    assert partial["truncated"] is True
-    assert len(partial["legend"]) < len(complete["legend"])
-    assert partial["image"]
+    _expect_truncated_legend(complete, partial)
+
+
+def _expect_capped_issues(registry: RefRegistry, reply: IssuesReply) -> None:
+    """Expect capped issues."""
+    assert reply["truncated"] is True
+    assert len(reply["issues"]) == 25
+    assert len(registry) <= 40  # the refs of the issues, not one per item scanned
 
 
 def test_layout_check_caps_its_issues_and_registers_a_ref_only_for_each(
@@ -248,13 +312,12 @@ def test_layout_check_caps_its_issues_and_registers_a_ref_only_for_each(
 
     reply = LayoutInspector(registry).layout_check()
 
-    assert reply["truncated"] is True
-    assert len(reply["issues"]) == 25
-    assert len(registry) <= 40  # the refs of the issues, not one per item scanned
+    _expect_capped_issues(registry, reply)
     assert reply["scanned"] < CELLS
 
 
 def test_layout_check_reports_every_issue_below_the_cap(view: _QuickViewLike) -> None:
+    """Layout check reports every issue below the cap."""
     _build(view, spill=595, flatCount=30)
 
     reply = LayoutInspector(RefRegistry()).layout_check()
@@ -264,6 +327,7 @@ def test_layout_check_reports_every_issue_below_the_cap(view: _QuickViewLike) ->
 
 
 def test_layout_check_stops_at_its_time_budget(view: _QuickViewLike, spent_budget: None) -> None:
+    """Layout check stops at its time budget."""
     _build(view, spill=595, flatCount=CELLS)
 
     reply = LayoutInspector(RefRegistry()).layout_check()
@@ -273,6 +337,7 @@ def test_layout_check_stops_at_its_time_budget(view: _QuickViewLike, spent_budge
 
 
 def test_the_tool_text_tells_the_reader_the_scan_was_cut() -> None:
+    """The tool text tells the reader the scan was cut."""
     cut = _format_widgets({"widgets": [], "count": 0, "truncated": True})
     whole = _format_widgets({"widgets": [], "count": 0})
 
@@ -287,34 +352,47 @@ def _with_stack_headroom(frames: int, fn: Callable[[], object]) -> object:
     spare = sys.getrecursionlimit() - used - frames
 
     def descend(n: int) -> object:
+        """Recurse ``n`` frames deep, then run the call."""
         return descend(n - 1) if n > 0 else fn()
 
     return descend(spare)
 
 
+def _expect_complete_deep_snapshot(snapshot: object, tree: object) -> None:
+    """Expect complete deep snapshot."""
+    assert isinstance(snapshot, dict)
+    assert isinstance(tree, dict)
+    assert f'"chain{DEEP - 1}"' in snapshot["tree"]
+
+
 def test_snapshot_of_a_deep_scene_needs_no_deep_python_stack(view: _QuickViewLike) -> None:
-    """A recursive walk used one frame per level: a snapshot called from a host's deep stack
-    (a DCC callback chain) failed with a RecursionError even though the tree was cut at 300."""
+    """A deep scene must not need a deep Python stack.
+
+    A recursive walk used one frame per level: a snapshot called from a host's deep stack
+    (a DCC callback chain) failed with a RecursionError even though the tree was cut at 300.
+    """
     _build(view, chainDepth=DEEP)
     introspector = Introspector(RefRegistry())
 
     snapshot = _with_stack_headroom(100, lambda: introspector.snapshot(max_depth=500))
     tree = _with_stack_headroom(100, lambda: introspector.object_tree(max_depth=500))
 
-    assert isinstance(snapshot, dict)
-    assert isinstance(tree, dict)
-    assert f'"chain{DEEP - 1}"' in snapshot["tree"]
+    _expect_complete_deep_snapshot(snapshot, tree)
     assert f'"chain{DEEP - 1}"' in tree["tree"]
 
 
 def test_snapshot_of_a_deep_widget_tree_needs_no_deep_python_stack(
     qapp: QtWidgets.QApplication,
 ) -> None:
+    """Snapshot of a deep widget tree needs no deep python stack."""
     top = QtWidgets.QWidget()
     parent = top
+
     for _ in range(250):
         parent = QtWidgets.QWidget(parent)
+
     top.show()
+
     try:
         introspector = Introspector(RefRegistry())
         reply = _with_stack_headroom(100, lambda: introspector.snapshot(max_depth=300))
@@ -332,10 +410,13 @@ def test_snapshot_lists_the_items_of_a_very_deep_tree_widget(
     """``QTreeWidget`` items were read recursively: 1500 nested levels raised a RecursionError."""
     tree = QtWidgets.QTreeWidget()
     item = QtWidgets.QTreeWidgetItem(tree, ["root"])
+
     for i in range(1500):
         item = QtWidgets.QTreeWidgetItem(item, [str(i)])
+
     tree.resize(300, 300)
     tree.show()
+
     try:
         reply = Introspector(RefRegistry()).snapshot(max_depth=10)
     finally:

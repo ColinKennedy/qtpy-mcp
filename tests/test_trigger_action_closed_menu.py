@@ -19,6 +19,7 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 def menu_window(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[tuple[QtWidgets.QWidget, QtWidgets.QMenu]]:
+    """A window with a tool button menu."""
     win = QtWidgets.QWidget()
     tool = QtWidgets.QToolButton(win)
     menu = QtWidgets.QMenu(tool)
@@ -26,9 +27,19 @@ def menu_window(
     tool.setMenu(menu)
     win.show()
     qapp.processEvents()
+
     yield win, menu
     win.close()
     qapp.processEvents()
+
+
+def _register_menu(
+    menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu], registry: RefRegistry
+) -> str:
+    """Register menu."""
+    _, menu = menu_window
+
+    return registry.register(menu)
 
 
 def test_trigger_action_does_not_wait_for_a_closed_menu(
@@ -36,8 +47,8 @@ def test_trigger_action_does_not_wait_for_a_closed_menu(
     screenshotter: object,
     menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu],
 ) -> None:
-    _, menu = menu_window
-    ref = registry.register(menu)
+    """Trigger action does not wait for a closed menu."""
+    ref = _register_menu(menu_window, registry)
 
     AutoWaiter(registry, screenshotter).ensure_ready(
         "trigger_action", {"ref": ref, "wait_timeout_ms": 300}
@@ -49,8 +60,8 @@ def test_clicking_a_closed_menu_still_times_out(
     screenshotter: object,
     menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu],
 ) -> None:
-    _, menu = menu_window
-    ref = registry.register(menu)
+    """Clicking a closed menu still times out."""
+    ref = _register_menu(menu_window, registry)
 
     with pytest.raises(_AutoWaitTimeout):
         AutoWaiter(registry, screenshotter).ensure_ready(

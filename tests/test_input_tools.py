@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JSON, JsonObject, as_json
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests import fakes
 from tests.fakes import call, run
 
-RESULTS: dict[str, Any] = {
+RESULTS: dict[str, JSON] = {
     "mouse": {
         "ok": True,
         "target": {"ref": "w3", "class": "QPushButton", "object_name": "Go", "point": [4, 5]},
@@ -32,10 +32,13 @@ RESULTS: dict[str, Any] = {
 
 
 class InputProbe(fakes.FakeProbe):
-    def _result(self, req: dict[str, Any]) -> Any:
+    """Fake probe that answers the input methods with canned results."""
+
+    def _result(self, req: JsonObject) -> JSON:
         if req["method"] in RESULTS:
             return RESULTS[req["method"]]
-        return super()._result(req)
+
+        return as_json(super()._result(req))
 
 
 @pytest.fixture(autouse=True)
@@ -47,22 +50,20 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fakes, "FakeProbe", InputProbe)
 
 
-def _drive(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    async def main() -> tuple[str, dict[str, Any]]:
+def _drive(tool: str, args: JsonObject) -> tuple[str, JSON]:
+    async def main() -> tuple[str, JSON]:
         async with fakes.probes(("app", 4242)) as running:
             text, is_error = await call(tool, args)
             assert not is_error, text
             sent = [r for r in running[0].requests if r["method"] not in ("instance_info", "ping")]
+
             return text, sent[-1]["params"]
 
     return run(main)
 
 
-def test_mouse_tool_forwards_options_and_summarises() -> None:
-    text, params = _drive(
-        "qt_mouse",
-        {"ref": "w3", "action": "context_menu", "choose": "Export > PNG", "text": "x"},
-    )
+def _assert_context_menu_call(params: JSON, text: str) -> None:
+    """Assert the forwarded mouse options and the summary."""
     assert params == {
         "ref": "w3",
         "action": "context_menu",
@@ -74,38 +75,67 @@ def test_mouse_tool_forwards_options_and_summarises() -> None:
     assert "Go" in text
 
 
+def test_mouse_tool_forwards_options_and_summarises() -> None:
+    """``qt_mouse`` passes its options through and summarizes the chosen menu path."""
+    text, params = _drive(
+        "qt_mouse",
+        {"ref": "w3", "action": "context_menu", "choose": "Export > PNG", "text": "x"},
+    )
+    _assert_context_menu_call(params, text)
+
+
 def test_os_mode_is_only_sent_when_requested() -> None:
+    """``input_mode="os"`` is forwarded when the caller asks for it."""
     _, params = _drive("qt_keys", {"keys": "Return", "input_mode": "os"})
     assert params["input_mode"] == "os"
 
 
 def test_scroll_tool() -> None:
+    """``qt_scroll`` forwards the delta and shows the new position."""
     text, params = _drive("qt_scroll", {"ref": "w1", "dy": 3})
     assert params["dy"] == 3
     assert "scroll={'x': 0, 'y': 30}" in text
 
 
+def _assert_drag_params(params: JSON) -> None:
+    """Assert the forwarded source, target and drop position."""
+    assert params["source"] == {"ref": "w1", "text": "a"}
+    assert params["target"] == "w1"
+    assert params["drop_position"] == "after"
+
+
 def test_drag_tool_accepts_ref_or_object_specs() -> None:
+    """``qt_drag`` accepts a spec object or a plain ref for each end."""
     text, params = _drive(
         "qt_drag",
         {"source": {"ref": "w1", "text": "a"}, "target": "w1", "drop_position": "after"},
     )
-    assert params["source"] == {"ref": "w1", "text": "a"}
-    assert params["target"] == "w1"
-    assert params["drop_position"] == "after"
+    _assert_drag_params(params)
     assert "synthetic-drop" in text
 
 
-def test_keys_tool() -> None:
-    text, params = _drive("qt_keys", {"keys": ["Ctrl+S"], "text": "é", "method": "ime"})
+def _assert_keys_call(params: JSON, text: str) -> None:
+    """Assert the forwarded keys and the summary."""
     assert params["keys"] == ["Ctrl+S"]
     assert params["method"] == "ime"
     assert "focus=QLineEdit:f" in text
 
 
-def test_focus_tool_lists_the_walk() -> None:
-    text, params = _drive("qt_focus", {"action": "next", "steps": 2})
-    assert params == {"action": "next", "steps": 2}
+def test_keys_tool() -> None:
+    """``qt_keys`` forwards a key list and method and reports the focus."""
+    text, params = _drive("qt_keys", {"keys": ["Ctrl+S"], "text": "é", "method": "ime"})
+    _assert_keys_call(params, text)
+
+
+def _assert_focus_walk(text: str) -> None:
+    """Assert the summary lists the focus walk."""
     assert "Focus: QLineEdit" in text
     assert "-> QLineEdit" in text
     assert "Active window: Main" in text
+
+
+def test_focus_tool_lists_the_walk() -> None:
+    """``qt_focus`` forwards the walk and lists the widgets visited."""
+    text, params = _drive("qt_focus", {"action": "next", "steps": 2})
+    assert params == {"action": "next", "steps": 2}
+    _assert_focus_walk(text)

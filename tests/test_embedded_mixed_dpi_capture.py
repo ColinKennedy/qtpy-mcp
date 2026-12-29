@@ -21,6 +21,7 @@ from tests.qml_core_support import has_quick
 def test_embedded_capture_tracks_window_across_dpi_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Embedded capture tracks window across DPI changes."""
     config = tmp_path / "screens.json"
     config.write_text(
         json.dumps(

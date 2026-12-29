@@ -20,6 +20,7 @@ pytestmark = [pytest.mark.qt, pytest.mark.skipif(not has_quick(), reason="Qt Qui
 
 @pytest.fixture
 def control_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
+    """A window showing the control indicator fixture."""
     engine = native("QtQml").QQmlApplicationEngine()
     path = Path(__file__).parent / "fixtures" / "qml" / "control_indicator_lifetime.qml"
     engine.load(QtCore.QUrl.fromLocalFile(str(path.resolve())))
@@ -28,6 +29,7 @@ def control_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
     window = roots[0]
     assert _quick.is_quick_window(window)
     pump(100)
+
     yield window
     engine.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -35,11 +37,13 @@ def control_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
 
 
 def test_spinbox_indicator_does_not_invalidate_the_window(control_window: QuickWindowLike) -> None:
+    """Spinbox indicator does not invalidate the window."""
     spin = _quick.as_qobject(control_window).findChild(QtCore.QObject, "lifetimeSpin")
     assert spin is not None
     registry = RefRegistry()
     actions = WidgetActions(registry)
     ref = registry.register(spin)
+
     for goal in (5, 4, 7, 2):
         result = actions.set_value(ref, goal)
         assert result["ok"]

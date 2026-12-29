@@ -7,8 +7,8 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -21,24 +21,31 @@ STUB = ROOT / "tests" / "fixtures" / "dcc_stub.py"
 
 
 @pytest.fixture
-def host(request: Any) -> Any:
+def host(request: pytest.FixtureRequest) -> Iterator[str]:
+    """Install the fake modules of one host application."""
     names = fake_hosts.install(request.param)
+
     yield request.param
     fake_hosts.uninstall(names)
 
 
 def test_no_host() -> None:
+    """No host."""
     assert dcc._detect_host() is None
+
     with pytest.raises(ValueError, match="No supported host"):
         dcc._read_selection()
+
     with pytest.raises(ValueError, match="Unknown host"):
         dcc._read_selection("gimp")
+
     with pytest.raises(ValueError, match="not running"):
         dcc._read_selection("houdini")
 
 
 @pytest.mark.parametrize("host", ["houdini", "blender", "maya", "nuke"], indirect=True)
 def test_detect_and_selection(host: str) -> None:
+    """Detect and selection."""
     assert dcc._detect_host() == host
     sel = dcc._read_selection()["selection"]
     assert (
@@ -54,15 +61,18 @@ def test_detect_and_selection(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["houdini"], indirect=True)
 def test_houdini(host: str) -> None:
+    """Houdini."""
     assert dcc._run_command("echo hi")["output"] == "ran echo hi\n"
     dcc._open_panel("NetworkEditor")
     assert fake_hosts.CALLS[-1] == ("pane", "NE")
+
     with pytest.raises(ValueError, match="paneTabType"):
         dcc._open_panel("Nope")
 
 
 @pytest.mark.parametrize("host", ["blender"], indirect=True)
 def test_blender(host: str) -> None:
+    """Blender."""
     out = dcc._run_command("mesh.primitive_cube_add", kwargs={"size": 2})
     assert out["output"] == ["FINISHED"]
     assert fake_hosts.CALLS[-1] == ("cube", {"size": 2})
@@ -74,6 +84,7 @@ def test_blender(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["maya"], indirect=True)
 def test_maya(host: str) -> None:
+    """Maya."""
     assert dcc._run_command("polyCube")["output"] == "mel:polyCube"
     dcc._open_panel("outlinerPanel")
     assert fake_hosts.CALLS[-1][0] == "workspace"
@@ -83,14 +94,17 @@ def test_maya(host: str) -> None:
 
 @pytest.mark.parametrize("host", ["nuke"], indirect=True)
 def test_nuke(host: str) -> None:
+    """Nuke."""
     assert dcc._run_command("puts 1")["output"] == "tcl:puts 1"
     dcc._open_panel("Node Graph")
     assert fake_hosts.CALLS[-1] == ("pane-item",)
+
     with pytest.raises(ValueError, match="Pane menu"):
         dcc._open_panel("Missing")
 
 
 @pytest.mark.requires_socket
+# wanna-split: ignore[WS201]
 def test_stub_process_with_fake_host(tmp_path: Path) -> None:
     """The stub DCC process (own QApplication + probe) answers host_* over JSON-RPC."""
     import socket
@@ -125,16 +139,19 @@ def test_stub_process_with_fake_host(tmp_path: Path) -> None:
     )
     old = os.environ.get("QTPY_MCP_REGISTRY_DIR")
     os.environ["QTPY_MCP_REGISTRY_DIR"] = str(reg)
+
     try:
         info = None
         deadline = time.monotonic() + 60
+
         while time.monotonic() < deadline and info is None:
             found = instance_registry.list_instances()
             info = found[0] if found else None
             time.sleep(0.2)
+
         assert info is not None
 
-        def rpc(method: str, params: dict[str, Any]) -> Any:
+        def rpc(method: str, params: dict[str, object]) -> object:
             with socket.create_connection(("127.0.0.1", info.port), timeout=10) as s:
                 req = {
                     "jsonrpc": "2.0",
@@ -145,8 +162,10 @@ def test_stub_process_with_fake_host(tmp_path: Path) -> None:
                 }
                 s.sendall(json.dumps(req).encode() + b"\n")
                 buf = b""
+
                 while not buf.endswith(b"\n"):
                     buf += s.recv(4096)
+
             return json.loads(buf)["result"]
 
         assert rpc("host_info", {}) == {"host": "houdini"}
@@ -158,5 +177,6 @@ def test_stub_process_with_fake_host(tmp_path: Path) -> None:
             os.environ.pop("QTPY_MCP_REGISTRY_DIR", None)
         else:
             os.environ["QTPY_MCP_REGISTRY_DIR"] = old
+
         proc.terminate()
         proc.wait(timeout=10)

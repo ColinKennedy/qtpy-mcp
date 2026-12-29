@@ -28,6 +28,7 @@ def _send_rpc(port, method, params=None, request_id=1, timeout=5):
     s.sendall(json.dumps(req).encode("utf-8") + b"\n")
     data = s.recv(READ_BUFFER_SIZE)
     s.close()
+
     return json.loads(data.strip())
 
 
@@ -39,6 +40,7 @@ def _send_raw(port, payload, timeout=5):
     s.sendall(payload + b"\n")
     data = s.recv(READ_BUFFER_SIZE)
     s.close()
+
     return json.loads(data.strip())
 
 
@@ -55,7 +57,9 @@ def test_probe_install_and_ping(qapp, sample_window):
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
+
         try:
             result["resp"] = _send_rpc(port, "ping")
         except Exception as e:
@@ -65,9 +69,11 @@ def test_probe_install_and_ping(qapp, sample_window):
     t.start()
 
     deadline = time.time() + 5
+
     while t.is_alive() and time.time() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
+
     t.join(timeout=2)
 
     assert "error" not in result, result.get("error")
@@ -83,19 +89,27 @@ def test_probe_idempotent(qapp, sample_window):
     assert p1 is p2
 
 
-def test_probe_snapshot_rpc(qapp, sample_window):
-    """Probe responds to snapshot request with widget tree."""
+def _install_probe() -> int:
+    """Install a probe on a free port and return the port."""
     from qtpy_mcp.probe import install
 
     probe = install(port=0)
 
     assert probe is not None
-    port = probe.port()
+
+    return probe.port()
+
+
+def test_probe_snapshot_rpc(qapp, sample_window):
+    """Probe responds to snapshot request with widget tree."""
+    port = _install_probe()
 
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
+
         try:
             result["resp"] = _send_rpc(port, "snapshot", {"max_depth": 5})
         except Exception as e:
@@ -105,9 +119,11 @@ def test_probe_snapshot_rpc(qapp, sample_window):
     t.start()
 
     deadline = time.time() + 5
+
     while t.is_alive() and time.time() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
+
     t.join(timeout=2)
 
     assert "error" not in result, result.get("error")
@@ -128,7 +144,9 @@ def test_probe_unknown_method(qapp, sample_window):
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
+
         try:
             result["resp"] = _send_rpc(port, "nonexistent_method")
         except Exception as e:
@@ -138,9 +156,11 @@ def test_probe_unknown_method(qapp, sample_window):
     t.start()
 
     deadline = time.time() + 5
+
     while t.is_alive() and time.time() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
+
     t.join(timeout=2)
 
     assert "error" not in result, result.get("error")
@@ -150,17 +170,14 @@ def test_probe_unknown_method(qapp, sample_window):
 
 def test_probe_invalid_non_object_payload(qapp, sample_window):
     """Probe returns Invalid Request for non-object JSON payload."""
-    from qtpy_mcp.probe import install
-
-    probe = install(port=0)
-
-    assert probe is not None
-    port = probe.port()
+    port = _install_probe()
 
     result = {}
 
     def client():
+        """Send this client's requests and collect the replies."""
         time.sleep(0.3)
+
         try:
             result["resp"] = _send_raw(port, b"[]")
         except Exception as e:
@@ -170,9 +187,11 @@ def test_probe_invalid_non_object_payload(qapp, sample_window):
     t.start()
 
     deadline = time.time() + 5
+
     while t.is_alive() and time.time() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
+
     t.join(timeout=2)
 
     assert "error" not in result, result.get("error")

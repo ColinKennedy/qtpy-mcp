@@ -14,8 +14,11 @@ pytestmark = pytest.mark.qt
 
 
 class Worker(QtCore.QObject):
+    """A QObject that can be renamed through a slot."""
+
     @QtCore.Slot(str)
     def rename(self, name: str) -> None:
+        """Set the object name."""
         self.setObjectName(name)
 
 
@@ -28,6 +31,7 @@ def _assert_refused(call: Callable[[], object]) -> None:
 def test_worker_object_rejects_mutation_from_gui_thread(
     qapp: QtWidgets.QApplication, operation: str
 ) -> None:
+    """Worker object rejects mutation from GUI thread."""
     worker = Worker()
     thread = QtCore.QThread()
     worker.moveToThread(thread)
@@ -42,6 +46,7 @@ def test_worker_object_rejects_mutation_from_gui_thread(
         "qml_property": lambda: _quick.write_property(worker, "objectName", "changed"),
         "invoke": lambda: invoke(worker, "rename", ["changed"]),
     }
+
     try:
         _assert_refused(calls[operation])
     finally:
@@ -51,6 +56,7 @@ def test_worker_object_rejects_mutation_from_gui_thread(
 
 
 def test_gui_thread_object_remains_mutable(qapp: QtWidgets.QApplication) -> None:
+    """GUI thread object remains mutable."""
     worker = Worker()
     registry = RefRegistry()
     ref = registry.register(worker)

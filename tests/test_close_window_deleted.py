@@ -19,15 +19,19 @@ pytestmark = pytest.mark.qt
 def test_close_window_skips_a_widget_that_is_already_deleted(
     qapp: QtWidgets.QApplication, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Close window skips a widget that is already deleted."""
     menu = QtWidgets.QMenu()
     menu.deleteLater()
     qapp.sendPostedEvents(None, int(QtCore.QEvent.Type.DeferredDelete))
+
     with caplog.at_level(logging.DEBUG, logger="qtpy_mcp.probe.app_control"):
         _close_window(menu)
+
     assert any("already deleted" in rec.getMessage() for rec in caplog.records)
 
 
 def test_close_window_closes_a_live_widget(qapp: QtWidgets.QApplication) -> None:
+    """Close window closes a live widget."""
     widget = QtWidgets.QWidget()
     widget.show()
     _close_window(widget)

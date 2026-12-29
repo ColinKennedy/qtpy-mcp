@@ -35,13 +35,17 @@ def _set_active_window(window: QtWidgets.QWidget | None) -> bool:
     call makes Qt skip that request, so only Qt's own notion of "active" changes.
     """
     setter = getattr(QtWidgets.QApplication, "setActiveWindow", None)
+
     if setter is None:
         logger.debug("QApplication.setActiveWindow is unavailable in this binding")
+
         return False
+
     with _no_os_focus(window), warnings.catch_warnings():
         # Deprecated in Qt 6, still the only in-process switch.
         warnings.simplefilter("ignore", DeprecationWarning)
         setter(window)
+
     return True
 
 
@@ -50,10 +54,14 @@ def _no_os_focus(window: QtWidgets.QWidget | None) -> Iterator[None]:
     """Make the OS ignore activation requests for ``window``'s native window for the block."""
     handle = None if window is None else optional(window.windowHandle())
     flag = getattr(_Qt.WindowType, "WindowDoesNotAcceptFocus", None)
+
     if handle is None or flag is None or handle.flags() & flag:
         yield
+
         return
+
     handle.setFlag(flag, True)
+
     try:
         yield
     finally:
@@ -69,12 +77,18 @@ def qt_active_window(window: QtWidgets.QWidget | None) -> Iterator[None]:
     """
     if window is None or not isinstance(QtWidgets.QApplication.instance(), QtWidgets.QApplication):
         yield
+
         return
+
     previous = QtWidgets.QApplication.activeWindow()
+
     if previous is window or window.isActiveWindow() or not _set_active_window(window):
         yield
+
         return
+
     pump(0)
+
     try:
         yield
     finally:
@@ -90,12 +104,17 @@ def keep_active_window() -> Iterator[None]:
     flags say; a helper window (the highlight overlay) must not take activation from the app.
     """
     previous = None
+
     if isinstance(QtWidgets.QApplication.instance(), QtWidgets.QApplication):
         previous = QtWidgets.QApplication.activeWindow()
+
     yield
+
     if previous is None:
         return
+
     pump(0)
+
     if QtWidgets.QApplication.activeWindow() is not previous:
         _set_active_window(previous)
         pump(0)
@@ -109,6 +128,7 @@ def activate_quick_window(window: QuickWindowLike | None) -> None:
     """
     if window is None:
         return
+
     event = QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn, _Qt.FocusReason.ActiveWindowFocusReason)
     QtWidgets.QApplication.sendEvent(_quick.as_qobject(window), event)
     pump(0)

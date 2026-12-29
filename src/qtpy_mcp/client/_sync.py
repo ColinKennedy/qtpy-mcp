@@ -78,13 +78,16 @@ class QtClient:
     def connect(cls, instance: str | int | None = None) -> QtClient:
         """Resolve ``instance`` (pid, id, name or window-title words) and connect to it."""
         loop_thread = _LoopThread()
+
         try:
             async_client = loop_thread.run(
                 AsyncQtClient.connect(instance, manager=InstanceManager())
             )
         except BaseException:
             loop_thread.close()
+
             raise
+
         return cls(async_client, loop_thread)
 
     @property

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import io
-from typing import Any
 
 import pytest
 from PIL import Image
@@ -16,23 +15,36 @@ from qtpy_mcp.probe.screenshotter import Screenshotter
 
 
 def test_box_rect_pads_around_widget() -> None:
+    """Padding grows the box on every side."""
     x, y, w, h = box_rect(10, 20, 100, 50, padding=2)
 
     assert (x, y, w, h) == (8, 18, 104, 54)
 
 
 def test_box_rect_zero_padding() -> None:
+    """Zero padding leaves the box unchanged."""
     assert box_rect(10, 20, 100, 50, padding=0) == (10, 20, 100, 50)
 
 
-def test_highlight_returns_annotated_image(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
-) -> None:
+def _increment_button(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QPushButton:
+    """Return the increment button of the sample window."""
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    return sample_window.findChild(_QtWidgets.QPushButton, "IncrementButton")
+
+
+def _register_increment_button(registry: RefRegistry, sample_window: QtWidgets.QMainWindow) -> str:
+    """Register the increment button and return its ref."""
+    button = _increment_button(sample_window)
+
+    return registry.register(button, prefix="w")
+
+
+def test_highlight_returns_annotated_image(
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
+) -> None:
+    """The reply carries an image of the reported size with the outline drawn on it."""
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
@@ -50,13 +62,10 @@ def test_highlight_returns_annotated_image(
 
 
 def test_highlight_without_capture_omits_image(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    """``capture=False`` returns no image."""
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
@@ -68,13 +77,10 @@ def test_highlight_without_capture_omits_image(
 
 
 def test_highlight_stop_removes_overlay(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    """Stopping removes the overlay once; a second stop reports failure."""
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
@@ -88,13 +94,10 @@ def test_highlight_stop_removes_overlay(
 
 
 def test_highlight_invalid_color_raises(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry
+    qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    """An unknown colour name raises ``ValueError``."""
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
@@ -110,10 +113,11 @@ def test_highlight_invalid_color_raises(
 )
 def test_highlight_rejects_values_qt_cannot_take_before_showing_an_overlay(
     qapp: QtWidgets.QApplication,
-    sample_window: Any,
+    sample_window: QtWidgets.QMainWindow,
     registry: RefRegistry,
     kwargs: dict[str, int],
 ) -> None:
+    """Out-of-range arguments raise before any overlay window becomes visible."""
     highlighter = Highlighter(registry, Screenshotter(registry))
     ref = registry.register(sample_window, prefix="w")
     before = {w for w in qapp.topLevelWidgets() if w.isVisible()}
@@ -125,6 +129,7 @@ def test_highlight_rejects_values_qt_cannot_take_before_showing_an_overlay(
 
 
 def test_highlight_non_widget_ref_raises(registry: RefRegistry) -> None:
+    """Highlighting a ref that is not a widget, item or window raises."""
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
     ref = registry.register(object(), prefix="w")

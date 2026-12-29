@@ -27,6 +27,7 @@ pytestmark = pytest.mark.qt
 def test_widgets_under_a_window_created_by_cpp_stay_valid(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Widgets under a window created by cpp stay valid."""
     combo = QtWidgets.QComboBox()
     combo.addItems(["a", "b"])
     combo.show()
@@ -38,6 +39,7 @@ def test_widgets_under_a_window_created_by_cpp_stay_valid(
 
     def only_the_popup() -> list[QtWidgets.QWidget]:
         # Like Maya's Home window: a window C++ made, with no Python object holding it.
+        """List the top-level widgets without the combo box."""
         return [top for top in real_top_level_widgets() if top is not combo]
 
     monkeypatch.setattr(QtWidgets.QApplication, "topLevelWidgets", only_the_popup)

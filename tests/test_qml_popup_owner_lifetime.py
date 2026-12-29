@@ -17,6 +17,7 @@ pytestmark = [pytest.mark.qt, pytest.mark.skipif(not has_quick(), reason="Qt Qui
 
 @pytest.fixture
 def popup_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
+    """A window with an open popup."""
     view = load_view()
     assert _quick.is_quick_window(view)
     root = _quick.root_item(view)
@@ -28,29 +29,43 @@ def popup_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
     pump(150)
     assert popup.property("opened") is True
     del popup
+
     yield view
     view.close()
     view.deleteLater()
     pump(20)
 
 
+def _expect_popup_found_repeatedly(
+    finder: SemanticFinder, popup_window: QuickWindowLike, registry: RefRegistry
+) -> None:
+    """Expect popup found repeatedly."""
+    held_count = 0
+
+    for iteration in range(20):
+        result = finder.find(object_name="confirmPopup")
+        assert result["count"] == 1
+        item = registry.resolve_or_raise(result["widgets"][0]["ref"])
+        assert _quick.is_item(item)
+        gc.collect()
+        assert item.isVisible()
+        assert item.window() is popup_window
+
+        if iteration == 0:
+            held_count = len(registry._held)
+            assert held_count > 0
+
+        assert len(registry._held) == held_count
+
+
 @pytest.mark.slow
 def test_popup_lookup_survives_owner_wrapper_collection(popup_window: QuickWindowLike) -> None:
+    """Popup lookup survives owner wrapper collection."""
     registry = RefRegistry()
     finder = SemanticFinder(registry)
+
     for _generation in range(3):
-        held_count = 0
-        for iteration in range(20):
-            result = finder.find(object_name="confirmPopup")
-            assert result["count"] == 1
-            item = registry.resolve_or_raise(result["widgets"][0]["ref"])
-            assert _quick.is_item(item)
-            gc.collect()
-            assert item.isVisible()
-            assert item.window() is popup_window
-            if iteration == 0:
-                held_count = len(registry._held)
-                assert held_count > 0
-            assert len(registry._held) == held_count
+        _expect_popup_found_repeatedly(finder, popup_window, registry)
+
         registry.clear()
         gc.collect()

@@ -14,11 +14,14 @@ from qtpy_mcp.probe import _qt
 
 
 def test_missing_module_is_imported_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Missing module is imported only once."""
     calls: list[str] = []
     real = importlib.import_module
 
     def counting(name: str, package: str | None = None) -> object:
+        """Count the call, then run the real function."""
         calls.append(name)
+
         return real(name, package)
 
     _qt._optional_module.cache_clear()

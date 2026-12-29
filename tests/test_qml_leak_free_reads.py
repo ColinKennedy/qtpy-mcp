@@ -19,6 +19,7 @@ pytestmark = [
 
 def _forbid_expressions(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(scope: object, expression: str) -> object:
+        """Fail if the expensive or leaking call is made."""
         raise AssertionError(f"qml_eval({expression!r}) leaks; use qml_int_property")
 
     monkeypatch.setattr(_quick, "qml_eval", refuse)
@@ -27,6 +28,7 @@ def _forbid_expressions(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_list_property_count_avoids_qml_expressions(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """List property count avoids QML expressions."""
     view = load_view("leak_free_reads.qml")
     root = view.rootObject()
     holder = root.findChild(QtCore.QObject, "parent")
@@ -38,6 +40,7 @@ def test_list_property_count_avoids_qml_expressions(
 def test_echo_mode_avoids_qml_expressions(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Echo mode avoids QML expressions."""
     view = load_view("leak_free_reads.qml")
     root = view.rootObject()
     password = root.findChild(QtCore.QObject, "password")
@@ -50,12 +53,15 @@ def test_echo_mode_avoids_qml_expressions(
 
 
 def test_parentless_item_falls_back_to_an_expression(qapp: QtWidgets.QApplication) -> None:
+    """Parentless item falls back to an expression."""
     view = load_view("leak_free_reads.qml")
     root = view.rootObject()
     password = root.findChild(QtCore.QObject, "password")
     assert password is not None
     # A parentless wrapper could hand ownership to the JS engine, so it is refused.
     password.setParent(None)
+
     with pytest.raises(ValueError, match="no parent"):
         _quick.qml_int_property(password, "echoMode")
+
     assert is_secret(password)

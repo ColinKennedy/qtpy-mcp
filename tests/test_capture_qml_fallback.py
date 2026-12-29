@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -35,17 +35,20 @@ def _two_tone() -> QtGui.QPixmap:
     painter = QtGui.QPainter(pixmap)
     painter.fillRect(QtCore.QRect(0, 0, 20, 40), QtGui.QColor("blue"))
     painter.end()
+
     return pixmap
 
 
 def _flat_black() -> QtGui.QPixmap:
     pixmap = QtGui.QPixmap(40, 40)
     pixmap.fill(QtGui.QColor("black"))
+
     return pixmap
 
 
 @pytest.fixture
-def black_window(qapp: QtWidgets.QApplication) -> Any:
+def black_window(qapp: QtWidgets.QApplication) -> Iterator[QtGui.QWindow]:
+    """Show a QML window that renders black."""
     engine = native("QtQml").QQmlApplicationEngine()
     engine.load(QtCore.QUrl.fromLocalFile(str(FIXTURES / "black_scene.qml")))
     _pump(qapp, 150)
@@ -54,17 +57,22 @@ def black_window(qapp: QtWidgets.QApplication) -> Any:
     window = roots[0]
     window.show()
     _pump(qapp, 150)
+
     yield window
     window.close()
     engine.deleteLater()
     _pump(qapp)
 
 
-def test_black_quick_window_falls_back_to_screen(black_window: Any, monkeypatch: Any) -> None:
-    calls: list[Any] = []
+def test_black_quick_window_falls_back_to_screen(
+    black_window: QtGui.QWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Black quick window falls back to screen."""
+    calls: list[object] = []
 
-    def fake(window: Any, screen: Any, crop: Any) -> QtGui.QPixmap:
+    def fake(window: object, screen: object, crop: object) -> QtGui.QPixmap:
         calls.append(crop)
+
         return _two_tone()
 
     monkeypatch.setattr(_capture, "_screen_grab", fake)
@@ -73,11 +81,15 @@ def test_black_quick_window_falls_back_to_screen(black_window: Any, monkeypatch:
     assert calls == [None]
 
 
-def test_black_quick_item_falls_back_with_item_crop(black_window: Any, monkeypatch: Any) -> None:
-    calls: list[Any] = []
+def test_black_quick_item_falls_back_with_item_crop(
+    black_window: QtGui.QWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Black quick item falls back with item crop."""
+    calls: list[object] = []
 
-    def fake(window: Any, screen: Any, crop: Any) -> QtGui.QPixmap:
+    def fake(window: object, screen: object, crop: object) -> QtGui.QPixmap:
         calls.append(crop)
+
         return _two_tone()
 
     monkeypatch.setattr(_capture, "_screen_grab", fake)
@@ -88,7 +100,10 @@ def test_black_quick_item_falls_back_with_item_crop(black_window: Any, monkeypat
     assert calls == [(30, 20, 50, 40)]
 
 
-def test_legitimately_black_quick_window_stays_render(black_window: Any, monkeypatch: Any) -> None:
+def test_legitimately_black_quick_window_stays_render(
+    black_window: QtGui.QWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Legitimately black quick window stays render."""
     monkeypatch.setattr(_capture, "_screen_grab", lambda w, s, c: _flat_black())
     _pixmap, method = _capture.grab_target_with_method(black_window)
     assert method == "render"

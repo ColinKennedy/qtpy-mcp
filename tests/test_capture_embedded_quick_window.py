@@ -43,12 +43,15 @@ def _make_view(grab_calls: list[str]) -> object:
     class SpyView(quick.QQuickView):  # type: ignore[name-defined]
         def grabWindow(self):  # type: ignore[no-untyped-def]
             grab_calls.append("grabWindow")
+
             return super().grabWindow()
 
     return SpyView()
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_embedded_view_is_not_grabbed_with_grab_window(qapp: QtWidgets.QApplication) -> None:
+    """Embedded view is not grabbed with grab window."""
     grab_calls: list[str] = []
     view = _make_view(grab_calls)
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURE)))  # type: ignore[attr-defined]
@@ -77,6 +80,7 @@ def test_embedded_view_is_not_grabbed_with_grab_window(qapp: QtWidgets.QApplicat
 
 
 def test_top_level_view_still_uses_grab_window(qapp: QtWidgets.QApplication) -> None:
+    """Top level view still uses grab window."""
     grab_calls: list[str] = []
     view = _make_view(grab_calls)
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURE)))  # type: ignore[attr-defined]
@@ -96,6 +100,7 @@ def test_top_level_view_still_uses_grab_window(qapp: QtWidgets.QApplication) -> 
 def test_pending_content_grab_stops_when_window_is_destroyed(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Pending content grab stops when window is destroyed."""
     view = _make_view([])
     assert isinstance(view, QtGui.QWindow)
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURE)))  # type: ignore[attr-defined]
@@ -131,6 +136,7 @@ def test_pending_content_grab_stops_when_window_is_destroyed(
 def test_content_grab_waits_for_ready_even_when_image_is_already_non_null(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Content grab waits for ready even when image is already non null."""
     view = _make_view([])
     assert isinstance(view, QtGui.QWindow)
     view.show()
@@ -142,6 +148,7 @@ def test_content_grab_waits_for_ready_even_when_image_is_already_non_null(
         def image(self) -> QtGui.QImage:
             image = QtGui.QImage(10, 10, QtGui.QImage.Format.Format_RGB32)
             image.fill(QtGui.QColor("magenta"))
+
             return image
 
     result = EarlyImage()
@@ -165,6 +172,7 @@ def test_content_grab_waits_for_ready_even_when_image_is_already_non_null(
 def test_timed_out_grab_is_retained_until_safe_release(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch, completion: str
 ) -> None:
+    """Timed out grab is retained until safe release."""
     view = _make_view([])
     assert isinstance(view, QtGui.QWindow)
     view.show()
@@ -184,12 +192,15 @@ def test_timed_out_grab_is_retained_until_safe_release(
     monkeypatch.setattr(view, "contentItem", lambda: Item())
     assert _grab_embedded_content(view, 0).isNull()
     assert any(id(grab) == id(result) for grab in _quick._PENDING_ITEM_GRABS.values())
+
     if completion == "ready":
         result.ready.emit()
     else:
         view.deleteLater()
+
     _pump(qapp)
     assert all(id(grab) != id(result) for grab in _quick._PENDING_ITEM_GRABS.values())
+
     if completion == "ready":
         view.close()
         view.deleteLater()

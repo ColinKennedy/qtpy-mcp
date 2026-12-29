@@ -51,6 +51,7 @@ class CapturedOutput:
     """
 
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
+        """Start collecting output from the launched process."""
         self._lines: collections.deque[str] = collections.deque(maxlen=_OUTPUT_MAX_LINES)
         self._thread = threading.Thread(
             target=self._drain, args=(process,), name="qtpy-mcp-output", daemon=True
@@ -59,14 +60,17 @@ class CapturedOutput:
 
     def _drain(self, process: subprocess.Popen[bytes]) -> None:
         stream = process.stdout
+
         if stream is None:
             return
+
         for raw in stream:
             self._lines.append(raw.decode(errors="replace").rstrip("\r\n"))
 
     def tail(self, lines: int = _OUTPUT_TAIL_LINES, settle: float = 1.0) -> str:
         """The last ``lines`` lines; waits up to ``settle`` s for a finished child's pipe."""
         self._thread.join(timeout=settle)
+
         return "\n".join(list(self._lines)[-lines:])
 
 
@@ -93,8 +97,10 @@ def headless_default(fallback: bool) -> bool:
     ``1/true/yes/on`` force headless, ``0/false/no/off`` force a real window.
     """
     raw = os.environ.get(_HEADLESS_ENV)
+
     if raw is None:
         return fallback
+
     return raw.strip().lower() not in _FALSE
 
 
@@ -106,8 +112,10 @@ def headless_env(headless: bool, env: dict[str, str] | None = None) -> dict[str,
     process's environment is respected.
     """
     merged = dict(env or {})
+
     if headless and "QT_QPA_PLATFORM" not in merged and "QT_QPA_PLATFORM" not in os.environ:
         merged["QT_QPA_PLATFORM"] = _OFFSCREEN_PLATFORM
+
     return merged
 
 
@@ -136,11 +144,14 @@ def launch_and_wait(
     full_env = dict(os.environ)
     full_env["QTPY_MCP_PROBE"] = "1"
     full_env["QTPY_MCP_NAME"] = watch_name
+
     if env:
         full_env.update(env)
+
     args = command if isinstance(command, list) else [command]
 
     before = {i.id for i in registry.list_instances()}
+
     try:
         proc = subprocess.Popen(
             args,
@@ -153,21 +164,26 @@ def launch_and_wait(
         )
     except OSError as exc:
         raise QtClientError(f"Could not start {args!r}: {exc}") from exc
+
     output = CapturedOutput(proc)
 
     deadline = time.monotonic() + timeout
+
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             raise QtClientError(
                 f"{args!r} exited (code {proc.returncode}) before a probe registered.\n"
                 f"Output:\n{output.tail()}"
             )
+
         for info in registry.list_instances():
             if info.id not in before and info.name == watch_name and registry.pid_alive(info.pid):
                 return LaunchResult(instance=info, process=proc, output=output)
+
         time.sleep(_POLL_INTERVAL_SECONDS)
 
     terminate(proc)
+
     raise QtClientError(
         f"{args!r} started (pid {proc.pid}) but no probe named {watch_name!r} registered "
         f"within {timeout}s. It may not create a QApplication, may need QT_PREFERRED_BINDING "
@@ -177,6 +193,36 @@ def launch_and_wait(
 
 
 _QML_MODES = ("engine", "view")
+
+
+def _initial_json(initial: str | dict[str, object] | None) -> str:
+    """Return the initial properties as JSON object text, rejecting anything else."""
+    if isinstance(initial, dict):
+        initial_text = json.dumps(initial)
+    elif initial:
+        try:
+            parsed = json.loads(initial)
+        except json.JSONDecodeError as exc:
+            raise QtClientError(f"initial is not valid JSON: {exc}") from exc
+
+        if not isinstance(parsed, dict):
+            raise QtClientError("initial must be a JSON object of property names to values")
+
+        initial_text = initial
+    else:
+        initial_text = "{}"
+
+    return initial_text
+
+
+def _split_context_spec(spec: str) -> str:
+    """Return the file part of a ``Name=file.qml`` context entry."""
+    name, sep, rel = spec.partition("=")
+
+    if not sep or not name.isidentifier() or not rel:
+        raise QtClientError(f"context entries look like Name=file.qml, got {spec!r}")
+
+    return rel
 
 
 def qml_command(
@@ -199,37 +245,34 @@ def qml_command(
     """
     if mode not in _QML_MODES:
         raise QtClientError(f"mode must be 'engine' or 'view', got {mode!r}")
+
     path = os.path.join(cwd, qml) if cwd else qml
     path = os.path.abspath(path)
+
     if not os.path.isfile(path):
         raise QtClientError(f"QML file not found: {path}")
-    if isinstance(initial, dict):
-        initial_text = json.dumps(initial)
-    elif initial:
-        try:
-            parsed = json.loads(initial)
-        except json.JSONDecodeError as exc:
-            raise QtClientError(f"initial is not valid JSON: {exc}") from exc
-        if not isinstance(parsed, dict):
-            raise QtClientError("initial must be a JSON object of property names to values")
-        initial_text = initial
-    else:
-        initial_text = "{}"
+
+    initial_text = _initial_json(initial)
+
     argv = [sys.executable, "-m", "qtpy_mcp._qml_launcher", mode, path, "--initial", initial_text]
+
     for spec in context or []:
-        name, sep, rel = spec.partition("=")
-        if not sep or not name.isidentifier() or not rel:
-            raise QtClientError(f"context entries look like Name=file.qml, got {spec!r}")
+        rel = _split_context_spec(spec)
+
         if not os.path.isfile(os.path.join(os.path.dirname(path), rel)):
             raise QtClientError(f"context file {rel!r} not found next to {path}")
+
         argv += ["--context", spec]
+
     # The launcher installs the probe itself once the QML has loaded. Turning the automatic
     # hook off keeps an app whose QML fails from registering for a moment first.
     # Qt logs to stderr only on request on Windows: without it console.log() and QML
     # warnings would not reach the captured output.
     extra = {"QTPY_MCP_PROBE": "0", "QT_FORCE_STDERR_LOGGING": "1"}
+
     if style:
         extra["QT_QUICK_CONTROLS_STYLE"] = style
+
     return argv, extra
 
 
@@ -250,6 +293,7 @@ def launch_qml_and_wait(
     exit non-zero, and the :class:`QtClientError` carries its message in the output.
     """
     argv, extra = qml_command(qml, mode, initial, style, context, cwd)
+
     return launch_and_wait(argv, name=name, cwd=cwd, env={**extra, **(env or {})}, timeout=timeout)
 
 
@@ -257,7 +301,9 @@ def terminate(process: subprocess.Popen[bytes], timeout: float = 10.0) -> None:
     """Terminate ``process`` (from :class:`LaunchResult`), escalating to kill if needed."""
     if process.poll() is not None:
         return
+
     process.terminate()
+
     try:
         process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:

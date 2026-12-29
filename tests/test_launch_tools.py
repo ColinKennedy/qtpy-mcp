@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -18,6 +19,10 @@ from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.server import lifecycle, mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests.fakes import call, run
+
+if TYPE_CHECKING:
+    from qtpy_mcp.server.lifecycle import LaunchedApp
+
 
 pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
 
@@ -33,6 +38,7 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
     monkeypatch.delenv("QTPY_MCP_TOKEN", raising=False)
     monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
+
     yield
     lifecycle.stop_all()
 
@@ -43,6 +49,8 @@ def _instance_id(text: str) -> str:
 
 
 def test_launch_drive_close_and_it_is_gone() -> None:
+    """An app can be launched, queried and closed, after which it is gone."""
+
     async def main() -> tuple[str, str, str, str]:
         started, err = await call(
             "qt_launch", {"command": [sys.executable, CLIENT_APP], "startup_timeout": STARTUP}
@@ -54,6 +62,7 @@ def test_launch_drive_close_and_it_is_gone() -> None:
         closed, err = await call("qt_close", {"instance": _instance_id(started)})
         assert not err, closed
         after, _ = await call("qt_list_instances")
+
         return started, listed, closed, after
 
     started, listed, closed, after = run(main)
@@ -66,6 +75,7 @@ def test_launch_drive_close_and_it_is_gone() -> None:
 
 
 def test_args_name_binding_and_offscreen_options() -> None:
+    """Name, arguments, binding and offscreen options reach the launched app."""
     import Qt
 
     async def main() -> str:
@@ -81,6 +91,7 @@ def test_args_name_binding_and_offscreen_options() -> None:
             },
         )
         assert not err, text
+
         return text
 
     text = run(main)
@@ -88,20 +99,25 @@ def test_args_name_binding_and_offscreen_options() -> None:
 
 
 def test_env_binding_and_offscreen_are_merged_with_env_winning() -> None:
+    """An explicit environment variable beats the binding and offscreen options."""
     env = lifecycle.build_env({"QT_QPA_PLATFORM": "minimal", "X": "1"}, "pyside6", True)
     assert env == {"QT_PREFERRED_BINDING": "PySide6", "QT_QPA_PLATFORM": "minimal", "X": "1"}
     assert lifecycle.build_env(None, None, False) == {}
+
     with pytest.raises(QtClientError, match="binding must be one of"):
         lifecycle.build_env(None, "tk", False)
 
 
 def test_command_string_is_split_and_args_appended() -> None:
+    """A command string is split, extra args appended, and empty refused."""
     assert lifecycle.build_command("python -u app.py", ["--x"]) == ["python", "-u", "app.py", "--x"]
+
     with pytest.raises(QtClientError, match="empty"):
         lifecycle.build_command("", None)
 
 
 def test_crashed_app_reports_exit_code_and_its_output() -> None:
+    """A crash at startup reports the exit code and the app's output."""
     script = "import sys; print('boom: no display'); sys.exit(3)"
 
     async def main() -> tuple[str, bool]:
@@ -116,6 +132,7 @@ def test_crashed_app_reports_exit_code_and_its_output() -> None:
 
 
 def test_never_registering_app_times_out_with_output_and_is_stopped() -> None:
+    """An app that never registers is stopped and its output reported."""
     script = "import time; print('hello from app', flush=True); time.sleep(60)"
 
     async def main() -> tuple[str, bool]:
@@ -130,6 +147,8 @@ def test_never_registering_app_times_out_with_output_and_is_stopped() -> None:
 
 
 def test_missing_executable_is_a_clear_error(tmp_path: Path) -> None:
+    """A command that does not exist gives a readable error."""
+
     async def main() -> tuple[str, bool]:
         return await call("qt_launch", {"command": [str(tmp_path / "no-such-app")]})
 
@@ -140,6 +159,8 @@ def test_missing_executable_is_a_clear_error(tmp_path: Path) -> None:
 
 @pytest.mark.slow
 def test_close_of_a_stuck_app_needs_force() -> None:
+    """An app that ignores close is only terminated with ``force``."""
+
     async def main() -> tuple[str, bool, str, bool]:
         started, err = await call(
             "qt_launch", {"command": [sys.executable, STUBBORN_APP], "startup_timeout": STARTUP}
@@ -149,6 +170,7 @@ def test_close_of_a_stuck_app_needs_force() -> None:
         soft, soft_err = await call("qt_close", {"instance": target, "timeout": 1.5})
         hard, hard_err = await call("qt_close", {"instance": target, "timeout": 1.5, "force": True})
         assert not hard_err, hard
+
         return soft, soft_err, hard, hard_err
 
     soft, soft_err, hard, _ = run(main)
@@ -162,6 +184,7 @@ def test_close_of_a_stuck_app_needs_force() -> None:
 def test_force_is_refused_for_apps_this_server_did_not_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """``force`` cannot kill an app this server did not launch."""
     from tests.fakes import probes
 
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)  # fake probes, fake pids
@@ -175,16 +198,23 @@ def test_force_is_refused_for_apps_this_server_did_not_start(
     assert "not started by qt_launch" in text
 
 
+def _assert_only_kept_alive(doomed: LaunchedApp, kept: LaunchedApp) -> None:
+    """Assert only the keep-alive app is still running and registered."""
+    assert doomed.process.poll() is not None
+    assert kept.process.poll() is None
+    assert [i.id for i in registry.list_instances()] == [kept.instance.id]
+
+
 def test_server_exit_stops_launched_apps_but_not_keep_alive_ones() -> None:
+    """Server exit stops launched apps except those marked keep-alive."""
     doomed = lifecycle.launch([sys.executable, CLIENT_APP], name="doomed", timeout=STARTUP)
     kept = lifecycle.launch(
         [sys.executable, CLIENT_APP], name="kept", timeout=STARTUP, keep_alive=True
     )
+
     try:
         lifecycle.stop_all()
-        assert doomed.process.poll() is not None
-        assert kept.process.poll() is None
-        assert [i.id for i in registry.list_instances()] == [kept.instance.id]
+        _assert_only_kept_alive(doomed, kept)
     finally:
         from qtpy_mcp.client.launcher import terminate
 

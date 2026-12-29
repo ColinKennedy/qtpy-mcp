@@ -16,14 +16,29 @@ import sys
 from pathlib import Path
 
 
-def main(argv: list[str]) -> int:
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    """Read the launcher's command line."""
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["engine", "view"])
     parser.add_argument("qml_file")
     parser.add_argument("style", nargs="?", default="")
     parser.add_argument("--initial", default="{}")
     parser.add_argument("--context", action="append", default=[])
-    args = parser.parse_args(argv[1:])
+
+    return parser.parse_args(argv[1:])
+
+
+def _resolve_context(qml_file: Path, spec: str) -> tuple[str, Path]:
+    """Split a ``name=relative.qml`` context spec into its name and file."""
+    name, _, rel = spec.partition("=")
+    path = qml_file.parent / rel
+
+    return name, path
+
+
+def main(argv: list[str]) -> int:
+    """Load the QML file as an engine or view app and run it."""
+    args = _parse_args(argv)
     qml_file = Path(args.qml_file).resolve()
 
     from PySide6.QtCore import QCoreApplication, QUrl
@@ -36,8 +51,10 @@ def main(argv: list[str]) -> int:
     QCoreApplication.setOrganizationDomain("realapps.invalid")
     QCoreApplication.setApplicationName(qml_file.stem)
     app = QApplication([sys.argv[0], "-platform", "offscreen"])
+
     if args.style:
         QQuickStyle.setStyle(args.style)
+
     url = QUrl.fromLocalFile(str(qml_file))
     engine = QQmlApplicationEngine()
     engine.warnings.connect(
@@ -45,20 +62,24 @@ def main(argv: list[str]) -> int:
     )
 
     keep = []
+
     for spec in args.context:
-        name, _, rel = spec.partition("=")
-        path = qml_file.parent / rel
+        name, path = _resolve_context(qml_file, spec)
         text = path.read_text(encoding="utf-8").replace("pragma Singleton", "")
         component = QQmlComponent(engine)
         component.setData(text.encode(), QUrl.fromLocalFile(str(path)))
         obj = component.create()
+
         if component.isError():
             sys.stderr.write(f"context object {name} failed: {component.errors()}\n")
+
             return 3
+
         keep.append((component, obj))
         engine.rootContext().setContextProperty(name, obj)
 
     initial = json.loads(args.initial)
+
     if initial:
         engine.setInitialProperties(initial)
 
@@ -66,15 +87,21 @@ def main(argv: list[str]) -> int:
         view = QQuickView()
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         view.setSource(url)
+
         if view.status() == QQuickView.Status.Error:
             sys.stderr.write(f"QML load failed: {view.errors()}\n")
+
             return 3
+
         view.show()
     else:
         engine.load(url)
+
         if not engine.rootObjects():
             sys.stderr.write("QML load failed (no root objects)\n")
+
             return 3
+
     return app.exec()
 
 

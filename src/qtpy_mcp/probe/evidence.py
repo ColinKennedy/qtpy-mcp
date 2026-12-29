@@ -46,15 +46,19 @@ def _apply_ignore_regions(image: Image.Image, regions: list[list[int]]) -> Image
     """Paint ignore regions solid black on a copy so they never register as a diff."""
     if not regions:
         return image
+
     from PIL import ImageDraw
 
     masked = image.copy()
     draw = ImageDraw.Draw(masked)
+
     for region in regions:
         if len(region) != 4:
             raise ValueError(f"ignore_regions entries must be [x, y, width, height], got {region}")
+
         x, y, w, h = region
         draw.rectangle([x, y, x + w, y + h], fill=(0, 0, 0))
+
     return masked
 
 
@@ -127,6 +131,7 @@ class VisualRegression:
     """Baseline capture + pixel diff for visual regression, built on :class:`Screenshotter`."""
 
     def __init__(self, registry: RefRegistry, screenshotter: Screenshotter) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
         self._screenshotter = screenshotter
 
@@ -141,6 +146,7 @@ class VisualRegression:
         path = _baseline_path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(base64.b64decode(shot["image"]))
+
         return {
             "name": name,
             "path": str(path),
@@ -168,6 +174,7 @@ class VisualRegression:
             return self._visual_diff_qt(
                 name, ref, full_window, tolerance, pixel_threshold, ignore_regions, update_baseline
             )
+
         from PIL import Image as PilImage
 
         shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
@@ -175,9 +182,11 @@ class VisualRegression:
 
         path = _baseline_path(name)
         existed = path.exists()
+
         if not existed or update_baseline:
             path.parent.mkdir(parents=True, exist_ok=True)
             current.save(path, format="PNG")
+
             return {
                 "name": name,
                 "match": True,
@@ -201,6 +210,7 @@ class VisualRegression:
         result["baseline_path"] = str(path)
         result["baseline_created"] = False
         result["baseline_updated"] = False
+
         return result
 
     def _visual_diff_qt(
@@ -217,9 +227,11 @@ class VisualRegression:
         shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
         path = _baseline_path(name)
         existed = path.exists()
+
         if not existed or update_baseline:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(base64.b64decode(shot["image"]))
+
             return {
                 "name": name,
                 "match": True,
@@ -230,6 +242,7 @@ class VisualRegression:
                 "height": shot["height"],
                 "diff_ratio": 0.0,
             }
+
         result = _qt_image.diff_images(
             _qt_image.load_png(str(path)),
             _qt_image.decode_png(shot["image"]),
@@ -241,4 +254,5 @@ class VisualRegression:
         result["baseline_path"] = str(path)
         result["baseline_created"] = False
         result["baseline_updated"] = False
+
         return result

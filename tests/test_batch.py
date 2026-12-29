@@ -6,7 +6,6 @@ import json
 import socket
 import threading
 import time
-from typing import Any
 
 import pytest
 
@@ -28,15 +27,17 @@ def _rpc(port, method, params=None, req_id=1):
             "token": "qtpy-mcp-test-token",
         }
         s.sendall(json.dumps(req).encode() + b"\n")
+
         return json.loads(s.recv(65536).strip())
 
 
 def _run_client(port, fn):
     """Run fn(port) in a thread, pump events in main thread, return results dict."""
-    results: dict[str, Any] = {}
+    results: dict[str, object] = {}
 
     def _worker():
         time.sleep(CLIENT_START_DELAY_SEC)
+
         try:
             fn(port, results)
         except Exception as exc:
@@ -50,10 +51,13 @@ def _run_client(port, fn):
 
     deadline = time.time() + TIMEOUT_SEC
     app = QApplication.instance()
+
     while t.is_alive() and time.time() < deadline:
         app.processEvents()
         time.sleep(EVENT_LOOP_POLL_SEC)
+
     t.join(JOIN_SEC)
+
     return results
 
 
@@ -65,6 +69,7 @@ def _install_and_get_port(qapp):
 
     probe = install(port=0)
     assert probe is not None
+
     return probe.port()
 
 
@@ -72,6 +77,7 @@ def _install_and_get_port(qapp):
 
 
 def test_batch_sequential_click_and_read(qapp, sample_window):
+    """Batch sequential click and read."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -122,7 +128,9 @@ def test_batch_sequential_click_and_read(qapp, sample_window):
     assert batch["results"][2]["result"]["text"] == "Count: 2"
 
 
+# wanna-split: ignore[WS204]
 def test_batch_wait_step(qapp, sample_window):
+    """Batch wait step."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -144,7 +152,9 @@ def test_batch_wait_step(qapp, sample_window):
     assert results["elapsed"] >= 0.15  # at least 150ms
 
 
+# wanna-split: ignore[WS204]
 def test_batch_stops_on_error(qapp, sample_window):
+    """Batch stops on error."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -175,6 +185,7 @@ def test_batch_stops_on_error(qapp, sample_window):
 
 
 def test_batch_nested_batch_rejected(qapp, sample_window):
+    """Batch nested batch rejected."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -194,6 +205,7 @@ def test_batch_nested_batch_rejected(qapp, sample_window):
 
 
 def test_batch_snapshot_inline(qapp, sample_window):
+    """Batch snapshot inline."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):
@@ -215,6 +227,7 @@ def test_batch_snapshot_inline(qapp, sample_window):
 
 
 def test_batch_find_widget_inline(qapp, sample_window):
+    """Batch find widget inline."""
     port = _install_and_get_port(qapp)
 
     def _client(port, out):

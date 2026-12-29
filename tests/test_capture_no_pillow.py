@@ -11,7 +11,6 @@ import base64
 import io
 import os
 from pathlib import Path
-from typing import Any
 
 import pytest
 from PIL import Image
@@ -21,7 +20,7 @@ from qtpy_mcp.reply_types import DiffReply
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 from qtpy_mcp.probe import _qt_image
-from qtpy_mcp.probe._qt import QT_BINDING, QtCore, native
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe.evidence import VisualRegression, compute_diff
 from qtpy_mcp.probe.highlight import Highlighter
@@ -33,6 +32,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 
 @pytest.fixture
 def no_pillow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make Pillow look unavailable."""
     monkeypatch.setattr("qtpy_mcp.probe.evidence.pillow_available", lambda: False)
     monkeypatch.setattr("qtpy_mcp.probe.highlight.pillow_available", lambda: False)
 
@@ -41,31 +41,35 @@ def _png(b64: str) -> Image.Image:
     return Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
 
 
-def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> Any:
-    from qtpy_mcp.probe._qt import QtGui
-
+def _qimage(width: int, height: int, colour: tuple[int, int, int]) -> QtGui.QImage:
     image = QtGui.QImage(width, height, QtGui.QImage.Format.Format_RGB32)
     image.fill(QtGui.QColor(*colour))
+
     return image
 
 
-def _paint(image: Any, x: int, y: int, w: int, h: int, colour: tuple[int, int, int]) -> Any:
-    from qtpy_mcp.probe._qt import QtGui
-
+def _paint(
+    image: QtGui.QImage, x: int, y: int, w: int, h: int, colour: tuple[int, int, int]
+) -> QtGui.QImage:
     out = image.copy()
     painter = QtGui.QPainter(out)
     painter.fillRect(x, y, w, h, QtGui.QColor(*colour))
     painter.end()
+
     return out
 
 
-def _diff(a: Any, b: Any, **kwargs: Any) -> DiffReply:
-    args: dict[str, Any] = {"tolerance": 0.0, "pixel_threshold": 30, "ignore_regions": None}
-    args.update(kwargs)
-    return _qt_image.diff_images(a, b, **args)
+def _diff(
+    a: QtGui.QImage, b: QtGui.QImage, ignore_regions: list[list[int]] | None = None
+) -> DiffReply:
+    return _qt_image.diff_images(
+        a, b, tolerance=0.0, pixel_threshold=30, ignore_regions=ignore_regions
+    )
 
 
-def test_qt_diff_counts_changed_pixels_like_pillow(qapp: Any) -> None:
+# wanna-split: ignore[WS204]
+def test_qt_diff_counts_changed_pixels_like_pillow(qapp: QtWidgets.QApplication) -> None:
+    """Qt diff counts changed pixels like Pillow."""
     base = _qimage(10, 10, (0, 0, 0))
     changed = _paint(base, 0, 0, 3, 3, (255, 255, 255))
 
@@ -82,7 +86,8 @@ def test_qt_diff_counts_changed_pixels_like_pillow(qapp: Any) -> None:
     assert overlay.getpixel((9, 9)) == (0, 0, 0)
 
 
-def test_qt_diff_ignore_regions_threshold_and_size(qapp: Any) -> None:
+def test_qt_diff_ignore_regions_threshold_and_size(qapp: QtWidgets.QApplication) -> None:
+    """Qt diff ignore regions threshold and size."""
     base = _qimage(10, 10, (0, 0, 0))
     changed = _paint(base, 0, 0, 3, 3, (255, 255, 255))
 
@@ -90,11 +95,14 @@ def test_qt_diff_ignore_regions_threshold_and_size(qapp: Any) -> None:
     faint = _paint(base, 0, 0, 3, 3, (5, 5, 5))
     assert _diff(base, faint)["diff_pixel_count"] == 0
     assert _diff(base, _qimage(20, 10, (0, 0, 0)))["error"].startswith("size mismatch")
+
     with pytest.raises(ValueError, match="ignore_regions"):
         _diff(base, changed, ignore_regions=[[1, 2]])
 
 
-def test_qt_border_matches_pillow_outline(qapp: Any) -> None:
+# wanna-split: ignore[WS204]
+def test_qt_border_matches_pillow_outline(qapp: QtWidgets.QApplication) -> None:
+    """Qt border matches Pillow outline."""
     out = _qt_image.draw_border(_qimage(20, 12, (255, 255, 255)), (255, 0, 0), 2)
     image = _png(_qt_image.encode_png(out))
 
@@ -104,9 +112,15 @@ def test_qt_border_matches_pillow_outline(qapp: Any) -> None:
     assert image.getpixel((10, 6)) == (255, 255, 255)
 
 
+# wanna-split: ignore[WS204]
 def test_widget_visual_diff_without_pillow(
-    qapp: Any, sample_window: Any, registry: RefRegistry, evidence_dir: Path, no_pillow: None
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
+    no_pillow: None,
 ) -> None:
+    """Widget visual diff without Pillow."""
     vr = VisualRegression(registry, Screenshotter(registry))
 
     first = vr.visual_diff("w", full_window=True)
@@ -119,10 +133,12 @@ def test_widget_visual_diff_without_pillow(
 
 
 def test_widget_highlight_without_pillow(
-    qapp: Any, sample_window: Any, registry: RefRegistry, no_pillow: None
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    no_pillow: None,
 ) -> None:
-    from qtpy_mcp.probe._qt import QtWidgets
-
+    """Widget highlight without Pillow."""
     button = sample_window.findChild(QtWidgets.QPushButton, "IncrementButton")
     ref = registry.register(button, prefix="w")
     highlighter = Highlighter(registry, Screenshotter(registry))
@@ -141,7 +157,7 @@ needs_quick = pytest.mark.skipif(
 )
 
 
-def _pump(qapp: Any, ms: int = 150) -> None:
+def _pump(qapp: QtWidgets.QApplication, ms: int = 150) -> None:
     loop = QtCore.QEventLoop()
     QtCore.QTimer.singleShot(ms, loop.quit)
     loop.exec() if hasattr(loop, "exec") else loop.exec_()
@@ -150,12 +166,14 @@ def _pump(qapp: Any, ms: int = 150) -> None:
 
 @needs_quick
 def test_qml_item_diff_and_highlight_without_pillow(
-    qapp: Any, registry: RefRegistry, evidence_dir: Path, no_pillow: None
+    qapp: QtWidgets.QApplication, registry: RefRegistry, evidence_dir: Path, no_pillow: None
 ) -> None:
+    """QML item diff and highlight without Pillow."""
     widget = native("QtQuickWidgets").QQuickWidget()
     widget.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "capture_item_root.qml")))
     widget.show()
     _pump(qapp)
+
     try:
         box = widget.rootObject().findChild(QtCore.QObject, "greenBox")
         ref = registry.register(box, "q")

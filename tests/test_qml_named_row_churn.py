@@ -1,3 +1,5 @@
+"""Rows change under a named item while an item view action runs."""
+
 from pathlib import Path
 
 import pytest
@@ -14,7 +16,10 @@ pytestmark = [
 
 
 class Mutation(QtCore.QObject):
+    """Changes the proxy model when applied."""
+
     def __init__(self, proxy: QtCore.QSortFilterProxyModel, remove: bool) -> None:
+        """Remember what to change."""
         super().__init__()
         self.proxy = proxy
         self.calls = 0
@@ -22,7 +27,9 @@ class Mutation(QtCore.QObject):
 
     @QtCore.Slot()
     def apply(self) -> None:
+        """Change the model, counting the calls."""
         self.calls += 1
+
         if self.remove:
             source = self.proxy.sourceModel()
             assert source is not None
@@ -33,9 +40,12 @@ class Mutation(QtCore.QObject):
 
 @pytest.mark.parametrize("change", ["sort", "remove", "insert"])
 def test_select_named_record_during_model_change(qapp: QtWidgets.QApplication, change: str) -> None:
+    """Select named record during model change."""
     source = QtGui.QStandardItemModel()
+
     for number in range(120):
         source.appendRow(QtGui.QStandardItem(f"record-{number:03d}"))
+
     proxy = QtCore.QSortFilterProxyModel()
     proxy.setSourceModel(source)
     proxy.sort(0)
@@ -52,6 +62,7 @@ def test_select_named_record_during_model_change(qapp: QtWidgets.QApplication, c
     refs = RefRegistry()
     actor = ItemViewActions(refs)
     records = refs.register(root.findChild(QtCore.QObject, "records"))
+
     try:
         if change == "insert":
             proxy.sort(0, QtCore.Qt.SortOrder.DescendingOrder)
@@ -61,13 +72,16 @@ def test_select_named_record_during_model_change(qapp: QtWidgets.QApplication, c
             assert root.setProperty("clickedKey", "")
         else:
             assert root.setProperty("armed", True)
+
         if change == "remove":
             with pytest.raises(ValueError, match="no longer contains"):
                 actor.item_view(records, "select", text="record-080")
+
             assert root.property("clickedKey") == ""
         else:
             actor.item_view(records, "select", text="record-080")
             assert root.property("clickedKey") == "record-080"
+
         assert mutation.calls == int(change != "insert")
     finally:
         refs.clear()

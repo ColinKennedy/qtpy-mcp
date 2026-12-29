@@ -59,16 +59,20 @@ class InProcessAsyncClient(AsyncQtClient):
     """
 
     def __init__(self, probe: Probe) -> None:
+        """Call the given probe directly instead of over a socket."""
         self.instance_id = "in-process"
         self._probe = probe
 
     async def call(self, method: str, /, **params: JSON) -> ProbeResult:
+        """Run one probe RPC method in this process."""
         try:
             result = self._probe._dispatch_guarded(method, dict(params))
         except Exception as exc:  # same boundary as the RPC server: every handler failure
             raise QtClientError(f"Probe error: {exc}") from exc
+
         # The wire path serializes the reply; do the same so both clients return the same shapes.
         parsed: ProbeResult = json.loads(json.dumps(result, default=str))
+
         return parsed
 
     async def close(self) -> None:
@@ -86,8 +90,11 @@ class _InlineLoop:
             coro.send(None)
         except StopIteration as done:
             result: _T = done.value
+
             return result
+
         coro.close()
+
         raise RuntimeError("an in-process call tried to wait on something; it must not suspend")
 
     def close(self) -> None:
@@ -98,6 +105,7 @@ class InProcessQtClient(QtClient):
     """Synchronous probe client for widgets and QML in the calling process."""
 
     def __init__(self, probe: Probe) -> None:
+        """Wrap the in-process async client around the probe."""
         self._probe = probe
         super().__init__(InProcessAsyncClient(probe), _InlineLoop())  # type: ignore[arg-type]
 
@@ -112,13 +120,16 @@ class InProcessQtClient(QtClient):
         from qtpy_mcp.probe import Probe, QtWidgets, running_app
 
         app = running_app()
+
         if app is None:
             if (headless_default(True) if headless is None else headless) and (
                 "QT_QPA_PLATFORM" not in os.environ
             ):
                 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
             global _owned_app
             app = _owned_app = QtWidgets.QApplication([])
+
         return cls(Probe(app, port=0))
 
     @property
@@ -127,6 +138,7 @@ class InProcessQtClient(QtClient):
         return self._probe
 
     def __enter__(self) -> InProcessQtClient:
+        """Return the client itself."""
         return self
 
     def __exit__(
@@ -135,4 +147,5 @@ class InProcessQtClient(QtClient):
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        """Close the client."""
         self.close()

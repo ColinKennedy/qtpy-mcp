@@ -21,12 +21,16 @@ from qtpy_mcp.probe.window_control import WindowControl
 
 
 class FakeHostMainWindow(QtWidgets.QWidget):
+    """A plain widget that claims to be a ``QMainWindow``."""
+
     def inherits(self, classname: str) -> bool:
+        """Also claim to be a ``QMainWindow``."""
         return classname == "QMainWindow" or super().inherits(classname)
 
 
 @pytest.fixture
 def host_window(qapp: QtWidgets.QApplication) -> Iterator[FakeHostMainWindow]:
+    """A wrapperless host main window."""
     window = FakeHostMainWindow()
     window.setObjectName("HostWindow")
     bar = QtWidgets.QMenuBar(window)
@@ -38,6 +42,7 @@ def host_window(qapp: QtWidgets.QApplication) -> Iterator[FakeHostMainWindow]:
     window.show()
     qapp.processEvents()
     assert not isinstance(window, QtWidgets.QMainWindow)
+
     yield window
     window.close()
 
@@ -45,6 +50,7 @@ def host_window(qapp: QtWidgets.QApplication) -> Iterator[FakeHostMainWindow]:
 def test_menu_path_default_root_finds_the_host_menu_bar(
     registry: RefRegistry, host_window: FakeHostMainWindow
 ) -> None:
+    """Menu path default root finds the host menu bar."""
     listing = WidgetActions(registry).menu_path("Create", action="list")
 
     assert [item["text"] for item in listing["items"]] == ["Cube"]
@@ -53,6 +59,7 @@ def test_menu_path_default_root_finds_the_host_menu_bar(
 def test_menu_path_triggers_through_the_host_window_ref(
     registry: RefRegistry, host_window: FakeHostMainWindow
 ) -> None:
+    """Menu path triggers through the host window ref."""
     triggered: list[bool] = []
     host_window.findChild(QtWidgets.QMenuBar).actions()[0].menu().actions()[0].triggered.connect(
         lambda: triggered.append(True)
@@ -67,12 +74,14 @@ def test_menu_path_triggers_through_the_host_window_ref(
 def test_status_reads_the_host_status_bar(
     registry: RefRegistry, host_window: FakeHostMainWindow
 ) -> None:
+    """Status reads the host status bar."""
     assert WidgetActions(registry).read_hint("status")["text"] == "Ready"
 
 
 def test_dock_refuses_the_host_window_clearly(
     registry: RefRegistry, host_window: FakeHostMainWindow
 ) -> None:
+    """Dock refuses the host window clearly."""
     control = WindowControl(registry, LayoutInspector(registry), Screenshotter(registry))
 
     with pytest.raises(ValueError, match="Python wrapper is a plain QWidget"):

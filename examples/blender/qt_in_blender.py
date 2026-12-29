@@ -30,8 +30,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import bpy
+import bpy  # type: ignore[import-not-found]
 from Qt import QtWidgets
+
+from qtpy_mcp.probe._qt import optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # for _demo_ui in a checkout
 
@@ -39,7 +41,7 @@ from _demo_ui import build_window
 
 from qtpy_mcp.probe import install
 
-app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+app = optional(QtWidgets.QApplication.instance()) or QtWidgets.QApplication(sys.argv[:1])
 app.setApplicationName("blender")
 
 window = build_window(f"Blender [{bpy.data.filepath or 'untitled'}] - Asset Tools")
@@ -49,6 +51,7 @@ probe = install(name="blender")  # registers itself so the MCP server can find t
 
 def _pump() -> float:
     app.processEvents()
+
     return 0.01  # run again in 10 ms
 
 

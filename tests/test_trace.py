@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -13,6 +12,7 @@ from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.trace import TraceRecorder
+from qtpy_mcp.reply_types import TraceCaptureReply, TraceStopReply
 
 
 def _recorder(registry: RefRegistry) -> TraceRecorder:
@@ -20,8 +20,12 @@ def _recorder(registry: RefRegistry) -> TraceRecorder:
 
 
 def test_trace_start_creates_directory(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Trace start creates directory."""
     recorder = _recorder(registry)
 
     result = recorder.trace_start(name="my-test")
@@ -31,9 +35,8 @@ def test_trace_start_creates_directory(
     assert result["trace_id"]
 
 
-def test_trace_capture_writes_screenshot_and_tree(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
-) -> None:
+def _capture_before_click(registry: RefRegistry) -> tuple[TraceCaptureReply, Path]:
+    """Capture before click."""
     recorder = _recorder(registry)
     started = recorder.trace_start(name="capture-test")
     trace_id = started["trace_id"]
@@ -41,16 +44,37 @@ def test_trace_capture_writes_screenshot_and_tree(
     entry = recorder.trace_capture(trace_id, label="before-click", phase="before", full_window=True)
 
     trace_dir = Path(started["dir"])
+
+    return entry, trace_dir
+
+
+def _expect_capture_files(entry: TraceCaptureReply, trace_dir: Path) -> None:
+    """Expect capture files."""
     assert (trace_dir / entry["image"]).is_file()
     assert "tree" in entry
     assert (trace_dir / entry["tree"]).is_file()
+
+
+def test_trace_capture_writes_screenshot_and_tree(
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
+) -> None:
+    """Trace capture writes screenshot and tree."""
+    entry, trace_dir = _capture_before_click(registry)
+    _expect_capture_files(entry, trace_dir)
     assert entry["seq"] == 1
     assert entry["phase"] == "before"
 
 
 def test_trace_capture_without_tree(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Trace capture without tree."""
     recorder = _recorder(registry)
     started = recorder.trace_start()
     entry = recorder.trace_capture(
@@ -60,23 +84,44 @@ def test_trace_capture_without_tree(
     assert "tree" not in entry
 
 
-def test_trace_capture_increments_sequence(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
-) -> None:
-    recorder = _recorder(registry)
-    started = recorder.trace_start()
-    trace_id = started["trace_id"]
-
+def _capture_a_and_b(
+    recorder: TraceRecorder, trace_id: str
+) -> tuple[TraceCaptureReply, TraceCaptureReply]:
+    """Capture steps ``a`` and ``b`` in the trace."""
     first = recorder.trace_capture(trace_id, label="a", full_window=True)
     second = recorder.trace_capture(trace_id, label="b", full_window=True)
+
+    return first, second
+
+
+def _capture_two(registry: RefRegistry) -> tuple[TraceCaptureReply, TraceCaptureReply]:
+    """Start a trace and capture two steps in it."""
+    recorder = _recorder(registry)
+    started = recorder.trace_start()
+
+    return _capture_a_and_b(recorder, started["trace_id"])
+
+
+def test_trace_capture_increments_sequence(
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
+) -> None:
+    """Trace capture increments sequence."""
+    first, second = _capture_two(registry)
 
     assert first["seq"] == 1
     assert second["seq"] == 2
 
 
 def test_trace_capture_invalid_phase_raises(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Trace capture invalid phase raises."""
     recorder = _recorder(registry)
     started = recorder.trace_start()
 
@@ -85,21 +130,31 @@ def test_trace_capture_invalid_phase_raises(
 
 
 def test_trace_capture_unknown_trace_id_raises(registry: RefRegistry) -> None:
+    """Trace capture unknown trace id raises."""
     recorder = _recorder(registry)
 
     with pytest.raises(ValueError, match="Unknown trace_id"):
         recorder.trace_capture("t999", label="x")
 
 
-def test_trace_stop_writes_manifest_and_returns_summary(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
-) -> None:
+def _record_one_step(registry: RefRegistry) -> TraceStopReply:
+    """Record one step."""
     recorder = _recorder(registry)
     started = recorder.trace_start(name="stop-test")
     trace_id = started["trace_id"]
     recorder.trace_capture(trace_id, label="only-step", full_window=True)
 
-    result = recorder.trace_stop(trace_id)
+    return recorder.trace_stop(trace_id)
+
+
+def test_trace_stop_writes_manifest_and_returns_summary(
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
+) -> None:
+    """Trace stop writes manifest and returns summary."""
+    result = _record_one_step(registry)
 
     assert result["entries"] == 1
     manifest_path = Path(result["dir"]) / "manifest.json"
@@ -110,6 +165,7 @@ def test_trace_stop_writes_manifest_and_returns_summary(
 
 
 def test_trace_stop_unknown_trace_id_raises(registry: RefRegistry) -> None:
+    """Trace stop unknown trace id raises."""
     recorder = _recorder(registry)
 
     with pytest.raises(ValueError, match="Unknown trace_id"):
@@ -117,8 +173,12 @@ def test_trace_stop_unknown_trace_id_raises(registry: RefRegistry) -> None:
 
 
 def test_trace_stop_then_capture_fails(
-    qapp: QtWidgets.QApplication, sample_window: Any, registry: RefRegistry, evidence_dir: Path
+    qapp: QtWidgets.QApplication,
+    sample_window: QtWidgets.QMainWindow,
+    registry: RefRegistry,
+    evidence_dir: Path,
 ) -> None:
+    """Trace stop then capture fails."""
     recorder = _recorder(registry)
     started = recorder.trace_start()
     trace_id = started["trace_id"]

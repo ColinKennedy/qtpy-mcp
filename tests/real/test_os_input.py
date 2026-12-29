@@ -30,26 +30,33 @@ def _text(app: RealApp, name: str) -> str:
 
 
 def test_os_mouse_click_reaches_the_app(real_app: RealApp) -> None:
+    """OS mouse click reaches the app."""
     real_app.text("qt_window", action="move", ref=real_app.ref("mainWindow"), x=20, y=20)
     before = _text(real_app, "counterLabel")
     result = real_app.call("qt_mouse", ref=real_app.ref("incrementButton"), input_mode="os")
     assert not result.is_error, text_of(result)
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline and _text(real_app, "counterLabel") == before:
         time.sleep(0.1)
+
     assert _text(real_app, "counterLabel") != before
 
 
 def test_os_keys_type_into_the_focused_field(real_app: RealApp) -> None:
+    """OS keys type into the focused field."""
     real_app.text("qt_mouse", ref=real_app.ref("nameEdit"), input_mode="os")
     result = real_app.call("qt_keys", text="osinput", input_mode="os")
     assert not result.is_error, text_of(result)
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline and _text(real_app, "nameEdit") != "osinput":
         time.sleep(0.1)
+
     assert _text(real_app, "nameEdit") == "osinput"
 
 
 def test_os_scroll_moves_a_list(real_app: RealApp) -> None:
+    """OS scroll moves a list."""
     result = real_app.call("qt_scroll", ref=real_app.ref("notesEdit"), dy=3, input_mode="os")
     assert not result.is_error, text_of(result)

@@ -32,12 +32,14 @@ def _demo_node():
     """
     with nuke.root():
         node = nuke.toNode(NODE)
+
         if node is None:
             node = nuke.nodes.NoOp()
             node.setName(NODE)  # a ``name=`` keyword does not register the name for toNode
             knob = nuke.Double_Knob("amount", "amount")
             knob.setRange(0, 100)
             node.addKnob(knob)
+
     return node
 
 
@@ -48,6 +50,7 @@ class Bridge(QtCore.QObject):
     nodeNamesChanged = QtCore.Signal()
 
     def __init__(self, parent=None):
+        """Create the demo node and start mirroring it into QML."""
         super().__init__(parent)
         self._node = _demo_node()
         self._host_value = 0.0
@@ -70,14 +73,18 @@ class Bridge(QtCore.QObject):
 
     def _poll(self):
         value = self._node["amount"].value()
+
         if abs(value - self._host_value) > 1e-6:
             self._host_value = value
             self.hostValueChanged.emit()
+
         names = sorted(n.name() for n in nuke.allNodes(group=nuke.root()))
+
         if not names and self._node_names:
             # Nuke answers an empty list now and then while it is busy; the demo scene always
             # has nodes, so an empty answer is never a real change (and would rebuild the list).
             return
+
         if names != self._node_names:
             self.changes.append((round(time.time() % 1000, 2), names))
             self._node_names = names
@@ -85,24 +92,30 @@ class Bridge(QtCore.QObject):
 
     @QtCore.Slot(float)
     def setAmount(self, value):
+        """Write the slider value to the node's knob."""
         knob = self._node["amount"]
+
         if abs(knob.value() - value) > 1e-6:
             knob.setValue(value)
 
     @QtCore.Slot(str, str)
     def createNode(self, name, kind):
+        """Create a NoOp node with the given name."""
         with nuke.root():
             nuke.nodes.NoOp().setName(name)
 
     @QtCore.Slot(str)
     def noteDrop(self, name):
+        """Record the name dropped onto the drop area."""
         self.drops.append(name)
 
 
 def open_demo(qml_file, imports, hosting):
+    """Host the demo QML in the requested kind of window."""
     _demo_node()
     bridge = Bridge()
     url = QtCore.QUrl.fromLocalFile(qml_file)
+
     if hosting == "widget":
         window = QtQuickWidgets.QQuickWidget()
         window.engine().addImportPath(imports)
@@ -117,6 +130,7 @@ def open_demo(qml_file, imports, hosting):
         window.rootContext().setContextProperty("bridge", bridge)
         window.setSource(url)
         window.resize(420, 620)
+
     window.setObjectName("qmlDemo_" + hosting)
     window.show()
     kept = getattr(__main__, "qtpy_mcp_test_windows", {})

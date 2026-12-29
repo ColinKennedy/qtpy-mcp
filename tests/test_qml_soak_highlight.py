@@ -10,7 +10,7 @@ from qtpy_mcp.probe.highlight import Highlighter
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.reply_types import ScreenshotReply
-from tests.qml_core_support import has_quick
+from tests.qml_core_support import LoadedView, has_quick
 
 pytestmark = [
     pytest.mark.qt,
@@ -18,27 +18,38 @@ pytestmark = [
 ]
 
 
+def _show_registry_view() -> LoadedView:
+    """Show registry view."""
+    view: LoadedView = native("QtQuick").QQuickView()
+    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
+    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
+    view.show()
+
+    return view
+
+
 @pytest.mark.parametrize("duration_ms", [0, 30_000])
 def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
     qapp: QtWidgets.QApplication, duration_ms: int
 ) -> None:
-    view = native("QtQuick").QQuickView()
-    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
-    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
-    view.show()
+    """Failed capture of hidden quick view leaves no overlay."""
+    view = _show_registry_view()
     qapp.processEvents()
     root = view.rootObject()
     assert root is not None, view.errors()
     refs = RefRegistry()
     target = refs.register(root)
     highlighter = Highlighter(refs, Screenshotter(refs))
+
     try:
         view.hide()
         qapp.processEvents()
         before = [widget for widget in qapp.topLevelWidgets() if widget.isVisible()]
+
         for _ in range(3):
             with pytest.raises(ValueError, match="window is not visible"):
                 highlighter.highlight(target, duration_ms=duration_ms, capture=True)
+
         assert [widget for widget in qapp.topLevelWidgets() if widget.isVisible()] == before
         assert not highlighter._overlays
 
@@ -50,6 +61,7 @@ def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
     finally:
         for overlay_id in list(highlighter._overlays):
             highlighter.highlight_stop(overlay_id)
+
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -59,6 +71,7 @@ def test_failed_capture_of_hidden_quick_view_leaves_no_overlay(
 def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Highlight rechecks a quick target destroyed during capture."""
     view = native("QtQuick").QQuickView()
     path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
     view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
@@ -73,40 +86,43 @@ def test_highlight_rechecks_a_quick_target_destroyed_during_capture(
     highlighter = Highlighter(refs, screenshotter)
 
     def capture_then_unload(*, ref: str, **options: str) -> ScreenshotReply:
+        """Capture, then unload the QML scene."""
         image = capture(ref=ref, format=options["format"])
         view.setSource(QtCore.QUrl())
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
         return image
 
     monkeypatch.setattr(screenshotter, "screenshot", capture_then_unload)
+
     try:
         with pytest.raises(ValueError, match="no longer exists"):
             highlighter.highlight(target, duration_ms=0, capture=True)
+
         assert not highlighter._overlays
     finally:
         for overlay_id in list(highlighter._overlays):
             highlighter.highlight_stop(overlay_id)
+
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         refs.clear()
 
 
-def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> None:
-    view = native("QtQuick").QQuickView()
-    path = Path(__file__).resolve().parent / "fixtures" / "qml" / "soak_registry.qml"
-    view.setSource(QtCore.QUrl.fromLocalFile(str(path)))
-    view.show()
-    qapp.processEvents()
+def _expect_highlight_expires(qapp: QtWidgets.QApplication, view: LoadedView) -> None:
+    """Expect highlight expires."""
     root = view.rootObject()
     assert root is not None, view.errors()
     refs = RefRegistry()
     highlighter = Highlighter(refs, Screenshotter(refs))
+
     try:
         shown = highlighter.highlight(refs.register(root), duration_ms=15, capture=False)
         overlay = highlighter._overlays[shown["highlight_id"]]
         assert overlay.isVisible()
         deadline = time.monotonic() + 2
+
         while highlighter._overlays:
             assert time.monotonic() < deadline, "the highlight did not expire"
             qapp.processEvents()
@@ -116,3 +132,10 @@ def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> No
         view.close()
         view.deleteLater()
         qapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def test_timed_quick_highlight_still_expires(qapp: QtWidgets.QApplication) -> None:
+    """Timed quick highlight still expires."""
+    view = _show_registry_view()
+    qapp.processEvents()
+    _expect_highlight_expires(qapp, view)

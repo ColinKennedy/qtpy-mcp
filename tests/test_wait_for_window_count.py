@@ -13,16 +13,19 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 
 @pytest.fixture
 def window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QWidget]:
+    """A shown window to count."""
     win = QtWidgets.QWidget()
     win.setWindowTitle("count me")
     win.show()
     qapp.processEvents()
+
     yield win
     win.close()
     qapp.processEvents()
 
 
 def test_hiding_a_window_is_a_change(registry: RefRegistry, window: QtWidgets.QWidget) -> None:
+    """Hiding a window is a change."""
     QtCore.QTimer.singleShot(150, window.hide)
 
     reply = Interactor(registry).wait_for("window_count_changed", timeout_ms=3000)
@@ -33,8 +36,10 @@ def test_hiding_a_window_is_a_change(registry: RefRegistry, window: QtWidgets.QW
 def test_showing_a_window_that_already_exists_is_a_change(
     registry: RefRegistry, window: QtWidgets.QWidget
 ) -> None:
+    """Showing a window that already exists is a change."""
     other = QtWidgets.QWidget()
     other.setWindowTitle("hidden at first")
+
     try:
         QtCore.QTimer.singleShot(150, other.show)
 
@@ -48,6 +53,7 @@ def test_showing_a_window_that_already_exists_is_a_change(
 def test_creating_a_hidden_widget_is_not_a_change(
     registry: RefRegistry, window: QtWidgets.QWidget
 ) -> None:
+    """Creating a hidden widget is not a change."""
     created: list[QtWidgets.QWidget] = []
     QtCore.QTimer.singleShot(100, lambda: created.append(QtWidgets.QWidget()))
 

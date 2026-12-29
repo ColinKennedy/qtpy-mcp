@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 import pytest
 
@@ -16,19 +16,30 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 
+class _Dropped(TypedDict, total=False):
+    """What one drop delivered."""
+
+    urls: list[str]
+    text: str
+    action: object
+
+
 class DropLabel(QtWidgets.QLabel):
     """Accepts drops and remembers what it got."""
 
     def __init__(self) -> None:
+        """Set up the object."""
         super().__init__("drop here")
         self.setAcceptDrops(True)
         self.setObjectName("dropLabel")
-        self.got: dict[str, Any] = {}
+        self.got: _Dropped = {}
 
     def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
+        """Accept every drag."""
         event.acceptProposedAction()
 
     def dropEvent(self, event: QtGui.QDropEvent) -> None:
+        """Record what was dropped."""
         mime = event.mimeData()
         self.got = {
             "urls": [u.toLocalFile() for u in mime.urls()],
@@ -42,6 +53,7 @@ class DropLabel(QtWidgets.QLabel):
 def host(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[tuple[QtWidgets.QWidget, DropLabel, RefRegistry]]:
+    """Show a window holding a drop target label."""
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
     label = DropLabel()
@@ -52,15 +64,18 @@ def host(
     window.show()
     qapp.processEvents()
     registry = RefRegistry()
+
     yield window, label, registry
     window.close()
     window.deleteLater()
     qapp.processEvents()
 
 
+# wanna-split: ignore[WS213]
 def test_drop_files_onto_a_widget(
     host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry], tmp_path: Path
 ) -> None:
+    """Drop files onto a widget."""
     _, label, registry = host
     file = tmp_path / "a.txt"
     file.write_text("x", encoding="utf-8")
@@ -69,7 +84,9 @@ def test_drop_files_onto_a_widget(
     assert [Path(p).name for p in label.got["urls"]] == ["a.txt"]
 
 
+# wanna-split: ignore[WS204, WS213]
 def test_drop_text_and_mime(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry]) -> None:
+    """Drop text and mime."""
     _, label, registry = host
     result = DragDrop(registry).drop(
         registry.register(label), text="hello", mime={"application/x-thing": "id=3"}
@@ -79,35 +96,45 @@ def test_drop_text_and_mime(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistr
     assert "application/x-thing" in result["mime_formats"]
 
 
+# wanna-split: ignore[WS201]
 def test_drop_on_a_widget_that_refuses_drops_is_reported(
     host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry],
 ) -> None:
+    """Drop on a widget that refuses drops is reported."""
     window, _, registry = host
     button = window.findChild(QtWidgets.QPushButton)
     result = DragDrop(registry).drop(registry.register(button), text="x")
     assert result["accepted"] is False and "accepts drops" in result["note"]
 
 
+# wanna-split: ignore[WS213]
 def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry]) -> None:
+    """Drop input is validated."""
     _, label, registry = host
     drop = DragDrop(registry).drop
     ref = registry.register(label)
+
     with pytest.raises(ValueError, match="Give files"):
         drop(ref)
+
     with pytest.raises(ValueError, match="File not found"):
         drop(ref, files=["/no/such/file.txt"])
+
     with pytest.raises(ValueError, match="action must be"):
         drop(ref, text="x", action="explode")
 
 
 def test_drop_onto_a_qml_drop_area(qapp: QtWidgets.QApplication) -> None:
+    """Drop onto a QML drop area."""
     from qtpy_mcp.probe._qt import QT_BINDING
 
     if QT_BINDING == "PySide2":
         pytest.skip("Qt Quick is unstable on PySide2 offscreen")
+
     from tests.test_qml_input import Scene, _destroy
 
     scene = Scene(qapp, "drop.qml")
+
     try:
         zone = scene.ref("zone")
         result = scene.drag.drop(zone, text="from outside")

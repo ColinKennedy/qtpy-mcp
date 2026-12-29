@@ -32,6 +32,7 @@ CLICKS = 20
     "(QTPY_MCP_REAL_OS_INPUT=1 and QTPY_MCP_REAL_PLATFORM=xcb)",
 )
 def test_repeated_os_clicks_on_apply_all_register() -> None:
+    """Every real OS click on the Apply button is counted."""
     env = {**os.environ, "QT_QPA_PLATFORM": platform()}
     proc = subprocess.run(
         [sys.executable, "-X", "faulthandler", str(SCRIPT), str(CLICKS)],
@@ -71,6 +72,7 @@ def _no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_cursor_readback_match_does_not_retry() -> None:
+    """A cursor that lands correctly is moved once."""
     backend = _DriftingBackend(drift_moves=0)
     mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
     assert backend.moves == [(10, 20)]
@@ -79,23 +81,30 @@ def test_cursor_readback_match_does_not_retry() -> None:
 def test_cursor_readback_drift_retries_once_and_recovers(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """One drift causes one retry, logged but not reported as a failure."""
     backend = _DriftingBackend(drift_moves=1)
+
     with caplog.at_level(logging.WARNING, logger=mouse.logger.name):
         mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
+
     assert backend.moves == [(10, 20), (10, 20)]
     assert any("retrying once" in r.getMessage() for r in caplog.records)
     assert not any("still at" in r.getMessage() for r in caplog.records)
 
 
 def test_cursor_readback_gives_up_after_one_retry(caplog: pytest.LogCaptureFixture) -> None:
+    """Persistent drift stops after one retry with a warning."""
     backend = _DriftingBackend(drift_moves=5)
+
     with caplog.at_level(logging.WARNING, logger=mouse.logger.name):
         mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
+
     assert len(backend.moves) == 2
     assert any("still at" in r.getMessage() for r in caplog.records)
 
 
 def test_backend_without_readback_never_retries() -> None:
+    """A backend that cannot read the cursor moves it once."""
     backend = _DriftingBackend(drift_moves=5, readable=False)
     mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
     assert backend.moves == [(10, 20)]

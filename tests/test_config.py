@@ -39,23 +39,30 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
     # config.apply() exports the output dir for child processes; undo that after the test.
     monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", "")
     monkeypatch.delenv("QTPY_MCP_EVIDENCE_DIR")
+
     for option in config.OPTIONS:
         monkeypatch.delenv(option.env, raising=False)
+
     monkeypatch.delenv(config.ENV_CONFIG, raising=False)
     config.apply(config.Settings())
+
     yield
     config.apply(config.Settings())
 
 
 def use(**changes: object) -> config.Settings:
+    """Apply default settings with the given changes."""
     settings = replace(config.Settings(), **changes)
     config.apply(settings)
+
     return settings
 
 
 def write_config(tmp_path: Path, text: str) -> Path:
+    """Write a config file and return its path."""
     path = tmp_path / "qtpy-mcp.toml"
     path.write_text(text, encoding="utf-8")
+
     return path
 
 
@@ -64,6 +71,8 @@ def write_config(tmp_path: Path, text: str) -> Path:
 
 @dataclass(frozen=True)
 class Case:
+    """One row of the test table."""
+
     toml: str
     env: str
     cli: str
@@ -152,12 +161,14 @@ CASES: dict[str, Case] = {
 
 
 def test_every_option_has_a_precedence_case() -> None:
+    """Every option has a precedence case."""
     # output_dir and secrets resolve paths and have their own tests below.
     assert {o.key for o in config.OPTIONS} - set(CASES) == {"output_dir", "secrets"}
 
 
 @pytest.mark.parametrize("key", CASES)
 def test_precedence_cli_over_env_over_file_over_default(key: str, tmp_path: Path) -> None:
+    """Precedence CLI over env over file over default."""
     case = CASES[key]
     path = write_config(tmp_path, case.toml)
     env_name = next(o.env for o in config.OPTIONS if o.key == key)
@@ -170,6 +181,7 @@ def test_precedence_cli_over_env_over_file_over_default(key: str, tmp_path: Path
 
 
 def test_output_dir_precedence_and_relative_to_config_file(tmp_path: Path) -> None:
+    """Output dir precedence and relative to config file."""
     path = write_config(tmp_path, 'output_dir = "from-file"')
     env = {"QTPY_MCP_OUTPUT_DIR": str(tmp_path / "from-env")}
     assert config.resolve({}, {}, path).output_dir == (tmp_path / "from-file").resolve()
@@ -179,7 +191,9 @@ def test_output_dir_precedence_and_relative_to_config_file(tmp_path: Path) -> No
     assert config.resolve({}, {}).output_dir is None
 
 
+# wanna-split: ignore[WS204]
 def test_secrets_precedence_and_relative_to_config_file(tmp_path: Path) -> None:
+    """Secrets precedence and relative to config file."""
     (tmp_path / "file.env").write_text("A=file\n", encoding="utf-8")
     (tmp_path / "env.env").write_text("A=env\n", encoding="utf-8")
     (tmp_path / "cli.env").write_text("A=cli\n", encoding="utf-8")
@@ -191,11 +205,14 @@ def test_secrets_precedence_and_relative_to_config_file(tmp_path: Path) -> None:
 
 
 def test_config_path_comes_from_the_environment(tmp_path: Path) -> None:
+    """Config path comes from the environment."""
     path = write_config(tmp_path, 'instance = "from-file"')
     assert config.resolve({}, {config.ENV_CONFIG: str(path)}).instance == "from-file"
 
 
+# wanna-split: ignore[WS204]
 def test_defaults() -> None:
+    """Defaults."""
     settings = config.resolve({}, {})
     assert settings.transport == "stdio"
     assert settings.host == "127.0.0.1"
@@ -207,45 +224,61 @@ def test_defaults() -> None:
 
 
 def test_unknown_key_in_file_is_an_error(tmp_path: Path) -> None:
+    """Unknown key in file is an error."""
     path = write_config(tmp_path, "colour = 1")
+
     with pytest.raises(config.ConfigError, match="unknown key 'colour'"):
         config.resolve({}, {}, path)
+
     path = write_config(tmp_path, "[timeouts]\nactoin = 1")
+
     with pytest.raises(config.ConfigError, match=r"timeouts\.actoin"):
         config.resolve({}, {}, path)
 
 
 def test_bad_values_name_the_source(tmp_path: Path) -> None:
+    """Bad values name the source."""
     with pytest.raises(config.ConfigError, match="--action-timeout"):
         config.resolve({"action_timeout": "soon"}, {})
+
     with pytest.raises(config.ConfigError, match="QTPY_MCP_FILE_PATHS"):
         config.resolve({}, {"QTPY_MCP_FILE_PATHS": "sideways"})
+
     path = write_config(tmp_path, "[timeouts]\nwait = -1")
+
     with pytest.raises(config.ConfigError, match=r"config file \[timeouts.wait\]"):
         config.resolve({}, {}, path)
+
     with pytest.raises(config.ConfigError, match="unknown group"):
         config.resolve({"capabilities": "bogus"}, {})
+
     with pytest.raises(config.ConfigError, match="invalid regular expression"):
         config.resolve({"redact": ["("]}, {})
 
 
 def test_missing_and_invalid_files_are_errors(tmp_path: Path) -> None:
+    """Missing and invalid files are errors."""
     with pytest.raises(config.ConfigError, match="cannot read config file"):
         config.resolve({}, {}, tmp_path / "nope.toml")
+
     with pytest.raises(config.ConfigError, match="not valid TOML"):
         config.resolve({}, {}, write_config(tmp_path, "= ="))
+
     with pytest.raises(config.ConfigError, match="cannot read secrets file"):
         config.resolve({"secrets": str(tmp_path / "nope.env")}, {})
 
 
 def test_port_selects_http_and_conflicts_with_stdio() -> None:
+    """Port selects HTTP and conflicts with stdio."""
     assert config.resolve({"port": "9000"}, {}).transport == "http"
     assert config.resolve({"transport": "http"}, {}).port == config._DEFAULT_HTTP_PORT
+
     with pytest.raises(config.ConfigError, match="transport is 'stdio'"):
         config.resolve({"transport": "stdio", "port": "9000"}, {})
 
 
 def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Config file limits the tool list."""
     path = write_config(tmp_path, 'capabilities = ["core"]\nread_only = true')
     seen: list[set[str]] = []
 
@@ -259,21 +292,28 @@ def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.Mo
     assert seen == [expected]
 
 
+# wanna-split: ignore[WS204]
 def test_help_documents_every_option(capsys: pytest.CaptureFixture[str]) -> None:
+    """Help documents every option."""
     with pytest.raises(SystemExit):
         main(["--help"])
+
     out = capsys.readouterr().out.replace("\n", " ")
     out = " ".join(out.split())
+
     for option in config.OPTIONS:
         assert option.flag in out, option.flag
         assert option.env in out, option.env
+
     assert "--config" in out
     assert "CLI flag > environment > config file" in out
 
 
 def test_bad_option_exits_with_a_message(capsys: pytest.CaptureFixture[str]) -> None:
+    """Bad option exits with a message."""
     with pytest.raises(SystemExit):
         main(["--wait-timeout", "never"])
+
     assert "--wait-timeout" in capsys.readouterr().err
 
 
@@ -281,21 +321,27 @@ def test_bad_option_exits_with_a_message(capsys: pytest.CaptureFixture[str]) -> 
 
 
 def test_default_instance_routes_calls() -> None:
+    """Default instance routes calls."""
+
     async def body() -> str:
         async with probes(("houdini", 111), ("blender", 222)):
             use(instance="blender")
+
             return (await call("qt_snapshot"))[0]
 
     assert "TREE-OF-blender" in run(body)
 
 
 def test_default_instance_ambiguous_and_missing() -> None:
+    """Default instance ambiguous and missing."""
+
     async def body() -> tuple[str, str]:
         async with probes(("houdini", 111), ("houdini", 222)):
             use(instance="houdini")
             ambiguous = (await call("qt_snapshot"))[0]
             use(instance="maya")
             missing = (await call("qt_snapshot"))[0]
+
             return ambiguous, missing
 
     ambiguous, missing = run(body)
@@ -304,15 +350,19 @@ def test_default_instance_ambiguous_and_missing() -> None:
 
 
 def test_action_timeout_applies_to_requests() -> None:
+    """Action timeout applies to requests."""
+
     async def body() -> None:
         async with probes(("houdini", 111)) as (probe,):
             probe.delays["snapshot"] = 1.0
             use(action_timeout=0.1)
             client = ProbeClient(port=probe.info.port if probe.info else 0, token=probe.token)
             await client.connect(retries=1)
+
             try:
                 with pytest.raises(ProbeConnectionError, match="did not answer"):
                     await client.call("snapshot")
+
                 # an explicit timeout still wins
                 with pytest.raises(ProbeConnectionError, match="did not answer"):
                     await client.call("snapshot", timeout=0.05)
@@ -323,24 +373,30 @@ def test_action_timeout_applies_to_requests() -> None:
 
 
 def test_wait_timeout_is_the_default_for_qt_wait_for() -> None:
-    async def body() -> tuple[int, int]:
+    """Wait timeout is the default for Qt wait for."""
+
+    async def body() -> tuple[object, object]:
         async with probes(("houdini", 111)) as (probe,):
             use(wait_timeout=2.5)
             await call("qt_wait_for", {"condition": "window_count_changed"})
             await call("qt_wait_for", {"condition": "window_count_changed", "timeout_ms": 700})
             sent = [r["params"]["timeout_ms"] for r in probe.requests if r["method"] == "wait_for"]
+
             return sent[0], sent[1]
 
     assert run(body) == (2500, 700)
 
 
 def test_screenshot_timeout_applies_to_screenshots_only() -> None:
+    """Screenshot timeout applies to screenshots only."""
+
     async def body() -> tuple[tuple[str, bool], tuple[str, bool]]:
         async with probes(("houdini", 111)) as (probe,):
             probe.delays["screenshot"] = 1.0
             use(action_timeout=10, screenshot_timeout=0.1)
             shot = await call("qt_screenshot", {"full_window": True})
             snap = await call("qt_snapshot")
+
             return shot, snap
 
     shot, snap = run(body)
@@ -349,12 +405,15 @@ def test_screenshot_timeout_applies_to_screenshots_only() -> None:
 
 
 def test_screenshot_size_limits_every_request() -> None:
+    """Screenshot size limits every request."""
+
     async def body() -> list[tuple[object, object]]:
         async with probes(("houdini", 111)) as (probe,):
             use(screenshot_max_width=640, screenshot_max_height=480)
             await call("qt_screenshot", {"full_window": True})
             await call("qt_screenshot", {"full_window": True, "max_width": 5000})
             await call("qt_screenshot", {"full_window": True, "max_width": 100, "max_height": 90})
+
             return [
                 (r["params"]["max_width"], r["params"]["max_height"])
                 for r in probe.requests
@@ -365,11 +424,13 @@ def test_screenshot_size_limits_every_request() -> None:
 
 
 def test_output_dir_saves_files_and_reports_relative_paths(tmp_path: Path) -> None:
+    """Output dir saves files and reports relative paths."""
     out = tmp_path / "out"
 
     async def body() -> str:
         async with probes(("houdini", 111)):
             use(output_dir=out)
+
             return (await call("qt_screenshot", {"full_window": True}))[0]
 
     run(body)
@@ -382,14 +443,17 @@ def _screenshot_note(settings: config.Settings) -> str:
     async def body() -> str:
         async with probes(("houdini", 111)):
             config.apply(settings)
+
             async with Client(mcp_server.mcp) as client:
                 result = await client.call_tool("qt_screenshot", {"full_window": True})
+
                 return "".join(getattr(c, "text", "") for c in result.content)
 
     return run(body)
 
 
 def test_file_paths_relative_and_absolute(tmp_path: Path) -> None:
+    """File paths relative and absolute."""
     out = tmp_path / "out"
     relative = _screenshot_note(replace(config.Settings(), output_dir=out, file_paths="relative"))
     absolute = _screenshot_note(replace(config.Settings(), output_dir=out, file_paths="absolute"))
@@ -399,10 +463,12 @@ def test_file_paths_relative_and_absolute(tmp_path: Path) -> None:
 
 
 def test_no_output_dir_saves_nothing(tmp_path: Path) -> None:
+    """No output dir saves nothing."""
     assert "Saved:" not in _screenshot_note(config.Settings())
 
 
 def test_display_path_leaves_paths_outside_the_output_dir_alone(tmp_path: Path) -> None:
+    """Display path leaves paths outside the output dir alone."""
     settings = replace(config.Settings(), output_dir=tmp_path / "out")
     elsewhere = tmp_path / "elsewhere" / "trace"
     assert settings.display_path(tmp_path / "out" / "traces" / "a.png") == "traces/a.png"
@@ -410,6 +476,7 @@ def test_display_path_leaves_paths_outside_the_output_dir_alone(tmp_path: Path) 
 
 
 def test_output_dir_is_exported_for_launched_apps(tmp_path: Path) -> None:
+    """Output dir is exported for launched apps."""
     import os
 
     use(output_dir=tmp_path / "out")
@@ -417,10 +484,13 @@ def test_output_dir_is_exported_for_launched_apps(tmp_path: Path) -> None:
 
 
 def test_redaction_rules_scrub_results() -> None:
+    """Redaction rules scrub results."""
+
     async def body() -> str:
         async with probes(("houdini", 111)):
             settings = config.resolve({"redact": [r"TREE-OF-\w+"]}, {})
             config.apply(settings)
+
             return (await call("qt_snapshot"))[0]
 
     text = run(body)
@@ -433,10 +503,13 @@ def _secrets_file(tmp_path: Path) -> Path:
     path.write_text(
         "# comment\nPASSWORD=hunter2-s3cret\nexport TOKEN='abc 123'\nEMPTY=\n", encoding="utf-8"
     )
+
     return path
 
 
 def test_secret_placeholder_is_typed_but_never_echoed(tmp_path: Path) -> None:
+    """Secret placeholder is typed but never echoed."""
+
     async def body() -> tuple[str, str, str, str]:
         async with probes(("houdini", 111)) as (probe,):
             config.apply(config.resolve({"secrets": str(_secrets_file(tmp_path))}, {}))
@@ -450,6 +523,7 @@ def test_secret_placeholder_is_typed_but_never_echoed(tmp_path: Path) -> None:
                     ]
                 },
             )
+
             return typed, snap, batch, probe.typed
 
     typed, snap, batch, received = run(body)
@@ -460,20 +534,26 @@ def test_secret_placeholder_is_typed_but_never_echoed(tmp_path: Path) -> None:
 
 
 def test_secret_reaches_the_app(tmp_path: Path) -> None:
+    """Secret reaches the app."""
+
     async def body() -> str:
         async with probes(("houdini", 111)) as (probe,):
             config.apply(config.resolve({"secrets": str(_secrets_file(tmp_path))}, {}))
             await call("qt_type", {"ref": "w1", "text": "pw=${secret:PASSWORD}"})
+
             return probe.typed
 
     assert run(body) == "pw=hunter2-s3cret"
 
 
 def test_unknown_secret_is_refused_without_typing(tmp_path: Path) -> None:
+    """Unknown secret is refused without typing."""
+
     async def body() -> tuple[str, bool, str]:
         async with probes(("houdini", 111)) as (probe,):
             config.apply(config.resolve({"secrets": str(_secrets_file(tmp_path))}, {}))
             text, is_error = await call("qt_type", {"ref": "w1", "text": "${secret:NOPE}"})
+
             return text, is_error, probe.typed
 
     text, is_error, typed = run(body)
@@ -485,6 +565,8 @@ def test_unknown_secret_is_refused_without_typing(tmp_path: Path) -> None:
 
 
 def test_placeholder_without_secrets_file_says_how_to_load_one() -> None:
+    """Placeholder without secrets file says how to load one."""
+
     async def body() -> str:
         async with probes(("houdini", 111)):
             return (await call("qt_type", {"ref": "w1", "text": "${secret:PASSWORD}"}))[0]
@@ -493,12 +575,14 @@ def test_placeholder_without_secrets_file_says_how_to_load_one() -> None:
 
 
 def test_dotenv_parser() -> None:
+    """Dotenv parser."""
     assert config._parse_dotenv("A=1\n# x\n\nexport B=\"two words\"\nC='q'\nD=a=b") == {
         "A": "1",
         "B": "two words",
         "C": "q",
         "D": "a=b",
     }
+
     with pytest.raises(config.ConfigError, match="line 2"):
         config._parse_dotenv("A=1\nnot a pair")
 
@@ -510,6 +594,7 @@ def test_dotenv_parser() -> None:
 async def _managed(clock: Callable[[], float] = time.monotonic) -> AsyncIterator[InstanceManager]:
     """An InstanceManager whose connections are closed before the fake probe stops."""
     manager = InstanceManager(clock=clock)
+
     try:
         yield manager
     finally:
@@ -517,6 +602,7 @@ async def _managed(clock: Callable[[], float] = time.monotonic) -> AsyncIterator
 
 
 def test_idle_timeout_releases_adopted_process_and_connection() -> None:
+    """Idle timeout releases adopted process and connection."""
     clock = [100.0]
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
@@ -530,6 +616,7 @@ def test_idle_timeout_releases_adopted_process_and_connection() -> None:
             early = await manager.reap_idle(10)
             clock[0] += 10
             late = await manager.reap_idle(10)
+
             return early, late, manager.selected
 
     try:
@@ -544,6 +631,7 @@ def test_idle_timeout_releases_adopted_process_and_connection() -> None:
 
 
 def test_idle_timeout_only_disconnects_apps_it_did_not_launch() -> None:
+    """Idle timeout only disconnects apps it did not launch."""
     clock = [0.0]
 
     async def body() -> tuple[list[str], bool]:
@@ -552,12 +640,14 @@ def test_idle_timeout_only_disconnects_apps_it_did_not_launch() -> None:
             clock[0] = 100
             reaped = await manager.reap_idle(10)
             alive = await manager.client()  # reconnects on demand
+
             return reaped, alive.connected
 
     assert run(body) == (["houdini-111"], True)
 
 
 def test_use_resets_the_idle_clock() -> None:
+    """Use resets the idle clock."""
     clock = [0.0]
 
     async def body() -> list[str]:
@@ -566,19 +656,24 @@ def test_use_resets_the_idle_clock() -> None:
             clock[0] = 8
             await manager.client()  # used again
             clock[0] = 15
+
             return await manager.reap_idle(10)
 
     assert run(body) == []
 
 
 def test_idle_reaper_task_runs_in_the_background() -> None:
+    """Idle reaper task runs in the background."""
+
     async def body() -> list[str]:
         async with probes(("houdini", 111)), _managed() as manager:
             await manager.client()
+
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(lambda: manager.run_idle_reaper(0.05, interval=0.02))
                 await anyio.sleep(0.4)
                 tasks.cancel_scope.cancel()
+
             return await manager.reap_idle(0.0)  # nothing left to release
 
     assert run(body) == []
@@ -588,17 +683,22 @@ def test_idle_reaper_task_runs_in_the_background() -> None:
 
 
 def free_port() -> int:
+    """Return a free local TCP port."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
+
         return int(sock.getsockname()[1])
 
 
 async def with_http_server(
     settings: config.Settings, body: Callable[[str], Awaitable[None]]
 ) -> None:
+    """Run a body against an HTTP server with these settings."""
     config.apply(settings)
+
     async with anyio.create_task_group() as tasks:
         tasks.start_soon(main_module._serve, settings)
+
         with anyio.fail_after(15):
             while True:
                 try:
@@ -607,7 +707,9 @@ async def with_http_server(
                     await anyio.sleep(0.05)
                 else:
                     await stream.aclose()
+
                     break
+
         try:
             await body(f"http://{settings.host}:{settings.port}/mcp")
         finally:
@@ -616,6 +718,7 @@ async def with_http_server(
 
 @pytest.mark.requires_socket
 def test_http_client_lists_tools_and_calls_one() -> None:
+    """HTTP client lists tools and calls one."""
     settings = replace(config.Settings(), transport="http", port=free_port())
 
     async def body(url: str) -> None:
@@ -634,6 +737,7 @@ def test_http_client_lists_tools_and_calls_one() -> None:
 
 @pytest.mark.requires_socket
 def test_http_server_respects_capabilities() -> None:
+    """HTTP server respects capabilities."""
     settings = replace(
         config.Settings(),
         transport="http",
@@ -654,6 +758,7 @@ def test_http_server_respects_capabilities() -> None:
 
 @pytest.mark.requires_socket
 def test_allowed_hosts_rejects_other_host_headers() -> None:
+    """Allowed hosts rejects other host headers."""
     settings = replace(
         config.Settings(), transport="http", port=free_port(), allowed_hosts=("good.test",)
     )
@@ -673,6 +778,7 @@ def test_allowed_hosts_rejects_other_host_headers() -> None:
 
 
 def test_transport_security_is_default_without_allowed_hosts() -> None:
+    """Transport security is default without allowed hosts."""
     assert main_module._transport_security(config.Settings()) is None
     limited = main_module._transport_security(replace(config.Settings(), allowed_hosts=("a.test",)))
     assert limited is not None
@@ -680,6 +786,7 @@ def test_transport_security_is_default_without_allowed_hosts() -> None:
 
 
 def test_stdio_is_the_default_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stdio is the default transport."""
     ran: list[str] = []
 
     async def fake_stdio() -> None:
@@ -698,19 +805,25 @@ def test_stdio_is_the_default_transport(monkeypatch: pytest.MonkeyPatch) -> None
 def test_warning_when_binding_beyond_loopback(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Warning when binding beyond loopback."""
+
     async def fake_serve(settings: config.Settings) -> None:
         return None
 
     monkeypatch.setattr(main_module, "_serve", fake_serve)
+
     with caplog.at_level(logging.WARNING, logger="qtpy_mcp.server"):
         main(["--port", "9000"])
         assert "NO authentication" not in caplog.text
         main(["--host", "0.0.0.0", "--port", "9000"])
+
     assert "NO authentication" in caplog.text
     assert "0.0.0.0:9000" in caplog.text
 
 
+# wanna-split: ignore[WS204]
 def test_warning_text_only_for_http_beyond_loopback() -> None:
+    """Warning text only for HTTP beyond loopback."""
     http = replace(config.Settings(), transport="http")
     assert config.http_warning(http) is None
     assert config.http_warning(replace(http, host="::1")) is None
@@ -724,6 +837,7 @@ def test_warning_text_only_for_http_beyond_loopback() -> None:
 @pytest.mark.requires_socket
 @pytest.mark.qt
 def test_http_client_drives_a_real_app_and_idle_timeout_stops_it(tmp_path: Path) -> None:
+    """HTTP client drives a real app and idle timeout stops it."""
     result = launch_and_wait([sys.executable, str(CLIENT_APP)], name="http-app", timeout=60)
     mcp_server.instance_manager.adopt(result.instance.id, result.process)
     settings = replace(
@@ -743,6 +857,7 @@ def test_http_client_drives_a_real_app_and_idle_timeout_stops_it(tmp_path: Path)
             assert "Count: 1" in "".join(getattr(c, "text", "") for c in got.content)
             shot = await client.call_tool("qt_screenshot", {"full_window": True})
             assert "Saved: screenshot-" in "".join(getattr(c, "text", "") for c in shot.content)
+
         assert await mcp_server.instance_manager.reap_idle(0.0) == [result.instance.id]
 
     try:

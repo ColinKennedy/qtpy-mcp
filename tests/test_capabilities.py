@@ -20,6 +20,7 @@ from tests.fakes import call, run
 def _default_capabilities() -> Iterator[None]:
     """Every test starts and ends with the default configuration."""
     capabilities.apply(capabilities.CapabilitiesConfig())
+
     yield
     capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
 
@@ -30,21 +31,27 @@ async def _names() -> set[str]:
 
 
 def names() -> set[str]:
+    """Return the names of the listed tools."""
     return run(_names)
 
 
 def tools_in(*groups: str) -> set[str]:
+    """Return the names of the tools in the given groups."""
     return {n for n, spec in capabilities._specs().items() if spec.group in groups}
 
 
+# wanna-split: ignore[WS204]
 def test_every_group_is_known_and_every_tool_is_tagged() -> None:
+    """Every group is known and every tool is tagged."""
     registered = set(capabilities._specs())
     assert registered, "no tools registered"
     assert {spec.group for spec in capabilities._specs().values()} <= set(capabilities.GROUPS)
     assert tools_in(*capabilities._DEFAULT_GROUPS) == names()  # the default list
 
 
+# wanna-split: ignore[WS204]
 def test_default_is_the_core_working_set() -> None:
+    """Default is the core working set."""
     assert {
         "core", "input", "widgets", "assert", "lifecycle", "attach"
     } == capabilities._DEFAULT_GROUPS  # fmt: skip
@@ -54,12 +61,14 @@ def test_default_is_the_core_working_set() -> None:
 
 
 def test_default_leaves_window_evidence_app_vtk_and_eval_to_opt_in() -> None:
+    """Default leaves window evidence app VTK and eval to opt in."""
     listed = names()
     assert not listed & tools_in("window", "evidence", "app", "vtk", "eval")
     assert {"qt_click", "qt_snapshot", "qt_launch", "qt_attach", "qt_expect"} <= listed
 
 
 def test_opt_in_groups_add_their_tools() -> None:
+    """Opt in groups add their tools."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("+window,+vtk"))
     )
@@ -68,16 +77,19 @@ def test_opt_in_groups_add_their_tools() -> None:
 
 
 def test_every_group_but_eval_restores_the_old_default() -> None:
+    """Every group but eval restores the old default."""
     groups = capabilities.parse_capabilities("+window,+evidence,+app,+vtk")
     assert groups == capabilities._ALL_BUT_EVAL
 
 
 def test_explicit_list_replaces_default_and_keeps_core() -> None:
+    """Explicit list replaces default and keeps core."""
     assert capabilities.parse_capabilities("input,vtk") == {"core", "input", "vtk"}
     assert capabilities.parse_capabilities("all") == set(capabilities.GROUPS)
 
 
 def test_plus_minus_edit_the_default() -> None:
+    """Plus minus edit the default."""
     assert capabilities.parse_capabilities("-input,-assert") == capabilities._DEFAULT_GROUPS - {
         "input",
         "assert",
@@ -87,13 +99,17 @@ def test_plus_minus_edit_the_default() -> None:
 
 
 def test_bad_capabilities_rejected() -> None:
+    """Bad capabilities rejected."""
     with pytest.raises(capabilities.CapabilitiesError, match="unknown group 'nope'"):
         capabilities.parse_capabilities("input,nope")
+
     with pytest.raises(capabilities.CapabilitiesError, match="cannot mix"):
         capabilities.parse_capabilities("input,-app")
 
 
+# wanna-split: ignore[WS204]
 def test_disabled_group_absent_from_tool_list() -> None:
+    """Disabled group absent from tool list."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL - {"app", "vtk"})
     )
@@ -105,12 +121,16 @@ def test_disabled_group_absent_from_tool_list() -> None:
 
 
 def test_disabled_tool_is_rejected_when_called() -> None:
+    """Disabled tool is rejected when called."""
+
     async def attempt() -> str:
         try:
             text, is_error = await call("qt_clipboard", {})
         except MCPError as exc:
             return str(exc)
+
         assert is_error
+
         return text
 
     assert "Unknown tool" in run(attempt)
@@ -125,17 +145,20 @@ def test_enabled_tool_still_dispatched() -> None:
             text, _ = await call("qt_click", {"ref": "w1"})
         except MCPError as exc:
             return str(exc)
+
         return text
 
     assert "Unknown tool" not in run(attempt)
 
 
 def test_core_cannot_be_disabled() -> None:
+    """Core cannot be disabled."""
     capabilities.apply(capabilities.CapabilitiesConfig(groups=frozenset({"input"})))
     assert tools_in("core") <= names()
 
 
 def test_regrouping_adds_tools_back() -> None:
+    """Regrouping adds tools back."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core"))
     )
@@ -144,7 +167,9 @@ def test_regrouping_adds_tools_back() -> None:
     assert names() == tools_in(*capabilities._DEFAULT_GROUPS)
 
 
+# wanna-split: ignore[WS204]
 def test_read_only_keeps_only_read_only_tools() -> None:
+    """Read only keeps only read only tools."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL, read_only=True)
     )
@@ -157,6 +182,7 @@ def test_read_only_keeps_only_read_only_tools() -> None:
 
 
 def test_write_tools_rejected_in_read_only_mode() -> None:
+    """Write tools rejected in read only mode."""
     capabilities.apply(capabilities.CapabilitiesConfig(read_only=True))
 
     async def attempt() -> str:
@@ -164,12 +190,15 @@ def test_write_tools_rejected_in_read_only_mode() -> None:
             text, _ = await call("qt_click", {"ref": "w1"})
         except MCPError as exc:
             return str(exc)
+
         return text
 
     assert "Unknown tool" in run(attempt)
 
 
+# wanna-split: ignore[WS204]
 def test_read_only_combines_with_groups() -> None:
+    """Read only combines with groups."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(
             groups=capabilities.parse_capabilities("core,evidence"), read_only=True
@@ -181,7 +210,9 @@ def test_read_only_combines_with_groups() -> None:
     assert "qt_trace" not in listed  # evidence, but writes files
 
 
+# wanna-split: ignore[WS204]
 def test_env_vars() -> None:
+    """Env vars."""
     cfg = capabilities._config_from_env(
         {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "1"}
     )
@@ -191,7 +222,9 @@ def test_env_vars() -> None:
     assert not capabilities._config_from_env({"QTPY_MCP_READ_ONLY": "0"}).read_only
 
 
+# wanna-split: ignore[WS204]
 def test_cli_flags_beat_env() -> None:
+    """CLI flags beat env."""
     env = {"QTPY_MCP_CAPABILITIES": "core,input", "QTPY_MCP_READ_ONLY": "0"}
     assert capabilities._config_from_args("vtk", False, env).groups == {"core", "vtk"}
     assert capabilities._config_from_args(None, False, env).groups == {"core", "input"}
@@ -199,15 +232,19 @@ def test_cli_flags_beat_env() -> None:
 
 
 def test_cli_rejects_unknown_group(capsys: pytest.CaptureFixture[str]) -> None:
+    """CLI rejects unknown group."""
     with pytest.raises(SystemExit) as exc:
         main(["--capabilities", "bogus"])
+
     assert exc.value.code == 2
     assert "unknown group 'bogus'" in capsys.readouterr().err
 
 
 def test_cli_help_lists_groups(capsys: pytest.CaptureFixture[str]) -> None:
+    """CLI help lists groups."""
     with pytest.raises(SystemExit):
         main(["--help"])
+
     out = capsys.readouterr().out
     assert "--capabilities" in out
     assert "--read-only" in out
@@ -215,6 +252,7 @@ def test_cli_help_lists_groups(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_cli_applies_flags_before_serving(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CLI applies flags before serving."""
     served: list[set[str]] = []
 
     async def fake_serve(settings: object) -> None:
@@ -227,6 +265,7 @@ def test_cli_applies_flags_before_serving(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_duplicate_registration_rejected() -> None:
+    """Duplicate registration rejected."""
     with pytest.raises(capabilities.CapabilitiesError, match="registered twice"):
 
         @capabilities.qt_tool(group="core")
@@ -235,11 +274,13 @@ def test_duplicate_registration_rejected() -> None:
 
 
 def test_unknown_group_in_decorator_rejected() -> None:
+    """Unknown group in decorator rejected."""
     with pytest.raises(capabilities.CapabilitiesError, match="unknown group"):
         capabilities.qt_tool(group="nope")
 
 
 def test_late_registration_follows_current_config() -> None:
+    """Late registration follows current config."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("core"))
     )
@@ -256,13 +297,16 @@ def test_late_registration_follows_current_config() -> None:
         assert "qt_dummy_eval" in names()
     finally:
         capabilities._unregister("qt_dummy_eval")
+
     assert "qt_dummy_eval" not in names()
 
 
 # --- qt_batch must not bypass the groups ---
 
 
+# wanna-split: ignore[WS204]
 def test_batch_refuses_steps_from_disabled_groups() -> None:
+    """Batch refuses steps from disabled groups."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-input"))
     )
@@ -273,24 +317,28 @@ def test_batch_refuses_steps_from_disabled_groups() -> None:
 
 
 def test_batch_read_only_allows_only_reads() -> None:
+    """Batch read only allows only reads."""
     capabilities.apply(capabilities.CapabilitiesConfig(read_only=True))
     assert "read-only" in (capabilities.batch_step_error("click") or "")
     assert capabilities.batch_step_error("snapshot") is None
 
 
 def test_batch_default_allows_the_default_groups_only() -> None:
+    """Batch default allows the default groups only."""
     assert capabilities.batch_step_error("click") is None
     assert capabilities.batch_step_error("host_run") is not None  # `app` is off by default
     assert capabilities.batch_step_error("eval") is not None
 
 
 def test_batch_with_every_group_but_eval_allows_any_method() -> None:
+    """Batch with every group but eval allows any method."""
     capabilities.apply(capabilities.CapabilitiesConfig(groups=capabilities._ALL_BUT_EVAL))
     assert capabilities.batch_step_error("host_run") is None
     assert capabilities.batch_step_error("eval") is not None
 
 
 def test_qt_batch_tool_raises_before_contacting_the_app() -> None:
+    """Qt batch tool raises before contacting the app."""
     capabilities.apply(
         capabilities.CapabilitiesConfig(groups=capabilities.parse_capabilities("-input"))
     )
@@ -300,6 +348,7 @@ def test_qt_batch_tool_raises_before_contacting_the_app() -> None:
             "qt_batch", {"steps": [{"method": "click", "params": {"ref": "w1"}}]}
         )
         assert is_error
+
         return text
 
     assert "step 0" in run(attempt)
@@ -310,6 +359,7 @@ def test_qt_batch_tool_raises_before_contacting_the_app() -> None:
 
 
 def test_titles_stripped_from_schemas_but_not_property_named_title() -> None:
+    """Titles stripped from schemas but not property named title."""
     schema = {
         "title": "XArguments",
         "properties": {"title": {"title": "Title", "type": "string"}, "a": {"title": "A"}},
@@ -319,6 +369,8 @@ def test_titles_stripped_from_schemas_but_not_property_named_title() -> None:
 
 
 def test_listed_schemas_have_no_titles() -> None:
+    """Listed schemas have no titles."""
+
     async def fetch() -> str:
         async with Client(mcp_server.mcp) as client:
             return str((await client.list_tools()).model_dump_json(by_alias=True))
@@ -326,9 +378,12 @@ def test_listed_schemas_have_no_titles() -> None:
     assert '"title":"Max Depth"' not in run(fetch).replace(" ", "")
 
 
+# wanna-split: ignore[WS201]
 def test_readme_lists_every_tool_with_its_group() -> None:
+    """Readme lists every tool with its group."""
     readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
     rows = re.findall(r"^\| `(\w+)` \| (.*?) \|$", readme, flags=re.MULTILINE)
     documented = {group: set(re.findall(r"`(qt_\w+)`", tools)) for group, tools in rows}
+
     for group in capabilities.GROUPS:
         assert documented.get(group) == tools_in(group), group

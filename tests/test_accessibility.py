@@ -24,16 +24,19 @@ def _auditor(registry: RefRegistry) -> AccessibilityAuditor:
 
 
 def test_contrast_ratio_black_on_white_is_max() -> None:
+    """Contrast ratio black on white is max."""
     ratio = _wcag_contrast_ratio(QColor(0, 0, 0), QColor(255, 255, 255))
     assert round(ratio, 1) == 21.0
 
 
 def test_contrast_ratio_identical_colors_is_one() -> None:
+    """Contrast ratio identical colors is one."""
     ratio = _wcag_contrast_ratio(QColor(128, 128, 128), QColor(128, 128, 128))
     assert round(ratio, 2) == 1.0
 
 
 def test_contrast_ratio_is_symmetric() -> None:
+    """Contrast ratio is symmetric."""
     a, b = QColor(10, 20, 30), QColor(200, 210, 220)
     assert _wcag_contrast_ratio(a, b) == _wcag_contrast_ratio(b, a)
 
@@ -42,6 +45,7 @@ def test_contrast_ratio_is_symmetric() -> None:
 
 
 def test_audit_flags_unlabeled_button(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
+    """Audit flags unlabeled button."""
     win = QWidget()
     win.setObjectName("UnlabeledWindow")
     layout = QVBoxLayout()
@@ -51,6 +55,7 @@ def test_audit_flags_unlabeled_button(qapp: QtWidgets.QApplication, registry: Re
     layout.addWidget(button)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [
@@ -68,6 +73,7 @@ def test_audit_flags_unlabeled_button(qapp: QtWidgets.QApplication, registry: Re
 def test_audit_does_not_flag_button_with_text(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Audit does not flag button with text."""
     win = QWidget()
     win.setObjectName("LabeledWindow")
     layout = QVBoxLayout()
@@ -77,6 +83,7 @@ def test_audit_does_not_flag_button_with_text(
     layout.addWidget(button)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "SaveButton"]
@@ -86,9 +93,11 @@ def test_audit_does_not_flag_button_with_text(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS201]
 def test_audit_does_not_flag_line_edit_with_buddy_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Audit does not flag line edit with buddy label."""
     win = QWidget()
     win.setObjectName("BuddyWindow")
     layout = QHBoxLayout()
@@ -101,6 +110,7 @@ def test_audit_does_not_flag_line_edit_with_buddy_label(
     layout.addWidget(edit)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "NameField"]
@@ -113,6 +123,7 @@ def test_audit_does_not_flag_line_edit_with_buddy_label(
 def test_audit_flags_line_edit_without_buddy(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Audit flags line edit without buddy."""
     win = QWidget()
     win.setObjectName("NoBuddyWindow")
     layout = QVBoxLayout()
@@ -122,6 +133,7 @@ def test_audit_flags_line_edit_without_buddy(
     layout.addWidget(edit)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         missing = [i for i in result["issues"] if i["object_name"] == "OrphanField"]
@@ -135,9 +147,11 @@ def test_audit_flags_line_edit_without_buddy(
 # --- low contrast ---
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_audit_flags_low_contrast_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Audit flags low contrast label."""
     win = QWidget()
     win.setObjectName("LowContrastWindow")
     layout = QVBoxLayout()
@@ -152,6 +166,7 @@ def test_audit_flags_low_contrast_label(
     layout.addWidget(label)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         low_contrast = [i for i in result["issues"] if i["object_name"] == "FaintLabel"]
@@ -163,9 +178,11 @@ def test_audit_flags_low_contrast_label(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS201]
 def test_audit_does_not_flag_high_contrast_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Audit does not flag high contrast label."""
     win = QWidget()
     win.setObjectName("HighContrastWindow")
     layout = QVBoxLayout()
@@ -180,6 +197,7 @@ def test_audit_does_not_flag_high_contrast_label(
     layout.addWidget(label)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         low_contrast = [i for i in result["issues"] if i["object_name"] == "ClearLabel"]
@@ -192,9 +210,11 @@ def test_audit_does_not_flag_high_contrast_label(
 # --- tab order ---
 
 
+# wanna-split: ignore[WS201]
 def test_audit_flags_reversed_tab_order(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Audit flags reversed tab order."""
     win = QWidget()
     win.setObjectName("BadTabOrderWindow")
     top = QLineEdit(win)
@@ -213,6 +233,7 @@ def test_audit_flags_reversed_tab_order(
 
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         tab_issues = [i for i in result["issues"] if i["type"] == "tab_order"]
@@ -222,9 +243,11 @@ def test_audit_flags_reversed_tab_order(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS201, WS209]
 def test_audit_no_tab_order_issue_for_natural_order(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
+    """Audit no tab order issue for natural order."""
     win = QWidget()
     win.setObjectName("GoodTabOrderWindow")
     layout = QVBoxLayout()
@@ -240,6 +263,7 @@ def test_audit_no_tab_order_issue_for_natural_order(
     layout.addWidget(bottom)
     win.show()
     qapp.processEvents()
+
     try:
         result = _auditor(registry).audit()
         tab_issues = [
@@ -255,6 +279,7 @@ def test_audit_no_tab_order_issue_for_natural_order(
 
 
 def test_audit_no_app_returns_empty(registry: RefRegistry) -> None:
+    """Audit no app returns empty."""
     # Structural guard check, matching the layout_inspector pattern — a QApplication
     # always exists within the test suite, so this exercises the empty-issues shape.
     result = _auditor(registry).audit()

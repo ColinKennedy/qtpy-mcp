@@ -29,12 +29,14 @@ _PALETTES = ("light", "dark")
 
 def _build_palette(kind: str) -> _QPalette:
     p = _QPalette()
+
     if kind == "dark":
         window, base, text, button = "#353535", "#232323", "#e6e6e6", "#454545"
         highlight, disabled = "#2a82da", "#7f7f7f"
     else:
         window, base, text, button = "#f0f0f0", "#ffffff", "#000000", "#e8e8e8"
         highlight, disabled = "#308cc6", "#a0a0a0"
+
     for role, colour in (
         (_ColorRole.Window, window),
         (_ColorRole.WindowText, text),
@@ -49,8 +51,10 @@ def _build_palette(kind: str) -> _QPalette:
         (_ColorRole.HighlightedText, "#ffffff"),
     ):
         p.setColor(role, _QColor(colour))
+
     for role in (_ColorRole.Text, _ColorRole.WindowText, _ColorRole.ButtonText):
         p.setColor(_ColorGroup.Disabled, role, _QColor(disabled))
+
     return p
 
 
@@ -77,10 +81,35 @@ class _OriginalEnvironment:
     locale: QtCore.QLocale
 
 
+def _check_environment(
+    app: QtWidgets.QApplication, direction: str | None, palette: str | None
+) -> None:
+    """Reject a missing application or unknown palette or direction."""
+    if app is None:
+        raise ValueError("No QApplication running")
+
+    if palette is not None and palette not in _PALETTES:
+        raise ValueError(f"palette must be one of {', '.join(_PALETTES)}")
+
+    if direction is not None and direction not in ("ltr", "rtl"):
+        raise ValueError("direction must be 'ltr' or 'rtl'")
+
+
+def _require_locale(locale: str) -> QtCore.QLocale:
+    """Build a locale, rejecting an unknown name."""
+    loc = _QLocale(locale)
+
+    if loc.name() == "C" and locale not in ("C", "c"):
+        raise ValueError(f"Unknown locale {locale!r} (try e.g. de_DE, ar_SA, ja_JP)")
+
+    return loc
+
+
 class EnvironmentSimulator:
     """Applies and reverts application-wide appearance settings."""
 
     def __init__(self) -> None:
+        """Remember the application's original settings once they are changed."""
         self._original: _OriginalEnvironment | None = None
 
     def _remember(self, app: QtWidgets.QApplication) -> None:
@@ -93,11 +122,15 @@ class EnvironmentSimulator:
             )
 
     def state(self) -> EnvironmentState:
+        """Report the current locale, direction, palette and font."""
         app = _QApplication.instance()
+
         if app is None:
             raise ValueError("No QApplication running")
+
         font = app.font()
         direction = "rtl" if app.layoutDirection() == _Qt.LayoutDirection.RightToLeft else "ltr"
+
         return {
             "font_family": font.family(),
             "font_point_size": font.pointSizeF(),
@@ -121,15 +154,14 @@ class EnvironmentSimulator:
         scale: float | None = None,
         reset: bool = False,
     ) -> EnvironmentState:
+        """Change the application's locale, direction, palette or font."""
         app = _QApplication.instance()
-        if app is None:
-            raise ValueError("No QApplication running")
-        if palette is not None and palette not in _PALETTES:
-            raise ValueError(f"palette must be one of {', '.join(_PALETTES)}")
-        if direction is not None and direction not in ("ltr", "rtl"):
-            raise ValueError("direction must be 'ltr' or 'rtl'")
+
+        _check_environment(app, direction, palette)
+
         if scale is not None and not 0.25 <= scale <= 8:
             raise ValueError("scale must be between 0.25 and 8")
+
         if font_size is not None and font_size <= 0:
             raise ValueError("font_size must be positive")
 
@@ -143,38 +175,50 @@ class EnvironmentSimulator:
         else:
             self._remember(app)
             assert self._original is not None
+
             if font_family is not None or font_size is not None or scale is not None:
                 font = _QFont(self._original.font)
+
                 if font_family is not None:
                     font.setFamily(font_family)
+
                 size = font_size if font_size is not None else font.pointSizeF()
+
                 if size <= 0:
                     size = 9.0
+
                 if scale is not None:
                     size *= scale
+
                 font.setPointSizeF(size)
                 app.setFont(font)
+
             if palette is not None:
                 app.setPalette(_build_palette(palette))
+
             if direction is not None:
                 app.setLayoutDirection(
                     _Qt.LayoutDirection.RightToLeft
                     if direction == "rtl"
                     else _Qt.LayoutDirection.LeftToRight
                 )
+
             if locale is not None:
-                loc = _QLocale(locale)
-                if loc.name() == "C" and locale not in ("C", "c"):
-                    raise ValueError(f"Unknown locale {locale!r} (try e.g. de_DE, ar_SA, ja_JP)")
+                loc = _require_locale(locale)
+
                 _QLocale.setDefault(loc)
+
                 for w in all_widgets(app):
                     app.sendEvent(w, QtCore.QEvent(QtCore.QEvent.Type.LocaleChange))
 
         for w in all_widgets(app):
             w.updateGeometry()
             _QWidget.update(w)  # not w.update(): item views overload update(QModelIndex)
+
         for _ in range(3):
             app.processEvents()
+
         _notify_quick_windows(app)
         app.processEvents()
+
         return self.state()

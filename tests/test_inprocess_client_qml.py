@@ -17,12 +17,15 @@ from tests.test_qml_input import QtQuick, Scene, _destroy
 
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
+    """Load the QML scene used by these tests."""
     s = Scene(qapp, "os_foreground.qml")
+
     yield s
     _destroy(qapp, s.window, s.engine)
 
 
 def test_in_process_client_finds_types_into_and_shoots_a_qml_window(scene: Scene) -> None:
+    """A QML item can be found, typed into and captured in process."""
     with InProcessQtClient.create() as qt:
         found = qt.find_widget(object_name="field")
         assert found["count"] == 1

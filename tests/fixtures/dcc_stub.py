@@ -18,7 +18,8 @@ from qtpy_mcp.probe import install
 from qtpy_mcp.probe._qt import scoped
 
 
-def main() -> int:
+def _parse_args() -> argparse.Namespace:
+    """Read the stub's command line."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True)
     parser.add_argument("--title", required=True)
@@ -27,15 +28,12 @@ def main() -> int:
     parser.add_argument("--alt-color", required=True)
     parser.add_argument("--pid-file", required=True, help="written with this process's real pid")
     parser.add_argument("--fake-host", help="register fake hou/bpy/maya/nuke modules")
-    args = parser.parse_args()
-    if args.fake_host:
-        from tests.fixtures import fake_hosts
 
-        fake_hosts.install(args.fake_host)
+    return parser.parse_args()
 
-    app = QtWidgets.QApplication([*sys.argv[:1], "-platform", "offscreen"])
-    app.setApplicationName(args.name)
 
+def _show_window(args: argparse.Namespace) -> tuple[QtWidgets.QMainWindow, QtWidgets.QLabel]:
+    """Show the stub window and return it with its dock body."""
     window = QtWidgets.QMainWindow()
     window.setWindowTitle(args.title)
     window.resize(480, 320)
@@ -50,6 +48,23 @@ def main() -> int:
     dock.setWidget(body)
     window.addDockWidget(scoped(QtCore.Qt).DockWidgetArea.RightDockWidgetArea, dock)
     window.show()
+
+    return window, body
+
+
+def main() -> int:
+    """Run a stand-in DCC window that registers a probe."""
+    args = _parse_args()
+
+    if args.fake_host:
+        from tests.fixtures import fake_hosts
+
+        fake_hosts.install(args.fake_host)
+
+    app = QtWidgets.QApplication([*sys.argv[:1], "-platform", "offscreen"])
+    app.setApplicationName(args.name)
+
+    _window, body = _show_window(args)
 
     state = {"tick": 0}
 
@@ -69,6 +84,7 @@ def main() -> int:
     # On Windows a venv python.exe is a launcher, so the parent's Popen.pid is not ours.
     Path(args.pid_file).write_text(str(os.getpid()), encoding="utf-8")
     install(name=args.name)
+
     return int(app.exec() if hasattr(app, "exec") else app.exec_())
 
 

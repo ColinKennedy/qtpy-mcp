@@ -10,13 +10,20 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
 
 from qtpy_mcp.probe import _qt, _quick
 from qtpy_mcp.probe._qt import QtWidgets
-from tests.qml_core_support import FIXTURES, has_quick, load_quick_widget, pump
+from qtpy_mcp.probe._quick_protocols import QuickWidgetLike
+from tests.qml_core_support import (
+    FIXTURES,
+    LoadedQuickWidget,
+    LoadedView,
+    has_quick,
+    load_quick_widget,
+    pump,
+)
 
 REQUIRED = os.environ.get("QTPY_MCP_REQUIRE_QUICK") == "1"
 
@@ -29,8 +36,10 @@ pytestmark = [
 
 
 @pytest.fixture
-def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
+def host(qapp: QtWidgets.QApplication) -> Iterator[LoadedQuickWidget]:
+    """The window hosting the QML scene under test."""
     widget = load_quick_widget("hosted_widget.qml")
+
     yield widget
     widget.close()
     widget.deleteLater()
@@ -39,7 +48,10 @@ def host(qapp: QtWidgets.QApplication) -> Iterator[Any]:
 
 @pytest.fixture
 def no_all_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the test if every application widget is listed."""
+
     def refuse(_app: object) -> list[object]:
+        """Fail if the expensive or leaking call is made."""
         raise AssertionError("quick_widget_for listed every widget of the application")
 
     monkeypatch.setattr(_qt, "all_widgets", refuse)
@@ -47,14 +59,18 @@ def no_all_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_host_of_an_item_is_found_without_listing_every_widget(
-    host: Any, no_all_widgets: None
+    host: LoadedQuickWidget, no_all_widgets: None
 ) -> None:
+    """Host of an item is found without listing every widget."""
     item = _quick.content_item(host)
 
     assert _quick.quick_widget_for(item) is host
 
 
-def test_screen_rect_of_an_item_does_not_list_every_widget(host: Any, no_all_widgets: None) -> None:
+def test_screen_rect_of_an_item_does_not_list_every_widget(
+    host: LoadedQuickWidget, no_all_widgets: None
+) -> None:
+    """Screen rect of an item does not list every widget."""
     item = _quick.content_item(host)
 
     x, y, width, height = _quick.item_screen_rect(item)
@@ -65,13 +81,16 @@ def test_screen_rect_of_an_item_does_not_list_every_widget(host: Any, no_all_wid
 
 
 def test_a_found_host_is_remembered_between_items(
-    host: Any, monkeypatch: pytest.MonkeyPatch
+    host: LoadedQuickWidget, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A found host is remembered between items."""
     searches: list[int] = []
     real = _quick.quick_widgets
 
-    def counting() -> list[Any]:
+    def counting() -> list[QuickWidgetLike]:
+        """Count the call, then run the real function."""
         searches.append(1)
+
         return real()
 
     monkeypatch.setattr(_quick, "quick_widgets", counting)
@@ -84,21 +103,31 @@ def test_a_found_host_is_remembered_between_items(
     assert len(searches) == 1
 
 
-def test_a_standalone_window_needs_no_search_for_a_host(
-    qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _build_hosted_quick_view() -> LoadedView:
+    """Build hosted quick view."""
     from qtpy_mcp.probe._qt import QtCore, native
 
     quick = native("QtQuick")
-    view = quick.QQuickView()
+    view: LoadedView = quick.QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "hosted_widget.qml")))
+
+    return view
+
+
+def test_a_standalone_window_needs_no_search_for_a_host(
+    qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A standalone window needs no search for a host."""
+    view = _build_hosted_quick_view()
     view.show()
     pump(100)
 
-    def refuse() -> list[Any]:
+    def refuse() -> list[QuickWidgetLike]:
+        """Fail if the expensive or leaking call is made."""
         raise AssertionError("searched the widgets for the host of a standalone window")
 
     monkeypatch.setattr(_quick, "quick_widgets", refuse)
+
     try:
         assert _quick.quick_widget_for(view.rootObject()) is None
     finally:

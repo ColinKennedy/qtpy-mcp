@@ -19,6 +19,7 @@ def _open():
         close_choice=1,
         title="Houdini's own box",
     )
+
     with open(answer_file, "w", encoding="utf-8") as out:
         out.write(str(answer))
 

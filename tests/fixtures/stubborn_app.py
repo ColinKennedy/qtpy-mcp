@@ -13,6 +13,7 @@ from Qt import QtWidgets
 
 def main() -> int:
     # Ignore QApplication.quit(), like an app stuck in a prompt that never lets go.
+    """Run an app that ignores requests to quit."""
     QtWidgets.QApplication.quit = staticmethod(lambda: None)  # type: ignore[method-assign]
     app = QtWidgets.QApplication([*sys.argv[:1], "-platform", "offscreen"])
     app.setQuitOnLastWindowClosed(False)
@@ -20,6 +21,7 @@ def main() -> int:
     win.setWindowTitle("stubborn-app")
     win.show()
     print("stubborn-app ready", flush=True)
+
     return int(app.exec() if hasattr(app, "exec") else app.exec_())
 
 

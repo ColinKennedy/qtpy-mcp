@@ -23,13 +23,16 @@ def _ids() -> list[str]:
 
 
 def main() -> None:
+    """Start a probed Qt Quick app and shut it down."""
     app = native("QtGui").QGuiApplication(sys.argv)
     probe = install(name="qgui-shutdown")
     assert probe is not None
     engine = native("QtQml").QQmlApplicationEngine()
     engine.load(str(QML))
+
     for _ in range(20):
         app.processEvents()
+
     out: dict[str, object] = {
         "application": type(app).__name__,
         "registered_before": probe.instance_id in _ids(),
@@ -43,8 +46,10 @@ def main() -> None:
     probe._shutdown_at_exit()  # so must the atexit backstop
     out["messages_at_shutdown"] = len(probe._messages)
     QtCore.qWarning("after shutdown")
+
     for _ in range(5):
         app.processEvents()
+
     out["messages_after"] = len(probe._messages)
     print("SHUTDOWN_RESULT " + json.dumps(out), flush=True)
 

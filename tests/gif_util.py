@@ -24,15 +24,19 @@ class GifInfo:
 def read_gif(data: bytes) -> GifInfo:
     """Decode every frame of a GIF."""
     gif = Image.open(io.BytesIO(data))
+
     try:
         if not isinstance(gif, GifImageFile):
             raise TypeError(f"expected a GIF, got {type(gif).__name__}")
+
         durations: list[int] = []
         frames: list[bytes] = []
+
         for i in range(gif.n_frames):
             gif.seek(i)
             durations.append(int(gif.info.get("duration", 0)))
             frames.append(gif.convert("RGB").tobytes())
+
         return GifInfo(
             n_frames=gif.n_frames,
             is_animated=gif.is_animated,

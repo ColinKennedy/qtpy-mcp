@@ -11,14 +11,17 @@ RUN_TIMEOUT_SECONDS = 15
 pytestmark = pytest.mark.requires_socket
 
 
+# wanna-split: ignore[WS201]
 def _run_script(script: str, env_vars: dict | None = None) -> subprocess.CompletedProcess:
     import os
 
     env = os.environ.copy()
     env["QT_QPA_PLATFORM"] = "offscreen"
     env["QTPY_MCP_REGISTRY_DIR"] = tempfile.mkdtemp(prefix="qtpy-mcp-test-")
+
     if env_vars:
         env.update(env_vars)
+
     return subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script)],
         capture_output=True,
@@ -29,6 +32,7 @@ def _run_script(script: str, env_vars: dict | None = None) -> subprocess.Complet
 
 
 def test_auto_hook_installs_probe():
+    """Auto hook installs probe."""
     result = _run_script(
         """\
         import sys
@@ -47,6 +51,7 @@ def test_auto_hook_installs_probe():
 
 
 def test_auto_hook_noop_without_env():
+    """Auto hook noop without env."""
     result = _run_script(
         """\
         import sys
@@ -64,6 +69,7 @@ def test_auto_hook_noop_without_env():
 
 
 def test_auto_hook_custom_port():
+    """Auto hook custom port."""
     result = _run_script(
         """\
         import sys

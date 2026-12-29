@@ -28,6 +28,7 @@ pytestmark = [pytest.mark.qt, pytest.mark.requires_socket]
 
 def _pump(qapp: QtWidgets.QApplication, seconds: float) -> None:
     deadline = time.monotonic() + seconds
+
     while time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.005)
@@ -38,18 +39,25 @@ def _read_line(qapp: QtWidgets.QApplication, conn: socket.socket) -> dict[str, o
     conn.setblocking(False)
     buffer = b""
     deadline = time.monotonic() + 5
+
     while time.monotonic() < deadline:
         qapp.processEvents()
+
         try:
             chunk = conn.recv(1 << 22)
         except BlockingIOError:
             time.sleep(0.005)
+
             continue
+
         buffer += chunk
+
         if buffer.endswith(b"\n"):
             reply = json.loads(buffer)
             assert isinstance(reply, dict)
+
             return reply
+
     raise AssertionError(f"no reply within 5 s (got {len(buffer)} bytes)")
 
 
@@ -64,6 +72,7 @@ def served(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, socket
     server = JsonRpcServer(lambda method, params: results[method])
     assert server.start(0)
     conn = socket.create_connection(("127.0.0.1", server.port()), timeout=5)
+
     yield server, conn
     conn.close()
     server.close()
@@ -75,31 +84,50 @@ def _call(conn: socket.socket, method: str, request_id: int = 1) -> None:
     conn.sendall(json.dumps(request).encode() + b"\n")
 
 
+def _expect_unserialisable_error(reply: dict[str, object]) -> None:
+    """Expect unserialisable error."""
+    assert reply["id"] == 7
+    assert isinstance(reply["error"], dict)
+    assert reply["error"]["code"] == _ERROR_REPLY_UNSERIALISABLE
+
+
 def test_a_result_json_cannot_hold_becomes_an_error_reply(
     qapp: QtWidgets.QApplication, served: tuple[JsonRpcServer, socket.socket]
 ) -> None:
+    """A result JSON cannot hold becomes an error reply."""
     _, conn = served
     _call(conn, "set", request_id=7)
 
     reply = _read_line(qapp, conn)
 
-    assert reply["id"] == 7
-    assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == _ERROR_REPLY_UNSERIALISABLE
+    _expect_unserialisable_error(reply)
     assert "not JSON-serialisable" in reply["error"]["message"]
+
+
+def _expect_too_large_error(reply: dict[str, object]) -> None:
+    """Expect too large error."""
+    assert reply["id"] == 3
+    assert isinstance(reply["error"], dict)
+    assert reply["error"]["code"] == _ERROR_REQUEST_TOO_LARGE
 
 
 def test_a_reply_over_the_client_limit_becomes_an_error_reply(
     qapp: QtWidgets.QApplication, served: tuple[JsonRpcServer, socket.socket]
 ) -> None:
+    """A reply over the client limit becomes an error reply."""
     _, conn = served
     _call(conn, "huge", request_id=3)
 
     reply = _read_line(qapp, conn)
 
-    assert reply["id"] == 3
+    _expect_too_large_error(reply)
+
+
+def _expect_parse_error(reply: dict[str, object]) -> None:
+    """Expect parse error."""
     assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == _ERROR_REQUEST_TOO_LARGE
+    assert reply["error"]["code"] == _ERROR_PARSE
+    assert reply["id"] is None
 
 
 @pytest.mark.parametrize(
@@ -110,14 +138,13 @@ def test_a_reply_over_the_client_limit_becomes_an_error_reply(
 def test_an_undecodable_line_gets_a_parse_error_and_the_connection_survives(
     qapp: QtWidgets.QApplication, served: tuple[JsonRpcServer, socket.socket], line: bytes
 ) -> None:
+    """An undecodable line gets a parse error and the connection survives."""
     _, conn = served
     conn.sendall(line + b"\n")
 
     reply = _read_line(qapp, conn)
 
-    assert isinstance(reply["error"], dict)
-    assert reply["error"]["code"] == _ERROR_PARSE
-    assert reply["id"] is None
+    _expect_parse_error(reply)
     _call(conn, "ok", request_id=9)
     follow_up = _read_line(qapp, conn)
     assert follow_up["result"] == "fine"

@@ -30,8 +30,11 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+
+from qtpy_mcp.probe._qt import optional
+from qtpy_mcp.untyped import ProbeResult
 
 sys.path.insert(0, str(Path(globals().get("__file__", ".")).resolve().parents[1]))
 
@@ -45,23 +48,31 @@ TITLE = "PIPE-1234 - qtpy-mcp checklist"
 results: list[tuple[str, str, str]] = []  # step, PASS or FAIL or SKIP, detail
 
 
-def rpc(port: int, token: str, method: str, params: dict[str, Any] | None = None) -> Any:
+def rpc(port: int, token: str, method: str, params: dict[str, object] | None = None) -> ProbeResult:
+    """Send one JSON-RPC request to the probe and return its result."""
     with socket.create_connection(("127.0.0.1", port), timeout=20) as conn:
         req = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}, "token": token}
         conn.sendall(json.dumps(req).encode() + b"\n")
         buf = b""
+
         while not buf.endswith(b"\n"):
             chunk = conn.recv(1 << 20)
+
             if not chunk:
                 break
+
             buf += chunk
-    reply = json.loads(buf)
+
+    reply: dict[str, ProbeResult] = json.loads(buf)
+
     if "error" in reply:
         raise RuntimeError(reply["error"])
+
     return reply["result"]
 
 
-def step(name: str, func: Any) -> None:
+def step(name: str, func: Callable[[], object]) -> None:
+    """Run one check and record whether it passed."""
     try:
         detail = func()
     except (RuntimeError, AssertionError, ValueError, OSError, KeyError) as exc:
@@ -71,11 +82,13 @@ def step(name: str, func: Any) -> None:
 
 
 def checklist(host: str, info: registry.InstanceInfo) -> None:
+    """Run every check against the probe inside ``host``."""
     port, token = info.port, info.token
 
-    def host_info() -> str:
+    def host_info() -> ProbeResult:
         got = rpc(port, token, "host_info")
         assert got["host"] == host, got
+
         return got
 
     def screenshot() -> str:
@@ -83,11 +96,13 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
         shot = rpc(port, token, "screenshot", {"ref": target["ref"]})
         assert shot["width"] > 0
         assert shot["image"]
+
         return f"{shot['width']}x{shot['height']}"
 
-    def selection() -> str:
+    def selection() -> list[object]:
         got = rpc(port, token, "host_selection", {"host": host})
         assert isinstance(got["selection"], list), got
+
         return got["selection"]
 
     commands = {
@@ -97,12 +112,13 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
     }
     panels = {"houdini": "NetworkEditor", "maya": "NodeEditorWindow", "nuke": "Node Graph"}
 
-    def run() -> str:
+    def run() -> ProbeResult:
         got = rpc(port, token, "host_run", {"command": commands[host], "host": host})
         assert got["host"] == host, got
+
         return got
 
-    def open_panel() -> str:
+    def open_panel() -> ProbeResult:
         return rpc(port, token, "host_open_panel", {"name": panels[host], "host": host})
 
     step(
@@ -117,16 +133,23 @@ def checklist(host: str, info: registry.InstanceInfo) -> None:
 
 
 def main() -> None:
+    """Start the probe in the detected host and run the checklist on a thread."""
     host = dcc._detect_host()
+
     if host not in ("houdini", "maya", "nuke"):
         print(f"This checklist is for Houdini, Maya or Nuke; detected host: {host!r}")
+
         return
-    app = QtWidgets.QApplication.instance()
+
+    app = optional(QtWidgets.QApplication.instance())
+
     if app is None:
         print(
             "No QApplication yet: run this from the host's GUI session, not a bare mayapy/hython."
         )
+
         return
+
     os.environ["QTPY_MCP_REGISTRY_DIR"] = tempfile.mkdtemp(prefix="qtpy-mcp-verify-")
     window = build_window(TITLE)
     window.show()

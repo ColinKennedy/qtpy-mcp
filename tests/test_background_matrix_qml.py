@@ -23,20 +23,25 @@ from tests.test_qml_input import QtQuick, Scene, _destroy
 
 @dataclass
 class QmlRig:
+    """Client, QML scene and focus holder for one background test."""
+
     qt: InProcessQtClient
     scene: Scene
     holder: QtWidgets.QWidget
     requests: list[str]
 
     def ref(self, name: str) -> str:
+        """Return the ref of the widget with this object name."""
         return self.qt.find_widget(object_name=name)["widgets"][0]["ref"]
 
     def prop(self, name: str, prop: str) -> object:
+        """Return a property of the named QML item."""
         return self.scene.window.findChild(QtQuick.QQuickItem, name).property(prop)
 
 
 @pytest.fixture
 def rig(qapp: QtWidgets.QApplication) -> Iterator[QmlRig]:
+    """Show the background test windows and connect a client."""
     scene = Scene(qapp, "input_basic.qml")
     requests: list[str] = []
 
@@ -50,11 +55,14 @@ def rig(qapp: QtWidgets.QApplication) -> Iterator[QmlRig]:
     holder = QtWidgets.QWidget()
     holder.show()
     holder.activateWindow()
+
     for _ in range(30):
         qapp.processEvents()
+
     assert holder.isActiveWindow()
     assert not scene.window.isActive()
     qt = InProcessQtClient.create()
+
     yield QmlRig(qt, scene, holder, requests)
     qt.close()
     holder.close()
@@ -63,6 +71,8 @@ def rig(qapp: QtWidgets.QApplication) -> Iterator[QmlRig]:
 
 @dataclass(frozen=True)
 class Case:
+    """One row of the test table."""
+
     tool: str
     method: str
     params: Callable[[QmlRig], dict[str, object]]
@@ -102,10 +112,13 @@ CASES = [
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c.tool}:{c.method}")
+# wanna-split: ignore[WS204]
 def test_qml_tool_works_with_its_window_in_the_background(rig: QmlRig, case: Case) -> None:
+    """QML tool works with its window in the background."""
     rig.qt.call(case.method, **case.params(rig))
 
     assert rig.requests == [], f"{case.tool} called requestActivate()"
     assert rig.holder.isActiveWindow(), f"{case.tool} changed the active window"
+
     if case.check is not None:
         assert case.check(rig)

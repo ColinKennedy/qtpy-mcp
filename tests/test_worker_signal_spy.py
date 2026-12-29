@@ -11,28 +11,35 @@ from qtpy_mcp.probe import app_control
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.app_control import _SPY_MAX_EVENTS, AppControl
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import SpyReadReply
 
 pytestmark = pytest.mark.qt
 
 
 class Emitter(QtCore.QObject):
+    """Emits values from a worker thread."""
+
     value = QtCore.Signal(int)
     finished = QtCore.Signal()
 
     @QtCore.Slot()
     def emit_values(self) -> None:
+        """Emit more values than the spy keeps."""
         for index in range(_SPY_MAX_EVENTS + 100):
             self.value.emit(index)
+
         self.finished.emit()
 
 
 @pytest.fixture
 def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
+    """An emitter living on a worker thread."""
     worker = Emitter()
     thread = QtCore.QThread()
     worker.moveToThread(thread)
     thread.finished.connect(worker.deleteLater)
     thread.start()
+
     try:
         yield worker
     finally:
@@ -40,14 +47,24 @@ def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
         assert thread.wait(3000), "signal sender thread failed to stop"
 
 
+def _expect_bounded_events(captured: SpyReadReply) -> None:
+    """Expect bounded events."""
+    assert captured["dropped"] == 100
+    assert len(captured["events"]) == _SPY_MAX_EVENTS
+    assert captured["events"][0]["args"] == [100]
+
+
 def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
     qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Worker signal spy records on GUI thread and disconnects."""
     callback_threads: list[bool] = []
     original = app_control._plain
 
     def record(value: object) -> JSON:
+        """Note the call, then run the original."""
         callback_threads.append(QtCore.QThread.currentThread() == qapp.thread())
+
         return original(value)
 
     monkeypatch.setattr(app_control, "_plain", record)
@@ -61,15 +78,15 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
         emitter, "emit_values", QtCore.Qt.ConnectionType.QueuedConnection
     )
     deadline = time.monotonic() + 5
+
     while len(callback_threads) < _SPY_MAX_EVENTS + 100 and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.001)
+
     assert len(callback_threads) == _SPY_MAX_EVENTS + 100
     assert all(callback_threads), "spy mutated its event buffer from a worker thread"
     captured = control.spy_read(spy_id)
-    assert captured["dropped"] == 100
-    assert len(captured["events"]) == _SPY_MAX_EVENTS
-    assert captured["events"][0]["args"] == [100]
+    _expect_bounded_events(captured)
     assert captured["events"][-1]["args"] == [_SPY_MAX_EVENTS + 99]
     assert control.spy_stop(spy_id) == captured
     before = len(callback_threads)
@@ -86,11 +103,14 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
 def test_stopping_spy_discards_queued_worker_events(
     qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Stopping spy discards queued worker events."""
     recorded: list[object] = []
     original = app_control._plain
 
     def record(value: object) -> JSON:
+        """Note the call, then run the original."""
         recorded.append(value)
+
         return original(value)
 
     monkeypatch.setattr(app_control, "_plain", record)

@@ -53,37 +53,66 @@ _apps: dict[str, LaunchedApp] = {}
 
 
 def launched(instance_id: str) -> LaunchedApp | None:
+    """Return the app this server launched under the instance id, if any."""
     return _apps.get(instance_id)
 
 
 def forget(instance_id: str) -> None:
+    """Forget a launched app."""
     _apps.pop(instance_id, None)
 
 
-def build_command(command: list[str] | str, args: list[str] | None) -> list[str]:
-    """``command`` as an argv list (a string is split like a shell would) plus ``args``."""
+def _split_command(command: list[str] | str) -> list[str]:
+    """Turn a command string or list into arguments."""
     if isinstance(command, list):
         argv = list(command)
     else:
         argv = shlex.split(command, posix=os.name != "nt")
+
     if not argv:
         raise QtClientError("command is empty")
+
+    return argv
+
+
+def build_command(command: list[str] | str, args: list[str] | None) -> list[str]:
+    """``command`` as an argv list (a string is split like a shell would) plus ``args``."""
+    argv = _split_command(command)
+
     return [*argv, *(args or [])]
+
+
+def _require_binding(binding: str) -> str:
+    """Return the canonical binding name."""
+    canonical = BINDINGS.get(binding.lower())
+
+    if canonical is None:
+        raise QtClientError(f"binding must be one of {sorted(BINDINGS.values())}, got {binding!r}")
+
+    return canonical
+
+
+def _environment_overrides(binding: str | None, offscreen: bool) -> dict[str, str]:
+    """Build the environment variables for the binding and display choices."""
+    merged: dict[str, str] = {}
+
+    if binding:
+        canonical = _require_binding(binding)
+
+        merged["QT_PREFERRED_BINDING"] = canonical
+
+    if offscreen or headless_default(False):
+        merged["QT_QPA_PLATFORM"] = "offscreen"
+
+    return merged
 
 
 def build_env(env: dict[str, str] | None, binding: str | None, offscreen: bool) -> dict[str, str]:
     """Extra environment for the child: ``binding`` and ``offscreen`` first, ``env`` wins."""
-    merged: dict[str, str] = {}
-    if binding:
-        canonical = BINDINGS.get(binding.lower())
-        if canonical is None:
-            raise QtClientError(
-                f"binding must be one of {sorted(BINDINGS.values())}, got {binding!r}"
-            )
-        merged["QT_PREFERRED_BINDING"] = canonical
-    if offscreen or headless_default(False):
-        merged["QT_QPA_PLATFORM"] = "offscreen"
+    merged = _environment_overrides(binding, offscreen)
+
     merged.update(env or {})
+
     return merged
 
 
@@ -109,6 +138,7 @@ def launch(
     )
     app = LaunchedApp(result.instance, result.process, result.output, keep_alive)
     _apps[app.instance.id] = app
+
     return app
 
 
@@ -141,6 +171,7 @@ def launch_qml(
     )
     app = LaunchedApp(result.instance, result.process, result.output, keep_alive)
     _apps[app.instance.id] = app
+
     return app
 
 
@@ -150,6 +181,7 @@ def stop_all() -> None:
         if not app.keep_alive:
             terminate(app.process, timeout=5.0)
             registry.unregister(app.instance.id)
+
     _apps.clear()
 
 

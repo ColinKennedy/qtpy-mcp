@@ -32,53 +32,84 @@ def _detect_host() -> str | None:
     for host, module in _HOST_MODULES.items():
         if module.split(".")[0] in sys.modules:
             return host
+
     return None
+
+
+def _require_host(chosen: str | None) -> str:
+    """Reject a host that is unknown or not running."""
+    if chosen is None:
+        raise ValueError("No supported host found (houdini, blender, maya, nuke)")
+
+    if chosen not in _HOST_MODULES:
+        raise ValueError(f"Unknown host {chosen!r}; use one of {sorted(_HOST_MODULES)}")
+
+    if _HOST_MODULES[chosen].split(".")[0] not in sys.modules:
+        raise ValueError(f"Host {chosen!r} is not running in this process")
+
+    return chosen
 
 
 def _resolve(host: str | None) -> str:
     chosen = host or _detect_host()
-    if chosen is None:
-        raise ValueError("No supported host found (houdini, blender, maya, nuke)")
-    if chosen not in _HOST_MODULES:
-        raise ValueError(f"Unknown host {chosen!r}; use one of {sorted(_HOST_MODULES)}")
-    if _HOST_MODULES[chosen].split(".")[0] not in sys.modules:
-        raise ValueError(f"Host {chosen!r} is not running in this process")
-    return chosen
+
+    return _require_host(chosen)
 
 
 def _host_info() -> HostInfoReply:
     return {"host": _detect_host()}
 
 
+def _run_hscript(chosen: str, command: str) -> HostCommandReply:
+    """Run an HScript command in Houdini."""
+    import hou
+
+    out, err = hou.hscript(command)
+
+    return {"host": chosen, "output": out, "error": err}
+
+
+def _blender_operator(command: str) -> BlenderObject:
+    """Look up a dotted Blender operator name."""
+    import bpy  # type: ignore[import-not-found]
+
+    op: BlenderObject = bpy.ops
+
+    for part in command.split("."):
+        if not hasattr(op, part):
+            raise ValueError(f"Blender has no operator {command!r} (missing {part!r})")
+
+        op = getattr(op, part)
+
+    return op
+
+
 def _run_command(
     command: str, host: str | None = None, kwargs: JsonObject | None = None
 ) -> HostCommandReply:
     chosen = _resolve(host)
-    if chosen == "houdini":
-        import hou
 
-        out, err = hou.hscript(command)
-        return {"host": chosen, "output": out, "error": err}
+    if chosen == "houdini":
+        return _run_hscript(chosen, command)
+
     if chosen == "maya":
         import maya.mel as mel  # type: ignore[import-not-found]
 
         return {"host": chosen, "output": str(mel.eval(command))}
+
     if chosen == "nuke":
         import nuke  # type: ignore[import-not-found]
 
         return {"host": chosen, "output": str(nuke.tcl(command))}
-    import bpy  # type: ignore[import-not-found]
 
-    op: BlenderObject = bpy.ops
-    for part in command.split("."):
-        if not hasattr(op, part):
-            raise ValueError(f"Blender has no operator {command!r} (missing {part!r})")
-        op = getattr(op, part)
+    op = _blender_operator(command)
+
     return {"host": chosen, "output": sorted(op(**(kwargs or {})))}
 
 
 def _read_selection(host: str | None = None) -> HostSelectionReply:
     chosen = _resolve(host)
+
     if chosen == "houdini":
         import hou
 
@@ -95,7 +126,66 @@ def _read_selection(host: str | None = None) -> HostSelectionReply:
         import bpy
 
         items = [o.name for o in bpy.context.selected_objects]
+
     return {"host": chosen, "selection": items}
+
+
+def _open_houdini_panel(name: str) -> None:
+    """Open a floating Houdini pane of the named type."""
+    import hou
+
+    if not hasattr(hou.paneTabType, name):
+        raise ValueError(f"Unknown hou.paneTabType {name!r}")
+
+    tab_type = getattr(hou.paneTabType, name)
+    hou.ui.curDesktop().createFloatingPaneTab(tab_type)
+
+
+def _open_maya_panel(name: str) -> None:
+    """Restore a Maya workspace control, or run the MEL command."""
+    import maya.cmds as cmds
+    import maya.mel as mel
+
+    if cmds.workspaceControl(name, exists=True):
+        cmds.workspaceControl(name, edit=True, restore=True)
+    else:
+        mel.eval(name)
+
+
+def _require_menu_item(name: str, nuke: BlenderObject) -> BlenderObject:
+    """Return a Nuke Pane menu item."""
+    item: BlenderObject = nuke.menu("Pane").findItem(name)
+
+    if item is None:
+        raise ValueError(f"No Pane menu item {name!r}")
+
+    return item
+
+
+def _open_nuke_panel(name: str) -> None:
+    """Invoke a Nuke Pane menu item."""
+    import nuke
+
+    item = _require_menu_item(name, nuke)
+
+    item.invoke()
+
+
+def _require_areas(bpy: BlenderObject) -> BlenderObject:
+    """Return the screen's areas, rejecting an empty screen."""
+    areas: BlenderObject = bpy.context.screen.areas
+
+    if not len(areas):
+        raise ValueError("Blender has no areas to change")
+
+    return areas
+
+
+def _blender_areas() -> BlenderObject:
+    """Return the areas of the current Blender screen."""
+    import bpy
+
+    return _require_areas(bpy)
 
 
 def _open_panel(name: str, host: str | None = None) -> HostOpenPanelReply:
@@ -107,33 +197,16 @@ def _open_panel(name: str, host: str | None = None) -> HostOpenPanelReply:
     blender: an editor ``ui_type`` (``ShaderNodeTree``) applied to the first window area.
     """
     chosen = _resolve(host)
+
     if chosen == "houdini":
-        import hou
-
-        if not hasattr(hou.paneTabType, name):
-            raise ValueError(f"Unknown hou.paneTabType {name!r}")
-        tab_type = getattr(hou.paneTabType, name)
-        hou.ui.curDesktop().createFloatingPaneTab(tab_type)
+        _open_houdini_panel(name)
     elif chosen == "maya":
-        import maya.cmds as cmds
-        import maya.mel as mel
-
-        if cmds.workspaceControl(name, exists=True):
-            cmds.workspaceControl(name, edit=True, restore=True)
-        else:
-            mel.eval(name)
+        _open_maya_panel(name)
     elif chosen == "nuke":
-        import nuke
-
-        item = nuke.menu("Pane").findItem(name)
-        if item is None:
-            raise ValueError(f"No Pane menu item {name!r}")
-        item.invoke()
+        _open_nuke_panel(name)
     else:
-        import bpy
+        areas = _blender_areas()
 
-        areas = bpy.context.screen.areas
-        if not areas:
-            raise ValueError("Blender has no areas to change")
         areas[0].ui_type = name
+
     return {"host": chosen, "opened": name}

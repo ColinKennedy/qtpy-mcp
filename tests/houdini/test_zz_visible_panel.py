@@ -25,21 +25,27 @@ pytestmark = pytest.mark.skipif(
 
 
 def slider_refs(panel: QmlPanel) -> list[str]:
+    """Return the refs of every amount slider."""
     out = text_of(panel.call("qt_find_widget", object_name="amountSlider", visible_only=False))
+
     return re.findall(r"\[ref=([^\]]+)\]", out)
 
 
 def test_visible_panel_paints_and_drives_houdini(panel: QmlPanel) -> None:
+    """Visible panel paints and drives Houdini."""
     from tests.winshot import capture_window
 
     before = slider_refs(panel)
     panel.app.run_script(FIXTURES / "scripts" / "float_view_panel.py")
+
     try:
         deadline = time.monotonic() + 30
         new = [ref for ref in slider_refs(panel) if ref not in before]
+
         while not new and time.monotonic() < deadline:
             time.sleep(0.5)
             new = [ref for ref in slider_refs(panel) if ref not in before]
+
         assert len(new) == 1, f"expected one new amountSlider, got {new}"
 
         panel.text("qt_set_value", ref=new[0], value=64)

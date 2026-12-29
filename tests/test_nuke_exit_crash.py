@@ -57,22 +57,37 @@ SRC = Path(os.environ.get("QTPY_MCP_NUKE_SRC") or Path(__file__).resolve().paren
 CRASH_FEEDBACK = "nukeCrashFeedback.exe"
 
 
+def _nuke_search_roots() -> list[Path]:
+    """Return the folders that may hold a Nuke install."""
+    roots: list[Path] = []
+    install = os.environ.get("QTPY_MCP_NUKE")
+
+    if install:
+        roots.append(Path(install))
+
+    program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    roots.extend(sorted(Path(program_files).glob("Nuke*"), reverse=True))
+
+    return roots
+
+
 def find_nuke_executable() -> Path | None:
     """The Nuke GUI executable, or ``None`` when this machine has none."""
     explicit = os.environ.get("QTPY_MCP_NUKE_EXE")
+
     if explicit:
         return Path(explicit) if Path(explicit).is_file() else None
-    roots: list[Path] = []
-    install = os.environ.get("QTPY_MCP_NUKE")
-    if install:
-        roots.append(Path(install))
-    program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
-    roots.extend(sorted(Path(program_files).glob("Nuke*"), reverse=True))
+
+    roots = _nuke_search_roots()
+
     for root in roots:
         found = sorted(root.glob("Nuke[0-9]*.exe"))
+
         if found:
             return found[-1]
+
     on_path = shutil.which("nuke")
+
     return Path(on_path) if on_path else None
 
 
@@ -84,6 +99,7 @@ def _is_fatal_event(path: Path) -> bool:
         return b'"fatal"' in path.read_bytes()
     except OSError as exc:
         logger.debug("could not read sentry event %s: %s", path, exc)
+
         return False
 
 
@@ -96,15 +112,20 @@ def crash_evidence() -> Snapshot:
     """
     out: Snapshot = {}
     quiet = ("settings.dat",)
+
     for directory in sorted((Path.home() / "Documents" / "nuke").glob("*/sentry-db")):
         for path in directory.rglob("*"):
             if not path.is_file() or path.name in quiet or path.name.endswith(".run.lock"):
                 continue
+
             run = next((p for p in path.parents if p.name.endswith(".run")), None)
+
             if run is not None and not _is_fatal_event(run / "__sentry-event"):
                 continue
+
             stat = path.stat()
             out[str(path)] = (stat.st_mtime, stat.st_size)
+
     return out
 
 
@@ -116,6 +137,7 @@ def process_ids(image: str) -> set[int]:
         capture_output=True,
         text=True,
     )
+
     return {int(m.group(1)) for m in re.finditer(r'^"[^"]+","(\d+)"', done.stdout, re.MULTILINE)}
 
 
@@ -123,9 +145,11 @@ def kill_tree(proc: subprocess.Popen[bytes]) -> None:
     """Kill this test's own Nuke and its children; never anything addressed by image name."""
     if proc.poll() is not None:
         return
+
     subprocess.run(
         ["taskkill", "/PID", str(proc.pid), "/T", "/F"], check=False, capture_output=True
     )
+
     try:
         proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
@@ -136,6 +160,7 @@ def kill_tree(proc: subprocess.Popen[bytes]) -> None:
 
 def _press_return_on_notice(pid: int) -> None:
     user32 = ctypes.windll.user32  # type: ignore[attr-defined,unused-ignore]
+
     for hwnd, title in _windows(pid):
         if title == "Nuke":  # the modal "non-commercial" box shown by --nc
             user32.PostMessageW(hwnd, 0x0100, 0x0D, 0)
@@ -149,10 +174,12 @@ def clear_start_up_boxes(pid: int) -> None:
     """
     quiet_since = time.monotonic()
     deadline = quiet_since + 60
+
     while time.monotonic() < deadline and time.monotonic() - quiet_since < 8:
         if any(title == "Nuke" for _, title in _windows(pid)):
             _press_return_on_notice(pid)
             quiet_since = time.monotonic()
+
         time.sleep(1)
 
 
@@ -161,6 +188,7 @@ async def _call_probe(
 ) -> None:
     client = ProbeClient(instance.host, instance.port, instance.token)
     await client.connect()
+
     try:
         await client.call(method, params, timeout=20)
     finally:
@@ -181,6 +209,7 @@ def quit_nuke(pid: int) -> None:
         "host": None,
         "kwargs": {},
     }
+
     try:
         asyncio.run(_call_probe(instance, "host_run", params))
     except (ToolError, OSError, TimeoutError) as exc:
@@ -191,6 +220,7 @@ def _main_window(pid: int) -> int | None:
     for hwnd, title in _windows(pid):
         if " - Nuke" in title:
             return hwnd
+
     return None
 
 
@@ -211,12 +241,15 @@ with open({marker!r}, "w") as handle:
 
 @pytest.fixture
 def nuke_exe() -> Path:
+    """Return the Nuke executable, or skip when there is none."""
     exe = find_nuke_executable()
+
     if exe is None:
         pytest.skip(
             "no Nuke found: set QTPY_MCP_NUKE_EXE (or QTPY_MCP_NUKE), install under "
             r"C:\Program Files\Nuke*, or put nuke on PATH"
         )
+
     return exe
 
 
@@ -228,8 +261,10 @@ def launch_nuke(
     Sets the registry directory in this process too, so the test can find the probe.
     """
     qt_py_dir = attach._stage_qt_py(tmp_path / "qt_py")
+
     if qt_py_dir is None:
         pytest.skip("Qt.py is not installed here; the probe cannot start inside Nuke without it")
+
     plugin_dir = tmp_path / "nuke_path"
     plugin_dir.mkdir()
     marker = tmp_path / "probe.marker"
@@ -251,6 +286,7 @@ def launch_nuke(
         stderr=subprocess.STDOUT,
     )
     announce(f"PID={proc.pid}")
+
     return proc, marker, before
 
 
@@ -258,8 +294,10 @@ def launch_nuke(
 def nuke_process(
     tmp_path: Path, nuke_exe: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[subprocess.Popen[bytes], Path, Snapshot]]:
+    """Launch Nuke with the probe for one test."""
     monkeypatch.setenv(registry._ENV_DIR, "")  # restored afterwards; launch_nuke sets the real one
     proc, marker, before = launch_nuke(tmp_path, nuke_exe)
+
     try:
         yield proc, marker, before
     finally:
@@ -267,18 +305,24 @@ def nuke_process(
 
 
 def wait_for_main_window(proc: subprocess.Popen[bytes]) -> int:
+    """Wait until the Nuke process shows its main window."""
     deadline = time.monotonic() + WINDOW_TIMEOUT
+
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             pytest.skip(
                 f"Nuke exited with {proc.returncode} before showing a window; "
                 "its licence mode is probably not usable here (see QTPY_MCP_NUKE_ARGS)"
             )
+
         _press_return_on_notice(proc.pid)
         hwnd = _main_window(proc.pid)
+
         if hwnd is not None:
             return hwnd
+
         time.sleep(1)
+
     pytest.fail(f"Nuke showed no main window within {WINDOW_TIMEOUT}s")
 
 
@@ -286,6 +330,7 @@ def wait_for_main_window(proc: subprocess.Popen[bytes]) -> int:
 def test_nuke_exits_cleanly_with_probe(
     nuke_process: tuple[subprocess.Popen[bytes], Path, Snapshot],
 ) -> None:
+    """Nuke exits without crashing while the probe is loaded."""
     exercise_exit(*nuke_process)
 
 
@@ -295,9 +340,11 @@ def exercise_exit(proc: subprocess.Popen[bytes], marker: Path, crashes_before: S
 
     wait_for_main_window(proc)
     deadline = time.monotonic() + 60
+
     while not marker.exists() and time.monotonic() < deadline:
         _press_return_on_notice(proc.pid)
         time.sleep(1)
+
     assert marker.exists(), "the start-up script never ran inside Nuke"
     assert marker.read_text(encoding="utf-8") == "installed", (
         f"the probe did not install: {marker.read_text(encoding='utf-8')}"
@@ -309,14 +356,18 @@ def exercise_exit(proc: subprocess.Popen[bytes], marker: Path, crashes_before: S
 
     spawned: set[int] = set()
     deadline = time.monotonic() + EXIT_TIMEOUT
+
     while proc.poll() is None and time.monotonic() < deadline:
         spawned |= process_ids(CRASH_FEEDBACK) - feedback_before
         time.sleep(0.5)
+
     spawned |= process_ids(CRASH_FEEDBACK) - feedback_before
     settle = time.monotonic() + 4  # a crash reporter starts and writes slightly after the exit
+
     while time.monotonic() < settle:
         spawned |= process_ids(CRASH_FEEDBACK) - feedback_before
         time.sleep(0.5)
+
     try:
         _check_exit(proc, spawned, crashes_before)
     finally:
@@ -331,6 +382,7 @@ def _check_exit(proc: subprocess.Popen[bytes], spawned: set[int], crashes_before
         pytest.fail(
             f"Nuke did not exit within {EXIT_TIMEOUT}s of being asked to close; windows: {titles}"
         )
+
     assert proc.returncode == 0, f"Nuke exit code {proc.returncode:#x}"
     assert not spawned, f"{CRASH_FEEDBACK} was started (PIDs {sorted(spawned)})"
     after = crash_evidence()

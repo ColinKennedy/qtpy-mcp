@@ -69,8 +69,11 @@ dev = [
     "pytest-timeout>=2.3",
     "frida>=16.0,<18",
     "lapsed>=3.4,<4",
-    "privata>=0.11,<1",
+    "privatable~=0.16.1",
     "ruff>=0.6,<0.18",
+    "make-space>=0.1.0 ; python_full_version >= '3.11'",
+    "wanna-split>=0.1.2,<0.2 ; python_full_version >= '3.11'",
+    "tach-signatures>=0.1.1 ; python_full_version >= '3.11'",
 ]
 
 [tool.hatch.version]
@@ -92,7 +95,7 @@ target-version = "py310"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "C4", "SIM", "RUF", "PT", "A", "T20", "PERF", "RET", "ANN401", "TID251"]
+select = ["E", "W", "F", "I", "B", "UP", "C4", "SIM", "RUF", "PT", "A", "T20", "PERF", "RET", "ANN401", "TID251", "D"]
 ignore = [
     "B008",    # FastMCP-style defaults
     "SIM105",  # explicit try/except/pass is clearer in Qt teardown code
@@ -101,6 +104,9 @@ ignore = [
     "PERF203",  # try/except in loops is deliberate (per-widget tolerance)
     "PERF401",
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["T20", "PT018", "E402"]
@@ -130,6 +136,8 @@ known-first-party = ["qtpy_mcp"]
 [tool.mypy]
 python_version = "3.10"
 strict = true
+disallow_any_explicit = true
+disallow_any_unimported = true
 files = ["src", "tests"]
 # Scripts that run inside Nuke (variables set by the test, Nuke-only modules): not test code.
 exclude = ["^tests/fixtures/nuke/scripts/"]

@@ -38,6 +38,14 @@ class _Trace:
         self.seq = itertools.count(1)
 
 
+def _new_trace_directory(name: str | None, trace_id: str) -> Path:
+    """Return the evidence folder for a new trace."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    folder = f"{stamp}-{slugify(name)}-{trace_id}" if name else f"{stamp}-{trace_id}"
+
+    return evidence_root() / "traces" / folder
+
+
 class TraceRecorder:
     """Starts a trace folder on disk and appends per-action evidence to it on demand."""
 
@@ -47,6 +55,7 @@ class TraceRecorder:
         screenshotter: Screenshotter,
         introspector: Introspector,
     ) -> None:
+        """Capture stills of refs from the given registry."""
         self._registry = registry
         self._screenshotter = screenshotter
         self._introspector = introspector
@@ -56,12 +65,20 @@ class TraceRecorder:
     def trace_start(self, name: str | None = None) -> TraceStartReply:
         """Create a new trace folder and return its id and directory."""
         trace_id = f"t{next(self._ids)}"
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        folder = f"{stamp}-{slugify(name)}-{trace_id}" if name else f"{stamp}-{trace_id}"
-        directory = evidence_root() / "traces" / folder
+        directory = _new_trace_directory(name, trace_id)
         directory.mkdir(parents=True, exist_ok=True)
         self._traces[trace_id] = _Trace(trace_id, directory)
+
         return {"trace_id": trace_id, "dir": str(directory)}
+
+    def _require_trace(self, trace_id: str) -> _Trace:
+        """Return an active trace."""
+        trace = self._traces.get(trace_id)
+
+        if trace is None:
+            raise ValueError(f"Unknown trace_id {trace_id!r} (already stopped?)")
+
+        return trace
 
     def trace_capture(
         self,
@@ -73,9 +90,8 @@ class TraceRecorder:
         include_tree: bool = True,
     ) -> TraceCaptureReply:
         """Capture a screenshot (and optionally the widget tree) into a running trace."""
-        trace = self._traces.get(trace_id)
-        if trace is None:
-            raise ValueError(f"Unknown trace_id {trace_id!r} (already stopped?)")
+        trace = self._require_trace(trace_id)
+
         if phase not in _VALID_PHASES:
             raise ValueError(f"phase must be one of {_VALID_PHASES}, got {phase!r}")
 
@@ -107,14 +123,24 @@ class TraceRecorder:
 
         trace.entries.append(entry)
         self._write_manifest(trace)
+
         return {"trace_id": trace_id, **entry}
+
+    def _pop_trace(self, trace_id: str) -> _Trace:
+        """Remove and return an active trace."""
+        trace = self._traces.pop(trace_id, None)
+
+        if trace is None:
+            raise ValueError(f"Unknown trace_id {trace_id!r} (already stopped?)")
+
+        return trace
 
     def trace_stop(self, trace_id: str) -> TraceStopReply:
         """Finalize a trace (writes the manifest one last time) and stop tracking it."""
-        trace = self._traces.pop(trace_id, None)
-        if trace is None:
-            raise ValueError(f"Unknown trace_id {trace_id!r} (already stopped?)")
+        trace = self._pop_trace(trace_id)
+
         self._write_manifest(trace)
+
         return {"trace_id": trace_id, "dir": str(trace.dir), "entries": len(trace.entries)}
 
     def _write_manifest(self, trace: _Trace) -> None:

@@ -18,15 +18,17 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import anyio
 import anyio.from_thread
 import pytest
+from anyio.from_thread import BlockingPortal
 from mcp import Client
+from mcp.types import CallToolResult
 from PIL import Image
 
 from qtpy_mcp import registry
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests import flaky
@@ -42,6 +44,8 @@ STARTUP_TIMEOUT = 120.0  # a loaded Windows runner can take over a minute to sta
 
 @dataclass
 class App:
+    """One fake application of the fleet and the colours it paints."""
+
     name: str
     title: str
     color: tuple[int, int, int]
@@ -53,6 +57,7 @@ class App:
     def pid(self) -> int:
         """The app's own pid, as it registered. Popen.pid can be a launcher shim (Windows)."""
         assert self.pid_file is not None
+
         return int(self.pid_file.read_text(encoding="utf-8"))
 
 
@@ -94,10 +99,19 @@ def _spawn(app: App, reg_dir: Path) -> None:
     )
 
 
+def _fail_on_exited_app(apps: list[App]) -> None:
+    """Fail the test if any app process has already exited."""
+    for a in apps:
+        if a.proc is not None and a.proc.poll() is not None:
+            err = a.proc.stderr.read().decode() if a.proc.stderr else ""
+            pytest.fail(f"{a.title} exited early ({a.proc.returncode}):\n{err}")
+
+
 def _wait_registered(apps: list[App]) -> None:
     deadline = time.monotonic() + STARTUP_TIMEOUT
     want: set[int] = set()
     have: set[int] = set()
+
     while time.monotonic() < deadline:
         want = {
             a.pid
@@ -107,22 +121,26 @@ def _wait_registered(apps: list[App]) -> None:
             and a.pid_file.read_text(encoding="utf-8").strip()
         }
         have = {i.pid for i in registry.list_instances()}
+
         if len(want) == len(apps) and want <= have:
             return
-        for a in apps:
-            if a.proc is not None and a.proc.poll() is not None:
-                err = a.proc.stderr.read().decode() if a.proc.stderr else ""
-                pytest.fail(f"{a.title} exited early ({a.proc.returncode}):\n{err}")
+
+        _fail_on_exited_app(apps)
+
         time.sleep(0.2)
+
     message = f"apps did not register within {STARTUP_TIMEOUT}s: started {want}, registered {have}"
+
     if sys.platform == "win32":
         # Intermittent on Windows CI and fine on re-run; an app that exited early still fails above.
         pytest.skip(f"{flaky.SLOW_APP_REGISTRATION_ON_WINDOWS}: {message}")
+
     pytest.fail(message)
 
 
 @pytest.fixture
 def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]]:
+    """Start several fake apps registered in a temporary registry."""
     reg_dir = tmp_path / "registry"
     monkeypatch.setenv(registry._ENV_DIR, str(reg_dir))
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
@@ -131,18 +149,23 @@ def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]
     apps = [App(a.name, a.title, a.color, a.alt) for a in APPS]
     portal_cm = anyio.from_thread.start_blocking_portal()
     _portal = portal_cm.__enter__()
+
     try:
         for a in apps:
             _spawn(a, reg_dir)
+
         _wait_registered(apps)
+
         yield apps
     finally:
         _portal.call(mcp_server.instance_manager.aclose)
         portal_cm.__exit__(None, None, None)
         _portal = None
+
         for a in apps:
             if a.proc is not None and a.proc.poll() is None:
                 a.proc.terminate()
+
         for a in apps:
             if a.proc is not None:
                 try:
@@ -151,30 +174,32 @@ def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[App]
                     a.proc.kill()
 
 
-_portal: Any = None
+_portal: BlockingPortal | None = None
 
 
-def _drive(tool: str, args: dict[str, Any]) -> Any:
+def _drive(tool: str, args: JsonObject) -> CallToolResult:
     """Call a tool the way an agent would. All calls in a test share one event loop.
 
     The server keeps its probe connections open between calls, and asyncio streams belong
     to the loop that created them, so a fresh ``anyio.run`` per call would not do.
     """
 
-    async def main() -> Any:
+    async def main() -> CallToolResult:
         async with Client(mcp_server.mcp) as client:
             return await client.call_tool(tool, args)
 
     assert _portal is not None
+
     return _portal.call(main)
 
 
-def _text(result: Any) -> str:
+def _text(result: CallToolResult) -> str:
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def _png_of(result: Any) -> Image.Image:
+def _png_of(result: CallToolResult) -> Image.Image:
     block = next(c for c in result.content if c.type == "image")
+
     return Image.open(io.BytesIO(base64.b64decode(block.data))).convert("RGB")
 
 
@@ -186,12 +211,15 @@ def _is_app_colour(img: Image.Image, app: App) -> bool:
     """The dock body flips between two shades; either one identifies the process."""
     pixel = img.getpixel((img.width - 6, img.height - 6))
     assert isinstance(pixel, tuple)
+
     return _near(pixel, app.color) or _near(pixel, app.alt)
 
 
 @flaky.WINDOWS_INSTANCE_DISCOVERY
 def test_every_app_is_listed_with_its_pid_and_title(fleet: list[App]) -> None:
+    """The instance list shows every app's pid and title."""
     text = _text(_drive("qt_list_instances", {}))
+
     for app in fleet:
         assert str(app.pid) in text
         assert app.title in text
@@ -199,11 +227,13 @@ def test_every_app_is_listed_with_its_pid_and_title(fleet: list[App]) -> None:
 
 @pytest.mark.parametrize("which", [0, 1, 2])
 def test_routes_by_window_title(fleet: list[App], which: int) -> None:
+    """A title fragment screenshots only the app that owns it."""
     target = fleet[which]
     token = target.title.split(" ")[0]  # "PIPE-1234", "DEV-1515", "Blender"
     result = _drive("qt_screenshot", {"instance": token, "describe": "Foo bar"})
     img = _png_of(result)
     assert _is_app_colour(img, target), f"{token} screenshot came from the wrong process"
+
     for other in fleet:
         if other is not target:
             assert not _is_app_colour(img, other)
@@ -211,7 +241,7 @@ def test_routes_by_window_title(fleet: list[App], which: int) -> None:
 
 @pytest.mark.parametrize("spelling", ["{pid}", "pid:{pid}", "pid {pid}", "houdini-{pid}"])
 def test_routes_by_process_id(fleet: list[App], spelling: str) -> None:
-    """ "Houdini process N's 'Foo bar' widget" - every way an agent might write the pid."""
+    """Each way of writing a pid reaches that process."""
     target = fleet[1]
     instance = spelling.format(pid=target.pid)
     img = _png_of(_drive("qt_screenshot", {"instance": instance, "describe": "Foo bar"}))
@@ -220,13 +250,14 @@ def test_routes_by_process_id(fleet: list[App], spelling: str) -> None:
 
 
 def test_integer_pid_is_accepted(fleet: list[App]) -> None:
+    """An integer ``instance`` is treated as a pid."""
     target = fleet[0]
     img = _png_of(_drive("qt_screenshot", {"instance": target.pid, "describe": "Foo bar"}))
     assert _is_app_colour(img, target)
 
 
 def test_two_apps_back_to_back_like_a_conversation(fleet: list[App]) -> None:
-    """ "The PIPE-1234 dock ... now DEV-1515's." Same client, different QApplications."""
+    """Alternating between two apps returns each one's own pixels."""
     first = _png_of(_drive("qt_screenshot", {"instance": "PIPE-1234", "describe": "Foo bar"}))
     second = _png_of(_drive("qt_screenshot", {"instance": "DEV-1515", "describe": "Foo bar"}))
     third = _png_of(_drive("qt_screenshot", {"instance": "PIPE-1234", "describe": "Foo bar"}))
@@ -238,28 +269,37 @@ def test_two_apps_back_to_back_like_a_conversation(fleet: list[App]) -> None:
 def test_find_anywhere_names_the_owning_process_for_every_hit(fleet: list[App]) -> None:
     """With no instance given the search spans all apps and reports who owns each hit."""
     text = _text(_drive("qt_find_anywhere", {"describe": "Foo bar"}))
+
     for app in fleet:
         assert f"{app.name}-{app.pid}" in text
 
 
-@flaky.SLOW_APP_REGISTRATION
-def test_ambiguous_name_is_an_error_that_lists_candidates(fleet: list[App]) -> None:
-    result = _drive("qt_screenshot", {"instance": "houdini", "describe": "Foo bar"})
-    assert result.is_error
-    text = _text(result)
+def _assert_lists_candidates(fleet: list[App], text: str) -> None:
+    """Assert the error names both candidate processes."""
     assert str(fleet[0].pid) in text
     assert str(fleet[1].pid) in text
     assert "PIPE-1234" in text
+
+
+@flaky.SLOW_APP_REGISTRATION
+def test_ambiguous_name_is_an_error_that_lists_candidates(fleet: list[App]) -> None:
+    """A shared name errors and lists each candidate's pid and title."""
+    result = _drive("qt_screenshot", {"instance": "houdini", "describe": "Foo bar"})
+    assert result.is_error
+    text = _text(result)
+    _assert_lists_candidates(fleet, text)
     assert "DEV-1515" in text
 
 
 def test_unknown_instance_is_an_error(fleet: list[App]) -> None:
+    """A name no app has is an error that repeats it."""
     result = _drive("qt_screenshot", {"instance": "maya", "describe": "Foo bar"})
     assert result.is_error
     assert "maya" in _text(result)
 
 
 def test_gif_recording_from_the_chosen_process(fleet: list[App]) -> None:
+    """A GIF recording captures the app chosen by pid."""
     target = fleet[1]
     result = _drive(
         "qt_record",
@@ -288,6 +328,7 @@ def test_gif_recording_from_the_chosen_process(fleet: list[App]) -> None:
 
 
 def test_start_stop_recording_survives_other_apps_being_used(fleet: list[App]) -> None:
+    """A recording keeps capturing its own app while another is used."""
     started = _text(
         _drive("qt_record", {"action": "start", "instance": "PIPE-1234", "describe": "Foo bar"})
     )
@@ -305,6 +346,7 @@ def test_start_stop_recording_survives_other_apps_being_used(fleet: list[App]) -
 
 
 def test_an_app_quitting_does_not_break_routing_to_the_others(fleet: list[App]) -> None:
+    """After one app quits it is unlisted and the others still answer."""
     gone = fleet[0]
     assert gone.proc is not None
     gone.proc.terminate()
@@ -324,8 +366,10 @@ def test_an_app_quitting_does_not_break_routing_to_the_others(fleet: list[App]) 
 def test_an_app_started_mid_conversation_is_found(
     fleet: list[App], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An app started later can be listed and screenshotted."""
     assert _drive("qt_list_instances", {}) is not None
     late = App("maya", "ASSET-9 - Maya", (150, 60, 150), (200, 110, 200))
+
     try:
         _spawn(late, tmp_path / "registry")
         _wait_registered([late])

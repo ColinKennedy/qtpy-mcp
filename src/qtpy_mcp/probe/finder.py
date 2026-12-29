@@ -35,55 +35,70 @@ _TAGS = re.compile(r"<[^>]+>")
 def _plain(text: str) -> str:
     if "<" in text:
         text = html.unescape(_TAGS.sub(" ", text))
+
     return text.strip()
 
 
 def _call_str(widget: object, method: str) -> str:
     if not hasattr(widget, method):
         return ""
+
     fn = getattr(widget, method)
+
     if not callable(fn):
         return ""
+
     try:
         value = fn()
     except Exception:
         return ""
+
     return value if isinstance(value, str) else ""
 
 
 def _dynamic_properties(widget: QtCore.QObject) -> str:
     parts: list[str] = []
+
     try:
         names = widget.dynamicPropertyNames()
     except Exception:
         return ""
+
     for raw in names:
         try:
             key = bytes(raw).decode("utf-8", "ignore")
             value = widget.property(key)
         except Exception:
             continue
+
         if isinstance(value, str | int | float | bool):
             parts.append(f"{key} {value}")
+
     return " | ".join(parts)
 
 
 def _widget_fields(widget: QtWidgets.QWidget) -> dict[str, str]:
     """Every searchable description of ``widget`` (keys match ``fuzzy.FIELD_WEIGHTS``)."""
     text = ""
+
     for method in ("text", "currentText", "toPlainText"):
         text = _plain(_call_str(widget, method))
+
         if text:
             break
+
     text = redact_text(widget, text)
     tabs = ""
+
     if hasattr(widget, "tabText") and hasattr(widget, "count"):
         try:
             tabs = " | ".join(str(widget.tabText(i)) for i in range(int(widget.count())))
         except Exception:
             tabs = ""
+
     is_window = bool(widget.isWindow())
     own_title = _call_str(widget, "windowTitle")
+
     return {
         "text": text[:500],
         # QGroupBox.title(), or a QDockWidget's/QMdiSubWindow's window title
@@ -105,10 +120,12 @@ def _widget_fields(widget: QtWidgets.QWidget) -> dict[str, str]:
 
 def _owner_name(item: QuickItemLike, registry: RefRegistry) -> str:
     popup = _quick.popup_object(item)
+
     if popup is not None:
         # PySide ties the visual item's wrapper to this temporary QObject wrapper.
         # Keep the owner for as long as the item's ref can be used.
         registry.hold(popup)
+
     return str(popup.objectName()) if popup is not None else ""
 
 
@@ -117,15 +134,20 @@ def _item_fields(item: QuickItemLike, registry: RefRegistry) -> dict[str, str]:
     declared = _quick.declared_properties(item)
     props = [f"{k} {v}" for k, v in declared.items() if isinstance(v, str | int | float | bool)]
     qml_id = _quick.item_id(item)
+
     if qml_id:
         props.insert(0, f"id {qml_id}")
+
     prop = _quick.read_property
     text = ""
+
     for name in ("text", "currentText"):
         if _quick.has_property(item, name):
             text = _plain(str(prop(item, name) or ""))
+
             if text:
                 break
+
     return {
         "text": text[:500],
         "title": str(prop(item, "title") or "") if _quick.has_property(item, "title") else "",
@@ -154,16 +176,20 @@ def _inside_widget_window(root: QuickItemLike) -> bool:
 def _window_title(win: SceneObject) -> str:
     if isinstance(win, QtWidgets.QWidget):
         return _call_str(win, "windowTitle")
+
     window = win.window()
+
     return str(window.title()) if window is not None else ""
 
 
 def _name_matches(widget: SceneObject, pattern: str, registry: RefRegistry) -> bool:
-    """objectName glob; a QML item also matches by its ``id``."""
+    """ObjectName glob; a QML item also matches by its ``id``."""
     if fnmatch.fnmatchcase(_call_str(widget, "objectName"), pattern):
         return True
+
     if isinstance(widget, QtWidgets.QWidget):
         return False
+
     return fnmatch.fnmatchcase(_quick.item_id(widget), pattern) or fnmatch.fnmatchcase(
         _owner_name(widget, registry), pattern
     )
@@ -172,7 +198,9 @@ def _name_matches(widget: SceneObject, pattern: str, registry: RefRegistry) -> b
 def _class_matches(widget: SceneObject, wanted: str) -> bool:
     if not isinstance(widget, QtWidgets.QWidget):
         return _quick.class_matches(widget, wanted)
+
     name = wanted.casefold()
+
     return any(c.__name__.casefold() == name for c in type(widget).__mro__)
 
 
@@ -191,12 +219,15 @@ def _item_summary(ref: str, item: QuickItemLike) -> ScoredWidget:
         "window": window.title() if window is not None else "",
     }
     add_rect_fields(item, summary)
+
     return summary
 
 
 def summarize_match(ref: str, widget: SceneObject) -> ScoredWidget:
+    """Describe a search hit and register its ref."""
     if not isinstance(widget, QtWidgets.QWidget):
         return _item_summary(ref, widget)
+
     g = widget.geometry()
     summary: ScoredWidget = {
         "ref": ref,
@@ -210,11 +241,13 @@ def summarize_match(ref: str, widget: SceneObject) -> ScoredWidget:
         "enabled": widget.isEnabled(),
     }
     add_rect_fields(widget, summary)
+
     return summary
 
 
 def _scored(summary: ScoredWidget, score: float) -> ScoredWidget:
     summary["score"] = round(score, 3)
+
     return summary
 
 
@@ -223,10 +256,42 @@ def _scored(summary: ScoredWidget, score: float) -> ScoredWidget:
 _SEARCH_BUDGET_SECONDS = 8.0
 
 
+def _require_fields(search_fields: list[str]) -> set[str]:
+    """Validate the names of the fields to search."""
+    only = set(search_fields)
+    unknown = only - set(FIELD_WEIGHTS)
+
+    if unknown:
+        raise ValueError(f"Unknown search_fields {sorted(unknown)}; valid: {sorted(FIELD_WEIGHTS)}")
+
+    return only
+
+
+def _parent_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
+    """Widen the match to its parent, or keep it with a note."""
+    parent = widget.parentWidget()
+
+    if parent is None:
+        return widget, "Matched widget has no parent; captured it directly."
+
+    return parent, ""
+
+
+def _buddy_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
+    """Switch the match to its buddy, or keep it with a note."""
+    buddy = widget.buddy() if isinstance(widget, _QLabel) else None
+
+    if buddy is None:
+        return widget, "Matched widget has no buddy; captured it directly."
+
+    return buddy, ""
+
+
 class SemanticFinder:
     """Finds widgets by description and registers them as refs."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Search widgets and register hits in the given registry."""
         self._registry = registry
         #: Whether the most recent :meth:`_search` stopped at its time budget.
         self.truncated = False
@@ -234,8 +299,10 @@ class SemanticFinder:
     # ----------------------------------------------------------------- search
     def _windows(self, visible_only: bool) -> list[SceneObject]:
         app = running_app()
+
         if app is None:
             return []
+
         wins: list[SceneObject] = [
             w
             for w in top_level_widgets(app)
@@ -246,7 +313,27 @@ class SemanticFinder:
             for r in _quick.content_roots(visible_only=visible_only)
             if not _inside_widget_window(r)
         )
+
         return wins
+
+    def _search_roots(
+        self, root_ref: str | None, visible_only: bool
+    ) -> list[QtWidgets.QWidget | QuickItemLike]:
+        """Return the objects that a search starts from."""
+        if root_ref:
+            root = self._registry.resolve_or_raise(root_ref)
+
+            if not isinstance(root, _QWidget):
+                root = _quick.content_item(root) if _quick.is_window(root) else root
+
+                if root is None or not _quick.is_item(root):
+                    raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
+
+            roots: list[SceneObject] = [root]
+        else:
+            roots = self._windows(visible_only)
+
+        return roots
 
     def _search(
         self,
@@ -264,23 +351,13 @@ class SemanticFinder:
             raise ValueError(
                 "Give at least one of: describe, window_title, class_name, object_name"
             )
+
         only: set[str] | None = None
+
         if search_fields:
-            only = set(search_fields)
-            unknown = only - set(FIELD_WEIGHTS)
-            if unknown:
-                raise ValueError(
-                    f"Unknown search_fields {sorted(unknown)}; valid: {sorted(FIELD_WEIGHTS)}"
-                )
-        if root_ref:
-            root = self._registry.resolve_or_raise(root_ref)
-            if not isinstance(root, _QWidget):
-                root = _quick.content_item(root) if _quick.is_window(root) else root
-                if root is None or not _quick.is_item(root):
-                    raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
-            roots: list[SceneObject] = [root]
-        else:
-            roots = self._windows(visible_only)
+            only = _require_fields(search_fields)
+
+        roots = self._search_roots(root_ref, visible_only)
 
         windows_only = bool(window_title) and not (describe or class_name or object_name)
         self._registry.release_invalid_holds()
@@ -289,45 +366,61 @@ class SemanticFinder:
         seen: set[int] = set()
         self.truncated = False
         deadline = time.monotonic() + _SEARCH_BUDGET_SECONDS
+
         for win in roots:
             title = _window_title(win)
             title_score = score(window_title, title) if window_title else 1.0
+
             if title_score < min_score:
                 continue
+
             if windows_only:
                 if id(win) not in seen:
                     seen.add(id(win))
                     hits.append((win, title_score, "window_title", title))
+
                 continue
+
             members: list[SceneObject]
+
             if isinstance(win, _QWidget):
                 members = [win, *win.findChildren(_QWidget)]
                 members.extend(self._hosted_items(members))
             else:
                 members = list(_quick.iter_items(win))
+
             # PySide can invalidate a matching item's wrapper when a non-matching
             # ancestor wrapper from this traversal is collected. Retain the walk
             # until refs expire, including items from earlier windows.
             self._registry.hold(*(member for member in members if _quick.is_item(member)))
+
             for widget in members:
                 if id(widget) in seen:
                     continue
+
                 if time.monotonic() > deadline:
                     self.truncated = True
+
                     break
+
                 if _quick.is_item(widget) and widget is not win and item_is_internal(widget, win):
                     continue
+
                 if visible_only and not (
                     _quick.effective_visible(widget)
                     if _quick.is_item(widget)
                     else widget.isVisible()
                 ):
                     continue
+
                 if class_name and not _class_matches(widget, class_name):
                     continue
+
                 if object_name and not _name_matches(widget, object_name, self._registry):
                     continue
+
                 seen.add(id(widget))
+
                 if describe:
                     fields = (
                         _widget_fields(widget)
@@ -335,23 +428,30 @@ class SemanticFinder:
                         else _item_fields(widget, self._registry)
                     )
                     match = best_match(describe, fields, only=only)
+
                     if match is None or match.score < min_score:
                         continue
+
                     hits.append((widget, match.score, match.field, match.value))
                 else:
                     hits.append((widget, 1.0, "", ""))
+
         hits.sort(key=lambda h: (-h[1], not h[0].isVisible()))
+
         return hits
 
     @staticmethod
     def _hosted_items(widgets: list[SceneObject]) -> list[QuickItemLike]:
         """QML items inside any QQuickWidget among ``widgets``."""
         out: list[QuickItemLike] = []
+
         for widget in widgets:
             if _quick.is_quick_widget(widget):
                 root = _quick.content_item(widget)
+
                 if root is not None:
                     out.extend(_quick.iter_items(root))
+
         return out
 
     def find(
@@ -378,17 +478,23 @@ class SemanticFinder:
             root_ref=root_ref,
         )[:max_results]
         out: list[ScoredWidget] = []
+
         for widget, sc, field, value in hits:
             ref = self._registry.register(widget, prefix=_quick.ref_prefix(widget))
             item: ScoredWidget = summarize_match(ref, widget)
             item["score"] = round(sc, 3)
+
             if field:
                 item["matched_field"] = field
                 item["matched_value"] = value[:120]
+
             out.append(item)
+
         reply: FindReply = {"widgets": out, "count": len(out)}
+
         if self.truncated:
             reply["truncated"] = True
+
         return reply
 
     # ----------------------------------------------------------------- target
@@ -396,27 +502,28 @@ class SemanticFinder:
         """Choose what to capture relative to a match. Returns ``(target, note)``."""
         if mode not in _EXPAND_MODES:
             raise ValueError(f"expand must be one of {_EXPAND_MODES}")
+
         if not isinstance(widget, _QWidget):
             return self._expand_item(widget, mode)
+
         if mode == "window":
             return widget.window(), ""
+
         if mode == "parent":
-            parent = widget.parentWidget()
-            if parent is None:
-                return widget, "Matched widget has no parent; captured it directly."
-            return parent, ""
+            return _parent_of(widget)
+
         if mode == "buddy":
-            buddy = widget.buddy() if isinstance(widget, _QLabel) else None
-            if buddy is None:
-                return widget, "Matched widget has no buddy; captured it directly."
-            return buddy, ""
+            return _buddy_of(widget)
+
         if mode == "auto" and isinstance(widget, _QLabel) and not widget.isWindow():
             parent = widget.parentWidget()
+
             if parent is not None:
                 return parent, (
                     f"Matched a label; captured its parent {type(parent).__name__}. "
                     "Use expand='self' for the label alone or 'buddy' for its field."
                 )
+
         return widget, ""
 
     @staticmethod
@@ -424,14 +531,20 @@ class SemanticFinder:
         if mode == "window":
             window = _quick.window_of(item)
             root = _quick.root_item(window) if window is not None else None
+
             return (root if root is not None else item), ""
+
         if mode == "parent":
             parent = item.parentItem()
+
             if parent is None:
                 return item, "Matched item has no parent; captured it directly."
+
             return parent, ""
+
         if mode == "buddy":
             return item, "QML items have no buddy; captured the item directly."
+
         return item, ""
 
     def find_target(
@@ -458,25 +571,31 @@ class SemanticFinder:
             visible_only=visible_only,
             root_ref=root_ref,
         )
+
         if not hits:
             raise ValueError(
                 "No widget matched. Try qt_find_widget / qt_snapshot to see what is on "
                 "screen, lower min_score, or set visible_only=false."
             )
+
         if not 0 <= index < len(hits):
             raise ValueError(f"index {index} is out of range; {len(hits)} widget(s) matched.")
+
         widget, sc, field, value = hits[index]
         target, note = self.expand(widget, expand)
         others = [h for i, h in enumerate(hits) if i != index]
+
         if others and others[0][1] >= sc - 0.05:
             note = (note + " " if note else "") + (
                 f"{len(hits)} similar matches; pass index=N or a narrower description."
             )
+
         reg = self._registry
         matched = summarize_match(reg.register(widget, prefix=_quick.ref_prefix(widget)), widget)
         matched["score"] = round(sc, 3)
         matched["matched_field"] = field
         matched["matched_value"] = value[:120]
+
         return {
             "ref": reg.register(target, prefix=_quick.ref_prefix(target)),
             "target": summarize_match(

@@ -44,8 +44,10 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=f"TOML config file, e.g. qtpy-mcp.toml (env: {config.ENV_CONFIG})",
     )
+
     for option in config.OPTIONS:
         text = f"{option.help} (env: {option.env})"
+
         if option.key == "read_only":
             parser.add_argument(
                 option.flag, dest=option.key, action="store_const", const=True, help=text
@@ -63,6 +65,7 @@ def _parser() -> argparse.ArgumentParser:
                 metavar=option.key.upper().replace("_", "-"),
                 help=text,
             )
+
     return parser
 
 
@@ -70,11 +73,14 @@ def _transport_security(settings: config.Settings) -> TransportSecuritySettings 
     """DNS-rebinding rules for ``--allowed-hosts``; ``None`` keeps the SDK default."""
     if not settings.allowed_hosts:
         return None
+
     hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
+
     for host in settings.allowed_hosts:
         hosts += [host, f"{host}:*"] if ":" not in host else [host]
         origins += [f"http://{host}", f"http://{host}:*"] if ":" not in host else [f"http://{host}"]
+
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins
     )
@@ -87,6 +93,7 @@ async def _serve(settings: config.Settings) -> None:
     async with anyio.create_task_group() as tasks:
         if settings.idle_timeout > 0:
             tasks.start_soon(mcp_server.instance_manager.run_idle_reaper, settings.idle_timeout)
+
         try:
             if settings.transport == "http":
                 await mcp_server.mcp.run_streamable_http_async(
@@ -101,23 +108,31 @@ async def _serve(settings: config.Settings) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Parse the command line and run the MCP server."""
     parser = _parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+
     if args.version:
         print(f"qtpy-mcp {__version__}")  # noqa: T201
+
         return
+
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(message)s")
     cli = {key: value for key, value in vars(args).items() if key not in {"version", "config"}}
+
     try:
         settings = config.resolve(cli, config_path=args.config)
     except config.ConfigError as exc:
         parser.error(str(exc))
+
     from qtpy_mcp.server import mcp_server  # noqa: F401  (registers the tools)
 
     config.apply(settings)
     warning = config.http_warning(settings)
+
     if warning:
         logger.warning(warning)
+
     anyio.run(_serve, settings)
 
 

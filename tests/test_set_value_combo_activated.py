@@ -17,10 +17,12 @@ from qtpy_mcp.probe.widget_actions import WidgetActions
 
 @pytest.fixture
 def combo(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QComboBox]:
+    """A shown combo box with three items."""
     box = QtWidgets.QComboBox()
     box.addItems(["alpha", "beta", "gamma"])
     box.show()
     qapp.processEvents()
+
     yield box
     box.close()
     qapp.processEvents()
@@ -29,6 +31,7 @@ def combo(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QComboBox]:
 def test_set_value_emits_activated_like_a_user_pick(
     registry: RefRegistry, combo: QtWidgets.QComboBox
 ) -> None:
+    """Set value emits activated like a user pick."""
     picked: list[tuple[int, str]] = []
     combo.activated.connect(lambda index: picked.append((index, combo.itemText(index))))
     texts: list[str] = []
@@ -45,6 +48,7 @@ def test_set_value_emits_activated_like_a_user_pick(
 def test_set_value_to_the_current_item_emits_nothing(
     registry: RefRegistry, combo: QtWidgets.QComboBox
 ) -> None:
+    """Set value to the current item emits nothing."""
     picked: list[int] = []
     combo.activated.connect(picked.append)
     ref = str(registry.register(combo))

@@ -2,18 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from Qt import QtCore, QtWidgets
 
 
-def build_window(title: str) -> Any:
-    """A main window with a form and a docked 'Render Queue' panel."""
-    window = QtWidgets.QMainWindow()
-    window.setWindowTitle(title)
-    window.resize(560, 360)
-
-    body = QtWidgets.QWidget()
+def _name_form(body: QtWidgets.QWidget) -> QtWidgets.QFormLayout:
+    """Give the body a form with the asset name field."""
     form = QtWidgets.QFormLayout(body)
     label = QtWidgets.QLabel("Name goes here:")
     field = QtWidgets.QLineEdit()
@@ -22,11 +15,30 @@ def build_window(title: str) -> Any:
     label.setBuddy(field)
     form.addRow(label, field)
 
+    return form
+
+
+def _publish_form() -> QtWidgets.QWidget:
+    """Build the asset name field and publish button."""
+    body = QtWidgets.QWidget()
+    form = _name_form(body)
+
     publish = QtWidgets.QPushButton("Publish")
     publish.setObjectName("publishButton")
     publish.setToolTip("Publish the selected asset to the shared library")
     publish.setStatusTip("Push to production")
     form.addRow(publish)
+
+    return body
+
+
+def build_window(title: str) -> QtWidgets.QMainWindow:
+    """A main window with a form and a docked 'Render Queue' panel."""
+    window = QtWidgets.QMainWindow()
+    window.setWindowTitle(title)
+    window.resize(560, 360)
+
+    body = _publish_form()
     window.setCentralWidget(body)
 
     dock = QtWidgets.QDockWidget("Render Queue", window)
@@ -39,4 +51,5 @@ def build_window(title: str) -> Any:
         or QtCore.Qt.DockWidgetArea.RightDockWidgetArea
     )
     window.addDockWidget(right, dock)
+
     return window

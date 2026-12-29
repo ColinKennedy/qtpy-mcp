@@ -27,10 +27,21 @@ _DRAG_STEPS = 6
 _MAX_QML_NODES = 500
 
 
+def _require_scene(view: QtWidgets.QGraphicsView) -> QtWidgets.QGraphicsScene:
+    """Return the view's scene, rejecting a view without one."""
+    scene = view.scene()
+
+    if scene is None:
+        raise ValueError("No scene attached to view")
+
+    return scene
+
+
 class GraphicsQmlActions:
     """Click/drag QGraphicsItems; list QML item trees (when QtQuick is available)."""
 
     def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
         self._registry = registry
 
     # --------------------------------------------------------------- graphics
@@ -57,11 +68,12 @@ class GraphicsQmlActions:
         _quick.reject_quick(
             view, ref, "a QGraphicsView", "Click or drag Quick items with qt_click or qt_drag."
         )
+
         if not isinstance(view, _QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
-        scene = view.scene()
-        if scene is None:
-            raise ValueError("No scene attached to view")
+
+        scene = _require_scene(view)
+
         items = scene.items()
         target = self._pick(items, item, text)
         start = target.sceneBoundingRect().center()
@@ -76,12 +88,14 @@ class GraphicsQmlActions:
                 end = self._pick(items, to_item, None).sceneBoundingRect().center()
             else:
                 raise ValueError("drag needs to=[x, y] or to_item")
+
             self._drag(view, start, end, qt_button)
         else:
             raise ValueError(f"Unknown action {action!r} (click, drag)")
 
         _QApplication.processEvents()
         pos = target.pos()
+
         return {
             "ok": True,
             "class": type(target).__name__,
@@ -96,13 +110,18 @@ class GraphicsQmlActions:
         if index is not None:
             if index < 0 or index >= len(items):
                 raise ValueError(f"item {index} out of range (0..{len(items) - 1})")
+
             return items[index]
+
         if text is not None:
             for candidate in items:
                 label = item_text(candidate)
+
                 if label is not None and text in label:
                     return candidate
+
             raise ValueError(f"No text item containing {text!r}")
+
         raise ValueError("Provide item (index) or text")
 
     @staticmethod
@@ -110,6 +129,7 @@ class GraphicsQmlActions:
         local = view.mapFromScene(scene_pos)
         point = _QPointF(float(local.x()), float(local.y()))
         viewport = view.viewport()
+
         return point, _QPointF(viewport.mapToGlobal(local))
 
     def _send(
@@ -134,6 +154,7 @@ class GraphicsQmlActions:
         release = _QEvent.Type.MouseButtonRelease
         self._send(view, press, pos, button, button)
         self._send(view, release, pos, button, none)
+
         if double:
             self._send(view, _QEvent.Type.MouseButtonDblClick, pos, button, button)
             self._send(view, release, pos, button, none)
@@ -143,6 +164,7 @@ class GraphicsQmlActions:
     ) -> None:
         none = _Qt.MouseButton.NoButton
         self._send(view, _QEvent.Type.MouseButtonPress, start, button, button)
+
         for step in range(1, _DRAG_STEPS + 1):
             t = step / _DRAG_STEPS
             point = _QPointF(
@@ -150,9 +172,27 @@ class GraphicsQmlActions:
             )
             self._send(view, _QEvent.Type.MouseMove, point, none, button)
             _QApplication.processEvents()
+
         self._send(view, _QEvent.Type.MouseButtonRelease, end, button, none)
 
     # -------------------------------------------------------------------- QML
+
+    def _item_roots(self, ref: str | None) -> list[QuickItemLike]:
+        """Return the QML root items to list."""
+        roots: list[QuickItemLike] = []
+
+        if ref is not None:
+            obj = self._registry.resolve_or_raise(ref)
+            root = _quick.root_item(obj)
+
+            if root is None:
+                raise ValueError(f"Ref {ref} ({type(obj).__name__}) has no QML root item")
+
+            roots.append(root)
+        else:
+            roots.extend(_quick.content_roots())
+
+        return roots
 
     def qml_items(self, ref: str | None = None, max_depth: int = 8) -> QmlItemsReply:
         """List the QQuickItem tree of a QQuickWidget / QQuickView / QQuickWindow.
@@ -163,17 +203,11 @@ class GraphicsQmlActions:
         if _quick.quick_module() is None:
             return {"available": False, "reason": f"{QT_BINDING}.QtQuick is not installed"}
 
-        roots: list[QuickItemLike] = []
-        if ref is not None:
-            obj = self._registry.resolve_or_raise(ref)
-            root = _quick.root_item(obj)
-            if root is None:
-                raise ValueError(f"Ref {ref} ({type(obj).__name__}) has no QML root item")
-            roots.append(root)
-        else:
-            roots.extend(_quick.content_roots())
+        roots = self._item_roots(ref)
+
         counter = [0]
         trees = [self._item(r, max_depth, counter) for r in roots]
+
         return {"available": True, "roots": trees, "truncated": counter[0] >= _MAX_QML_NODES}
 
     def _item(self, item: QuickItemLike, depth: int, counter: list[int]) -> QmlItem:
@@ -190,16 +224,20 @@ class GraphicsQmlActions:
             "visible": item.isVisible(),
             "enabled": item.isEnabled(),
         }
+
         for prop in ("text", "source", "color", "checked", "value", "currentIndex"):
             if _quick.has_property(item, prop):
                 info[prop] = _quick.plain(item.property(prop))
+
         children = _quick.child_items(item)
+
         if depth > 0 and counter[0] < _MAX_QML_NODES:
             info["children"] = [
                 self._item(c, depth - 1, counter) for c in children if counter[0] < _MAX_QML_NODES
             ]
         elif children:
             info["children_hidden"] = len(children)
+
         return info
 
     def qml_property(
@@ -217,10 +255,13 @@ class GraphicsQmlActions:
         (invoke method ``name`` with ``args``; QML functions take and return plain values).
         """
         obj = self._registry.resolve_or_raise(ref)
+
         if _quick.is_quick_widget(obj):
             obj = _quick.root_item(obj) or obj
+
         info: QmlPropertyReply = {"ref": ref, "class": self._class(obj)}
         qobj = _quick.as_qobject(obj)
+
         if action == "list":
             info["properties"] = _quick.list_properties(qobj)
         elif action == "signals":
@@ -243,6 +284,7 @@ class GraphicsQmlActions:
             _QApplication.processEvents()
         else:
             raise ValueError(f"Unknown action {action!r} (get, set, list, signals, methods, call)")
+
         return info
 
     @staticmethod
@@ -258,8 +300,10 @@ class GraphicsQmlActions:
     def _call(obj: QtCore.QObject, name: str, args: JsonList) -> object:
         """Invoke a QML function / ``Q_INVOKABLE`` / slot by name with plain-value arguments."""
         known = {m["name"] for m in _quick.list_methods(obj, include_base=True)}
+
         if name not in known:
             raise ValueError(f"{type(obj).__name__} has no invokable method {name!r}")
+
         # Shared with qt_invoke_slot: resolves the overload from the declared meta-object
         # signature, converts the JSON arguments to the declared types (QString, int, QVariant
         # for untyped QML functions ...) and calls the method with its declared return type.

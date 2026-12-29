@@ -5,15 +5,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from typing import Any
+from collections.abc import Callable, Iterator
 
 import pytest
 
 from qtpy_mcp.probe._qt import Q_ARG, QtWidgets
+from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.ref_registry import RefRegistry
-from tests.qml_core_support import has_quick, load_view, pump
+from tests.qml_core_support import LoadedView, has_quick, load_view, pump
 
 pytestmark = [
     pytest.mark.qt,
@@ -26,47 +26,60 @@ pytestmark = [
 ]
 
 
-@pytest.fixture
-def call(qapp: QtWidgets.QApplication) -> Iterator[Any]:
-    views: list[Any] = []
+_Call = Callable[[str, list[object]], tuple[object, QuickItemLike]]
 
-    def _call(fixture: str, args: list[Any]) -> tuple[object, Any]:
+
+@pytest.fixture
+def call(qapp: QtWidgets.QApplication) -> Iterator[_Call]:
+    """Record the call and return a canned reply."""
+    views: list[LoadedView] = []
+
+    def _call(fixture: str, args: list[object]) -> tuple[object, QuickItemLike]:
         view = load_view(fixture, show=False)
         views.append(view)
         root = view.rootObject()
+        assert root is not None
         registry = RefRegistry()
         reply = Interactor(registry).invoke_slot(registry.register(root, "q"), "scale", args)
+
         return reply["result"], root
 
     yield _call
+
     for view in views:
         view.close()
         view.deleteLater()
+
     pump(20)
 
 
-def test_typed_real_argument_and_return(call: Any) -> None:
+def test_typed_real_argument_and_return(call: _Call) -> None:
+    """Typed real argument and return."""
     result, _ = call("scale_typed_double.qml", [2.5])
     assert result == 3.75
     assert isinstance(result, float)
 
 
-def test_untyped_argument_and_return(call: Any) -> None:
+def test_untyped_argument_and_return(call: _Call) -> None:
+    """Untyped argument and return."""
     result, _ = call("scale_untyped.qml", ["untyped collision"])
     assert result == "untyped collision"
 
 
-def test_no_arguments_typed_string_return(call: Any) -> None:
+def test_no_arguments_typed_string_return(call: _Call) -> None:
+    """No arguments typed string return."""
     result, _ = call("scale_no_args.qml", [])
     assert result == "colliding return"
 
 
-def test_typed_argument_without_return_has_side_effect(call: Any) -> None:
+def test_typed_argument_without_return_has_side_effect(call: _Call) -> None:
+    """Typed argument without return has side effect."""
     result, root = call("scale_no_return.qml", ["side effect"])
     assert result is None
     assert root.property("lastCall") == "side effect"
 
 
-def test_false_return_is_kept(call: Any) -> None:
+def test_false_return_is_kept(call: _Call) -> None:
+    """False return is kept."""
     result, _ = call("scale_bool.qml", [True])
     assert result is False

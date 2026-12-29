@@ -18,6 +18,7 @@ SCRIPT = Path(__file__).resolve().parent / "fixtures" / "qml_soak_invokable_life
 
 
 def test_qml_invoker_does_not_accumulate_python_calls_for_destroyed_editors() -> None:
+    """QML invoker does not accumulate python calls for destroyed editors."""
     proc = run_native_case(SCRIPT, "invoke", require_return=True, timeout=25)
     warm, final = [json.loads(row) for row in proc.stdout.splitlines()]
     assert warm["destroyed"] == warm["cycle"] == 100

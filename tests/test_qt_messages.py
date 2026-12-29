@@ -11,6 +11,7 @@ def probe(qapp):
     p = Probe(qapp, port=0)
     assert p.start()
     qapp.processEvents()
+
     yield p
     p._rpc._server.close()
     p.setParent(None)
@@ -65,6 +66,7 @@ def test_message_buffer_limit(qapp, probe):
 
     for i in range(_MESSAGE_BUFFER_MAX + 100):
         qWarning(f"msg {i}")
+
     qapp.processEvents()
 
     # Buffer should be capped
@@ -94,10 +96,12 @@ def test_shutdown_restores_previous_message_handler(qapp):
     seen: list[str] = []
 
     def earlier(_msg_type, _context, message):
+        """Record a message as the previously installed handler."""
         seen.append(message)
 
     _QtCore.qInstallMessageHandler(earlier)
     p = Probe(qapp, port=0)
+
     try:
         _QtCore.qWarning("while installed")
         assert "while installed" in [m["message"] for m in p._messages]

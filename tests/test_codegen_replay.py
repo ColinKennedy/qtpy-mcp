@@ -37,6 +37,7 @@ def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def _ref_of(found: str) -> str:
     match = re.search(r"\[ref=(\w+)\]", found)
     assert match, found
+
     return match.group(1)
 
 
@@ -45,6 +46,7 @@ async def _record_session(instance: str) -> str:
         return _ref_of(await mcp_server.qt_find_widget(object_name=object_name, instance=instance))
 
     await mcp_server.qt_codegen(action="start")
+
     try:
         button = await ref("IncrementButton")
         await mcp_server.qt_click(button, instance=instance)
@@ -55,6 +57,7 @@ async def _record_session(instance: str) -> str:
         out = await mcp_server.qt_codegen(
             action="stop", app_command=APP_COMMAND, test_name="test_replay"
         )
+
     return out
 
 
@@ -70,11 +73,14 @@ def _run_generated(test_file: Path, tmp_path: Path) -> subprocess.CompletedProce
 
 
 @pytest.mark.slow
+# wanna-split: ignore[WS201, WS204]
 def test_generated_test_replays_unmodified_and_after_a_ui_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Generated test replays unmodified and after a UI change."""
     monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     launched = launch_and_wait(APP_COMMAND, name="codegen-sample", timeout=STARTUP_TIMEOUT)
+
     try:
         output = asyncio.run(_record_session(launched.instance.id))
     finally:
@@ -106,6 +112,7 @@ async def _record_two_apps(first: str, second: str) -> str:
         return _ref_of(await mcp_server.qt_find_widget(object_name=object_name, instance=instance))
 
     await mcp_server.qt_codegen(action="start")
+
     try:
         one = await ref("IncrementButton", first)
         two = await ref("IncrementButton", second)
@@ -122,16 +129,20 @@ async def _record_two_apps(first: str, second: str) -> str:
             app_commands={"app1": APP_COMMAND, "app2": APP_COMMAND},
             test_name="test_two_apps",
         )
+
     return out
 
 
 @pytest.mark.slow
+# wanna-split: ignore[WS201]
 def test_one_recording_spans_two_apps_and_replays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """One recording spans two apps and replays."""
     monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     one = launch_and_wait(APP_COMMAND, name="codegen-one", timeout=STARTUP_TIMEOUT)
     two = launch_and_wait(APP_COMMAND, name="codegen-two", timeout=STARTUP_TIMEOUT)
+
     try:
         output = asyncio.run(_record_two_apps(one.instance.id, two.instance.id))
     finally:

@@ -19,5 +19,7 @@ def pillow_available() -> bool:
         importlib.import_module("PIL.Image")
     except ImportError as exc:
         logger.debug("Pillow is not importable: %s", exc)
+
         return False
+
     return True

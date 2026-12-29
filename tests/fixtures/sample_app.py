@@ -34,6 +34,73 @@ QWidget = _QtWidgets.QWidget
 OFFSCREEN_ARGS = ["-platform", "offscreen"]
 
 
+def _project_tree() -> QTreeWidget:
+    """Build the project explorer tree."""
+    tree = QTreeWidget()
+    tree.setObjectName("ProjectExplorer")
+    tree.setHeaderLabels(["Name"])
+    wells = QTreeWidgetItem(tree, ["Wells"])
+    QTreeWidgetItem(wells, ["SGS-1"])
+    QTreeWidgetItem(wells, ["SGS-3"])
+    volumes = QTreeWidgetItem(tree, ["Volumes"])
+    QTreeWidgetItem(volumes, ["Seismic-A"])
+    tree.expandAll()
+
+    return tree
+
+
+def _graphics_view() -> QGraphicsView:
+    """Build a graphics view with three items."""
+    gview = QGraphicsView()
+    gview.setObjectName("TestGraphicsView")
+    scene = QGraphicsScene(gview)  # parent to gview to prevent GC
+    scene.setObjectName("TestScene")
+    scene.addItem(QGraphicsRectItem(0, 0, 100, 50))
+    scene.addItem(QGraphicsEllipseItem(120, 0, 80, 80))
+    text_item = QGraphicsTextItem("Hello")
+    text_item.setPos(0, 60)
+    scene.addItem(text_item)
+    gview.setScene(scene)
+
+    return gview
+
+
+def _no_layout_container() -> QWidget:
+    """Build a layout-less widget with two overlapping labels."""
+    no_layout_container = QWidget()
+    no_layout_container.setObjectName("NoLayoutContainer")
+    child_a = QLabel("ChildA", no_layout_container)
+    child_a.setObjectName("ChildA")
+    child_a.setGeometry(0, 0, 50, 20)
+    child_b = QLabel("ChildB", no_layout_container)
+    child_b.setObjectName("ChildB")
+    child_b.setGeometry(0, 0, 50, 20)  # overlaps with ChildA
+
+    return no_layout_container
+
+
+def _move_last_to_front(layout: QVBoxLayout) -> None:
+    """Move the layout's last widget to the first position."""
+    taken = layout.takeAt(layout.count() - 1)
+    moved_widget = taken.widget() if taken is not None else None
+
+    if moved_widget is not None:
+        layout.insertWidget(0, moved_widget)
+
+
+def _left_panel() -> QFrame:
+    """Build the left panel holding the project tree."""
+    left = QFrame()
+    left.setObjectName("LeftPanel")
+    left_layout = QVBoxLayout()
+    left.setLayout(left_layout)
+
+    tree = _project_tree()
+    left_layout.addWidget(tree)
+
+    return left
+
+
 def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow:
     """Build a representative widget hierarchy for testing.
 
@@ -53,21 +120,7 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
     central.setLayout(root_layout)
 
     # --- Left panel: tree widget ---
-    left = QFrame()
-    left.setObjectName("LeftPanel")
-    left_layout = QVBoxLayout()
-    left.setLayout(left_layout)
-
-    tree = QTreeWidget()
-    tree.setObjectName("ProjectExplorer")
-    tree.setHeaderLabels(["Name"])
-    wells = QTreeWidgetItem(tree, ["Wells"])
-    QTreeWidgetItem(wells, ["SGS-1"])
-    QTreeWidgetItem(wells, ["SGS-3"])
-    volumes = QTreeWidgetItem(tree, ["Volumes"])
-    QTreeWidgetItem(volumes, ["Seismic-A"])
-    tree.expandAll()
-    left_layout.addWidget(tree)
+    left = _left_panel()
 
     # --- Right panel: form + graphics view ---
     right = QFrame()
@@ -109,27 +162,11 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
     right_layout.addWidget(tabs)
 
     # Graphics view with scene
-    gview = QGraphicsView()
-    gview.setObjectName("TestGraphicsView")
-    scene = QGraphicsScene(gview)  # parent to gview to prevent GC
-    scene.setObjectName("TestScene")
-    scene.addItem(QGraphicsRectItem(0, 0, 100, 50))
-    scene.addItem(QGraphicsEllipseItem(120, 0, 80, 80))
-    text_item = QGraphicsTextItem("Hello")
-    text_item.setPos(0, 60)
-    scene.addItem(text_item)
-    gview.setScene(scene)
+    gview = _graphics_view()
     right_layout.addWidget(gview)
 
     # Layout-less container (for layout inspector testing)
-    no_layout_container = QWidget()
-    no_layout_container.setObjectName("NoLayoutContainer")
-    child_a = QLabel("ChildA", no_layout_container)
-    child_a.setObjectName("ChildA")
-    child_a.setGeometry(0, 0, 50, 20)
-    child_b = QLabel("ChildB", no_layout_container)
-    child_b.setObjectName("ChildB")
-    child_b.setGeometry(0, 0, 50, 20)  # overlaps with ChildA
+    no_layout_container = _no_layout_container()
     right_layout.addWidget(no_layout_container)
 
     # QThread worker (for thread inspector testing)
@@ -139,6 +176,7 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
     # Splitter
     splitter = QSplitter(Qt.Orientation.Horizontal)
     splitter.setObjectName("MainSplitter")
+
     if rearranged:
         wrapper = QFrame()
         wrapper.setObjectName("RightWrapper")
@@ -146,15 +184,14 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
         wrapper.setLayout(wrapper_layout)
         wrapper_layout.addWidget(QLabel("Moved"))
         wrapper_layout.addWidget(right)
-        taken = right_layout.takeAt(right_layout.count() - 1)
-        moved_widget = taken.widget() if taken is not None else None
-        if moved_widget is not None:
-            right_layout.insertWidget(0, moved_widget)
+        _move_last_to_front(right_layout)
+
         splitter.addWidget(wrapper)
         splitter.addWidget(left)
     else:
         splitter.addWidget(left)
         splitter.addWidget(right)
+
     root_layout.addWidget(splitter)
 
     return win
@@ -167,6 +204,7 @@ def create_app(rearranged: bool = False) -> tuple[QApplication, QMainWindow]:
     win = build_sample_app(app, rearranged=rearranged)
     win.show()
     app.processEvents()
+
     return app, win
 
 
@@ -178,7 +216,9 @@ if __name__ == "__main__":
     sys.argv = [a for a in sys.argv if a not in ("--serve", "--rearranged")]
     app, win = create_app(rearranged=moved)
     print("Sample app created. Window visible:", win.isVisible())
+
     if serve:
         win.setWindowTitle("qtpy-mcp sample app")
         sys.exit(int(app.exec() if hasattr(app, "exec") else app.exec_()))
+
     sys.exit(0)

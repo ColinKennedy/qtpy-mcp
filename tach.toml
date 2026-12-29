@@ -1,0 +1,85 @@
+# qtpy-mcp public API.
+#
+# Read by:
+#   - privata (module privacy checker): `source_roots` and `[[interfaces]]`. Names listed here count
+#     as public even when qtpy-mcp itself never uses them.
+#   - lapsed (`deadcode` CLI): the same two, via `--tach-config tach.toml`.
+#   - tach-signatures: compares the call signatures of these names against the base branch.
+
+source_roots = ["src"]
+
+# The installed version of the package.
+[[interfaces]]
+from = ["qtpy_mcp"]
+expose = ["__version__"]
+
+# Install the probe into a running Qt application.
+[[interfaces]]
+from = ["qtpy_mcp.probe"]
+expose = ["Probe", "install"]
+
+# Drive a probe from plain Python, over a socket or in the same process.
+[[interfaces]]
+from = ["qtpy_mcp.client"]
+expose = [
+    "AsyncQtClient",
+    "InProcessAsyncClient",
+    "InProcessQtClient",
+    "QtClient",
+    "QtClientError",
+    "connect",
+    "connect_async",
+]
+
+# Turn recorded actions into a pytest script, and find its widgets again when the script runs.
+[[interfaces]]
+from = ["qtpy_mcp.client.codegen"]
+expose = [
+    "PLACEHOLDER_COMMAND",
+    "LocatorError",
+    "RecordedCall",
+    "Recorder",
+    "apps_in",
+    "emit_pytest_file",
+    "emit_pytest_source",
+    "locate",
+]
+
+# Pytest fixtures for launching and driving apps under test.
+[[interfaces]]
+from = ["qtpy_mcp.pytest_plugin"]
+expose = ["qtpy_mcp_inprocess", "qtpy_mcp_launch", "qtpy_mcp_settings_env"]
+
+# Entry point of the `qtpy-mcp` command, which runs the MCP server.
+[[interfaces]]
+from = ["qtpy_mcp.server.__main__"]
+expose = ["main"]
+
+# Stored descriptions that find a widget again, used by generated scripts.
+[[interfaces]]
+from = ["qtpy_mcp.locator_types"]
+expose = [
+    "LOCATOR_VERSION",
+    "Locator",
+    "LocatorAttempt",
+    "LocatorResult",
+    "PathStep",
+    "ResolveResult",
+    "Stability",
+    "Strategy",
+]
+
+# Shapes of the replies that client methods return.
+[[interfaces]]
+from = ["qtpy_mcp.reply_types"]
+expose = [".*"]
+
+# Types of the JSON values that client calls send.
+[[interfaces]]
+from = ["qtpy_mcp.json_types"]
+expose = ["JSON", "JsonList", "JsonObject"]
+
+# Named stand-ins for untyped objects and callables that appear in public signatures.
+[[interfaces]]
+from = ["qtpy_mcp.untyped"]
+expose = ["AnyCallable", "BlenderObject", "Factory", "ProbeResult", "VtkObject"]

@@ -13,6 +13,7 @@ from qtpy_mcp.probe.widget_actions import WidgetActions
 
 @pytest.fixture
 def lazy_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QMainWindow]:
+    """Show a window whose menus are filled only when opened."""
     window = QtWidgets.QMainWindow()
     window.setObjectName("LazyWindow")
     window.triggered_names = []  # type: ignore[attr-defined]
@@ -31,6 +32,7 @@ def lazy_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QMainWindow]
     window.show()
     qapp.processEvents()
     assert edit.actions() == []
+
     yield window
     window.close()
 
@@ -38,6 +40,7 @@ def lazy_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QMainWindow]
 def test_menu_path_triggers_an_item_of_a_menu_that_was_never_opened(
     registry: RefRegistry, lazy_window: QtWidgets.QMainWindow
 ) -> None:
+    """``menu_path`` fills a lazy menu before triggering its item."""
     WidgetActions(registry).menu_path("Edit > Select All")
 
     assert lazy_window.triggered_names == ["select all"]  # type: ignore[attr-defined]
@@ -46,6 +49,7 @@ def test_menu_path_triggers_an_item_of_a_menu_that_was_never_opened(
 def test_menu_path_lists_a_menu_that_was_never_opened(
     registry: RefRegistry, lazy_window: QtWidgets.QMainWindow
 ) -> None:
+    """Listing a lazy menu fills it first."""
     listing = WidgetActions(registry).menu_path("Edit", action="list")
 
     assert [item["text"] for item in listing["items"]] == ["Select All"]

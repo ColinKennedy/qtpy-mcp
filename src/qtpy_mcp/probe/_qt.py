@@ -21,9 +21,10 @@ import importlib
 import logging
 import os
 import sys
-from collections.abc import Callable
 from types import ModuleType
 from typing import TYPE_CHECKING, TypeVar
+
+from qtpy_mcp.untyped import AnyCallable
 
 if TYPE_CHECKING:
     import Qt
@@ -47,6 +48,7 @@ def _import_candidate(name: str) -> ModuleType | None:
         return importlib.import_module(name)
     except ImportError as exc:
         logger.debug("Qt.py candidate %r is not importable: %s", name, exc)
+
         return None
 
 
@@ -67,10 +69,12 @@ def _prefer_host_binding() -> None:
     """
     if "QT_PREFERRED_BINDING" in os.environ:
         return
+
     for binding in _BINDINGS:
         if f"{binding}.QtCore" in sys.modules:
             logger.debug("Host already loaded %s; asking Qt.py to use it", binding)
             os.environ["QT_PREFERRED_BINDING"] = binding
+
             return
 
 
@@ -81,18 +85,24 @@ def resolve_qt_py() -> ModuleType:
         ImportError: No usable Qt.py exists; the message names the fix.
     """
     _prefer_host_binding()
+
     for name in _QT_PY_CANDIDATES:
         module = _import_candidate(name)
+
         if module is None:
             continue
+
         if _is_qt_py(module):
             logger.debug(
                 "Using Qt.py from %r (%s)",
                 name,
                 module.__file__ if hasattr(module, "__file__") else None,
             )
+
             return module
+
         logger.debug("Candidate %r is not Qt.py (no __binding__/QtCore); skipping", name)
+
     raise ImportError(
         "qtpy-mcp needs Qt.py, and none was found (tried: "
         + ", ".join(_QT_PY_CANDIDATES)
@@ -105,9 +115,11 @@ _MIN_QT_PY = (2, 0, 3)
 
 def _version_tuple(text: str) -> tuple[int, ...]:
     parts: list[int] = []
+
     for piece in text.split(".")[:3]:
         digits = "".join(ch for ch in piece if ch.isdigit())
         parts.append(int(digits) if digits else 0)
+
     return tuple(parts)
 
 
@@ -129,22 +141,28 @@ class _WithNativeFallback:
     def __getattr__(self, attribute: str) -> object:
         if hasattr(self._primary, attribute):
             return getattr(self._primary, attribute)
+
         logger.debug(
             "Qt.py lacks %s.%s; using the binding's own", self._primary.__name__, attribute
         )
         native = importlib.import_module(self._native_path)
+
         if not hasattr(native, attribute):
             raise AttributeError(f"{self._native_path} has no attribute {attribute!r}")
+
         return getattr(native, attribute)
 
 
 def _qt_submodule(qt_py: ModuleType, name: str) -> ModuleType | _WithNativeFallback:
     if not hasattr(qt_py, name):
         raise AttributeError(f"Qt.py has no submodule {name!r}")
+
     module: ModuleType = getattr(qt_py, name)
     version = _version_tuple(str(qt_py.__version__) if hasattr(qt_py, "__version__") else "0")
+
     if version >= _MIN_QT_PY:
         return module
+
     return _WithNativeFallback(module, str(qt_py.__binding__), name)
 
 
@@ -217,8 +235,10 @@ def running_app() -> QtWidgets.QApplication | None:
     it returns ``None`` before the application is created (and after it is destroyed).
     """
     app = QtWidgets.QApplication.instance()
+
     if app is None:
         return None  # type: ignore[unreachable]
+
     return app
 
 
@@ -226,6 +246,7 @@ def top_level_widgets(app: QtCore.QCoreApplication | None) -> list[QtWidgets.QWi
     """Top-level widgets, or ``[]`` when ``app`` is a ``QGuiApplication`` (pure Qt Quick host)."""
     if isinstance(app, QtWidgets.QApplication):
         return list(app.topLevelWidgets())
+
     return []
 
 
@@ -233,6 +254,7 @@ def all_widgets(app: QtCore.QCoreApplication | None) -> list[QtWidgets.QWidget]:
     """Every widget, or ``[]`` when ``app`` is a ``QGuiApplication`` (pure Qt Quick host)."""
     if isinstance(app, QtWidgets.QApplication):
         return list(app.allWidgets())
+
     return []
 
 
@@ -240,6 +262,7 @@ def active_window(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | No
     """The active widget window, or ``None`` when ``app`` is a ``QGuiApplication``."""
     if isinstance(app, QtWidgets.QApplication):
         return app.activeWindow()
+
     return None
 
 
@@ -247,6 +270,7 @@ def active_popup_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidge
     """The active popup widget, or ``None`` when ``app`` is a ``QGuiApplication``."""
     if isinstance(app, QtWidgets.QApplication):
         return app.activePopupWidget()
+
     return None
 
 
@@ -254,6 +278,7 @@ def active_modal_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidge
     """The active modal widget, or ``None`` when ``app`` is a ``QGuiApplication``."""
     if isinstance(app, QtWidgets.QApplication):
         return app.activeModalWidget()
+
     return None
 
 
@@ -261,16 +286,21 @@ def focus_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | Non
     """The focused widget, or ``None`` when ``app`` is a ``QGuiApplication``."""
     if isinstance(app, QtWidgets.QApplication):
         return app.focusWidget()
+
     return None
 
 
 def key_target_widget(app: QtCore.QCoreApplication | None) -> QtWidgets.QWidget | None:
-    """Where Qt delivers a key press: the active popup (a menu, a combo list) if one is open,
-    otherwise the focused widget. A popup grabs the keyboard, so the focus widget behind it
-    does not get the key."""
+    """Return the widget Qt delivers a key press to.
+
+    That is the active popup (a menu, a combo list) if one is open, otherwise the focused widget. A
+    popup grabs the keyboard, so the focus widget behind it does not get the key.
+    """
     popup = active_popup_widget(app)
+
     if popup is not None:
         return popup
+
     return focus_widget(app)
 
 
@@ -278,12 +308,15 @@ def _focus_domain_size(window: QtWidgets.QWidget) -> int:
     """Widgets in ``window``'s focus chain: itself plus descendants, minus nested windows."""
     count = 0
     pending = [window]
+
     while pending:
         widget = pending.pop()
         count += 1
+
         for child in widget.children():
             if isinstance(child, QtWidgets.QWidget) and not child.isWindow():
                 pending.append(child)
+
     return count
 
 
@@ -292,6 +325,7 @@ def _next_in_focus_chain(widget: QtWidgets.QWidget) -> QtWidgets.QWidget | None:
         return optional(widget.nextInFocusChain())
     except RuntimeError:
         logger.debug("nextInFocusChain failed for %r", widget, exc_info=True)
+
         return None
 
 
@@ -307,20 +341,22 @@ def focus_chain(window: QtWidgets.QWidget, limit: int = 5000) -> list[QtWidgets.
     chain = [window]
     seen = {id(window)}
     current = window
+
     for _ in range(min(_focus_domain_size(window), limit) - 1):
         nxt = _next_in_focus_chain(current)
+
         if nxt is None or id(nxt) in seen:
             break
+
         chain.append(nxt)
         seen.add(id(nxt))
         current = nxt
+
     return chain
 
 
 # PySide2 does not provide Q_ARG; callers fall back to calling the method directly.
-Q_ARG: Callable[..., object] | None = (
-    native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
-)
+Q_ARG: AnyCallable | None = native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
 
 
 class _Scope:
@@ -333,10 +369,13 @@ class _Scope:
     def __getattr__(self, name: str) -> object:
         if hasattr(self._owner, self._scope):
             scope = getattr(self._owner, self._scope)
+
             if scope is not None and hasattr(scope, name):
                 return getattr(scope, name)
+
         if not hasattr(self._owner, name):
             raise AttributeError(f"{type(self._owner).__name__} has no attribute {name!r}")
+
         return getattr(self._owner, name)
 
 
@@ -371,6 +410,7 @@ def _optional_module(name: str) -> ModuleType | None:
         return importlib.import_module(name)
     except ImportError:
         logger.debug("optional module %r is not installed", name)
+
         return None
 
 
@@ -385,8 +425,10 @@ def _shiboken() -> ModuleType | None:
     pass the check) and raises ``TypeError`` from ``ownedByPython``.
     """
     name = _SHIBOKEN_FOR.get(QT_BINDING)
+
     if name is None:
         return None
+
     return _optional_module(name)
 
 
@@ -397,13 +439,18 @@ def owned_by_python(obj: object) -> bool:
     caller never keeps an object alive that it did not need to.
     """
     shiboken = _shiboken()
+
     if shiboken is not None:
         return bool(shiboken.ownedByPython(obj))
+
     for name in ("PyQt6.sip", "PyQt5.sip", "sip"):
         module = _optional_module(name)
+
         if module is None:
             continue
+
         return bool(module.ispyowned(obj))
+
     return True
 
 
@@ -415,9 +462,12 @@ def invalidate_wrapper(obj: object) -> bool:
     the new object. Invalidating it makes the next lookup build a correct one.
     """
     shiboken = _shiboken()
+
     if shiboken is None:
         return False
+
     shiboken.invalidate(obj)
+
     return True
 
 
@@ -432,6 +482,7 @@ def release_wrapper_parent(obj: object) -> None:
     """
     if _shiboken() is None or not isinstance(obj, QtCore.QObject):
         return
+
     if QtCore.QObject.parent(obj) is None:
         QtCore.QObject.setParent(obj, None)
 
@@ -442,6 +493,8 @@ def is_valid_wrapper(obj: object) -> bool:
     Bindings without such a check (PyQt raises ``RuntimeError`` on use) report ``True``.
     """
     shiboken = _shiboken()
+
     if shiboken is None:
         return True
+
     return bool(shiboken.isValid(obj))

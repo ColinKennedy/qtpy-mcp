@@ -6,8 +6,44 @@ QLabel = _QtWidgets.QLabel
 QVBoxLayout = _QtWidgets.QVBoxLayout
 QWidget = _QtWidgets.QWidget
 
+from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import WidgetDetailsReply
+
+
+def _show_labelled_widget() -> QtWidgets.QWidget:
+    """Show labelled widget."""
+    w = QWidget()
+    w.setObjectName("LayoutTestWidget")
+    layout = QVBoxLayout()
+    w.setLayout(layout)
+    layout.addWidget(QLabel("test"))
+    w.show()
+
+    return w
+
+
+def _expect_size_hint(details: WidgetDetailsReply) -> None:
+    """Expect size hint."""
+    assert "size_hint" in details
+    assert isinstance(details["size_hint"], tuple)
+    assert len(details["size_hint"]) == 2
+
+
+def _expect_policy_and_layout(details: WidgetDetailsReply) -> None:
+    """Expect policy and layout."""
+    assert "size_policy" in details
+    assert "x" in details["size_policy"]  # e.g. "PreferredxPreferred"
+
+    assert details["layout"] == "QVBoxLayout"
+
+
+def _expect_margins(details: WidgetDetailsReply) -> None:
+    """Expect margins."""
+    assert "margins" in details
+    assert isinstance(details["margins"], tuple)
+    assert len(details["margins"]) == 4
 
 
 def test_widget_details_has_layout_fields(qapp):
@@ -15,29 +51,17 @@ def test_widget_details_has_layout_fields(qapp):
     registry = RefRegistry()
     introspector = Introspector(registry)
 
-    w = QWidget()
-    w.setObjectName("LayoutTestWidget")
-    layout = QVBoxLayout()
-    w.setLayout(layout)
-    layout.addWidget(QLabel("test"))
-    w.show()
+    w = _show_labelled_widget()
     qapp.processEvents()
 
     ref = registry.register(w, prefix="w")
     details = introspector.widget_details(ref)
 
-    assert "size_hint" in details
-    assert isinstance(details["size_hint"], tuple)
-    assert len(details["size_hint"]) == 2
+    _expect_size_hint(details)
 
-    assert "size_policy" in details
-    assert "x" in details["size_policy"]  # e.g. "PreferredxPreferred"
+    _expect_policy_and_layout(details)
 
-    assert details["layout"] == "QVBoxLayout"
-
-    assert "margins" in details
-    assert isinstance(details["margins"], tuple)
-    assert len(details["margins"]) == 4
+    _expect_margins(details)
 
     w.close()
     qapp.processEvents()
