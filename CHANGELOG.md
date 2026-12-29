@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.71] - 2026-12-28
+
+### Changed
+
+- CI compares public call signatures with the base branch using tach-signatures (`tach.toml` lists the public API).
+
 ## [0.24.70] - 2026-12-28
 
 ### Changed
