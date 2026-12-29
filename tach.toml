@@ -1,0 +1,42 @@
+# qtpy-mcp public API.
+#
+# qtpy-mcp is MCP-first. Only Python names that its README, docs, pytest plugin, generated tests or
+# console script already give to users are listed. Everything else is internal.
+#
+# Read by:
+#   - privata (module privacy checker): `source_roots` and `[[interfaces]]`. Names listed here count
+#     as public even when qtpy-mcp itself never uses them.
+#   - lapsed (`deadcode` CLI): the same two, when run with `--tach-config tach.toml` (CI does not).
+#   - tach-signatures: compares the call signatures of these names against the base branch.
+
+source_roots = ["src"]
+
+# Install the probe into a running Qt application.
+[[interfaces]]
+from = ["qtpy_mcp.probe"]
+expose = ["install"]
+
+# The clients the README and docs/HEADLESS.md name for testing without an agent.
+[[interfaces]]
+from = ["qtpy_mcp.client"]
+expose = ["AsyncQtClient", "InProcessQtClient", "QtClient"]
+
+# Record calls into a pytest script (README), and find widgets again when the script runs.
+[[interfaces]]
+from = ["qtpy_mcp.client.codegen"]
+expose = ["LocatorError", "Recorder", "emit_pytest_file", "locate"]
+
+# The type that generated pytest scripts import to annotate their stored widget descriptions.
+[[interfaces]]
+from = ["qtpy_mcp.locator_types"]
+expose = ["Locator"]
+
+# Pytest fixtures for launching and driving apps under test.
+[[interfaces]]
+from = ["qtpy_mcp.pytest_plugin"]
+expose = ["qtpy_mcp_inprocess", "qtpy_mcp_launch", "qtpy_mcp_settings_env"]
+
+# Entry point of the `qtpy-mcp` command, which runs the MCP server.
+[[interfaces]]
+from = ["qtpy_mcp.server.__main__"]
+expose = ["main"]
