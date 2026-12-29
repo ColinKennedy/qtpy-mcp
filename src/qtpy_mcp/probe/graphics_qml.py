@@ -27,16 +27,6 @@ _DRAG_STEPS = 6
 _MAX_QML_NODES = 500
 
 
-def _require_scene(view: QtWidgets.QGraphicsView) -> QtWidgets.QGraphicsScene:
-    """Return the view's scene, rejecting a view without one."""
-    scene = view.scene()
-
-    if scene is None:
-        raise ValueError("No scene attached to view")
-
-    return scene
-
-
 class GraphicsQmlActions:
     """Click/drag QGraphicsItems; list QML item trees (when QtQuick is available)."""
 
@@ -82,9 +72,10 @@ class GraphicsQmlActions:
         if action == "click":
             self._press_release(view, start, qt_button, double)
         elif action == "drag":
-            if to is not None:
+            # An empty container is a value of its own here, not the same as None.
+            if to is not None:  # colint: ignore[API-006]
                 end = _QPointF(float(to[0]), float(to[1]))
-            elif to_item is not None:
+            elif to_item is not None:  # colint: ignore[API-006]
                 end = self._pick(items, to_item, None).sceneBoundingRect().center()
             else:
                 raise ValueError("drag needs to=[x, y] or to_item")
@@ -107,13 +98,15 @@ class GraphicsQmlActions:
     def _pick(
         items: list[QtWidgets.QGraphicsItem], index: int | None, text: str | None
     ) -> QtWidgets.QGraphicsItem:
-        if index is not None:
+        # Zero is a valid value here, not the same as None.
+        if index is not None:  # colint: ignore[API-006]
             if index < 0 or index >= len(items):
                 raise ValueError(f"item {index} out of range (0..{len(items) - 1})")
 
             return items[index]
 
-        if text is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if text is not None:  # colint: ignore[API-006]
             for candidate in items:
                 label = item_text(candidate)
 
@@ -181,7 +174,8 @@ class GraphicsQmlActions:
         """Return the QML root items to list."""
         roots: list[QuickItemLike] = []
 
-        if ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is not None:  # colint: ignore[API-006]
             obj = self._registry.resolve_or_raise(ref)
             root = _quick.root_item(obj)
 
@@ -308,3 +302,13 @@ class GraphicsQmlActions:
         # signature, converts the JSON arguments to the declared types (QString, int, QVariant
         # for untyped QML functions ...) and calls the method with its declared return type.
         return invoke(obj, name, args)["result"]
+
+
+def _require_scene(view: QtWidgets.QGraphicsView) -> QtWidgets.QGraphicsScene:
+    """Return the view's scene, rejecting a view without one."""
+    scene = view.scene()
+
+    if scene is None:
+        raise ValueError("No scene attached to view")
+
+    return scene

@@ -67,7 +67,7 @@ def test_oversized_reply_becomes_an_error_that_names_the_limit(
 ) -> None:
     """Oversized reply becomes an error that names the limit."""
     reply = _ask(qapp, "x" * (_MAX_REPLY_BYTES + 10))
-    assert reply["id"] == 7
+    assert 7 == reply["id"]
     error = reply["error"]
     _expect_narrow_request_error(error)
 
@@ -77,7 +77,7 @@ def test_unserialisable_result_becomes_an_error_instead_of_silence(
 ) -> None:
     """Unserialisable result becomes an error instead of silence."""
     reply = _ask(qapp, {"value": {1, 2, 3}})
-    assert reply["id"] == 7
+    assert 7 == reply["id"]
     error = reply["error"]
     assert isinstance(error, dict)
     assert error["code"] == _ERROR_REPLY_UNSERIALISABLE
@@ -101,4 +101,4 @@ def test_cyclic_result_becomes_an_error(qapp: QtWidgets.QApplication) -> None:
 
 def test_a_normal_reply_is_unchanged(qapp: QtWidgets.QApplication) -> None:
     """A normal reply is unchanged."""
-    assert _ask(qapp, {"ok": True})["result"] == {"ok": True}
+    assert {"ok": True} == _ask(qapp, {"ok": True})["result"]

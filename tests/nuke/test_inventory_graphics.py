@@ -69,7 +69,7 @@ def scene_view(nuke: NukeApp) -> Iterator[str]:
     nuke.py_exec("import __main__; v = __main__.qtpy_graphics_view[0]; v.close(); v.deleteLater()")
 
 
-def clicks(app: NukeApp) -> str:
+def _clicks(app: NukeApp) -> str:
     """Return how many clicks the target has received."""
     return app.py("__import__('__main__').qtpy_graphics_clicks")
 
@@ -85,7 +85,7 @@ def test_graphics_click_reaches_an_item(nuke: NukeApp, scene_view: str) -> None:
     """Graphics click reaches an item."""
     nuke.text("qt_graphics", ref=scene_view, action="click", item=1)
 
-    assert eventually(lambda: "box" in clicks(nuke))
+    assert eventually(lambda: "box" in _clicks(nuke))
 
 
 def test_graphics_drag_moves_between_items(nuke: NukeApp, scene_view: str) -> None:

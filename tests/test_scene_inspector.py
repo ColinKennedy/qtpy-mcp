@@ -41,7 +41,7 @@ def test_scene_snapshot(qapp, sample_window, introspector, scene_inspector):
     """Scene snapshot."""
     items = _snapshot_scene_items(introspector, scene_inspector)
     # We added 3 items: rect, ellipse, text
-    assert len(items) == 3
+    assert 3 == len(items)
 
     classes = [i["class"] for i in items]
     _expect_shape_classes(classes)
@@ -60,8 +60,8 @@ def _snapshot_text_items(
 def test_scene_item_has_text(qapp, sample_window, introspector, scene_inspector):
     """Scene item has text."""
     text_items = _snapshot_text_items(introspector, scene_inspector)
-    assert len(text_items) == 1
-    assert text_items[0]["text"] == "Hello"
+    assert 1 == len(text_items)
+    assert "Hello" == text_items[0]["text"]
 
 
 def _expect_item_details(details: WidgetDetailsReply) -> None:

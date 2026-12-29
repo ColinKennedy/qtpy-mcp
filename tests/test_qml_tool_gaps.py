@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from qtpy_mcp.probe import _quick
-from qtpy_mcp.probe._qt import QT_BINDING, QtGui, QtWidgets
+from qtpy_mcp.probe import _quick, _quick_input
+from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.api_inspector import ApiInspector
+from qtpy_mcp.probe.environment import EnvironmentSimulator
 from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.introspector import Introspector
@@ -77,7 +78,7 @@ def control(registry: RefRegistry) -> WindowControl:
 
 def _expect_normal_window_info(info: WindowInfo | WindowClosedReply, view: LoadedView) -> None:
     """Expect normal window info."""
-    assert info["state"] == ["normal"]
+    assert ["normal"] == info["state"]
     assert info["visible"] is True
     assert info["width"] == view.width()
 
@@ -102,8 +103,6 @@ def test_window_with_no_ref_finds_a_quick_window(view: LoadedView, control: Wind
 
 def test_window_rejects_a_non_window_ref(registry: RefRegistry, control: WindowControl) -> None:
     """Window rejects a non window ref."""
-    from qtpy_mcp.probe._qt import QtCore
-
     ref = registry.register(QtCore.QObject())
 
     with pytest.raises(ValueError, match="not a QWidget or Quick item"):
@@ -123,9 +122,9 @@ def _resize_to_two_sizes(
 
 def _expect_only_tiny_clipped(roomy: SweepPoint, tiny: SweepPoint) -> None:
     """Expect only tiny clipped."""
-    assert roomy["clipping"] == 0
+    assert 0 == roomy["clipping"]
     assert tiny["clipping"] > 0
-    assert {i["type"] for i in tiny["issues"]} == {"clipped_by_window"}
+    assert {"clipped_by_window"} == {i["type"] for i in tiny["issues"]}
 
 
 def test_resize_sweep_reports_items_the_window_cuts_off(
@@ -177,7 +176,7 @@ def test_paint_time_measures_a_quick_frame(view: LoadedView, registry: RefRegist
     """Paint time measures a quick frame."""
     out = TimingProbe(registry).paint_time(_item_ref(view, registry, "saveButton"), repaints=2)
     assert out["qml"] is True
-    assert len(out["samples_ms"]) == 2
+    assert 2 == len(out["samples_ms"])
 
 
 def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
@@ -192,8 +191,6 @@ def test_paint_time_rejects_a_repaint_count_that_would_freeze_the_gui(
 
 def test_paint_time_rejects_a_ref_that_is_not_shown(registry: RefRegistry) -> None:
     """Paint time rejects a ref that is not shown."""
-    from qtpy_mcp.probe._qt import QtCore
-
     with pytest.raises(ValueError, match="not a QWidget"):
         TimingProbe(registry).paint_time(registry.register(QtCore.QObject()))
 
@@ -202,7 +199,7 @@ def _expect_key_typed(out: InputReply, ref: str, registry: RefRegistry) -> None:
     """Expect key typed."""
     assert out["ok"] is True
     assert out["qml"] is True
-    assert _obj(registry, ref).property("text") == "a"
+    assert "a" == _obj(registry, ref).property("text")
 
 
 # ------------------------------------------------------------- keys, signals
@@ -284,11 +281,8 @@ def test_widget_only_tools_reject_quick_refs_with_a_pointer(
 
 def test_resolve_quick_is_the_one_resolver(view: LoadedView, registry: RefRegistry) -> None:
     """Resolve quick is the one resolver."""
-    from qtpy_mcp.probe import _quick_input
-
     ref = _item_ref(view, registry, "saveButton")
     assert _quick.resolve_quick(registry, ref) is _quick_input.QuickInput(registry).resolve(ref)
-    from qtpy_mcp.probe._qt import QtCore
 
     plain = registry.register(QtCore.QObject())
 
@@ -312,8 +306,6 @@ def test_environment_palette_reaches_live_quick_controls_and_font_new_ones(
     view: LoadedView, registry: RefRegistry
 ) -> None:
     """Environment palette reaches live quick controls and font new ones."""
-    from qtpy_mcp.probe.environment import EnvironmentSimulator
-
     button = _obj(registry, _item_ref(view, registry, "saveButton"))
     light = _quick.qml_eval(button, "palette.button.toString()")
     before = _point_size(button)

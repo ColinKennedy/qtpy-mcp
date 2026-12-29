@@ -8,20 +8,24 @@ capture timers.
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import socket
 import subprocess
 import sys
 import time
+import weakref
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Protocol
 
 import pytest
 
 from qtpy_mcp import registry
-from qtpy_mcp.probe import Probe
+from qtpy_mcp.json_types import JsonObject, as_json_object
+from qtpy_mcp.probe import Probe, install
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets, native
 from qtpy_mcp.probe._quick import quick_module
 from qtpy_mcp.probe.recording import RecordingManager, _Recording
@@ -34,6 +38,20 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SRC = Path(__file__).resolve().parents[1] / "src"
 HAS_QUICK = quick_module() is not None
 needs_quick = pytest.mark.skipif(not HAS_QUICK, reason="QtQuick is not installed")
+
+
+# (1) idempotent shutdown, registry, sockets ---------------------------------------------------
+
+
+# PyQt cannot instantiate QMessageLogContext; the handler only forwards it to the previous one.
+_NO_CONTEXT: QtCore.QMessageLogContext = None  # type: ignore[assignment]
+
+
+class _Hook(Protocol):
+    """A callback handed to ``atexit``."""
+
+    def __call__(self, *args: object) -> object:
+        """Run the callback."""
 
 
 def _pump(qapp: QtWidgets.QApplication, seconds: float = 0.3) -> None:
@@ -97,20 +115,6 @@ def rpc_server(qapp: QtWidgets.QApplication) -> Iterator[tuple[JsonRpcServer, li
     qapp.processEvents()
 
 
-# (1) idempotent shutdown, registry, sockets ---------------------------------------------------
-
-
-# PyQt cannot instantiate QMessageLogContext; the handler only forwards it to the previous one.
-_NO_CONTEXT: QtCore.QMessageLogContext = None  # type: ignore[assignment]
-
-
-class _Hook(Protocol):
-    """A callback handed to ``atexit``."""
-
-    def __call__(self, *args: object) -> object:
-        """Run the callback."""
-
-
 def _is_down(probe: Probe) -> bool:
     """Read ``_down`` through a call so mypy does not narrow it across ``shutdown()``."""
     return bool(probe._down)
@@ -170,7 +174,7 @@ def test_shutdown_disconnects_clients_and_refuses_new_connections(
         except ConnectionError:  # an abort may surface as a reset instead of a clean EOF
             data = b""
 
-        assert data == b""  # the server side hung up
+        assert b"" == data  # the server side hung up
 
         # Linux refuses at once; Windows retries the SYN first, so a short timeout also means
         # "nobody is accepting".
@@ -186,10 +190,10 @@ def test_shutdown_disconnects_clients_and_refuses_new_connections(
 def test_message_handler_ignores_messages_after_shutdown(probe: Probe) -> None:
     """Qt messages after shutdown are not collected."""
     probe._message_handler(QtCore.QtMsgType.QtWarningMsg, _NO_CONTEXT, "up")
-    assert [m["message"] for m in probe._messages] == ["up"]
+    assert ["up"] == [m["message"] for m in probe._messages]
     probe.shutdown()
     probe._message_handler(QtCore.QtMsgType.QtWarningMsg, _NO_CONTEXT, "down")
-    assert [m["message"] for m in probe._messages] == ["up"]
+    assert ["up"] == [m["message"] for m in probe._messages]
 
 
 @pytest.mark.requires_socket
@@ -207,7 +211,7 @@ def test_queued_dispatch_is_dropped_when_closed(
         while not calls and time.monotonic() < deadline:  # control: it does run while open
             qapp.processEvents()
 
-        assert calls == ["first"]
+        assert ["first"] == calls
         # Queue a dispatch (data read, single-shot timer pending), then close before it fires.
         client.sendall(_request("second", 2))
         deadline = time.monotonic() + 3
@@ -220,7 +224,7 @@ def test_queued_dispatch_is_dropped_when_closed(
         server._on_data(next(iter(server._buffers)))  # reads "second", queues the dispatch
         server.close()
         _pump(qapp, 0.3)
-        assert calls == ["first"]  # the queued "second" never reached the handler
+        assert ["first"] == calls  # the queued "second" never reached the handler
     finally:
         client.close()
 
@@ -250,7 +254,7 @@ def test_callbacks_after_close_touch_nothing(
         server._cleanup(sock)
         _pump(qapp, 0.2)
 
-        assert calls == []  # no handler ran
+        assert [] == calls  # no handler ran
         assert not server._buffers  # no socket was (re)registered or buffered
     finally:
         client.close()
@@ -273,10 +277,10 @@ def test_dispatch_later_ignores_a_tracked_socket_once_closed(
         sock = next(iter(server._buffers))
         request = {"jsonrpc": "2.0", "method": "late", "id": 1}
         server._dispatch_later(sock, request)  # control: a tracked socket is served while open
-        assert calls == ["late"]
+        assert ["late"] == calls
         server._closed = True
         server._dispatch_later(sock, request)
-        assert calls == ["late"]
+        assert ["late"] == calls
     finally:
         client.close()
 
@@ -307,7 +311,7 @@ def test_shutdown_restores_the_previous_message_handler(
         p._messages.clear()
         seen.clear()
         QtCore.qWarning("after down")
-        assert seen == ["after down"]  # Qt is back to the earlier handler
+        assert ["after down"] == seen  # Qt is back to the earlier handler
         assert p._messages == type(p._messages)(maxlen=p._messages.maxlen)  # probe saw nothing
     finally:
         QtCore.qInstallMessageHandler(None)
@@ -330,7 +334,7 @@ def test_probe_rpc_does_not_dispatch_after_shutdown(
         client.sendall(_request("ping", token=probe._token))
         probe.shutdown()
         _pump(qapp, 0.3)
-        assert seen == []
+        assert [] == seen
     finally:
         client.close()
 
@@ -371,8 +375,8 @@ def test_atexit_backstop_registered_once_and_safe_after_shutdown(
     try:
         assert p.start()
         backstops = [f for f, _ in registered if f == p._shutdown_at_exit]
-        assert len(backstops) == 1
-        assert len(registered) == 1
+        assert 1 == len(backstops)
+        assert 1 == len(registered)
 
         p.shutdown()
         assert p._down
@@ -398,7 +402,7 @@ def _assert_fully_down(probe: Probe) -> None:
     """Assert the probe is down and released everything."""
     assert probe.is_down
     assert probe.instance_id not in _registered_ids()
-    assert len(probe._registry) == 0
+    assert 0 == len(probe._registry)
 
 
 def test_atexit_unregisters_even_when_qt_has_deleted_a_service(
@@ -439,7 +443,7 @@ def _assert_recording_stopped(manager: RecordingManager, rec: _Recording) -> Non
     """Assert the recording and its timer stopped and were forgotten."""
     assert not _is_running(rec)
     assert rec.timer is not None and not rec.timer.isActive()
-    assert manager._recordings == {}
+    assert {} == manager._recordings
 
 
 def _assert_stopped(qapp: QtWidgets.QApplication, manager: RecordingManager, rid: str) -> None:
@@ -461,6 +465,7 @@ def _assert_stopped(qapp: QtWidgets.QApplication, manager: RecordingManager, rid
 
 def test_stop_all_stops_widget_recording(qapp: QtWidgets.QApplication) -> None:
     """Shutdown stops a widget recording and its timer."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QtWidgets.QLabel("recording me")
     label.resize(120, 40)
     label.show()
@@ -477,6 +482,7 @@ def test_stop_all_stops_widget_recording(qapp: QtWidgets.QApplication) -> None:
 @needs_quick
 def test_stop_all_stops_quick_widget_recording(qapp: QtWidgets.QApplication) -> None:
     """Shutdown stops a QQuickWidget recording."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     qw = native("QtQuickWidgets").QQuickWidget()
     qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "basic.qml")))
     qw.show()
@@ -519,6 +525,7 @@ def _record_on_probe(label: QtWidgets.QLabel, probe: Probe) -> _Recording:
 
 def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     """``Probe.shutdown`` stops recordings it started."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QtWidgets.QLabel("recording me")
     label.resize(120, 40)
     label.show()
@@ -529,7 +536,7 @@ def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Pr
         assert _is_running(rec)
         probe.shutdown()
         assert not _is_running(rec)
-        assert probe._recorder._recordings == {}
+        assert {} == probe._recorder._recordings
     finally:
         label.close()
         label.deleteLater()
@@ -547,7 +554,7 @@ def _assert_down_after_quit(out: dict[str, object]) -> None:
 
 def _assert_running_before_quit(out: dict[str, object]) -> None:
     """Assert the probe was registered and listening before quitting."""
-    assert out["application"] == "QGuiApplication"
+    assert "QGuiApplication" == out["application"]
     assert out["registered_before"] is True
     assert out["listening_before"] is True
 
@@ -583,7 +590,7 @@ def test_shutdown_under_qguiapplication(tmp_path: Path) -> None:
     """Quit shuts the probe down in an app without widgets."""
     done = _run_qgui_shutdown_app(tmp_path)
     out = _shutdown_result(done)
-    assert done.returncode == 0, done.stderr
+    assert 0 == done.returncode, done.stderr
     _assert_running_before_quit(out)
     _assert_down_after_quit(out)
     assert out["messages_after"] == out["messages_at_shutdown"]
@@ -603,8 +610,6 @@ def test_install_after_shutdown_returns_a_fresh_listening_probe(
 
     A leftover down probe made every later ``install()`` return a corpse listening on port 0.
     """
-    from qtpy_mcp.probe import install
-
     monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
     first = install(port=0, name="shutdown-first")
     assert first is not None
@@ -688,16 +693,16 @@ def test_shutdown_disconnects_qml_spies_before_probe_restart(
 
     try:
         emit_value(1)
-        assert [event["args"][0] for event in old_spy.events] == [1]
+        assert [1] == [event["args"][0] for event in old_spy.events]
         probe.shutdown()
         assert replacement.start()
         current = replacement._app_control
         next_spy = current.spy_start(replacement._registry.register(emitter), method)
         emit_value(2)
-        assert [event["args"][0] for event in old_spy.events] == [1]
+        assert [1] == [event["args"][0] for event in old_spy.events]
         assert not control._spies
         stopped = current.spy_stop(next_spy["spy_id"])
-        assert [event["args"][0] for event in stopped["events"]] == [2]
+        assert [2] == [event["args"][0] for event in stopped["events"]]
     finally:
         replacement.shutdown()
         replacement.deleteLater()
@@ -716,10 +721,6 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
     """A ref from a stopped probe cannot change items through a new one."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    from qtpy_mcp.json_types import JsonObject, as_json_object
-
     view = native("QtQuick").QQuickView()
     source = QtCore.QUrl.fromLocalFile(str(FIXTURES / "qml" / "soak_registry.qml"))
 
@@ -789,7 +790,7 @@ def test_quick_refs_from_a_stopped_probe_cannot_edit_a_replacement(
             replacement, "set_property", {"ref": new_ref, "property_name": "width", "value": 89}
         )
         assert as_json_object(accepted["result"])["ok"]
-        assert fresh.property("width") == 89
+        assert 89 == fresh.property("width")
     finally:
         replacement.shutdown()
         replacement.deleteLater()
@@ -803,8 +804,6 @@ def test_repeated_shutdown_releases_stopped_probes_and_their_refs(
     qapp: QtWidgets.QApplication, isolated_registry: Path
 ) -> None:
     """Stopped probes and their registered objects are garbage collected."""
-    import gc
-    import weakref
 
     class Retained:
         pass
@@ -828,7 +827,7 @@ def test_repeated_shutdown_releases_stopped_probes_and_their_refs(
 
     gc.collect()
     counts = (sum(ref() is not None for ref in stopped), sum(ref() is not None for ref in objects))
-    assert counts == (0, 0), f"Stopped probes and registry objects still alive: {counts}"
+    assert (0, 0) == counts, f"Stopped probes and registry objects still alive: {counts}"
 
 
 @needs_quick

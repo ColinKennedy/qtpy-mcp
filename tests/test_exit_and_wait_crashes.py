@@ -25,13 +25,6 @@ pytestmark = pytest.mark.qt
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
-@pytest.mark.parametrize("scenario", ["describe_layout", "accessibility_audit", "diff_images"])
-def test_interpreter_exits_cleanly_after_the_call(scenario: str) -> None:
-    """Interpreter exits cleanly after the call."""
-    proc = run_native_case(FIXTURES / "exit_clean.py", scenario, require_return=True)
-    assert proc.stdout.strip().endswith("done")
-
-
 WIDGET_WAITS = [
     "widget_wait_for_enabled",
     "widget_wait_for_property",
@@ -51,6 +44,13 @@ QML_WAITS = [
     "qml_wait_until_signal",
     "qml_auto_wait",
 ]
+
+
+@pytest.mark.parametrize("scenario", ["describe_layout", "accessibility_audit", "diff_images"])
+def test_interpreter_exits_cleanly_after_the_call(scenario: str) -> None:
+    """Interpreter exits cleanly after the call."""
+    proc = run_native_case(FIXTURES / "exit_clean.py", scenario, require_return=True)
+    assert proc.stdout.strip().endswith("done")
 
 
 def _assert_wait_survives(scenario: str, exit_mode: str = "immediate") -> None:
@@ -80,6 +80,7 @@ def test_focus_chain_lists_the_window_then_every_widget_once(
     qapp: QtWidgets.QApplication,
 ) -> None:
     """Focus chain lists the window then every widget once."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
     kids = [QtWidgets.QPushButton(str(i)) for i in range(4)]
@@ -100,6 +101,7 @@ def test_focus_chain_lists_the_window_then_every_widget_once(
 
 def test_focus_chain_skips_nested_windows(qapp: QtWidgets.QApplication) -> None:
     """Focus chain skips nested windows."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
     QtWidgets.QVBoxLayout(window).addWidget(QtWidgets.QPushButton("in main"))
     dialog = QtWidgets.QDialog(window)
@@ -111,6 +113,6 @@ def test_focus_chain_skips_nested_windows(qapp: QtWidgets.QApplication) -> None:
     chain = focus_chain(window)
 
     assert dialog not in chain
-    assert len(chain) == 2
+    assert 2 == len(chain)
     dialog.close()
     window.close()

@@ -41,7 +41,8 @@ class TreeScene:
     def _fill_model(self) -> None:
         """Fill model."""
         gui = native("QtGui")
-        self.model = gui.QStandardItemModel()
+        self._owner = QtCore.QObject()
+        self.model = gui.QStandardItemModel(self._owner)
 
         for name in ("a", "b"):
             parent = gui.QStandardItem(name)
@@ -88,11 +89,11 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 
 def test_tree_read_lists_the_rows_the_view_shows(tree: TreeScene) -> None:
     """Tree read lists the rows the view shows."""
-    assert tree.views.item_view(tree.ref, action="read")["rows"] == ["a", "b"]
+    assert ["a", "b"] == tree.views.item_view(tree.ref, action="read")["rows"]
     tree.expand(0)
     reply = tree.views.item_view(tree.ref, action="read")
-    assert reply["rows"] == ["a", "ac1", "ac2", "b"]
-    assert reply["total"] == 4
+    assert ["a", "ac1", "ac2", "b"] == reply["rows"]
+    assert 4 == reply["total"]
 
 
 def test_tree_select_uses_flattened_rows_and_reports_the_selection(tree: TreeScene) -> None:
@@ -100,19 +101,19 @@ def test_tree_select_uses_flattened_rows_and_reports_the_selection(tree: TreeSce
     tree.expand(0)
     picked = tree.views.item_view(tree.ref, action="select", text="ac2")
     assert picked["selected"] is True
-    assert tree.views.item_view(tree.ref, action="selected")["selected"] == [
-        {"row": 2, "column": 0}
+    assert ([{"row": 2, "column": 0}]) == tree.views.item_view(tree.ref, action="selected")[
+        "selected"
     ]
     tree.views.item_view(tree.ref, action="select", row=3)
-    assert tree.views.item_view(tree.ref, action="selected")["selected"] == [
-        {"row": 3, "column": 0}
+    assert ([{"row": 3, "column": 0}]) == tree.views.item_view(tree.ref, action="selected")[
+        "selected"
     ]
 
 
 def test_tree_find_says_collapsed_rows_are_not_searched(tree: TreeScene) -> None:
     """Tree find says collapsed rows are not searched."""
     miss = tree.views.item_view(tree.ref, action="find", text="bc2")
-    assert miss["count"] == 0
+    assert 0 == miss["count"]
     assert "expanded" in miss["note"]
 
 
@@ -121,11 +122,11 @@ def test_integer_model_find_and_read_explain_where_the_text_came_from(scene: Sce
     """Integer model find and read explain where the text came from."""
     ref = scene.ref("big")
     read = scene.views.item_view(ref, action="read", limit=3)
-    assert read["rows"] == ["0", "1", "2"]
+    assert ["0", "1", "2"] == read["rows"]
     assert "number" in read["note"]
     by_delegate = scene.views.item_view(ref, action="find", text="Row 150", exact=True)
-    assert by_delegate["source"] == "delegate"
+    assert "delegate" == by_delegate["source"]
     assert "number" in by_delegate["note"]
     by_index = scene.views.item_view(ref, action="find", text="150", exact=True)
-    assert by_index["source"] == "model"
-    assert by_index["matches"] == [{"row": 150, "text": "150"}]
+    assert "model" == by_index["source"]
+    assert [{"row": 150, "text": "150"}] == by_index["matches"]

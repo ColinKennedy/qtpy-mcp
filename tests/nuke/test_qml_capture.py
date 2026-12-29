@@ -16,11 +16,12 @@ from PIL import Image
 from qtpy_mcp.client import QtClient
 from tests.nuke.conftest import QmlDemo
 from tests.real.conftest import png_of, text_of
+from tests.winshot import capture_window
 
 TEST_NAME = "test_recorded_in_nuke"
 
 
-def distinct_colours(image: object) -> int:
+def _distinct_colours(image: object) -> int:
     """Count the colours in the image, capped at one million."""
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
 
@@ -39,7 +40,7 @@ def _assert_demo_window_painted(image: Image.Image) -> None:
     """The image covers the QML window and shows real content."""
     assert image.width >= 300
     assert image.height >= 300
-    assert distinct_colours(image) >= 8
+    assert _distinct_colours(image) >= 8
 
 
 def test_screenshot_of_the_whole_qml_window(demo: QmlDemo) -> None:
@@ -79,13 +80,11 @@ def test_visual_regression_on_a_qml_item(demo: QmlDemo) -> None:
 @pytest.mark.skipif(sys.platform != "win32", reason="PrintWindow capture is Windows-only")
 def test_window_paints_on_screen(demo: QmlDemo) -> None:
     """A QML window that reads fine through the tools but shows blank would be a trap."""
-    from tests.winshot import capture_window
-
     time.sleep(1)
     image = capture_window(demo.app.pid, width=(380, 700), height=(400, 900))
 
     assert image is not None, "the QML demo window was not found among the Nuke windows"
-    assert distinct_colours(image) > 30, "the QML window is blank on screen"
+    assert _distinct_colours(image) > 30, "the QML window is blank on screen"
 
 
 def record_session(demo: QmlDemo, saved: Path) -> str:
@@ -145,4 +144,4 @@ def test_recorded_script_replays_against_the_live_app(demo: QmlDemo, tmp_path: P
     while demo.label("nameField") != "recorded" and time.monotonic() < deadline:
         time.sleep(0.2)
 
-    assert demo.label("nameField") == "recorded"
+    assert "recorded" == demo.label("nameField")

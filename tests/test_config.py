@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import socket
 import subprocess
 import sys
@@ -30,42 +31,6 @@ ROOT = Path(__file__).resolve().parent.parent
 CLIENT_APP = ROOT / "tests" / "fixtures" / "client_app.py"
 
 
-@pytest.fixture(autouse=True)
-def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
-    monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
-    monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
-    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
-    # config.apply() exports the output dir for child processes; undo that after the test.
-    monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", "")
-    monkeypatch.delenv("QTPY_MCP_EVIDENCE_DIR")
-
-    for option in config.OPTIONS:
-        monkeypatch.delenv(option.env, raising=False)
-
-    monkeypatch.delenv(config.ENV_CONFIG, raising=False)
-    config.apply(config.Settings())
-
-    yield
-    config.apply(config.Settings())
-
-
-def use(**changes: object) -> config.Settings:
-    """Apply default settings with the given changes."""
-    settings = replace(config.Settings(), **changes)
-    config.apply(settings)
-
-    return settings
-
-
-def write_config(tmp_path: Path, text: str) -> Path:
-    """Write a config file and return its path."""
-    path = tmp_path / "qtpy-mcp.toml"
-    path.write_text(text, encoding="utf-8")
-
-    return path
-
-
 # ------------------------------------------------------- precedence, one case per option
 
 
@@ -82,7 +47,8 @@ class Case:
     from_cli: object
 
 
-CASES: dict[str, Case] = {
+# Uses, or must run after, a definition above it, so it cannot move up.
+CASES: dict[str, Case] = {  # colint: ignore[STY-004]
     "capabilities": Case(
         'capabilities = ["core", "vtk"]',
         "core,input",
@@ -160,10 +126,46 @@ CASES: dict[str, Case] = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
+    monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
+    # config.apply() exports the output dir for child processes; undo that after the test.
+    monkeypatch.setenv("QTPY_MCP_EVIDENCE_DIR", "")
+    monkeypatch.delenv("QTPY_MCP_EVIDENCE_DIR")
+
+    for option in config.OPTIONS:
+        monkeypatch.delenv(option.env, raising=False)
+
+    monkeypatch.delenv(config.ENV_CONFIG, raising=False)
+    config.apply(config.Settings())
+
+    yield
+    config.apply(config.Settings())
+
+
+def use(**changes: object) -> config.Settings:
+    """Apply default settings with the given changes."""
+    settings = replace(config.Settings(), **changes)
+    config.apply(settings)
+
+    return settings
+
+
+def write_config(tmp_path: Path, text: str) -> Path:
+    """Write a config file and return its path."""
+    path = tmp_path / "qtpy-mcp.toml"
+    path.write_text(text, encoding="utf-8")
+
+    return path
+
+
 def test_every_option_has_a_precedence_case() -> None:
     """Every option has a precedence case."""
     # output_dir and secrets resolve paths and have their own tests below.
-    assert {o.key for o in config.OPTIONS} - set(CASES) == {"output_dir", "secrets"}
+    assert {"output_dir", "secrets"} == {o.key for o in config.OPTIONS} - set(CASES)
 
 
 @pytest.mark.parametrize("key", CASES)
@@ -199,27 +201,27 @@ def test_secrets_precedence_and_relative_to_config_file(tmp_path: Path) -> None:
     (tmp_path / "cli.env").write_text("A=cli\n", encoding="utf-8")
     path = write_config(tmp_path, 'secrets = "file.env"')
     env = {"QTPY_MCP_SECRETS": str(tmp_path / "env.env")}
-    assert config.resolve({}, {}, path).secrets == {"A": "file"}
-    assert config.resolve({}, env, path).secrets == {"A": "env"}
-    assert config.resolve({"secrets": str(tmp_path / "cli.env")}, env, path).secrets == {"A": "cli"}
+    assert {"A": "file"} == config.resolve({}, {}, path).secrets
+    assert {"A": "env"} == config.resolve({}, env, path).secrets
+    assert {"A": "cli"} == config.resolve({"secrets": str(tmp_path / "cli.env")}, env, path).secrets
 
 
 def test_config_path_comes_from_the_environment(tmp_path: Path) -> None:
     """Config path comes from the environment."""
     path = write_config(tmp_path, 'instance = "from-file"')
-    assert config.resolve({}, {config.ENV_CONFIG: str(path)}).instance == "from-file"
+    assert "from-file" == config.resolve({}, {config.ENV_CONFIG: str(path)}).instance
 
 
 # wanna-split: ignore[WS204]
 def test_defaults() -> None:
     """Defaults."""
     settings = config.resolve({}, {})
-    assert settings.transport == "stdio"
-    assert settings.host == "127.0.0.1"
+    assert "stdio" == settings.transport
+    assert "127.0.0.1" == settings.host
     assert settings.capabilities == capabilities.CapabilitiesConfig()
-    assert settings.action_timeout == 30
-    assert settings.idle_timeout == 0
-    assert settings.file_paths == "relative"
+    assert 30 == settings.action_timeout
+    assert 0 == settings.idle_timeout
+    assert "relative" == settings.file_paths
     assert not settings.secrets
 
 
@@ -270,7 +272,7 @@ def test_missing_and_invalid_files_are_errors(tmp_path: Path) -> None:
 
 def test_port_selects_http_and_conflicts_with_stdio() -> None:
     """Port selects HTTP and conflicts with stdio."""
-    assert config.resolve({"port": "9000"}, {}).transport == "http"
+    assert "http" == config.resolve({"port": "9000"}, {}).transport
     assert config.resolve({"transport": "http"}, {}).port == config._DEFAULT_HTTP_PORT
 
     with pytest.raises(config.ConfigError, match="transport is 'stdio'"):
@@ -289,7 +291,7 @@ def test_config_file_limits_the_tool_list(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(main_module, "_serve", fake_serve)
     main(["--config", str(path)])
     expected = {n for n, s in capabilities._specs().items() if s.group == "core" and s.read_only}
-    assert seen == [expected]
+    assert [expected] == seen
 
 
 # wanna-split: ignore[WS204]
@@ -384,7 +386,7 @@ def test_wait_timeout_is_the_default_for_qt_wait_for() -> None:
 
             return sent[0], sent[1]
 
-    assert run(body) == (2500, 700)
+    assert (2500, 700) == run(body)
 
 
 def test_screenshot_timeout_applies_to_screenshots_only() -> None:
@@ -420,7 +422,7 @@ def test_screenshot_size_limits_every_request() -> None:
                 if r["method"] == "screenshot"
             ]
 
-    assert run(body) == [(640, 480), (640, 480), (100, 90)]
+    assert [(640, 480), (640, 480), (100, 90)] == run(body)
 
 
 def test_output_dir_saves_files_and_reports_relative_paths(tmp_path: Path) -> None:
@@ -435,7 +437,7 @@ def test_output_dir_saves_files_and_reports_relative_paths(tmp_path: Path) -> No
 
     run(body)
     saved = list(out.glob("screenshot-*.png"))
-    assert len(saved) == 1
+    assert 1 == len(saved)
     assert saved[0].read_bytes().startswith(b"\x89PNG")
 
 
@@ -471,14 +473,12 @@ def test_display_path_leaves_paths_outside_the_output_dir_alone(tmp_path: Path) 
     """Display path leaves paths outside the output dir alone."""
     settings = replace(config.Settings(), output_dir=tmp_path / "out")
     elsewhere = tmp_path / "elsewhere" / "trace"
-    assert settings.display_path(tmp_path / "out" / "traces" / "a.png") == "traces/a.png"
+    assert "traces/a.png" == settings.display_path(tmp_path / "out" / "traces" / "a.png")
     assert settings.display_path(elsewhere) == str(elsewhere)
 
 
 def test_output_dir_is_exported_for_launched_apps(tmp_path: Path) -> None:
     """Output dir is exported for launched apps."""
-    import os
-
     use(output_dir=tmp_path / "out")
     assert os.environ["QTPY_MCP_EVIDENCE_DIR"] == str(tmp_path / "out")
 
@@ -527,7 +527,7 @@ def test_secret_placeholder_is_typed_but_never_echoed(tmp_path: Path) -> None:
             return typed, snap, batch, probe.typed
 
     typed, snap, batch, received = run(body)
-    assert received == "abc 123"  # the app got the real value from the batch step
+    assert "abc 123" == received  # the app got the real value from the batch step
     assert "hunter2" not in typed + snap + batch
     assert "abc 123" not in typed + snap + batch
     assert "${secret:PASSWORD}" in snap  # shown as the placeholder it came from
@@ -543,7 +543,7 @@ def test_secret_reaches_the_app(tmp_path: Path) -> None:
 
             return probe.typed
 
-    assert run(body) == "pw=hunter2-s3cret"
+    assert "pw=hunter2-s3cret" == run(body)
 
 
 def test_unknown_secret_is_refused_without_typing(tmp_path: Path) -> None:
@@ -561,7 +561,7 @@ def test_unknown_secret_is_refused_without_typing(tmp_path: Path) -> None:
     assert "unknown secret 'NOPE'" in text
     assert "PASSWORD" in text  # names are listed, values never
     assert "hunter2" not in text
-    assert typed == ""
+    assert "" == typed
 
 
 def test_placeholder_without_secrets_file_says_how_to_load_one() -> None:
@@ -576,12 +576,14 @@ def test_placeholder_without_secrets_file_says_how_to_load_one() -> None:
 
 def test_dotenv_parser() -> None:
     """Dotenv parser."""
-    assert config._parse_dotenv("A=1\n# x\n\nexport B=\"two words\"\nC='q'\nD=a=b") == {
-        "A": "1",
-        "B": "two words",
-        "C": "q",
-        "D": "a=b",
-    }
+    assert (
+        {
+            "A": "1",
+            "B": "two words",
+            "C": "q",
+            "D": "a=b",
+        }
+    ) == config._parse_dotenv("A=1\n# x\n\nexport B=\"two words\"\nC='q'\nD=a=b")
 
     with pytest.raises(config.ConfigError, match="line 2"):
         config._parse_dotenv("A=1\nnot a pair")
@@ -621,8 +623,8 @@ def test_idle_timeout_releases_adopted_process_and_connection() -> None:
 
     try:
         early, late, selected = run(body)
-        assert early == []
-        assert late == ["houdini-111"]
+        assert [] == early
+        assert ["houdini-111"] == late
         assert selected is None
         assert proc.wait(timeout=10) is not None  # terminated
     finally:
@@ -643,7 +645,7 @@ def test_idle_timeout_only_disconnects_apps_it_did_not_launch() -> None:
 
             return reaped, alive.connected
 
-    assert run(body) == (["houdini-111"], True)
+    assert (["houdini-111"], True) == run(body)
 
 
 def test_use_resets_the_idle_clock() -> None:
@@ -659,7 +661,7 @@ def test_use_resets_the_idle_clock() -> None:
 
             return await manager.reap_idle(10)
 
-    assert run(body) == []
+    assert [] == run(body)
 
 
 def test_idle_reaper_task_runs_in_the_background() -> None:
@@ -676,7 +678,7 @@ def test_idle_reaper_task_runs_in_the_background() -> None:
 
             return await manager.reap_idle(0.0)  # nothing left to release
 
-    assert run(body) == []
+    assert [] == run(body)
 
 
 # ------------------------------------------------------- HTTP transport
@@ -770,7 +772,7 @@ def test_allowed_hosts_rejects_other_host_headers() -> None:
             bad = await http.post(url, content=ping, headers={**headers, "Host": "evil.test"})
             good = await http.post(url, content=ping, headers={**headers, "Host": "good.test"})
             local = await http.post(url, content=ping, headers=headers)
-            assert bad.status_code == 421
+            assert 421 == bad.status_code
             assert good.status_code != 421
             assert local.status_code != 421  # loopback stays allowed
 
@@ -799,7 +801,7 @@ def test_stdio_is_the_default_transport(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(mcp_server.mcp, "run_streamable_http_async", fake_http)
     main([])
     main(["--port", "9"])
-    assert ran == ["stdio", "http"]
+    assert ["stdio", "http"] == ran
 
 
 def test_warning_when_binding_beyond_loopback(
@@ -858,7 +860,7 @@ def test_http_client_drives_a_real_app_and_idle_timeout_stops_it(tmp_path: Path)
             shot = await client.call_tool("qt_screenshot", {"full_window": True})
             assert "Saved: screenshot-" in "".join(getattr(c, "text", "") for c in shot.content)
 
-        assert await mcp_server.instance_manager.reap_idle(0.0) == [result.instance.id]
+        assert [result.instance.id] == await mcp_server.instance_manager.reap_idle(0.0)
 
     try:
         run(lambda: with_http_server(settings, body))

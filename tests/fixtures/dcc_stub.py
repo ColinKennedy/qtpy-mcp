@@ -16,6 +16,7 @@ from Qt import QtCore, QtWidgets
 
 from qtpy_mcp.probe import install
 from qtpy_mcp.probe._qt import scoped
+from tests.fixtures import fake_hosts
 
 
 def _parse_args() -> argparse.Namespace:
@@ -37,9 +38,11 @@ def _show_window(args: argparse.Namespace) -> tuple[QtWidgets.QMainWindow, QtWid
     window = QtWidgets.QMainWindow()
     window.setWindowTitle(args.title)
     window.resize(480, 320)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     central = QtWidgets.QLabel("central")
     window.setCentralWidget(central)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     dock = QtWidgets.QDockWidget(args.dock, window)
     dock.setObjectName("fooDock")
     body = QtWidgets.QLabel("")
@@ -57,8 +60,6 @@ def main() -> int:
     args = _parse_args()
 
     if args.fake_host:
-        from tests.fixtures import fake_hosts
-
         fake_hosts.install(args.fake_host)
 
     app = QtWidgets.QApplication([*sys.argv[:1], "-platform", "offscreen"])

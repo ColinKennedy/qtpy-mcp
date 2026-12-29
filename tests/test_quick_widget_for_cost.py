@@ -14,7 +14,7 @@ from collections.abc import Iterator
 import pytest
 
 from qtpy_mcp.probe import _qt, _quick
-from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtCore, QtWidgets, native
 from qtpy_mcp.probe._quick_protocols import QuickWidgetLike
 from tests.qml_core_support import (
     FIXTURES,
@@ -100,13 +100,11 @@ def test_a_found_host_is_remembered_between_items(
         assert _quick.quick_widget_for(item) is host
 
     assert len(items) > 3
-    assert len(searches) == 1
+    assert 1 == len(searches)
 
 
 def _build_hosted_quick_view() -> LoadedView:
     """Build hosted quick view."""
-    from qtpy_mcp.probe._qt import QtCore, native
-
     quick = native("QtQuick")
     view: LoadedView = quick.QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "hosted_widget.qml")))

@@ -54,7 +54,7 @@ def _traverse(app: QtWidgets.QApplication, iterations: int) -> None:
             try:
                 actor.click(ref)
             except ValueError as exc:
-                logger.debug("Click of %s at iteration %d refused: %s", name, iteration, exc)
+                logger.debug("Click of '%s' at iteration %d refused: '%s'", name, iteration, exc)
 
                 if name == "tap" or "is not actionable:" not in str(exc):
                     raise

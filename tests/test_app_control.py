@@ -30,13 +30,14 @@ def test_emit_signal_reaches_slot(
     hits = []
     box.valueChanged.connect(lambda *a: hits.append(a))
     out = control.emit_signal(ref, "valueChanged(int)", [7])
-    assert out["emitted"] == "valueChanged"
-    assert hits == [(7,)]
+    assert "valueChanged" == out["emitted"]
+    assert [(7,)] == hits
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("x")
     clicked = []
     button.clicked.connect(lambda *a: clicked.append(a))
     control.emit_signal(registry.register(button), "clicked")
-    assert len(clicked) == 1
+    assert 1 == len(clicked)
 
 
 def test_emit_unknown_signal_errors(control: AppControl, registry: RefRegistry) -> None:
@@ -56,10 +57,10 @@ def test_spy_records_args_and_stops(
     spy = control.spy_start(ref, "textChanged(QString)")
     edit.setText("ab")
     read = control.spy_read(spy["spy_id"])
-    assert read["count"] == 1
-    assert read["events"][0]["args"] == ["ab"]
+    assert 1 == read["count"]
+    assert ["ab"] == read["events"][0]["args"]
     control.spy_read(spy["spy_id"], clear=True)
-    assert control.spy_read(spy["spy_id"])["count"] == 0
+    assert 0 == control.spy_read(spy["spy_id"])["count"]
     control.spy_stop(spy["spy_id"])
     edit.setText("abc")  # no longer recorded, and no error
 
@@ -92,20 +93,21 @@ def test_settings_explicit_file(control: AppControl, tmp_path: Path) -> None:
     """Settings explicit file."""
     path = str(tmp_path / "x.ini")
     control.settings_write("k", "v", file=path)
-    assert control.settings_read(file=path)["values"] == {"k": "v"}
+    assert {"k": "v"} == control.settings_read(file=path)["values"]
     assert control.settings_read("missing", file=path)["exists"] is False
 
 
 def test_clipboard(control: AppControl, qapp: QtWidgets.QApplication) -> None:
     """Clipboard."""
-    assert control.clipboard("hello clip")["text"] == "hello clip"
-    assert control.clipboard()["text"] == "hello clip"
+    assert "hello clip" == control.clipboard("hello clip")["text"]
+    assert "hello clip" == control.clipboard()["text"]
 
 
 def test_animations_advance_and_finish(
     control: AppControl, qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
     """Animations advance and finish."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     parent = QtWidgets.QWidget()
     anim = QtCore.QPropertyAnimation(parent, b"windowOpacity", parent)
     anim.setDuration(1000)
@@ -116,10 +118,10 @@ def test_animations_advance_and_finish(
     try:
         out = control.animations("advance", 300)
         mine = [a for a in out["animations"] if a["total_ms"] == 1000]
-        assert len(mine) == 1
+        assert 1 == len(mine)
         assert mine[0]["current_ms"] >= 300
         control.animations("finish")
-        assert anim.currentTime() == 1000
+        assert 1000 == anim.currentTime()
     finally:
         anim.stop()
         parent.deleteLater()
@@ -133,14 +135,14 @@ def test_stub_file_dialogs_and_unstub(control: AppControl, qapp: QtWidgets.QAppl
     """Stub file dialogs and unstub."""
     dlg = QtWidgets.QFileDialog
     control.stub_file_dialogs(open=["/a.txt", "/b.txt"], save="/s.txt", directory="/d")
-    assert dlg.getOpenFileName(None, "Open") == ("/a.txt", "")
-    assert dlg.getOpenFileNames(None, "Open")[0] == ["/a.txt", "/b.txt"]
-    assert dlg.getSaveFileName(None, "Save")[0] == "/s.txt"
-    assert dlg.getExistingDirectory(None, "Dir") == "/d"
+    assert ("/a.txt", "") == dlg.getOpenFileName(None, "Open")
+    assert ["/a.txt", "/b.txt"] == dlg.getOpenFileNames(None, "Open")[0]
+    assert "/s.txt" == dlg.getSaveFileName(None, "Save")[0]
+    assert "/d" == dlg.getExistingDirectory(None, "Dir")
     calls = control.stub_calls()["dialogs"]
-    assert [c["kind"] for c in calls] == ["open", "open_many", "save", "directory"]
+    assert ["open", "open_many", "save", "directory"] == [c["kind"] for c in calls]
     control.stub_file_dialogs(cancel=True)
-    assert dlg.getOpenFileName(None, "Open")[0] == ""
+    assert "" == dlg.getOpenFileName(None, "Open")[0]
     assert control.unstub()["restored"] >= 4
     assert "stub" not in getattr(dlg.getOpenFileName, "__name__", "")
 
@@ -164,7 +166,7 @@ def test_stub_network_replies(control: AppControl, qapp: QtWidgets.QApplication)
         if got:
             break
 
-    assert got == {"status": 200, "body": "hi there"}
+    assert {"status": 200, "body": "hi there"} == got
 
     got.clear()
     mgr.get(QtNetwork.QNetworkRequest(QtCore.QUrl("http://example.invalid/other")))
@@ -175,7 +177,7 @@ def test_stub_network_replies(control: AppControl, qapp: QtWidgets.QApplication)
         if got:
             break
 
-    assert got["status"] == 404
+    assert 404 == got["status"]
     calls = control.stub_calls()["network"]
-    assert [c["status"] for c in calls] == [200, 404]
+    assert [200, 404] == [c["status"] for c in calls]
     control.unstub()

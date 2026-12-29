@@ -18,6 +18,7 @@ from qtpy_mcp.probe.widget_actions import WidgetActions
 @pytest.fixture
 def combo(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QComboBox]:
     """A shown combo box with three items."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     box = QtWidgets.QComboBox()
     box.addItems(["alpha", "beta", "gamma"])
     box.show()
@@ -41,8 +42,8 @@ def test_set_value_emits_activated_like_a_user_pick(
     WidgetActions(registry).set_value(ref, "gamma")
     WidgetActions(registry).set_value(ref, 1)
 
-    assert picked == [(2, "gamma"), (1, "beta")]
-    assert texts == ["gamma", "beta"]
+    assert [(2, "gamma"), (1, "beta")] == picked
+    assert ["gamma", "beta"] == texts
 
 
 def test_set_value_to_the_current_item_emits_nothing(
@@ -55,4 +56,4 @@ def test_set_value_to_the_current_item_emits_nothing(
 
     WidgetActions(registry).set_value(ref, "alpha")
 
-    assert picked == []
+    assert [] == picked

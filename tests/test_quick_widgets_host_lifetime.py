@@ -28,6 +28,7 @@ def test_widgets_under_a_window_created_by_cpp_stay_valid(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Widgets under a window created by cpp stay valid."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     combo = QtWidgets.QComboBox()
     combo.addItems(["a", "b"])
     combo.show()

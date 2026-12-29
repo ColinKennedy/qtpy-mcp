@@ -30,9 +30,9 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 
 def _expect_pages_selectable(info: ContainerReply | SetValueReply, ref: str, scene: Scene) -> None:
     """Expect pages selectable."""
-    assert info["pages"] == ["firstPage", "beta", "gamma"]
-    assert scene.actions.container(ref, "select", "gamma")["current"] == 2
-    assert scene.actions.container(ref, "select", "1")["current"] == 1
+    assert ["firstPage", "beta", "gamma"] == info["pages"]
+    assert 2 == scene.actions.container(ref, "select", "gamma")["current"]
+    assert 1 == scene.actions.container(ref, "select", "1")["current"]
 
 
 def test_swipe_view_pages_are_listed_and_selected_by_label(scene: Scene) -> None:
@@ -49,8 +49,8 @@ def test_stack_view_reports_its_pages(scene: Scene) -> None:
     """Stack view reports its pages."""
     ref = scene.ref("stack")
     info = scene.actions.container(ref, "info")
-    assert info["count"] == 1
-    assert info["pages"] == ["stackRoot"]
+    assert 1 == info["count"]
+    assert ["stackRoot"] == info["pages"]
 
     with pytest.raises(ValueError, match="only action='info'"):
         scene.actions.container(ref, "select", 0)
@@ -63,16 +63,16 @@ def test_scroll_view_scrolls_and_clamps(scene: Scene) -> None:
     assert reply["max_y"] > 0
     assert reply["y"] == pytest.approx(reply["max_y"])  # not 100000: the content ends there
     reply = scene.actions.container(ref, "scroll", y=-50)
-    assert reply["y"] == 0
+    assert 0 == reply["y"]
     moved = scene.interactor._quick.scroll(ref, to="bottom")
     assert moved["scrolled"] and moved["after"] is not None
 
 
 def _expect_truncated_miss(miss: ItemViewReply) -> None:
     """Expect truncated miss."""
-    assert miss["count"] == 0
+    assert 0 == miss["count"]
     assert miss["truncated"] is True
-    assert miss["searched"] == 2000
+    assert 2000 == miss["searched"]
 
 
 @pytest.mark.slow
@@ -82,15 +82,15 @@ def test_find_in_a_huge_model_says_when_it_stopped_searching(scene: Scene) -> No
     miss = scene.views.item_view(ref, action="find", text="Row 40000")
     _expect_truncated_miss(miss)
     hit = scene.views.item_view(ref, action="find", text="Row 150", exact=True)
-    assert hit["count"] == 1
+    assert 1 == hit["count"]
 
 
 def test_table_view_selection_model_is_reported(scene: Scene) -> None:
     """Table view selection model is reported."""
     ref = scene.ref("table")
-    assert scene.views.item_view(ref, action="selected")["selected"] == []
+    assert [] == scene.views.item_view(ref, action="selected")["selected"]
     picked = scene.views.item_view(ref, action="select", text="pear")
     assert picked["selected"] is True
-    assert scene.views.item_view(ref, action="selected")["selected"] == [{"row": 1, "column": 0}]
+    assert [{"row": 1, "column": 0}] == scene.views.item_view(ref, action="selected")["selected"]
     scene.views.item_view(ref, action="select", row=2)
-    assert scene.views.item_view(ref, action="selected")["selected"] == [{"row": 2, "column": 0}]
+    assert [{"row": 2, "column": 0}] == scene.views.item_view(ref, action="selected")["selected"]

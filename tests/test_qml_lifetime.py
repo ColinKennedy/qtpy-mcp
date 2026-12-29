@@ -31,7 +31,7 @@ def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
     registry = RefRegistry()
     first = _quick.as_qobject(root).findChild(QtCore.QObject, "loadedChild")
     assert first is not None
-    assert first.property("modelKey") == 1
+    assert 1 == first.property("modelKey")
     expired = registry.register(first)
     registry.clear()
     generation = registry.generation
@@ -46,9 +46,9 @@ def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
     assert root.setProperty("generation", 0)
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     qapp.processEvents()
-    assert destroyed == [True]
+    assert [True] == destroyed
     assert registry.generation == generation
-    assert root.property("destroyedCount") == 1
+    assert 1 == root.property("destroyedCount")
 
     with pytest.raises(ValueError, match="no longer exists"):
         registry.resolve_or_raise(doomed)
@@ -56,11 +56,11 @@ def test_loader_replacement_keeps_expired_and_destroyed_refs_distinct(
     assert root.setProperty("generation", 2)
     replacement = _quick.as_qobject(root).findChild(QtCore.QObject, "loadedChild")
     assert replacement is not None
-    assert replacement.property("modelKey") == 2
+    assert 2 == replacement.property("modelKey")
     fresh = registry.register(replacement)
     assert fresh not in (expired, doomed)
     assert registry.resolve_or_raise(fresh) is replacement
-    assert root.property("lastActivated") == 0
+    assert 0 == root.property("lastActivated")
     registry.clear()
     view.close()
 
@@ -82,7 +82,7 @@ def test_late_engines_with_duplicate_names_keep_independent_refs(
     inspector = Introspector(registry)
     source = Path(__file__).parent / "fixtures" / "qml" / "lifetime.qml"
     url = QtCore.QUrl.fromLocalFile(str(source.resolve()))
-    assert inspector.find_widget(object_name="loadedChild", visible_only=False)["count"] == 0
+    assert 0 == inspector.find_widget(object_name="loadedChild", visible_only=False)["count"]
     first_engine = native("QtQml").QQmlEngine()
     first_view = native("QtQuick").QQuickView(first_engine, None)
     first_view.setSource(url)
@@ -101,19 +101,19 @@ def test_late_engines_with_duplicate_names_keep_independent_refs(
     qapp.processEvents()
     second_ref = registry.register(second)
     found = inspector.find_widget(object_name="loadedChild", visible_only=False)
-    assert found["count"] == 2
+    assert 2 == found["count"]
 
     for root_ref in (first_ref, second_ref):
         scoped = inspector.find_widget(
             object_name="loadedChild", visible_only=False, root_ref=root_ref
         )
-        assert scoped["count"] == 1
+        assert 1 == scoped["count"]
 
     assert first.setProperty("generation", 0)
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     qapp.processEvents()
-    assert inspector.find_widget(object_name="loadedChild", visible_only=False)["count"] == 1
-    assert second.property("generation") == 1
+    assert 1 == inspector.find_widget(object_name="loadedChild", visible_only=False)["count"]
+    assert 1 == second.property("generation")
 
     first_view.close()
     first_view.deleteLater()
@@ -127,7 +127,7 @@ def test_late_engines_with_duplicate_names_keep_independent_refs(
     _expect_second_ref_alive(registry, second, second_ref)
     child = second.findChild(QtCore.QObject, "loadedChild")
     assert child is not None
-    assert child.property("modelKey") == 3
+    assert 3 == child.property("modelKey")
     second_view.close()
     second_view.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
@@ -149,15 +149,15 @@ def _show_lifetime_view() -> LoadedView:
 def _expect_old_delegate_identity(delegate: object, root: QtObjectLike) -> None:
     """Expect old delegate identity."""
     assert isinstance(delegate, QtCore.QObject)
-    assert delegate.property("modelKey") == 22
-    assert root.property("lastActivated") == 11
+    assert 22 == delegate.property("modelKey")
+    assert 11 == root.property("lastActivated")
 
 
 def _expect_same_delegate(current: object, delegate: QtCore.QObject) -> None:
     """Expect same delegate."""
     assert current is delegate
     assert isinstance(current, QtCore.QObject)
-    assert current.property("modelKey") == 22
+    assert 22 == current.property("modelKey")
 
 
 def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QApplication) -> None:
@@ -174,9 +174,9 @@ def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QAppli
     actor = Interactor(registry)
     ref = registry.register(delegate)
     root_ref = registry.register(root)
-    assert delegate.property("modelKey") == 11
+    assert 11 == delegate.property("modelKey")
     actor.invoke_slot(ref, "activate")
-    assert root.property("lastActivated") == 11
+    assert 11 == root.property("lastActivated")
     actor.invoke_slot(root_ref, "changeRowKey", [22])
     qapp.processEvents()
     assert registry.resolve_or_raise(ref) is delegate
@@ -185,7 +185,7 @@ def test_live_delegate_ref_reports_changed_model_identity(qapp: QtWidgets.QAppli
     current = visual_list.property("currentItem")
     _expect_same_delegate(current, delegate)
     actor.invoke_slot(registry.register(current), "activate")
-    assert root.property("lastActivated") == 22
+    assert 22 == root.property("lastActivated")
     registry.clear()
     view.close()
     view.deleteLater()
@@ -220,5 +220,5 @@ def test_one_hundred_view_lifecycles_expire_their_refs(qapp: QtWidgets.QApplicat
             registry.resolve_or_raise(ref)
 
         registry.clear()
-        assert len(registry) == 0
+        assert 0 == len(registry)
         assert len(destroyed) == cycle + 1

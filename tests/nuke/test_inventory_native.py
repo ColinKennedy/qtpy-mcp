@@ -30,7 +30,7 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     return False
 
 
-def visible_ref(app: NukeApp, **query: str) -> str:
+def _visible_ref(app: NukeApp, **query: str) -> str:
     """Return the ref of the visible widget matching ``query``."""
     out = app.text("qt_find_widget", visible_only=True, **query)
     match = re.search(r"\[ref=([^\]]+)\]", out)
@@ -182,7 +182,7 @@ def test_signals_listing_and_emit(nuke: NukeApp, grade: str) -> None:  # noqa: F
 
 def test_container_info_and_select_on_the_panel_tabs(nuke: NukeApp, grade: str) -> None:  # noqa: F811
     """Container info and select on the panel tabs."""
-    bar = visible_ref(nuke, object_name="qt_tabwidget_tabbar")
+    bar = _visible_ref(nuke, object_name="qt_tabwidget_tabbar")
 
     info = nuke.text("qt_container", ref=bar, action="info")
     nuke.text("qt_container", ref=bar, action="select", target="Node")
@@ -277,7 +277,7 @@ def test_batch_runs_steps_in_one_round_trip(nuke: NukeApp, grade: str) -> None: 
     result = _batch_two_clicks(nuke)
 
     assert not result.is_error, text_of(result)
-    assert nuke.py("nuke.toNode('native_grade')['invert_mask'].value()") == "False"
+    assert "False" == nuke.py("nuke.toNode('native_grade')['invert_mask'].value()")
 
 
 def test_recording_started_and_stopped_with_an_interaction(nuke: NukeApp, grade: str) -> None:  # noqa: F811

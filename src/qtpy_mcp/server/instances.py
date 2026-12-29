@@ -34,10 +34,6 @@ class InstanceError(ToolError):
     """A routing problem the model/user can fix (none running, ambiguous, ...)."""
 
 
-def _describe(info: registry.InstanceInfo) -> str:
-    return f"{info.id} (pid {info.pid}, {info.binding or '?'} {info.qt_version})".strip()
-
-
 class InstanceManager:
     """Finds live probes, remembers a default, and caches one connection per probe.
 
@@ -171,7 +167,8 @@ class InstanceManager:
         """Pick the target app: explicit reference > selected default > the only one."""
         live = await self.live()
 
-        if instance is not None and str(instance).strip():
+        # An empty string is a value of its own here, not the same as None.
+        if instance is not None and str(instance).strip():  # colint: ignore[API-006]
             hits = await self.match(live, instance)
 
             if not hits:
@@ -264,7 +261,7 @@ class InstanceManager:
             if client.port == port:
                 return instance_id
 
-        return ""
+        return ""  # colint: ignore[API-004]
 
     def adopt(self, instance_id: str, process: subprocess.Popen[bytes]) -> None:
         """Remember a process this server launched, so the idle timeout can stop it."""
@@ -297,7 +294,7 @@ class InstanceManager:
                 process.terminate()
                 await asyncio.to_thread(self._reap_process, instance_id, process)
 
-            logger.info("released idle instance %s", instance_id)
+            logger.info("released idle instance '%s'", instance_id)
 
         return idle
 
@@ -319,7 +316,7 @@ class InstanceManager:
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            logger.warning("%s ignored terminate(); killing it", instance_id)
+            logger.warning("'%s' ignored terminate(); killing it", instance_id)
             process.kill()
             process.wait()
 
@@ -365,3 +362,7 @@ class InstanceManager:
         while True:
             await asyncio.sleep(pause)
             await self.reap_idle(idle_seconds)
+
+
+def _describe(info: registry.InstanceInfo) -> str:
+    return f"{info.id} (pid {info.pid}, {info.binding or '?'} {info.qt_version})".strip()

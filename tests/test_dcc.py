@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -62,9 +63,9 @@ def test_detect_and_selection(host: str) -> None:
 @pytest.mark.parametrize("host", ["houdini"], indirect=True)
 def test_houdini(host: str) -> None:
     """Houdini."""
-    assert dcc._run_command("echo hi")["output"] == "ran echo hi\n"
+    assert "ran echo hi\n" == dcc._run_command("echo hi")["output"]
     dcc._open_panel("NetworkEditor")
-    assert fake_hosts.CALLS[-1] == ("pane", "NE")
+    assert ("pane", "NE") == fake_hosts.CALLS[-1]
 
     with pytest.raises(ValueError, match="paneTabType"):
         dcc._open_panel("Nope")
@@ -74,30 +75,31 @@ def test_houdini(host: str) -> None:
 def test_blender(host: str) -> None:
     """Blender."""
     out = dcc._run_command("mesh.primitive_cube_add", kwargs={"size": 2})
-    assert out["output"] == ["FINISHED"]
-    assert fake_hosts.CALLS[-1] == ("cube", {"size": 2})
+    assert ["FINISHED"] == out["output"]
+    assert ("cube", {"size": 2}) == fake_hosts.CALLS[-1]
     dcc._open_panel("ShaderNodeTree")
+    # NOTE: this module only exists inside the host application.
     import bpy  # type: ignore[import-not-found]
 
-    assert bpy.context.screen.areas[0].ui_type == "ShaderNodeTree"
+    assert "ShaderNodeTree" == bpy.context.screen.areas[0].ui_type
 
 
 @pytest.mark.parametrize("host", ["maya"], indirect=True)
 def test_maya(host: str) -> None:
     """Maya."""
-    assert dcc._run_command("polyCube")["output"] == "mel:polyCube"
+    assert "mel:polyCube" == dcc._run_command("polyCube")["output"]
     dcc._open_panel("outlinerPanel")
-    assert fake_hosts.CALLS[-1][0] == "workspace"
+    assert "workspace" == fake_hosts.CALLS[-1][0]
     dcc._open_panel("NodeEditorWindow")
-    assert fake_hosts.CALLS[-1] == ("mel", "NodeEditorWindow")
+    assert ("mel", "NodeEditorWindow") == fake_hosts.CALLS[-1]
 
 
 @pytest.mark.parametrize("host", ["nuke"], indirect=True)
 def test_nuke(host: str) -> None:
     """Nuke."""
-    assert dcc._run_command("puts 1")["output"] == "tcl:puts 1"
+    assert "tcl:puts 1" == dcc._run_command("puts 1")["output"]
     dcc._open_panel("Node Graph")
-    assert fake_hosts.CALLS[-1] == ("pane-item",)
+    assert ("pane-item",) == fake_hosts.CALLS[-1]
 
     with pytest.raises(ValueError, match="Pane menu"):
         dcc._open_panel("Missing")
@@ -107,8 +109,6 @@ def test_nuke(host: str) -> None:
 # wanna-split: ignore[WS201]
 def test_stub_process_with_fake_host(tmp_path: Path) -> None:
     """The stub DCC process (own QApplication + probe) answers host_* over JSON-RPC."""
-    import socket
-
     reg = tmp_path / "reg"
     reg.mkdir()
     pid_file = tmp_path / "pid"
@@ -168,10 +168,10 @@ def test_stub_process_with_fake_host(tmp_path: Path) -> None:
 
             return json.loads(buf)["result"]
 
-        assert rpc("host_info", {}) == {"host": "houdini"}
-        assert rpc("host_selection", {})["selection"] == ["/obj/geo1", "/obj/geo2"]
-        assert rpc("host_run", {"command": "x"})["output"] == "ran x\n"
-        assert rpc("clipboard", {"text": "z"})["text"] == "z"
+        assert {"host": "houdini"} == rpc("host_info", {})
+        assert ["/obj/geo1", "/obj/geo2"] == rpc("host_selection", {})["selection"]
+        assert "ran x\n" == rpc("host_run", {"command": "x"})["output"]
+        assert "z" == rpc("clipboard", {"text": "z"})["text"]
     finally:
         if old is None:
             os.environ.pop("QTPY_MCP_REGISTRY_DIR", None)

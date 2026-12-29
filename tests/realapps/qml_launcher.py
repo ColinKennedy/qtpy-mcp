@@ -41,6 +41,7 @@ def main(argv: list[str]) -> int:
     args = _parse_args(argv)
     qml_file = Path(args.qml_file).resolve()
 
+    # NOTE: Qt is optional; importing here lets this module load without a binding.
     from PySide6.QtCore import QCoreApplication, QUrl
     from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
     from PySide6.QtQuick import QQuickView

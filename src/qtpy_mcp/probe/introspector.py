@@ -64,13 +64,6 @@ _WINDOW_RETRY_DELAY_SEC = 0.05
 _TRUNCATED_NOTE = "[snapshot stopped at its time budget; the rest of the scene is not shown]"
 
 
-def _truncate(val: str, limit: int = _MAX_PROPERTY_LENGTH) -> str:
-    if len(val) > limit:
-        return val[:limit] + f" [...{len(val) - limit} more chars]"
-
-    return val
-
-
 _SIZE_POLICIES = (
     "Fixed",
     "Minimum",
@@ -82,132 +75,11 @@ _SIZE_POLICIES = (
 )
 
 
-def _policy_name(policy: object) -> str:
-    """Name of a QSizePolicy.Policy value (PyQt5 enums are plain ints without ``.name``)."""
-    name = policy.name if hasattr(policy, "name") else None
-
-    if isinstance(name, bytes):
-        return name.decode()
-
-    if isinstance(name, str):
-        return name
-
-    holder = QtWidgets.QSizePolicy
-    scope = holder.Policy if hasattr(holder, "Policy") else holder
-
-    for candidate in _SIZE_POLICIES:
-        if hasattr(scope, candidate) and getattr(scope, candidate) == policy:
-            return candidate
-
-    return str(policy)
-
-
-def _safe_text(obj: object) -> str | None:
-    """Try to read .text() from widget, return None on failure."""
-    if not hasattr(obj, "text"):
-        return None
-
-    try:
-        val = obj.text()
-
-        return redact_text(obj, str(val)) if val else None
-    except (TypeError, RuntimeError):
-        return None
-
-
-def _property_values(meta: QtCore.QMetaObject, obj: QtObjectLike) -> JsonObject:
-    """Read the object's meta properties, masking secrets."""
-    props: JsonObject = {}
-    secret = is_secret(obj)
-
-    for i in range(meta.propertyCount()):
-        prop = meta.property(i)
-        name = _quick.text_of(prop.name())
-
-        if name in _SKIP_PROPS:
-            continue
-
-        try:
-            val = _quick.read_value(obj, name)
-
-            if val is None:
-                continue
-
-            if secret and name in TEXT_PROPS and val:
-                props[name] = REDACTED
-
-                continue
-
-            if isinstance(val, (str, int, float, bool)):
-                props[name] = _truncate(val) if isinstance(val, str) else val
-            else:
-                props[name] = _truncate(repr(val))
-        except (RuntimeError, TypeError):
-            continue
-
-    return props
-
-
-def _read_properties(obj: QtObjectLike) -> JsonObject:
-    """Read all QMetaObject properties, skipping ones in the header."""
-    meta = obj.metaObject()
-
-    return _property_values(meta, obj)
-
-
-def _read_tree_widget_items(
-    tree_widget: QtWidgets.QTreeWidget, registry: RefRegistry
-) -> list[TreeItemInfo]:
-    """Extract items from QTreeWidget (iterative: items can nest thousands of levels deep)."""
-    items: list[TreeItemInfo] = []
-    pending: list[tuple[QtWidgets.QTreeWidgetItem, int]] = []
-
-    for i in reversed(range(tree_widget.topLevelItemCount())):
-        top = tree_widget.topLevelItem(i)
-
-        if top is not None:
-            pending.append((top, 0))
-
-    while pending:
-        item, depth = pending.pop()
-        child_count = item.childCount()
-        info: TreeItemInfo = {
-            "ref": registry.register(item, prefix="i"),
-            "text": item.text(0),
-            "depth": depth,
-            "expanded": item.isExpanded(),
-            "children": child_count,
-        }
-        items.append(info)
-
-        for i in reversed(range(child_count)):
-            sub = item.child(i)
-
-            if sub is not None:
-                pending.append((sub, depth + 1))
-
-    return items
-
-
-def _visible_top_level_widgets(app: _QApplication) -> list[_QWidget]:
-    return [w for w in top_level_widgets(app) if w.isVisible()]
-
-
 #: Deepest tree the recursive snapshot and object-tree walks descend into. Python's recursion
 #: limit is 1000 frames, shared with the host (a DCC's own stack is already deep) and a QML tree
 #: can nest items hundreds of levels, so a larger ``max_depth`` is cut here, with a note in the
 #: output, instead of failing the call with a RecursionError.
 _MAX_WALK_DEPTH = 300
-
-
-def _limit_depth(max_depth: int, lines: list[str]) -> int:
-    """``max_depth`` capped at ``MAX_WALK_DEPTH``; a note line is added to ``lines`` if it was."""
-    if max_depth <= _MAX_WALK_DEPTH:
-        return max_depth
-
-    lines.append(f"[tree depth limited to {_MAX_WALK_DEPTH} levels; deeper items are not shown]")
-
-    return _MAX_WALK_DEPTH
 
 
 @dataclass
@@ -220,209 +92,6 @@ class _Step:
     depth: int
     #: For ``kind == "line"``: the text to add once everything above it has been listed.
     text: str = ""
-
-
-def _base_details(obj: object) -> WidgetDetailsReply:
-    """Describe the class, name and, for widgets, the geometry and state."""
-    result: WidgetDetailsReply = {
-        "class": type(obj).__name__,
-        "objectName": obj.objectName() if isinstance(obj, _QObject) else "",
-    }
-
-    if isinstance(obj, _QWidget):
-        g = obj.geometry()
-        result["geometry"] = {
-            "x": g.x(),
-            "y": g.y(),
-            "width": g.width(),
-            "height": g.height(),
-        }
-        result["visible"] = obj.isVisible()
-        result["enabled"] = obj.isEnabled()
-        add_rect_fields(obj, result)
-
-    return result
-
-
-def _describe_object(obj: object) -> WidgetDetailsReply:
-    """Build the details reply for a widget or QObject."""
-    result = _base_details(obj)
-
-    if isinstance(obj, _QWidget):
-        # Layout fields — only available on live widgets
-        try:
-            hint = obj.sizeHint()
-            result["size_hint"] = (hint.width(), hint.height())
-        except RuntimeError:
-            pass
-
-        try:
-            min_hint = obj.minimumSizeHint()
-            result["min_size_hint"] = (min_hint.width(), min_hint.height())
-        except RuntimeError:
-            pass
-
-        try:
-            sp = obj.sizePolicy()
-            h_name = _policy_name(sp.horizontalPolicy())
-            v_name = _policy_name(sp.verticalPolicy())
-            result["size_policy"] = f"{h_name}x{v_name}"
-        except (RuntimeError, AttributeError):
-            pass
-
-        layout = obj.layout()
-        result["layout"] = type(layout).__name__ if layout is not None else "none"
-
-        try:
-            m = obj.contentsMargins()
-            result["margins"] = (m.left(), m.top(), m.right(), m.bottom())
-        except RuntimeError:
-            pass
-
-    return result
-
-
-def _parent_item_chain(obj: QuickItemLike) -> list[str]:
-    """Name each parent item, closest first."""
-    chain: list[str] = []
-    parent = obj.parentItem()
-
-    while parent is not None:
-        chain.append(f"{_quick.item_class_name(parent)}({parent.objectName()})")
-        parent = parent.parentItem()
-
-    return chain
-
-
-def _popup_and_modal(app: QtWidgets.QApplication) -> ActivePopupReply:
-    """Describe the active popup and modal widgets."""
-    result: ActivePopupReply = {"popup": None, "modal": None}
-
-    popup = active_popup_widget(app)
-
-    if popup and popup.isVisible():
-        result["popup"] = {
-            "class": type(popup).__name__,
-            "objectName": popup.objectName(),
-            "size": f"{popup.width()}x{popup.height()}",
-        }
-
-    modal = active_modal_widget(app)
-
-    if modal and modal.isVisible():
-        result["modal"] = {
-            "class": type(modal).__name__,
-            "objectName": modal.objectName(),
-            "size": f"{modal.width()}x{modal.height()}",
-        }
-
-    return result
-
-
-def _tab_labels(widget: QtWidgets.QTabWidget | QtWidgets.QTabBar) -> list[str]:
-    """List tab labels, marking the current one."""
-    tab_labels = []
-
-    for i in range(widget.count()):
-        marker = "*" if i == widget.currentIndex() else ""
-        tab_labels.append(f"{marker}{widget.tabText(i)}")
-
-    return tab_labels
-
-
-def _child_steps(depth: int, item: QuickItemLike) -> list[_Step]:
-    """Return the walk steps for an item's children and count the dead ones."""
-    children, dead = _quick.child_items_and_dead(item)
-    below = [
-        _Step("item", child, depth + 1)
-        for child in children
-        if not (item_is_internal(child, item) and not child.objectName())
-    ]
-
-    if dead:
-        # Printed after the whole subtree, as the recursive walk did.
-        below.append(
-            _Step(
-                "line",
-                None,
-                depth + 1,
-                f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]",
-            )
-        )
-
-    return below
-
-
-def _full_details(obj: object) -> WidgetDetailsReply:
-    """Add properties and the parent chain to the basic details."""
-    meta = obj.metaObject() if isinstance(obj, _QObject) else None
-    result = _describe_object(obj)
-
-    if isinstance(obj, _QObject) and meta is not None:
-        result["properties"] = _read_properties(obj)
-        # Parent chain
-        chain: list[str] = []
-        p: QtCore.QObject | None = obj.parent()
-
-        while p is not None:
-            chain.append(f"{type(p).__name__}({p.objectName()})")
-            p = p.parent()
-
-        result["parent_chain"] = chain
-
-    return result
-
-
-def _name_parts(cls: str, depth: int, widget: QtWidgets.QWidget) -> list[str]:
-    """Start the line with the indented class and object name."""
-    name = widget.objectName()
-    indent = "  " * depth
-
-    # Build header
-    parts: list[str] = [f"{indent}- {cls}"]
-
-    if name:
-        parts.append(f'"{name}"')
-
-    return parts
-
-
-def _widget_name_parts(depth: int, widget: QtWidgets.QWidget) -> list[str]:
-    """Start the line with the widget's class and name."""
-    cls = type(widget).__name__
-
-    return _name_parts(cls, depth, widget)
-
-
-def _with_ref_parts(depth: int, ref: str, widget: QtWidgets.QWidget) -> list[str]:
-    """Add the ref and visible text to the line."""
-    parts = _widget_name_parts(depth, widget)
-
-    parts.append(f"[ref={ref}]")
-
-    text = _safe_text(widget)
-
-    if text:
-        parts.append(f'"{text}"')
-
-    return parts
-
-
-def _with_id_parts(depth: int, item: QuickItemLike, ref: str) -> list[str]:
-    """Add the ref and QML id to the line."""
-    parts = [f"{'  ' * depth}- {_quick.item_class_name(item)}"]
-    name = item.objectName()
-
-    if name:
-        parts.append(f'"{name}"')
-
-    parts.append(f"[ref={ref}]")
-    qml_id = _quick.item_id(item)
-
-    if qml_id:
-        parts.append(f"#{qml_id}")
-
-    return parts
 
 
 class Introspector:
@@ -1031,7 +700,7 @@ class Introspector:
 
                 continue
 
-            if budget is not None and budget.spent():
+            if budget and budget.spent():
                 break
 
             if step.kind == "widget":
@@ -1189,7 +858,7 @@ class Introspector:
             return 0, []
 
         if not _quick.is_alive(item):
-            logger.debug("snapshot skipped a %s deleted mid-walk", type(item).__name__)
+            logger.debug("snapshot skipped a '%s' deleted mid-walk", type(item).__name__)
 
             return 0, []
 
@@ -1278,3 +947,338 @@ class Introspector:
             pending.extend(_Step("widget", child, step.depth + 1) for child in reversed(children))
 
         return count
+
+
+def _truncate(val: str, limit: int = _MAX_PROPERTY_LENGTH) -> str:
+    if len(val) > limit:
+        return val[:limit] + f" [...{len(val) - limit} more chars]"
+
+    return val
+
+
+def _policy_name(policy: object) -> str:
+    """Name of a QSizePolicy.Policy value (PyQt5 enums are plain ints without ``.name``)."""
+    name = policy.name if hasattr(policy, "name") else None
+
+    if isinstance(name, bytes):
+        return name.decode()
+
+    if isinstance(name, str):
+        return name
+
+    holder = QtWidgets.QSizePolicy
+    scope = holder.Policy if hasattr(holder, "Policy") else holder
+
+    for candidate in _SIZE_POLICIES:
+        if hasattr(scope, candidate) and getattr(scope, candidate) == policy:
+            return candidate
+
+    return str(policy)
+
+
+def _safe_text(obj: object) -> str | None:
+    """Try to read .text() from widget, return None on failure."""
+    if not hasattr(obj, "text"):
+        return None
+
+    try:
+        val = obj.text()
+
+        return redact_text(obj, str(val)) if val else None
+    except (TypeError, RuntimeError):
+        return None
+
+
+def _property_values(meta: QtCore.QMetaObject, obj: QtObjectLike) -> JsonObject:
+    """Read the object's meta properties, masking secrets."""
+    props: JsonObject = {}
+    secret = is_secret(obj)
+
+    for i in range(meta.propertyCount()):
+        prop = meta.property(i)
+        name = _quick.text_of(prop.name())
+
+        if name in _SKIP_PROPS:
+            continue
+
+        try:
+            val = _quick.read_value(obj, name)
+
+            if val is None:
+                continue
+
+            if secret and name in TEXT_PROPS and val:
+                props[name] = REDACTED
+
+                continue
+
+            if isinstance(val, (str, int, float, bool)):
+                props[name] = _truncate(val) if isinstance(val, str) else val
+            else:
+                props[name] = _truncate(repr(val))
+        except (RuntimeError, TypeError):
+            continue
+
+    return props
+
+
+def _read_properties(obj: QtObjectLike) -> JsonObject:
+    """Read all QMetaObject properties, skipping ones in the header."""
+    meta = obj.metaObject()
+
+    return _property_values(meta, obj)
+
+
+def _read_tree_widget_items(
+    tree_widget: QtWidgets.QTreeWidget, registry: RefRegistry
+) -> list[TreeItemInfo]:
+    """Extract items from QTreeWidget (iterative: items can nest thousands of levels deep)."""
+    items: list[TreeItemInfo] = []
+    pending: list[tuple[QtWidgets.QTreeWidgetItem, int]] = []
+
+    for i in reversed(range(tree_widget.topLevelItemCount())):
+        top = tree_widget.topLevelItem(i)
+
+        if top is not None:
+            pending.append((top, 0))
+
+    while pending:
+        item, depth = pending.pop()
+        child_count = item.childCount()
+        info: TreeItemInfo = {
+            "ref": registry.register(item, prefix="i"),
+            "text": item.text(0),
+            "depth": depth,
+            "expanded": item.isExpanded(),
+            "children": child_count,
+        }
+        items.append(info)
+
+        for i in reversed(range(child_count)):
+            sub = item.child(i)
+
+            if sub is not None:
+                pending.append((sub, depth + 1))
+
+    return items
+
+
+def _visible_top_level_widgets(app: _QApplication) -> list[_QWidget]:
+    return [w for w in top_level_widgets(app) if w.isVisible()]
+
+
+def _limit_depth(max_depth: int, lines: list[str]) -> int:
+    """``max_depth`` capped at ``MAX_WALK_DEPTH``; a note line is added to ``lines`` if it was."""
+    if max_depth <= _MAX_WALK_DEPTH:
+        return max_depth
+
+    lines.append(f"[tree depth limited to {_MAX_WALK_DEPTH} levels; deeper items are not shown]")
+
+    return _MAX_WALK_DEPTH
+
+
+def _base_details(obj: object) -> WidgetDetailsReply:
+    """Describe the class, name and, for widgets, the geometry and state."""
+    result: WidgetDetailsReply = {
+        "class": type(obj).__name__,
+        "objectName": obj.objectName() if isinstance(obj, _QObject) else "",
+    }
+
+    if isinstance(obj, _QWidget):
+        g = obj.geometry()
+        result["geometry"] = {
+            "x": g.x(),
+            "y": g.y(),
+            "width": g.width(),
+            "height": g.height(),
+        }
+        result["visible"] = obj.isVisible()
+        result["enabled"] = obj.isEnabled()
+        add_rect_fields(obj, result)
+
+    return result
+
+
+def _describe_object(obj: object) -> WidgetDetailsReply:
+    """Build the details reply for a widget or QObject."""
+    result = _base_details(obj)
+
+    if isinstance(obj, _QWidget):
+        # Layout fields — only available on live widgets
+        try:
+            hint = obj.sizeHint()
+            result["size_hint"] = (hint.width(), hint.height())
+        except RuntimeError:
+            # NOTE: the widget was deleted mid-read; leave this optional field out.
+            pass
+
+        try:
+            min_hint = obj.minimumSizeHint()
+            result["min_size_hint"] = (min_hint.width(), min_hint.height())
+        except RuntimeError:
+            # NOTE: the widget was deleted mid-read; leave this optional field out.
+            pass
+
+        try:
+            sp = obj.sizePolicy()
+            h_name = _policy_name(sp.horizontalPolicy())
+            v_name = _policy_name(sp.verticalPolicy())
+            result["size_policy"] = f"{h_name}x{v_name}"
+        except (RuntimeError, AttributeError):
+            # NOTE: the widget was deleted mid-read; leave this optional field out.
+            pass
+
+        layout = obj.layout()
+        result["layout"] = type(layout).__name__ if layout is not None else "none"
+
+        try:
+            m = obj.contentsMargins()
+            result["margins"] = (m.left(), m.top(), m.right(), m.bottom())
+        except RuntimeError:
+            # NOTE: the widget was deleted mid-read; leave this optional field out.
+            pass
+
+    return result
+
+
+def _parent_item_chain(obj: QuickItemLike) -> list[str]:
+    """Name each parent item, closest first."""
+    chain: list[str] = []
+    parent = obj.parentItem()
+
+    while parent is not None:
+        chain.append(f"{_quick.item_class_name(parent)}({parent.objectName()})")
+        parent = parent.parentItem()
+
+    return chain
+
+
+def _popup_and_modal(app: QtWidgets.QApplication) -> ActivePopupReply:
+    """Describe the active popup and modal widgets."""
+    result: ActivePopupReply = {"popup": None, "modal": None}
+
+    popup = active_popup_widget(app)
+
+    if popup and popup.isVisible():
+        result["popup"] = {
+            "class": type(popup).__name__,
+            "objectName": popup.objectName(),
+            "size": f"{popup.width()}x{popup.height()}",
+        }
+
+    modal = active_modal_widget(app)
+
+    if modal and modal.isVisible():
+        result["modal"] = {
+            "class": type(modal).__name__,
+            "objectName": modal.objectName(),
+            "size": f"{modal.width()}x{modal.height()}",
+        }
+
+    return result
+
+
+def _tab_labels(widget: QtWidgets.QTabWidget | QtWidgets.QTabBar) -> list[str]:
+    """List tab labels, marking the current one."""
+    tab_labels = []
+
+    for i in range(widget.count()):
+        marker = "*" if i == widget.currentIndex() else ""
+        tab_labels.append(f"{marker}{widget.tabText(i)}")
+
+    return tab_labels
+
+
+def _child_steps(depth: int, item: QuickItemLike) -> list[_Step]:
+    """Return the walk steps for an item's children and count the dead ones."""
+    children, dead = _quick.child_items_and_dead(item)
+    below = [
+        _Step("item", child, depth + 1)
+        for child in children
+        if not (item_is_internal(child, item) and not child.objectName())
+    ]
+
+    if dead:
+        # Printed after the whole subtree, as the recursive walk did.
+        below.append(
+            _Step(
+                "line",
+                None,
+                depth + 1,
+                f"{'  ' * (depth + 1)}- [{dead} destroyed item(s) skipped]",
+            )
+        )
+
+    return below
+
+
+def _full_details(obj: object) -> WidgetDetailsReply:
+    """Add properties and the parent chain to the basic details."""
+    meta = obj.metaObject() if isinstance(obj, _QObject) else None
+    result = _describe_object(obj)
+
+    if isinstance(obj, _QObject) and meta is not None:
+        result["properties"] = _read_properties(obj)
+        # Parent chain
+        chain: list[str] = []
+        p: QtCore.QObject | None = obj.parent()
+
+        while p is not None:
+            chain.append(f"{type(p).__name__}({p.objectName()})")
+            p = p.parent()
+
+        result["parent_chain"] = chain
+
+    return result
+
+
+def _name_parts(cls: str, depth: int, widget: QtWidgets.QWidget) -> list[str]:
+    """Start the line with the indented class and object name."""
+    name = widget.objectName()
+    indent = "  " * depth
+
+    # Build header
+    parts: list[str] = [f"{indent}- {cls}"]
+
+    if name:
+        parts.append(f'"{name}"')
+
+    return parts
+
+
+def _widget_name_parts(depth: int, widget: QtWidgets.QWidget) -> list[str]:
+    """Start the line with the widget's class and name."""
+    cls = type(widget).__name__
+
+    return _name_parts(cls, depth, widget)
+
+
+def _with_ref_parts(depth: int, ref: str, widget: QtWidgets.QWidget) -> list[str]:
+    """Add the ref and visible text to the line."""
+    parts = _widget_name_parts(depth, widget)
+
+    parts.append(f"[ref={ref}]")
+
+    text = _safe_text(widget)
+
+    if text:
+        parts.append(f'"{text}"')
+
+    return parts
+
+
+def _with_id_parts(depth: int, item: QuickItemLike, ref: str) -> list[str]:
+    """Add the ref and QML id to the line."""
+    parts = [f"{'  ' * depth}- {_quick.item_class_name(item)}"]
+    name = item.objectName()
+
+    if name:
+        parts.append(f'"{name}"')
+
+    parts.append(f"[ref={ref}]")
+    qml_id = _quick.item_id(item)
+
+    if qml_id:
+        parts.append(f"#{qml_id}")
+
+    return parts

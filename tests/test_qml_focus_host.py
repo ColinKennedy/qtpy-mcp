@@ -38,9 +38,11 @@ def host(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[tuple[QtWidgets.QWidget, LoadedQuickWidget]]:
     """The window hosting the QML scene under test."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
     window.setWindowTitle("Host Panel Title")
     layout = QtWidgets.QVBoxLayout(window)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     qw = native("QtQuickWidgets").QQuickWidget()
     qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "focus_host.qml")))
     layout.addWidget(qw)
@@ -56,9 +58,9 @@ def host(
 
 def _expect_host_window_reply(reply: InputReply, window: QtWidgets.QWidget) -> None:
     """Expect host window reply."""
-    assert reply["active_window"] == "Host Panel Title"
-    assert reply["render_surface"] == "Offscreen"
-    assert reply["host_window"] == {"title": "Host Panel Title", "handle": int(window.winId())}
+    assert "Host Panel Title" == reply["active_window"]
+    assert "Offscreen" == reply["render_surface"]
+    assert {"title": "Host Panel Title", "handle": int(window.winId())} == reply["host_window"]
 
 
 def test_focus_reports_host_window_not_offscreen(

@@ -14,6 +14,9 @@ __all__ = ["DEFAULT_MAX_WIDTH", "EncodedGif", "encode_gif"]
 DEFAULT_MAX_WIDTH = 640
 
 
+_PALETTE_SAMPLE_FRAMES = 12
+
+
 @dataclass(frozen=True)
 class EncodedGif:
     """An encoded animated GIF plus a few facts about it."""
@@ -23,9 +26,6 @@ class EncodedGif:
     duration_s: float
     width: int
     height: int
-
-
-_PALETTE_SAMPLE_FRAMES = 12
 
 
 def _paste_resized(img: Image.Image, scale: float, size: tuple[int, int]) -> Image.Image:

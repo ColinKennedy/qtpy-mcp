@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 from qtpy_mcp.probe.introspector import _MAX_PROPERTY_LENGTH
 
 if TYPE_CHECKING:
@@ -60,8 +61,8 @@ def test_snapshot_shows_tree_items(qapp, sample_window, introspector):
 
 def _assert_search_field(details: WidgetDetailsReply) -> None:
     """Assert the details describe the search field."""
-    assert details["class"] == "QLineEdit"
-    assert details["objectName"] == "SearchField"
+    assert "QLineEdit" == details["class"]
+    assert "SearchField" == details["objectName"]
     assert "geometry" in details
 
 
@@ -182,8 +183,6 @@ def test_list_windows_does_not_invalidate_refs(qapp, sample_window, introspector
 
 def _left_panel(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QWidget:
     """Return the left panel of the sample window."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QWidget = _QtWidgets.QWidget
 
     # Hide a panel to test skip_hidden
@@ -234,8 +233,6 @@ def test_snapshot_root_ref(qapp, sample_window, introspector, registry):
 
 def _toggle_button() -> QtWidgets.QPushButton:
     """Build a button labelled "Toggle"."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QPushButton = _QtWidgets.QPushButton
 
     return QPushButton("Toggle")
@@ -266,8 +263,8 @@ def test_active_popup_empty(qapp, sample_window, introspector):
 
 def _assert_menu_actions(actions: list[MenuEntry]) -> None:
     """Assert the four actions include Open and a separator."""
-    assert len(actions) == 4
-    assert actions[0]["text"] == "Open"
+    assert 4 == len(actions)
+    assert "Open" == actions[0]["text"]
     assert actions[2]["separator"] is True
 
 
@@ -283,8 +280,6 @@ def _menu_actions(
 
 def _test_menu() -> QtWidgets.QMenu:
     """Build an empty menu titled "TestMenu"."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QMenu = _QtWidgets.QMenu
 
     return QMenu("TestMenu")
@@ -321,8 +316,6 @@ def _style_sheet_property(
 
 def _new_widget() -> QtWidgets.QWidget:
     """Build an empty widget."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QWidget = _QtWidgets.QWidget
 
     return QWidget()
@@ -360,13 +353,13 @@ def _visible_window_names(introspector: Introspector) -> list[str]:
 
 def _visible_and_hidden_windows() -> tuple[QtWidgets.QWidget, QtWidgets.QWidget]:
     """Build one shown and one hidden top-level window."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QWidget = _QtWidgets.QWidget
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w1 = QWidget()
     w1.setObjectName("VisibleWin")
     w1.show()
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w2 = QWidget()
 
     return w1, w2
@@ -404,7 +397,7 @@ def test_find_widget_by_class_name(qapp, sample_window, introspector):
     assert result["count"] > 0
 
     for w in result["widgets"]:
-        assert w["class"] == "QPushButton"
+        assert "QPushButton" == w["class"]
 
     # Returned refs are usable
     assert all(w["ref"].startswith("w") for w in result["widgets"])
@@ -447,7 +440,6 @@ def _main_window_match(introspector: Introspector) -> re.Match[str] | None:
     """Find the main window ref in a new snapshot."""
     snap = introspector.snapshot()
     tree = snap["tree"]
-    import re
 
     # Find root window ref — format is: - QMainWindow "MainWindow" [ref=wN] ...
     return re.search(r"- Q?MainWindow\b.*\[ref=(w\d+)\]", tree)
@@ -475,8 +467,6 @@ def test_find_widget_returns_geometry(qapp, sample_window, introspector):
 
 def _counter_label(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QLabel:
     """Return the counter label of the sample window."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QLabel = _QtWidgets.QLabel
 
     return sample_window.findChild(QLabel, "CounterLabel")
@@ -485,11 +475,11 @@ def _counter_label(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QLabel:
 def test_find_widget_refs_usable_for_interaction(qapp, sample_window, introspector, interactor):
     """A ref returned by a search can be clicked."""
     label = _counter_label(sample_window)
-    assert label.text() == "Count: 0"
+    assert "Count: 0" == label.text()
 
     result = introspector.find_widget(object_name="IncrementButton")
     assert result["count"] >= 1
     ref = result["widgets"][0]["ref"]
 
     interactor.click(ref)
-    assert label.text() == "Count: 1"
+    assert "Count: 1" == label.text()

@@ -51,19 +51,6 @@ if TYPE_CHECKING:
     from qtpy_mcp.probe._quick_protocols import QuickItemLike
 
 
-def _window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
-    """Rect relative to the widget's top-level window's client area.
-
-    Duplicated from ``qtpy_mcp.probe.spatial.window_rect`` (PR1, a separate branch not
-    merged at the time this module was written) rather than creating a cross-branch
-    import dependency that would block this PR from standing on its own. Dedupe once
-    PR1 merges.
-    """
-    top = widget.mapTo(widget.window(), QtCore.QPoint(0, 0))
-
-    return (top.x(), top.y(), widget.width(), widget.height())
-
-
 _log = logging.getLogger(__name__)
 
 _QApplication = QtWidgets.QApplication
@@ -108,29 +95,42 @@ _AUTO_WAIT_SCREENSHOT_MAX_WIDTH = 480
 _AUTO_WAIT_SCREENSHOT_MAX_HEIGHT = 360
 
 
+# -------------------------------------------------------------------- qt_expect
+
+_EXPECT_KINDS = (
+    "text",
+    "enabled",
+    "checked",
+    "visible",
+    "focused",
+    "count",
+    "geometry",
+    "property",
+    "model_data",
+    "actionable",
+)
+_EXPECT_MODES = ("equals", "contains")
+_EXPECT_POLL_MS = 25
+
+
+# -------------------------------------------------------------------- qt_wait_until
+
+_WAIT_CONDITIONS = (
+    "window_appears",
+    "window_closes",
+    "dialog_appears",
+    "dialog_closes",
+    "busy_cursor_ends",
+    "animation_finished",
+    "event_loop_idle",
+    "signal_emitted",
+)
+_DEFAULT_WAIT_UNTIL_TIMEOUT_MS = 5000
+_WAIT_UNTIL_POLL_MS = 25
+
+
 class _AutoWaitTimeout(RuntimeError):
     """A widget did not become visible, enabled and positionally stable in time."""
-
-
-def _ref_from(value: object) -> str | None:
-    """A plain ref string, or the ``"ref"`` key of a target spec dict (as ``qt_drag`` takes)."""
-    if isinstance(value, str):
-        return value
-
-    if isinstance(value, dict):
-        ref = value.get("ref")
-
-        return ref if isinstance(ref, str) else None
-
-    return None
-
-
-def _rounded_rect(widget: QuickItemLike) -> tuple[int, int, int, int]:
-    """Return the item's rounded scene rectangle."""
-    qx, qy, qw, qh = _quick.item_scene_rect(widget)
-    fr = _quick.finite_round
-
-    return (fr(qx), fr(qy), fr(qw), fr(qh))
 
 
 class AutoWaiter:
@@ -143,7 +143,8 @@ class AutoWaiter:
 
     def ensure_ready(self, method: str, params: JsonObject) -> None:
         """No-op unless ``method`` is an action with a resolvable widget target ref."""
-        if method not in _ACTION_METHODS:
+        # Safe to call in any state is this function's contract.
+        if method not in _ACTION_METHODS:  # colint: ignore[API-001]
             return
 
         widget = self._widget_for(params)
@@ -244,282 +245,15 @@ class AutoWaiter:
                 quality=60,
             )
         except (RuntimeError, ValueError, AttributeError) as exc:
-            _log.debug("auto-wait failure screenshot unavailable for %s: %s", ref, exc)
+            _log.debug("auto-wait failure screenshot unavailable for '%s': '%s'", ref, exc)
 
             return message
 
         return f"{message}\n\n![auto-wait failure](data:image/jpeg;base64,{shot['image']})"
 
 
-# -------------------------------------------------------------------- qt_expect
-
-_EXPECT_KINDS = (
-    "text",
-    "enabled",
-    "checked",
-    "visible",
-    "focused",
-    "count",
-    "geometry",
-    "property",
-    "model_data",
-    "actionable",
-)
-_EXPECT_MODES = ("equals", "contains")
-_EXPECT_POLL_MS = 25
-
-
 class _ExpectationError(AssertionError):
     """Raised by :meth:`Expectations.expect`; the message is a readable diff."""
-
-
-def _require_method(attr: str, obj: object) -> Callable[[], object]:
-    """Return a callable attribute of the object."""
-    fn: Callable[[], object] | None = getattr(obj, attr) if hasattr(obj, attr) else None
-
-    if not callable(fn):
-        raise ValueError(f"{type(obj).__name__} has no {attr}()")
-
-    return fn
-
-
-def _require(obj: object, attr: str) -> Callable[[], object]:
-    return _require_method(attr, obj)
-
-
-def _widget_text(obj: object) -> str:
-    for attr in ("text", "toPlainText", "currentText"):
-        fn = getattr(obj, attr) if hasattr(obj, attr) else None
-
-        if callable(fn):
-            try:
-                value = fn()
-            except (RuntimeError, TypeError) as exc:
-                _log.debug("%s.%s() failed: %s", type(obj).__name__, attr, exc)
-
-                continue
-
-            if isinstance(value, str):
-                return value
-
-    raise ValueError(f"{type(obj).__name__} has no readable text")
-
-
-def _count_of(obj: object) -> int:
-    count = obj.count if hasattr(obj, "count") else None
-
-    if callable(count):
-        try:
-            return to_int(count())
-        except TypeError as exc:
-            _log.debug("%s.count() needs arguments: %s", type(obj).__name__, exc)
-
-    model_fn = obj.model if hasattr(obj, "model") else None
-
-    if callable(model_fn):
-        model = model_fn()
-
-        if model is not None and hasattr(model, "rowCount"):
-            return to_int(model.rowCount())
-
-    raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
-
-
-def _require_model_method(obj: object) -> Callable[[], QtCore.QAbstractItemModel | None]:
-    """Return the object's ``model`` method."""
-    model_fn: Callable[[], QtCore.QAbstractItemModel | None] | None = (
-        obj.model if hasattr(obj, "model") else None
-    )
-
-    if not callable(model_fn):
-        raise ValueError(f"{type(obj).__name__} has no model()")
-
-    return model_fn
-
-
-def _model_data(obj: object, row: int, column: int) -> object:
-    model_fn = _require_model_method(obj)
-
-    model = model_fn()
-
-    if model is None:
-        raise ValueError(f"{type(obj).__name__} has no model set")
-
-    return model.index(row, column).data()
-
-
-def _rect_dict(widget: object) -> dict[str, int]:
-    if not isinstance(widget, _QWidget):
-        raise ValueError(f"kind='geometry' needs a widget, got {type(widget).__name__}")
-
-    x, y, width, height = _window_rect(widget)
-
-    return {"x": x, "y": y, "width": width, "height": height}
-
-
-def _text_matches(actual: str, expected: object, mode: str) -> bool:
-    if mode == "contains":
-        return expected is not None and str(expected) in actual
-
-    return bool(actual == expected)
-
-
-def _check_kind(
-    obj: object,
-    kind: str,
-    expected: object,
-    mode: str,
-    property_name: str | None,
-    row: int | None,
-    column: int,
-    tolerance: int,
-) -> tuple[object, bool]:
-    want_bool = True if expected is None else bool(expected)
-
-    if _quick.is_quick(obj) and kind not in ("property", "model_data"):
-        got = _quick_widgets.expect_value(_quick.as_qobject(obj), kind, property_name)
-
-        if got is not None:
-            return _check_quick(kind, got[0], expected, mode, want_bool, tolerance)
-    elif kind == "actionable":
-        raise ValueError("kind='actionable' is only for Qt Quick items")
-
-    if kind == "model_data" and _quick.is_quick(obj):
-        actual = _quick_widgets.model_data(
-            _quick.as_qobject(obj), row if row is not None else -1, column
-        )
-
-        return actual, _text_matches(str(actual), expected, mode)
-
-    if kind == "text":
-        text_actual = _widget_text(obj)
-
-        return text_actual, _text_matches(text_actual, expected, mode)
-
-    if kind == "enabled":
-        bool_actual = bool(_require(obj, "isEnabled")())
-
-        return bool_actual, bool_actual == want_bool
-
-    if kind == "checked":
-        bool_actual = bool(_require(obj, "isChecked")())
-
-        return bool_actual, bool_actual == want_bool
-
-    if kind == "visible":
-        bool_actual = bool(_require(obj, "isVisible")())
-
-        return bool_actual, bool_actual == want_bool
-
-    if kind == "focused":
-        app = running_app()
-        bool_actual = app is not None and focus_widget(app) is obj
-
-        return bool_actual, bool_actual == want_bool
-
-    if kind == "count":
-        if expected is None:
-            raise ValueError("kind='count' needs expected=<int>")
-
-        actual_count = _count_of(obj)
-
-        return actual_count, actual_count == to_int(expected)
-
-    if kind == "geometry":
-        if not isinstance(expected, dict):
-            raise ValueError(
-                "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
-            )
-
-        rect = _rect_dict(obj)
-        ok = all(abs(rect[k] - to_int(v)) <= tolerance for k, v in expected.items() if k in rect)
-
-        return rect, ok
-
-    if kind == "property":
-        if not property_name:
-            raise ValueError("kind='property' needs property_name")
-
-        actual = _quick.read_value(_quick.as_qobject(obj), property_name)
-
-        return actual, actual == expected
-
-    if kind == "model_data":
-        if row is None:
-            raise ValueError("kind='model_data' needs row")
-
-        actual = _model_data(obj, row, column)
-
-        return actual, _text_matches(str(actual), expected, mode)
-
-    raise ValueError(f"Unknown kind: {kind}")
-
-
-def _check_quick(
-    kind: str, actual: object, expected: object, mode: str, want_bool: bool, tolerance: int
-) -> tuple[object, bool]:
-    if kind == "text":
-        return actual, _text_matches(str(actual), expected, mode)
-
-    if kind == "count":
-        if expected is None:
-            raise ValueError("kind='count' needs expected=<int>")
-
-        return actual, actual == to_int(expected)
-
-    if kind == "geometry":
-        if not isinstance(expected, dict):
-            raise ValueError(
-                "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
-            )
-
-        if not isinstance(actual, dict):
-            raise ValueError("QML geometry is not a rect")
-
-        ok = all(
-            abs(to_int(actual[k]) - to_int(v)) <= tolerance
-            for k, v in expected.items()
-            if k in actual
-        )
-
-        return actual, ok
-
-    return actual, bool(actual) == want_bool
-
-
-def _diff_message(
-    ref: str,
-    obj: object,
-    kind: str,
-    expected: object,
-    actual: object,
-    mode: str,
-    negate: bool,
-    property_name: str | None,
-    row: int | None,
-    column: int,
-) -> str:
-    if obj is None:
-        where = f"{ref} (not found)"
-    else:
-        name = obj.objectName() if isinstance(obj, QtCore.QObject) else ""
-        where = f"{ref} ({type(obj).__name__} {name!r})"
-
-    extra = ""
-
-    if kind == "property":
-        extra = f" property={property_name!r}"
-    elif kind == "model_data":
-        extra = f" row={row} column={column}"
-
-    label = "did not expect" if negate else "expected"
-    prefix = f"{mode} " if kind in ("text", "model_data") else ""
-
-    return (
-        f"qt_expect failed: {where} kind={kind}{extra}\n"
-        f"- {label}: {prefix}{expected!r}\n"
-        f"+ actual:   {actual!r}"
-    )
 
 
 class Expectations:
@@ -609,48 +343,8 @@ class Expectations:
         )
 
 
-# -------------------------------------------------------------------- qt_wait_until
-
-_WAIT_CONDITIONS = (
-    "window_appears",
-    "window_closes",
-    "dialog_appears",
-    "dialog_closes",
-    "busy_cursor_ends",
-    "animation_finished",
-    "event_loop_idle",
-    "signal_emitted",
-)
-_DEFAULT_WAIT_UNTIL_TIMEOUT_MS = 5000
-_WAIT_UNTIL_POLL_MS = 25
-
-
 class _WaitTimeout(TimeoutError):
     """Raised by :meth:`Waiter.wait_until` when the condition never becomes true."""
-
-
-def _matches_window(window: object, window_title: str, class_name: str) -> bool:
-    title = (
-        _quick.as_qobject(window).property("title")
-        if _quick.is_quick(window) or not hasattr(window, "windowTitle")
-        else window.windowTitle()
-    )
-
-    if window_title and window_title.casefold() not in str(title or "").casefold():
-        return False
-
-    if class_name and (_quick.is_quick(window) or not hasattr(window, "windowTitle")):
-        chain = _quick.type_chain(_quick.as_qobject(window))
-
-        if class_name.casefold() not in {n.casefold() for n in chain}:
-            return False
-    elif class_name:
-        names = {c.__name__.casefold() for c in type(window).__mro__}
-
-        if class_name.casefold() not in names:
-            return False
-
-    return True
 
 
 class Waiter:
@@ -870,10 +564,320 @@ class Waiter:
         elapsed = int((time.monotonic() - start) * 1000)
         reply: WaitUntilReply = {"ok": True, "elapsed_ms": elapsed}
 
-        if ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is not None:  # colint: ignore[API-006]
             reply["ref"] = ref
 
-        if args is not None:
+        # An empty container is a value of its own here, not the same as None.
+        if args is not None:  # colint: ignore[API-006]
             reply["args"] = args
 
         return reply
+
+
+def _window_rect(widget: QtWidgets.QWidget) -> tuple[int, int, int, int]:
+    """Rect relative to the widget's top-level window's client area.
+
+    Duplicated from ``qtpy_mcp.probe.spatial.window_rect`` (PR1, a separate branch not
+    merged at the time this module was written) rather than creating a cross-branch
+    import dependency that would block this PR from standing on its own. Dedupe once
+    PR1 merges.
+    """
+    top = widget.mapTo(widget.window(), QtCore.QPoint(0, 0))
+
+    return (top.x(), top.y(), widget.width(), widget.height())
+
+
+def _ref_from(value: object) -> str | None:
+    """A plain ref string, or the ``"ref"`` key of a target spec dict (as ``qt_drag`` takes)."""
+    if isinstance(value, str):
+        return value
+
+    if isinstance(value, dict):
+        ref = value.get("ref")
+
+        return ref if isinstance(ref, str) else None
+
+    return None
+
+
+def _rounded_rect(widget: QuickItemLike) -> tuple[int, int, int, int]:
+    """Return the item's rounded scene rectangle."""
+    qx, qy, qw, qh = _quick.item_scene_rect(widget)
+    fr = _quick.finite_round
+
+    return (fr(qx), fr(qy), fr(qw), fr(qh))
+
+
+def _require_method(attr: str, obj: object) -> Callable[[], object]:
+    """Return a callable attribute of the object."""
+    fn: Callable[[], object] | None = getattr(obj, attr) if hasattr(obj, attr) else None
+
+    if not callable(fn):
+        raise ValueError(f"{type(obj).__name__} has no {attr}()")
+
+    return fn
+
+
+def _require(obj: object, attr: str) -> Callable[[], object]:
+    return _require_method(attr, obj)
+
+
+def _widget_text(obj: object) -> str:
+    for attr in ("text", "toPlainText", "currentText"):
+        fn = getattr(obj, attr) if hasattr(obj, attr) else None
+
+        if callable(fn):
+            try:
+                value = fn()
+            except (RuntimeError, TypeError) as exc:
+                _log.debug("'%s'.'%s'() failed: '%s'", type(obj).__name__, attr, exc)
+
+                continue
+
+            if isinstance(value, str):
+                return value
+
+    raise ValueError(f"{type(obj).__name__} has no readable text")
+
+
+def _count_of(obj: object) -> int:
+    count = obj.count if hasattr(obj, "count") else None
+
+    if callable(count):
+        try:
+            return to_int(count())
+        except TypeError as exc:
+            _log.debug("'%s'.count() needs arguments: '%s'", type(obj).__name__, exc)
+
+    model_fn = obj.model if hasattr(obj, "model") else None
+
+    if callable(model_fn):
+        model = model_fn()
+
+        if model is not None and hasattr(model, "rowCount"):
+            return to_int(model.rowCount())
+
+    raise ValueError(f"{type(obj).__name__} has no count() or model().rowCount()")
+
+
+def _require_model_method(obj: object) -> Callable[[], QtCore.QAbstractItemModel | None]:
+    """Return the object's ``model`` method."""
+    model_fn: Callable[[], QtCore.QAbstractItemModel | None] | None = (
+        obj.model if hasattr(obj, "model") else None
+    )
+
+    if not callable(model_fn):
+        raise ValueError(f"{type(obj).__name__} has no model()")
+
+    return model_fn
+
+
+def _model_data(obj: object, row: int, column: int) -> object:
+    model_fn = _require_model_method(obj)
+
+    model = model_fn()
+
+    if model is None:
+        raise ValueError(f"{type(obj).__name__} has no model set")
+
+    return model.index(row, column).data()
+
+
+def _rect_dict(widget: object) -> dict[str, int]:
+    if not isinstance(widget, _QWidget):
+        raise ValueError(f"kind='geometry' needs a widget, got {type(widget).__name__}")
+
+    x, y, width, height = _window_rect(widget)
+
+    return {"x": x, "y": y, "width": width, "height": height}
+
+
+def _text_matches(actual: str, expected: object, mode: str) -> bool:
+    if mode == "contains":
+        return expected is not None and str(expected) in actual
+
+    return bool(actual == expected)
+
+
+def _check_kind(
+    obj: object,
+    kind: str,
+    expected: object,
+    mode: str,
+    property_name: str | None,
+    row: int | None,
+    column: int,
+    tolerance: int,
+) -> tuple[object, bool]:
+    want_bool = True if expected is None else bool(expected)
+
+    if _quick.is_quick(obj) and kind not in ("property", "model_data"):
+        got = _quick_widgets.expect_value(_quick.as_qobject(obj), kind, property_name)
+
+        if got is not None:
+            return _check_quick(kind, got[0], expected, mode, want_bool, tolerance)
+    elif kind == "actionable":
+        raise ValueError("kind='actionable' is only for Qt Quick items")
+
+    if kind == "model_data" and _quick.is_quick(obj):
+        actual = _quick_widgets.model_data(
+            _quick.as_qobject(obj), row if row is not None else -1, column
+        )
+
+        return actual, _text_matches(str(actual), expected, mode)
+
+    if kind == "text":
+        text_actual = _widget_text(obj)
+
+        return text_actual, _text_matches(text_actual, expected, mode)
+
+    if kind == "enabled":
+        bool_actual = bool(_require(obj, "isEnabled")())
+
+        return bool_actual, bool_actual == want_bool
+
+    if kind == "checked":
+        bool_actual = bool(_require(obj, "isChecked")())
+
+        return bool_actual, bool_actual == want_bool
+
+    if kind == "visible":
+        bool_actual = bool(_require(obj, "isVisible")())
+
+        return bool_actual, bool_actual == want_bool
+
+    if kind == "focused":
+        app = running_app()
+        bool_actual = app is not None and focus_widget(app) is obj
+
+        return bool_actual, bool_actual == want_bool
+
+    if kind == "count":
+        if expected is None:
+            raise ValueError("kind='count' needs expected=<int>")
+
+        actual_count = _count_of(obj)
+
+        return actual_count, actual_count == to_int(expected)
+
+    if kind == "geometry":
+        if not isinstance(expected, dict):
+            raise ValueError(
+                "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
+            )
+
+        rect = _rect_dict(obj)
+        ok = all(abs(rect[k] - to_int(v)) <= tolerance for k, v in expected.items() if k in rect)
+
+        return rect, ok
+
+    if kind == "property":
+        if not property_name:
+            raise ValueError("kind='property' needs property_name")
+
+        actual = _quick.read_value(_quick.as_qobject(obj), property_name)
+
+        return actual, actual == expected
+
+    if kind == "model_data":
+        # Zero is a valid value here, not the same as None.
+        if row is None:  # colint: ignore[API-006]
+            raise ValueError("kind='model_data' needs row")
+
+        actual = _model_data(obj, row, column)
+
+        return actual, _text_matches(str(actual), expected, mode)
+
+    raise ValueError(f"Unknown kind: {kind}")
+
+
+def _check_quick(
+    kind: str, actual: object, expected: object, mode: str, want_bool: bool, tolerance: int
+) -> tuple[object, bool]:
+    if kind == "text":
+        return actual, _text_matches(str(actual), expected, mode)
+
+    if kind == "count":
+        if expected is None:
+            raise ValueError("kind='count' needs expected=<int>")
+
+        return actual, actual == to_int(expected)
+
+    if kind == "geometry":
+        if not isinstance(expected, dict):
+            raise ValueError(
+                "kind='geometry' needs expected={'x':.., 'y':.., 'width':.., 'height':..}"
+            )
+
+        if not isinstance(actual, dict):
+            raise ValueError("QML geometry is not a rect")
+
+        ok = all(
+            abs(to_int(actual[k]) - to_int(v)) <= tolerance
+            for k, v in expected.items()
+            if k in actual
+        )
+
+        return actual, ok
+
+    return actual, bool(actual) == want_bool
+
+
+def _diff_message(
+    ref: str,
+    obj: object,
+    kind: str,
+    expected: object,
+    actual: object,
+    mode: str,
+    negate: bool,
+    property_name: str | None,
+    row: int | None,
+    column: int,
+) -> str:
+    if obj is None:
+        where = f"{ref} (not found)"
+    else:
+        name = obj.objectName() if isinstance(obj, QtCore.QObject) else ""
+        where = f"{ref} ({type(obj).__name__} {name!r})"
+
+    extra = ""
+
+    if kind == "property":
+        extra = f" property={property_name!r}"
+    elif kind == "model_data":
+        extra = f" row={row} column={column}"
+
+    label = "did not expect" if negate else "expected"
+    prefix = f"{mode} " if kind in ("text", "model_data") else ""
+
+    return (
+        f"qt_expect failed: {where} kind={kind}{extra}\n"
+        f"- {label}: {prefix}{expected!r}\n"
+        f"+ actual:   {actual!r}"
+    )
+
+
+def _matches_window(window: object, window_title: str, class_name: str) -> bool:
+    title = (
+        _quick.as_qobject(window).property("title")
+        if _quick.is_quick(window) or not hasattr(window, "windowTitle")
+        else window.windowTitle()
+    )
+
+    if window_title and window_title.casefold() not in str(title or "").casefold():
+        return False
+
+    if class_name and (_quick.is_quick(window) or not hasattr(window, "windowTitle")):
+        chain = _quick.type_chain(_quick.as_qobject(window))
+
+        if class_name.casefold() not in {n.casefold() for n in chain}:
+            return False
+    elif class_name:
+        names = {c.__name__.casefold() for c in type(window).__mro__}
+
+        if class_name.casefold() not in names:
+            return False
+
+    return True

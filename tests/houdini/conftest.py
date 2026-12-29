@@ -38,57 +38,6 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "houdini"
 _SCRUBBED_PREFIXES = ("PYTHON", "QT_", "QTPY_MCP_", "HOUDINI_", "HFS", "HH", "H1_")
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark this folder's tests and skip them when not enabled."""
-    for item in items:
-        if "tests/houdini" in item.nodeid.replace("\\", "/"):
-            item.add_marker(pytest.mark.houdini)
-
-            if not os.environ.get(ENV_VAR):
-                item.add_marker(
-                    pytest.mark.skip(reason=f"set {ENV_VAR} to the Houdini install dir")
-                )
-
-
-def houdini_root() -> Path:
-    """Return the Houdini install folder named by the environment."""
-    root = Path(os.environ[ENV_VAR])
-    assert (root / "bin" / "happrentice.exe").exists(), f"no happrentice.exe under {root}"
-
-    return root
-
-
-def make_pipeline(root: Path) -> Path:
-    """A site-pipeline folder holding the customer's QML app, as Houdini would find it."""
-    for name in ("qml", "python_panels"):
-        shutil.copytree(FIXTURES / name, root / name)
-
-    return root
-
-
-def clean_environment(
-    prefs: Path, registry_dir: Path, pipeline: Path | None = None
-) -> dict[str, str]:
-    """A production-like environment: nothing that mentions qtpy-mcp reaches Houdini.
-
-    ``pipeline`` is added to ``HOUDINI_PATH``, Houdini's own way to load site panels.
-    """
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.upper().startswith(_SCRUBBED_PREFIXES)
-    }
-    env["PYTHONNOUSERSITE"] = "1"
-    env["HOUDINI_USER_PREF_DIR"] = str(prefs)
-    # Only the registry location is shared, so this test run never sees other apps.
-    env[registry._ENV_DIR] = str(registry_dir)
-
-    if pipeline is not None:
-        env["HOUDINI_PATH"] = f"{pipeline};&"
-
-    return env
-
-
 class HoudiniApp:
     """A running Houdini plus a way to call MCP tools addressed to it."""
 
@@ -125,7 +74,8 @@ class HoudiniApp:
 
         return str(reply["output"])
 
-    def run_script(self, path: Path) -> None:
+    # Looking the value up is part of this helper's job.
+    def run_script(self, path: Path) -> None:  # colint: ignore[API-002]
         """Run a Python file inside Houdini (hscript ``python <file>``)."""
         self.hscript(f"python {path.as_posix()}")
 
@@ -143,134 +93,13 @@ class HoudiniApp:
 
     def stop(self) -> None:
         """Terminate the process, killing it if it does not exit."""
-        if self.proc.poll() is None:
-            self.proc.terminate()
+        self.proc.terminate()
 
-            try:
-                self.proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(timeout=15)
-
-
-@pytest.fixture(scope="session")
-def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
-    reg = tmp_path_factory.mktemp("registry")
-    old = os.environ.get(registry._ENV_DIR)
-    os.environ[registry._ENV_DIR] = str(reg)
-
-    yield reg
-
-    if old is None:
-        os.environ.pop(registry._ENV_DIR, None)
-    else:
-        os.environ[registry._ENV_DIR] = old
-
-
-@pytest.fixture(scope="session")
-def harness(_registry_dir: Path) -> Iterator[Harness]:
-    """Provide a harness connected to a fresh instance manager."""
-    mcp_server.instance_manager = InstanceManager()
-    h = Harness()
-
-    yield h
-    h.close()
-
-
-@pytest.fixture(scope="session")
-def untouched_houdini(
-    harness: Harness, _registry_dir: Path, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[HoudiniApp]:
-    """Houdini started with nothing from qtpy-mcp, before any attach."""
-    prefs = tmp_path_factory.mktemp("houdini-prefs")
-    pipeline = make_pipeline(tmp_path_factory.mktemp("pipeline") / "site")
-    proc = subprocess.Popen(
-        [str(houdini_root() / "bin" / "happrentice.exe")],
-        env=clean_environment(prefs, _registry_dir, pipeline),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    app = HoudiniApp(harness, proc)
-
-    yield app
-    app.stop()
-
-
-def main_window_title(pid: int) -> str:
-    """Title of the visible top-level window owned by ``pid`` ('' when it has none yet)."""
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined,unused-ignore]
-    found: list[str] = []
-    callback_type = ctypes.WINFUNCTYPE(  # type: ignore[attr-defined,unused-ignore]
-        ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p
-    )
-
-    def visit(hwnd: int, _lparam: int) -> bool:
-        owner = ctypes.c_ulong()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-
-        if owner.value == pid and user32.IsWindowVisible(hwnd):
-            buffer = ctypes.create_unicode_buffer(512)
-            user32.GetWindowTextW(hwnd, buffer, 512)
-
-            if "Houdini" in buffer.value:
-                found.append(buffer.value)
-
-        return True
-
-    user32.EnumWindows(callback_type(visit), 0)
-
-    return found[0] if found else ""
-
-
-def wait_for_main_window(app: HoudiniApp) -> None:
-    """Block until Houdini shows its main window; attaching earlier can crash Frida."""
-    deadline = time.monotonic() + ATTACH_TIMEOUT
-
-    while time.monotonic() < deadline:
-        assert app.alive(), "Houdini exited during start-up"
-
-        if main_window_title(app.pid):
-            time.sleep(5)  # let start-up scripts and the first layout settle
-
-            return
-
-        time.sleep(1)
-
-    pytest.fail(f"Houdini showed no main window within {ATTACH_TIMEOUT}s")
-
-
-def attach_when_ready(app: HoudiniApp) -> str:
-    """Call ``qt_attach`` once Houdini has a main window; returns the tool's answer."""
-    wait_for_main_window(app)
-    deadline = time.monotonic() + ATTACH_TIMEOUT
-    last = ""
-
-    while time.monotonic() < deadline:
-        assert app.alive(), "Houdini exited before the probe attached"
-        result = app.harness.drive("qt_attach", {"pid": app.pid, "timeout": 20})
-        last = text_of(result)
-
-        if not result.is_error:
-            return last
-
-        time.sleep(3)
-
-    pytest.fail(f"qt_attach never succeeded within {ATTACH_TIMEOUT}s; last answer:\n{last}")
-
-
-@pytest.fixture(scope="session")
-def houdini(untouched_houdini: HoudiniApp) -> HoudiniApp:
-    """The same Houdini with the probe attached and its main window up."""
-    attach_when_ready(untouched_houdini)
-    deadline = time.monotonic() + 60
-
-    while time.monotonic() < deadline:
-        if any(i.pid == untouched_houdini.pid for i in registry.list_instances()):
-            return untouched_houdini
-
-        time.sleep(1)
-
-    pytest.fail("the attached probe never registered")
+        try:
+            self.proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=15)
 
 
 class QmlPanel:
@@ -361,6 +190,179 @@ class QmlPanel:
             expected=True,
             timeout_ms=3000,
         )
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark this folder's tests and skip them when not enabled."""
+    for item in items:
+        if "tests/houdini" in item.nodeid.replace("\\", "/"):
+            item.add_marker(pytest.mark.houdini)
+
+            if not os.environ.get(ENV_VAR):
+                item.add_marker(
+                    pytest.mark.skip(reason=f"set {ENV_VAR} to the Houdini install dir")
+                )
+
+
+def houdini_root() -> Path:
+    """Return the Houdini install folder named by the environment."""
+    root = Path(os.environ[ENV_VAR])
+    assert (root / "bin" / "happrentice.exe").exists(), f"no happrentice.exe under {root}"
+
+    return root
+
+
+def make_pipeline(root: Path) -> Path:
+    """A site-pipeline folder holding the customer's QML app, as Houdini would find it."""
+    for name in ("qml", "python_panels"):
+        shutil.copytree(FIXTURES / name, root / name)
+
+    return root
+
+
+def clean_environment(
+    prefs: Path, registry_dir: Path, pipeline: Path | None = None
+) -> dict[str, str]:
+    """A production-like environment: nothing that mentions qtpy-mcp reaches Houdini.
+
+    ``pipeline`` is added to ``HOUDINI_PATH``, Houdini's own way to load site panels.
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.upper().startswith(_SCRUBBED_PREFIXES)
+    }
+    env["PYTHONNOUSERSITE"] = "1"
+    env["HOUDINI_USER_PREF_DIR"] = str(prefs)
+    # Only the registry location is shared, so this test run never sees other apps.
+    env[registry._ENV_DIR] = str(registry_dir)
+
+    if pipeline:
+        env["HOUDINI_PATH"] = f"{pipeline};&"
+
+    return env
+
+
+@pytest.fixture(scope="session")
+def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    reg = tmp_path_factory.mktemp("registry")
+    old = os.environ.get(registry._ENV_DIR)
+    os.environ[registry._ENV_DIR] = str(reg)
+
+    yield reg
+
+    if old is None:
+        os.environ.pop(registry._ENV_DIR, None)
+    else:
+        os.environ[registry._ENV_DIR] = old
+
+
+@pytest.fixture(scope="session")
+def harness(_registry_dir: Path) -> Iterator[Harness]:
+    """Provide a harness connected to a fresh instance manager."""
+    mcp_server.instance_manager = InstanceManager()
+    h = Harness()
+
+    yield h
+    h.close()
+
+
+@pytest.fixture(scope="session")
+def untouched_houdini(
+    harness: Harness, _registry_dir: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[HoudiniApp]:
+    """Houdini started with nothing from qtpy-mcp, before any attach."""
+    prefs = tmp_path_factory.mktemp("houdini-prefs")
+    pipeline = make_pipeline(tmp_path_factory.mktemp("pipeline") / "site")
+    proc = subprocess.Popen(
+        [str(houdini_root() / "bin" / "happrentice.exe")],
+        env=clean_environment(prefs, _registry_dir, pipeline),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    app = HoudiniApp(harness, proc)
+
+    yield app
+
+    if app.proc.poll() is None:
+        app.stop()
+
+
+def main_window_title(pid: int) -> str:
+    """Title of the visible top-level window owned by ``pid`` ('' when it has none yet)."""
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined,unused-ignore]
+    found: list[str] = []
+    callback_type = ctypes.WINFUNCTYPE(  # type: ignore[attr-defined,unused-ignore]
+        ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p
+    )
+
+    def visit(hwnd: int, _lparam: int) -> bool:
+        owner = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            buffer = ctypes.create_unicode_buffer(512)
+            user32.GetWindowTextW(hwnd, buffer, 512)
+
+            if "Houdini" in buffer.value:
+                found.append(buffer.value)
+
+        return True
+
+    user32.EnumWindows(callback_type(visit), 0)
+
+    return found[0] if found else ""
+
+
+def wait_for_main_window(app: HoudiniApp) -> None:
+    """Block until Houdini shows its main window; attaching earlier can crash Frida."""
+    deadline = time.monotonic() + ATTACH_TIMEOUT
+
+    while time.monotonic() < deadline:
+        assert app.alive(), "Houdini exited during start-up"
+
+        if main_window_title(app.pid):
+            time.sleep(5)  # let start-up scripts and the first layout settle
+
+            return
+
+        time.sleep(1)
+
+    pytest.fail(f"Houdini showed no main window within {ATTACH_TIMEOUT}s")
+
+
+def attach_when_ready(app: HoudiniApp) -> str:
+    """Call ``qt_attach`` once Houdini has a main window; returns the tool's answer."""
+    wait_for_main_window(app)
+    deadline = time.monotonic() + ATTACH_TIMEOUT
+    last = ""
+
+    while time.monotonic() < deadline:
+        assert app.alive(), "Houdini exited before the probe attached"
+        result = app.harness.drive("qt_attach", {"pid": app.pid, "timeout": 20})
+        last = text_of(result)
+
+        if not result.is_error:
+            return last
+
+        time.sleep(3)
+
+    pytest.fail(f"qt_attach never succeeded within {ATTACH_TIMEOUT}s; last answer:\n{last}")
+
+
+@pytest.fixture(scope="session")
+def houdini(untouched_houdini: HoudiniApp) -> HoudiniApp:
+    """The same Houdini with the probe attached and its main window up."""
+    attach_when_ready(untouched_houdini)
+    deadline = time.monotonic() + 60
+
+    while time.monotonic() < deadline:
+        if any(i.pid == untouched_houdini.pid for i in registry.list_instances()):
+            return untouched_houdini
+
+        time.sleep(1)
+
+    pytest.fail("the attached probe never registered")
 
 
 @pytest.fixture(scope="session")

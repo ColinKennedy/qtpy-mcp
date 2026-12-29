@@ -79,10 +79,10 @@ def run_native_case(
     # Request Python stacks before subprocess.run enforces its hard deadline.
     env["QTPY_MCP_TEST_STACK_AFTER"] = str(timeout * 0.85)
 
-    if artifact_root is None and (configured_root := env.get("QTPY_MCP_NATIVE_ARTIFACTS")):
+    if not artifact_root and (configured_root := env.get("QTPY_MCP_NATIVE_ARTIFACTS")):
         artifact_root = Path(configured_root)
 
-    if artifact_root is not None:
+    if artifact_root:
         artifact_root.mkdir(parents=True, exist_ok=True)
 
     directory = Path(tempfile.mkdtemp(prefix=f"qtpy-mcp-{script.stem}-", dir=artifact_root))
@@ -119,7 +119,7 @@ def run_native_case(
             json.dumps({"status": "timeout", "elapsed_seconds": time.monotonic() - started}),
             encoding="utf-8",
         )
-        logger.error("Native regression %r timed out after %ss", command, timeout)
+        logger.error("Native regression %r timed out after '%s's", command, timeout)
         pytest.fail(
             f"{command!r} timed out after {timeout}s\n"
             f"stdout:\n{exc.stdout!r}\nstderr:\n{exc.stderr!r}\nArtifacts: {directory}",
@@ -137,10 +137,10 @@ def run_native_case(
         f"{command!r} exited with {result.returncode:#x}\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}\nArtifacts: {directory}"
     )
-    assert result.returncode == 0, diagnostics
+    assert 0 == result.returncode, diagnostics
     stderr = result.stderr.lower()
     _assert_no_native_crash(diagnostics, require_return, stderr)
 
-    logger.debug("Native regression completed; artifacts retained at %s", directory)
+    logger.debug("Native regression completed; artifacts retained at '%s'", directory)
 
     return result

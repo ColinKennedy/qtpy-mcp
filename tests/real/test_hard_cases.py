@@ -40,7 +40,7 @@ def test_modal_dialog_open_during_tool_calls(fresh_app: RealApp) -> None:
     clicker.join(timeout=15)
     assert not clicker.is_alive(), "qt_click never returned after the dialog closed"
     assert time.monotonic() - started < 40
-    assert _status(fresh_app) == "confirmed"
+    assert "confirmed" == _status(fresh_app)
 
 
 def test_modal_dialog_can_be_cancelled(fresh_app: RealApp) -> None:
@@ -52,7 +52,7 @@ def test_modal_dialog_can_be_cancelled(fresh_app: RealApp) -> None:
     time.sleep(1.5)
     fresh_app.text("qt_dialog", action="reject")
     clicker.join(timeout=15)
-    assert _status(fresh_app) == "cancelled"
+    assert "cancelled" == _status(fresh_app)
 
 
 def test_blocked_gui_thread_gives_a_clear_error_and_recovers(
@@ -91,7 +91,7 @@ def test_app_exit_mid_call_is_an_error_not_a_hang(fresh_app: RealApp) -> None:
     result = fresh_app.call("qt_click", ref=fresh_app.ref("dieButton"))
     _assert_prompt_error(result, started)
     fresh_app.proc.wait(timeout=10)
-    assert fresh_app.proc.returncode == 7
+    assert 7 == fresh_app.proc.returncode
     after = fresh_app.call("qt_snapshot")
     assert after.is_error
     listing = text_of(fresh_app.harness.drive("qt_list_instances", {}))

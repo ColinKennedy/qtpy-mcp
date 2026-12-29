@@ -35,119 +35,8 @@ _DEFAULT_LIMIT = 100
 _MAX_SCAN = 20000
 
 
-def _plain(value: object) -> JSON:
-    # PyQt wraps a Python model's ``data()``/``headerData()`` result in ``QVariant`` when it is read
-    # without going through Qt (a QVariant is a PyQt-only compatibility type; PySide returns the
-    # value itself). Unwrap it so the text is readable.
-    if type(value).__name__ == "QVariant" and hasattr(value, "value"):
-        unwrap = getattr(value, "value", None)
-
-        if callable(unwrap):
-            value = unwrap()
-
-    if isinstance(value, (bool, int, float, str)) or value is None:
-        return value
-
-    return str(value)
-
-
-def _column_count(model: _Model, parent: _Index | None = None) -> int:
-    """``model.columnCount()``, safe for QAbstractListModel subclasses.
-
-    In those (e.g. QListWidget's model) PySide6 treats the always-1 ``columnCount`` override as
-    """
-    try:
-        return int(model.columnCount(parent if parent is not None else _QModelIndex()))
-    except TypeError:
-        return 1
-
-
 _Model = QtCore.QAbstractItemModel
 _Index = QtCore.QModelIndex
-
-
-def _require_model(view: QtWidgets.QAbstractItemView) -> QtCore.QAbstractItemModel:
-    """Return the view's model, rejecting a view without one."""
-    model = view.model()
-
-    if model is None:
-        raise ValueError("View has no model")
-
-    return model
-
-
-def _row_cells(
-    index: QtCore.QModelIndex, model: QtCore.QAbstractItemModel
-) -> list[int | float | Sequence[JSON] | Mapping[str, JSON] | None]:
-    """Read the display values of one row."""
-    parent = index.parent()
-    columns = _column_count(model, parent)
-
-    return [
-        _plain(model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole))
-        for c in range(columns)
-    ]
-
-
-def _wanted_texts(text: str | None, texts: list[str] | None) -> list[str]:
-    """Return the row texts to address."""
-    wanted = list(texts or ([text] if text is not None else []))
-
-    if not wanted:
-        raise ValueError("Address a row with text, texts, row or path")
-
-    return wanted
-
-
-def _require_live_model(view: QtWidgets.QAbstractItemView) -> QtCore.QAbstractItemModel:
-    """Return the view's model, rejecting a view without one."""
-    model = optional(view.model())
-
-    if model is None:
-        raise ValueError("View has no model")
-
-    return model
-
-
-def _require_selection_model(view: QtWidgets.QAbstractItemView) -> QtCore.QItemSelectionModel:
-    """Return the view's selection model."""
-    sel = optional(view.selectionModel())
-
-    if sel is None:
-        raise ValueError("View has no selection model")
-
-    return sel
-
-
-def _apply_selection(
-    mode: str, targets: list[QtCore.QModelIndex], view: QtWidgets.QAbstractItemView
-) -> QtCore.QItemSelectionModel:
-    """Select the target rows according to the mode."""
-    sel = _require_selection_model(view)
-
-    flags = {
-        "replace": _QItemSelectionModel.SelectionFlag.ClearAndSelect,
-        "add": _QItemSelectionModel.SelectionFlag.Select,
-        "toggle": _QItemSelectionModel.SelectionFlag.Toggle,
-    }[mode]
-    rows = _QItemSelectionModel.SelectionFlag.Rows
-
-    for n, index in enumerate(targets):
-        # Multi-target replace: only the first clears.
-        use = (
-            flags
-            if n == 0
-            else _QItemSelectionModel.SelectionFlag.Toggle
-            if mode == "toggle"
-            else _QItemSelectionModel.SelectionFlag.Select
-        )
-
-        if view.selectionMode() == _QAbstractItemView.SelectionMode.NoSelection:
-            raise ValueError("View selection mode is NoSelection")
-
-        sel.select(index, use | rows)
-
-    return sel
 
 
 class ItemViewActions:
@@ -208,7 +97,8 @@ class ItemViewActions:
             return self._read(model, limit)
 
         if action == "find":
-            if text is None:
+            # An empty string is a value of its own here, not the same as None.
+            if text is None:  # colint: ignore[API-006]
                 raise ValueError("find needs text")
 
             hits = self._find(model, text, exact, column)
@@ -326,10 +216,12 @@ class ItemViewActions:
     ) -> list[_Index]:
         col = column or 0
 
-        if path is not None:
+        # An empty container is a value of its own here, not the same as None.
+        if path is not None:  # colint: ignore[API-006]
             return [self._index_at(model, list(path), col)]
 
-        if row is not None:
+        # Zero is a valid value here, not the same as None.
+        if row is not None:  # colint: ignore[API-006]
             return [self._index_at(model, [row], col)]
 
         wanted = _wanted_texts(text, texts)
@@ -512,3 +404,114 @@ class ItemViewActions:
         ]
 
         return {"ok": True, "column": column, "order": order, "first_values": first}
+
+
+def _plain(value: object) -> JSON:
+    # PyQt wraps a Python model's ``data()``/``headerData()`` result in ``QVariant`` when it is read
+    # without going through Qt (a QVariant is a PyQt-only compatibility type; PySide returns the
+    # value itself). Unwrap it so the text is readable.
+    if type(value).__name__ == "QVariant" and hasattr(value, "value"):
+        unwrap = getattr(value, "value", None)
+
+        if callable(unwrap):
+            value = unwrap()
+
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+
+    return str(value)
+
+
+def _column_count(model: _Model, parent: _Index | None = None) -> int:
+    """``model.columnCount()``, safe for QAbstractListModel subclasses.
+
+    In those (e.g. QListWidget's model) PySide6 treats the always-1 ``columnCount`` override as
+    """
+    try:
+        return int(model.columnCount(parent if parent is not None else _QModelIndex()))
+    except TypeError:
+        return 1
+
+
+def _require_model(view: QtWidgets.QAbstractItemView) -> QtCore.QAbstractItemModel:
+    """Return the view's model, rejecting a view without one."""
+    model = view.model()
+
+    if model is None:
+        raise ValueError("View has no model")
+
+    return model
+
+
+def _row_cells(
+    index: QtCore.QModelIndex, model: QtCore.QAbstractItemModel
+) -> list[int | float | Sequence[JSON] | Mapping[str, JSON] | None]:
+    """Read the display values of one row."""
+    parent = index.parent()
+    columns = _column_count(model, parent)
+
+    return [
+        _plain(model.index(index.row(), c, parent).data(_Qt.ItemDataRole.DisplayRole))
+        for c in range(columns)
+    ]
+
+
+def _wanted_texts(text: str | None, texts: list[str] | None) -> list[str]:
+    """Return the row texts to address."""
+    wanted = list(texts or ([text] if text is not None else []))
+
+    if not wanted:
+        raise ValueError("Address a row with text, texts, row or path")
+
+    return wanted
+
+
+def _require_live_model(view: QtWidgets.QAbstractItemView) -> QtCore.QAbstractItemModel:
+    """Return the view's model, rejecting a view without one."""
+    model = optional(view.model())
+
+    if model is None:
+        raise ValueError("View has no model")
+
+    return model
+
+
+def _require_selection_model(view: QtWidgets.QAbstractItemView) -> QtCore.QItemSelectionModel:
+    """Return the view's selection model."""
+    sel = optional(view.selectionModel())
+
+    if sel is None:
+        raise ValueError("View has no selection model")
+
+    return sel
+
+
+def _apply_selection(
+    mode: str, targets: list[QtCore.QModelIndex], view: QtWidgets.QAbstractItemView
+) -> QtCore.QItemSelectionModel:
+    """Select the target rows according to the mode."""
+    sel = _require_selection_model(view)
+
+    flags = {
+        "replace": _QItemSelectionModel.SelectionFlag.ClearAndSelect,
+        "add": _QItemSelectionModel.SelectionFlag.Select,
+        "toggle": _QItemSelectionModel.SelectionFlag.Toggle,
+    }[mode]
+    rows = _QItemSelectionModel.SelectionFlag.Rows
+
+    for n, index in enumerate(targets):
+        # Multi-target replace: only the first clears.
+        use = (
+            flags
+            if n == 0
+            else _QItemSelectionModel.SelectionFlag.Toggle
+            if mode == "toggle"
+            else _QItemSelectionModel.SelectionFlag.Select
+        )
+
+        if view.selectionMode() == _QAbstractItemView.SelectionMode.NoSelection:
+            raise ValueError("View selection mode is NoSelection")
+
+        sel.select(index, use | rows)
+
+    return sel

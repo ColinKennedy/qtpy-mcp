@@ -30,5 +30,5 @@ def test_missing_module_is_imported_only_once(monkeypatch: pytest.MonkeyPatch) -
     for _ in range(50):
         assert _qt._optional_module("qtpy_mcp_no_such_module") is None
 
-    assert calls == ["qtpy_mcp_no_such_module"]
+    assert ["qtpy_mcp_no_such_module"] == calls
     _qt._optional_module.cache_clear()

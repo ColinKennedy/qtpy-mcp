@@ -73,6 +73,52 @@ Rect = tuple[int, int, int, int]
 _modules: dict[str, ModuleType | None] = {}
 
 
+# ``item_screen_rect`` asks for the host once per item, so a ``qt_neighbors`` on a 150-item scene
+# looked it up 150 times. Maya has hundreds of top-level widgets: each lookup cost 0.1 s and the
+# tool took 12-17 s. A found host is remembered (weakly; it is checked again on every use, so a
+# recycled id or a destroyed widget just means another search).
+_HOST_OF_WINDOW: dict[int, weakref.ref[QuickWidgetLike]] = {}
+
+
+# ------------------------------------------------------------------- geometry
+_INT_LIMIT = 2**30  # headroom: callers add small offsets and pass the result to int32 APIs
+
+
+# ``QObject.property()`` must not be called on a ``QQmlListProperty`` property (``data``,
+# ``resources``, ``children``, ``states`` ...): PyQt6 builds a wrapper around the list's
+# internal callbacks that corrupts the heap and kills the process (Windows: 0xc0000374,
+# Linux: abort). The values are read through the QML engine (``name.length``) instead.
+_LIST_PROPERTY = "QQmlListProperty"
+
+
+# PySide ties the wrapper of a child (a window's content item) to its parent's wrapper. A window
+# created from QML has no Python reference, so its wrapper is garbage collected between probe
+# calls and the content item wrapper then turns into "C++ object already deleted": the first
+# find after ``qt_launch`` saw nothing. Holding the window wrappers keeps their children valid.
+#
+# A kept wrapper must go as soon as its window is destroyed: PySide hands a still-registered
+# wrapper back for a *new* object that reuses the address, which made later windows look empty.
+_KEPT: dict[int, QuickWindowLike] = {}
+
+
+# PySide ties the wrapper that ``findChildren`` returns to the wrapper of the widget it was
+# called on, and invalidates it when that wrapper is freed even though the C++ object lives on.
+# A top-level widget that C++ created (Maya's Home window is a ``QWebEngineView`` whose
+# ``QQuickWidget`` child exists from the start) has no Python reference, so the search freed its
+# wrapper as soon as it moved on and every Quick widget found under it was "already deleted".
+# Holding the top-level wrappers keeps what was found under them valid. A kept wrapper goes as
+# soon as its widget is destroyed, for the reason given at ``_KEPT``.
+_KEPT_HOSTS: dict[int, QtWidgets.QWidget] = {}
+
+
+# Wrappers walked by the last ``popup_items`` call. A found popup's wrapper is tied to its
+# parents' wrappers, which would be freed (and invalidate it) as soon as the walk returned.
+_popup_walk: list[QuickItemLike] = []
+
+
+_PENDING_ITEM_GRABS: dict[int, QuickGrabResult] = {}
+
+
 def _optional(name: str) -> ModuleType | None:
     if name in _modules:
         return _modules[name]
@@ -80,7 +126,7 @@ def _optional(name: str) -> ModuleType | None:
     try:
         module = importlib.import_module(f"{QT_BINDING}.{name}")
     except ImportError:
-        _log.debug("%s.%s is not installed; QML support for it is disabled", QT_BINDING, name)
+        _log.debug("'%s'.'%s' is not installed; QML support for it is disabled", QT_BINDING, name)
         module = None
 
     _modules[name] = module
@@ -186,7 +232,10 @@ def _resolve_window(registry: RefRegistry, ref: str) -> WindowLike:
     return window
 
 
-def resolve_quick(registry: RefRegistry, ref: str) -> QuickItemLike | QuickWindowLike:
+# Looking the value up is part of this helper's job.
+def resolve_quick(  # colint: ignore[API-002]
+    registry: RefRegistry, ref: str
+) -> QuickItemLike | QuickWindowLike:
     """Ref -> the registered Quick object itself (item, window or QQuickWidget).
 
     The one place a ref becomes a Quick object. ``resolve_item`` and ``resolve_window`` build on
@@ -200,7 +249,8 @@ def resolve_quick(registry: RefRegistry, ref: str) -> QuickItemLike | QuickWindo
     raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QQuickItem/QQuickWindow")
 
 
-def window_of(item: QuickItemLike) -> QuickWindowLike | None:
+# Looking the value up is part of this helper's job.
+def window_of(item: QuickItemLike) -> QuickWindowLike | None:  # colint: ignore[API-002]
     """``item.window()`` without PySide tying the window's wrapper to ``item``'s wrapper.
 
     Plain ``item.window()`` makes the window wrapper a child of the item wrapper; when the item
@@ -223,7 +273,7 @@ def owning_window(obj: object) -> WindowLike | None:
             return window_of(obj)
         except RuntimeError:
             _log.debug(
-                "owning_window: %s was deleted by QML while being inspected", type(obj).__name__
+                "owning_window: '%s' was deleted by QML while being inspected", type(obj).__name__
             )
 
             return None
@@ -269,13 +319,6 @@ def quick_widget_for(obj: object) -> QuickWidgetLike | None:
             return widget
 
     return None
-
-
-# ``item_screen_rect`` asks for the host once per item, so a ``qt_neighbors`` on a 150-item scene
-# looked it up 150 times. Maya has hundreds of top-level widgets: each lookup cost 0.1 s and the
-# tool took 12-17 s. A found host is remembered (weakly; it is checked again on every use, so a
-# recycled id or a destroyed widget just means another search).
-_HOST_OF_WINDOW: dict[int, weakref.ref[QuickWidgetLike]] = {}
 
 
 def _cached_host(window: WindowLike) -> QuickWidgetLike | None:
@@ -466,7 +509,8 @@ def qml_item(scope: QtObjectLike, expression: str) -> QuickItemLike | None:
     return value if is_item(value) else None
 
 
-def item_property(obj: QtObjectLike, name: str) -> QuickItemLike | None:
+# Looking the value up is part of this helper's job.
+def item_property(obj: QtObjectLike, name: str) -> QuickItemLike | None:  # colint: ignore[API-002]
     """The item stored in ``obj``'s property ``name`` (``contentItem``), or ``None``."""
     value = obj.property(name)
 
@@ -507,7 +551,7 @@ def parent_item(item: QuickItemLike) -> QuickItemLike | None:
     parent = item.parentItem()
 
     if parent is not None and not is_alive(parent):
-        _log.debug("parentItem() of %s was a stale wrapper; treating it as the top", type(item))
+        _log.debug("parentItem() of '%s' was a stale wrapper; treating it as the top", type(item))
 
         return None
 
@@ -581,10 +625,6 @@ def is_quick(obj: object) -> bool:
     return is_item(obj) or is_quick_window(obj)
 
 
-# ------------------------------------------------------------------- geometry
-_INT_LIMIT = 2**30  # headroom: callers add small offsets and pass the result to int32 APIs
-
-
 def finite_round(value: float) -> int:
     """``round(value)`` for a QML geometry value, which may be NaN or infinite.
 
@@ -598,7 +638,8 @@ def finite_round(value: float) -> int:
     return max(-_INT_LIMIT, min(_INT_LIMIT, round(max(-1e18, min(1e18, value)))))
 
 
-_round = finite_round
+# Uses, or must run after, a definition above it, so it cannot move up.
+_round = finite_round  # colint: ignore[STY-004]
 
 
 def size_text(obj: SizedLike) -> str:
@@ -764,7 +805,7 @@ def item_id(item: QuickItemLike) -> str:
     qml = _qml_module()
 
     if qml is None:
-        return ""
+        return ""  # colint: ignore[API-004]
 
     context = qml.QQmlEngine.contextForObject(item)
 
@@ -772,7 +813,7 @@ def item_id(item: QuickItemLike) -> str:
         # Qt.py exposes this dynamically and PySide can occasionally hand back a different
         # wrapper (notably QMetaObject) after QML teardown.  Never assume its Qt API surface.
         _log.debug(
-            "QQmlEngine.contextForObject(%s) returned %s without nameForObject",
+            "QQmlEngine.contextForObject('%s') returned '%s' without nameForObject",
             type(item).__name__,
             type(context).__name__,
         )
@@ -792,7 +833,7 @@ def item_text(item: QtObjectLike) -> str:
         if isinstance(value, str) and value.strip():
             return redact_text(item, value.strip())
 
-    return ""
+    return ""  # colint: ignore[API-004]
 
 
 def plain(value: object) -> JSON:
@@ -813,7 +854,7 @@ def plain(value: object) -> JSON:
         try:
             return str(value.name())
         except TypeError:
-            _log.debug("name() of %s needs arguments", type(value).__name__)
+            _log.debug("name() of '%s' needs arguments", type(value).__name__)
 
     return str(value)
 
@@ -829,13 +870,6 @@ def plain_deep(value: object) -> JSON:
     return plain(value)
 
 
-# ``QObject.property()`` must not be called on a ``QQmlListProperty`` property (``data``,
-# ``resources``, ``children``, ``states`` ...): PyQt6 builds a wrapper around the list's
-# internal callbacks that corrupts the heap and kills the process (Windows: 0xc0000374,
-# Linux: abort). The values are read through the QML engine (``name.length``) instead.
-_LIST_PROPERTY = "QQmlListProperty"
-
-
 def _is_list_property(obj: QtObjectLike, name: str) -> bool:
     """True when the declared type of property ``name`` is a ``QQmlListProperty``."""
     meta = _meta_object(obj)
@@ -848,7 +882,7 @@ def _list_count(obj: QtObjectLike, name: str) -> object:
     try:
         return qml_int_property(obj, name, "length")
     except ValueError as exc:
-        _log.debug("no leak-free count for list property %r of %s: %s", name, type(obj), exc)
+        _log.debug("no leak-free count for list property %r of '%s': '%s'", name, type(obj), exc)
 
         return qml_eval(obj, f"{name}.length")
 
@@ -863,7 +897,7 @@ def read_value(obj: QtObjectLike, name: str) -> object:
         try:
             count = _list_count(obj, name)
         except ValueError as exc:
-            _log.debug("cannot count list property %r of %s: %s", name, type(obj).__name__, exc)
+            _log.debug("cannot count list property %r of '%s': '%s'", name, type(obj).__name__, exc)
 
             return "<list property>"
 
@@ -874,7 +908,7 @@ def read_value(obj: QtObjectLike, name: str) -> object:
     except TypeError as exc:  # PyQt cannot convert some value types (QQuickAnchorLine)
         meta = _meta_object(obj)
         type_name = str(meta.property(meta.indexOfProperty(name)).typeName())
-        _log.debug("property %r of %s is not convertible: %s", name, type(obj).__name__, exc)
+        _log.debug("property %r of '%s' is not convertible: '%s'", name, type(obj).__name__, exc)
 
         return f"<unreadable {type_name}>"
 
@@ -914,31 +948,37 @@ def _validity_fn() -> Callable[[object], bool] | None:
     # each is always present together with its binding at runtime.
     try:
         if QT_BINDING == "PySide2":
+            # NOTE: optional dependency; the surrounding code handles it being absent.
             import shiboken2
 
             return lambda obj: bool(shiboken2.isValid(obj))
 
         if QT_BINDING == "PySide6":
+            # NOTE: optional dependency; the surrounding code handles it being absent.
             import shiboken6
 
             return lambda obj: bool(shiboken6.isValid(obj))  # type: ignore[no-untyped-call]
 
         if QT_BINDING == "PyQt5":
+            # NOTE: optional dependency; the surrounding code handles it being absent.
             import sip
 
             return lambda obj: not sip.isdeleted(obj)
 
         if QT_BINDING == "PyQt6":
+            # NOTE: optional dependency; the surrounding code handles it being absent.
             from PyQt6 import sip
 
             return lambda obj: not sip.isdeleted(obj)
     except Exception:
-        _log.debug("no native validity check for %s", QT_BINDING)
+        _log.debug("no native validity check for '%s'", QT_BINDING)
 
     return None
 
 
-_VALIDITY = _validity_fn()
+# Uses, or must run after, a definition above it, so it cannot move up.
+_VALIDITY = _validity_fn()  # colint: ignore[STY-004]
+_PENDING_GRAB_IDS = count()  # colint: ignore[STY-004]
 
 
 def is_alive(obj: QtObjectLike) -> bool:
@@ -946,13 +986,14 @@ def is_alive(obj: QtObjectLike) -> bool:
     if _VALIDITY is not None:
         try:
             if not _VALIDITY(obj):
-                _log.debug("skipping a deleted %s", type(obj).__name__)
+                _log.debug("skipping a deleted '%s'", type(obj).__name__)
 
                 return False
         except TypeError:
-            pass  # not a binding-wrapped object; fall through to attribute checks
+            # NOTE: not a binding-wrapped object; fall through to the attribute checks.
+            pass
         except Exception:
-            _log.debug("validity check failed for a %s", type(obj).__name__)
+            _log.debug("validity check failed for a '%s'", type(obj).__name__)
 
             return False
 
@@ -965,7 +1006,7 @@ def is_alive(obj: QtObjectLike) -> bool:
             obj.objectName()
     except (RuntimeError, AttributeError):
         # PySide6 can hand back a half-destroyed wrapper that is not even a QObject any more.
-        _log.debug("skipping a deleted %s", type(obj).__name__)
+        _log.debug("skipping a deleted '%s'", type(obj).__name__)
 
         return False
 
@@ -980,14 +1021,14 @@ def child_items_and_dead(item: QuickItemLike) -> tuple[list[QuickItemLike], int]
     no children instead of being enumerated.
     """
     if not is_alive(item):
-        _log.debug("childItems(): skipping enumeration of a deleted %s", type(item).__name__)
+        _log.debug("childItems(): skipping enumeration of a deleted '%s'", type(item).__name__)
 
         return [], 0
 
     try:
         children = list(item.childItems())
     except RuntimeError:
-        _log.debug("childItems(): %s was deleted by QML", type(item).__name__)
+        _log.debug("childItems(): '%s' was deleted by QML", type(item).__name__)
 
         return [], 0
 
@@ -1013,16 +1054,6 @@ def iter_items(root: QuickItemLike, *, include_root: bool = True) -> Iterator[Qu
 
         yield item
         stack.extend(reversed(child_items(item)))
-
-
-# PySide ties the wrapper of a child (a window's content item) to its parent's wrapper. A window
-# created from QML has no Python reference, so its wrapper is garbage collected between probe
-# calls and the content item wrapper then turns into "C++ object already deleted": the first
-# find after ``qt_launch`` saw nothing. Holding the window wrappers keeps their children valid.
-#
-# A kept wrapper must go as soon as its window is destroyed: PySide hands a still-registered
-# wrapper back for a *new* object that reuses the address, which made later windows look empty.
-_KEPT: dict[int, QuickWindowLike] = {}
 
 
 def _forget(window_id: int) -> None:
@@ -1076,16 +1107,6 @@ def quick_windows() -> list[QuickWindowLike]:
             _keep(window)
 
     return windows
-
-
-# PySide ties the wrapper that ``findChildren`` returns to the wrapper of the widget it was
-# called on, and invalidates it when that wrapper is freed even though the C++ object lives on.
-# A top-level widget that C++ created (Maya's Home window is a ``QWebEngineView`` whose
-# ``QQuickWidget`` child exists from the start) has no Python reference, so the search freed its
-# wrapper as soon as it moved on and every Quick widget found under it was "already deleted".
-# Holding the top-level wrappers keeps what was found under them valid. A kept wrapper goes as
-# soon as its widget is destroyed, for the reason given at ``_KEPT``.
-_KEPT_HOSTS: dict[int, QtWidgets.QWidget] = {}
 
 
 def _forget_host(host_id: int) -> None:
@@ -1234,11 +1255,6 @@ def content_roots(*, visible_only: bool = False) -> list[QuickItemLike]:
     # A window being torn down can still hand out a wrapper for its deleted content item. A
     # QQuickWidget's backing window is also a Quick window, so one root may be listed twice.
     return _unique([root for root in out if is_alive(root)])
-
-
-# Wrappers walked by the last ``popup_items`` call. A found popup's wrapper is tied to its
-# parents' wrappers, which would be freed (and invalidate it) as soon as the walk returned.
-_popup_walk: list[QuickItemLike] = []
 
 
 def _walk_popups(visible_only: bool) -> tuple[list[QuickItemLike], list[QuickItemLike]]:
@@ -1451,10 +1467,6 @@ def grab_window_image(window: QuickWindowLike, timeout_ms: int = 500) -> QtGui.Q
     return image
 
 
-_PENDING_ITEM_GRABS: dict[int, QuickGrabResult] = {}
-_PENDING_GRAB_IDS = count()
-
-
 def _retain_pending_grab(grab: QuickGrabResult, window: QuickWindowLike) -> None:
     """Keep an incomplete render result alive until completion or window destruction."""
     key = next(_PENDING_GRAB_IDS)
@@ -1466,7 +1478,7 @@ def _retain_pending_grab(grab: QuickGrabResult, window: QuickWindowLike) -> None
             try:
                 owner.destroyed.disconnect(schedule_cleanup)
             except RuntimeError as exc:
-                _log.debug("Pending grab %s window disconnect failed: %s", key, exc)
+                _log.debug("Pending grab '%s' window disconnect failed: '%s'", key, exc)
 
         _PENDING_ITEM_GRABS.pop(key, None)
 

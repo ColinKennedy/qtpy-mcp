@@ -75,6 +75,404 @@ _EXTRA_KEYS: dict[str, int] = {
 }
 
 
+class KeyboardInput:
+    """``keys`` and ``focus`` RPC methods."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        """Send keys to refs from the given registry."""
+        self._registry = registry
+        self._quick = QuickInput(registry)
+
+    def _is_quick_focus(self, ref: str | None) -> bool:
+        """Return whether keys go to Qt Quick.
+
+        They do if the ref is a QQuickItem/QQuickWindow, or (no ref) the focus window is a Qt Quick
+        window and no widget has focus.
+        """
+        if ref:
+            return self._quick.wants(ref)
+
+        return focus_widget(running_app()) is None and _quick.is_quick_window(
+            QtGui.QGuiApplication.focusWindow()
+        )
+
+    def _require_target(self, ref: str | None) -> QtWidgets.QWidget:
+        """Return the widget that receives keys."""
+        widget = self._target(ref)
+
+        if widget is None:
+            raise ValueError("No focused widget and no ref provided")
+
+        return widget
+
+    # ------------------------------------------------------------------ keys
+    def keys(
+        self,
+        keys: str | list[str] | None = None,
+        ref: str | None = None,
+        action: str = "press",
+        text: str | None = None,
+        method: str = "keys",
+        clear_first: bool = False,
+        delay_ms: int = 0,
+        input_mode: str = "qt",
+    ) -> InputReply:
+        """Press/hold/release keys or chords, run a sequence, or type/paste text.
+
+        ``keys`` is one chord ("Ctrl+Shift+P", "Return", "a") or a list sent in order (a key
+        sequence). ``action`` "press" = down then up; "down"/"up" hold and release (modifiers
+        are held while the key is down). ``text`` types (method "keys"), pastes through the
+        clipboard ("paste") or commits through the input method ("ime"); any Unicode works.
+        """
+        check_mode(input_mode)
+
+        if action not in _KEY_ACTIONS:
+            raise ValueError(f"action must be one of {_KEY_ACTIONS}, got {action!r}")
+
+        if method not in _TEXT_METHODS:
+            raise ValueError(f"method must be one of {_TEXT_METHODS}, got {method!r}")
+
+        # An empty string is a value of its own here, not the same as None.
+        if keys is None and text is None and not clear_first:  # colint: ignore[API-006]
+            raise ValueError("Give keys= and/or text=")
+
+        widget: QtWidgets.QWidget | None = None
+
+        if self._is_quick_focus(ref):
+            if input_mode == "qt":
+                return self._quick.keys(ref, keys, action, text, method, clear_first, delay_ms)
+
+            if ref:  # real keys still need the item focused first
+                item = self._quick.resolve(ref)
+                self._quick.focus_item(item)
+                self._require_os_foreground(self._quick_owner(item), ref)
+        else:
+            widget = self._require_target(ref)
+
+            if ref:
+                widget.setFocus()
+                pump(0)
+
+            if input_mode == "os":
+                self._require_os_foreground(optional(widget.window()), ref)
+
+        result: InputReply = {"ok": True, "input_mode": input_mode}
+        sent: list[str] = []
+
+        if clear_first:
+            self._chord(widget, "Ctrl+A", "press", input_mode)
+            self._chord(widget, "Delete", "press", input_mode)
+
+        # An empty string is a value of its own here, not the same as None.
+        if text is not None:  # colint: ignore[API-006]
+            self._text(widget, text, method, input_mode)
+            result["typed"] = len(text)
+
+        # An empty string is a value of its own here, not the same as None.
+        if keys is not None:  # colint: ignore[API-006]
+            chords = [keys] if isinstance(keys, str) else list(keys)
+
+            for chord in chords:
+                self._chord(widget, chord, action, input_mode)
+                sent.append(chord)
+
+                if delay_ms:
+                    pump(delay_ms)
+
+            result["keys"] = sent
+
+        pump(0)
+        focus = focus_widget(running_app())
+        result["focus"] = describe(self._registry, focus) if focus is not None else None
+
+        return result
+
+    @staticmethod
+    def _quick_owner(obj: object) -> _QuickOwner | None:
+        """Return the native window that shows a Qt Quick object.
+
+        That is its host widget's top level, else the ``QQuickWindow`` itself.
+        """
+        host = _quick.host_widget(obj)
+
+        if isinstance(host, QtWidgets.QWidget):
+            return optional(host.window())
+
+        return _quick.quick_window_of(obj)
+
+    @staticmethod
+    def _is_foreground(owner: _QuickOwner) -> bool:
+        if isinstance(owner, QtWidgets.QWidget):
+            return owner.isActiveWindow()
+
+        return owner.isActive()
+
+    def _require_os_foreground(self, owner: _QuickOwner | None, ref: str | None) -> None:
+        """Real OS keys go to whatever window the OS has focused, not to ``ref``.
+
+        Activate the target's window and confirm it took the foreground; refuse otherwise,
+        before any key is injected (the keys would land in another window).
+        """
+        if not owner or self._is_foreground(owner):
+            return
+
+        if isinstance(owner, QtWidgets.QWidget):
+            owner.raise_()
+            owner.activateWindow()
+        else:
+            owner.requestActivate()
+
+        deadline = time.monotonic() + _FOREGROUND_WAIT_S
+
+        while time.monotonic() < deadline:
+            pump(10)
+
+            if self._is_foreground(owner):
+                return
+
+        title = owner.windowTitle() if isinstance(owner, QtWidgets.QWidget) else owner.title()
+
+        raise ValueError(
+            f"Target window {title!r} (ref={ref}) is not the OS foreground window and could not "
+            "be activated (the OS may deny focus changes); real OS keys would go to another "
+            "window, so nothing was sent. Bring the window to the front, or use input_mode='qt'."
+        )
+
+    def _target(self, ref: str | None) -> QtWidgets.QWidget | None:
+        if ref:
+            return resolve_widget(self._registry, ref)
+
+        return key_target_widget(running_app())
+
+    def _chord(
+        self, widget: QtWidgets.QWidget | None, chord: str, action: str, input_mode: str
+    ) -> None:
+        mods, key = parse_chord(chord)
+        code, text = qt_key(key)
+
+        if input_mode == "os":
+            self._os_chord(mods, key, action)
+
+            return
+
+        if not widget:
+            raise ValueError("No focused widget to send keys to")
+
+        flags = modifier_flags(mods)
+
+        with qt_active_window(optional(widget.window())):
+            self._deliver_chord(widget, mods, key, code, text, flags, action)
+
+    @staticmethod
+    def _deliver_chord(
+        widget: QtWidgets.QWidget,
+        mods: list[str],
+        key: str,
+        code: int,
+        text: str,
+        flags: QtCore.Qt.KeyboardModifier,
+        action: str,
+    ) -> None:
+        press, release = _QEvent.Type.KeyPress, _QEvent.Type.KeyRelease
+
+        if action == "press" and KeyboardInput._qtest_click(widget, key, code, flags):
+            return
+
+        held = _Qt.KeyboardModifier.NoModifier
+
+        if action in ("press", "down"):
+            for name in mods:  # each modifier goes down with the ones before it
+                _send_key(widget, press, MODIFIER_KEYS[name], held | MODIFIER_MAP[name], "")
+                held = held | MODIFIER_MAP[name]
+
+            _send_key(widget, press, code, flags, text)
+
+        if action in ("press", "up"):
+            _send_key(widget, release, code, flags, text)
+
+            _release_modifiers(mods, release, widget)
+
+    @staticmethod
+    def _qtest_click(
+        widget: QtWidgets.QWidget, key: str, code: int, flags: QtCore.Qt.KeyboardModifier
+    ) -> bool:
+        """QTest also runs the shortcut map, so global shortcuts and mnemonics fire."""
+        if not hasattr(QT_MODULE, "QtTest"):
+            logger.debug("QtTest is unavailable in this binding; skipping QTest key click")
+
+            return False
+
+        try:
+            QT_MODULE.QtTest.QTest.keyClick(widget, _Qt.Key(code), flags)
+        except (TypeError, ValueError, AttributeError):
+            return False
+
+        return True
+
+    def _os_chord(self, mods: list[str], key: str, action: str) -> None:
+        backend = os_input.get_backend()
+
+        if action in ("press", "down"):
+            for name in mods:
+                backend.key(name, True)
+
+            backend.key(key, True)
+            os_input.pause(0.01)
+
+        if action in ("press", "up"):
+            backend.key(key, False)
+
+            for name in reversed(mods):
+                backend.key(name, False)
+
+            os_input.pause(0.01)
+
+    def _paste_text(self, text: str, widget: QtWidgets.QWidget | None) -> None:
+        """Type text by pasting it, then restore the clipboard."""
+        clipboard = _QApplication.clipboard()
+        previous = clipboard.text()
+
+        try:
+            clipboard.setText(text)
+            self._chord(widget, "Ctrl+V", "press", "qt")
+            pump(0)
+        finally:
+            clipboard.setText(previous)
+
+    # ------------------------------------------------------------------ text
+    def _text(
+        self, widget: QtWidgets.QWidget | None, text: str, method: str, input_mode: str
+    ) -> None:
+        if input_mode == "os":
+            os_input.get_backend().text(text)
+            os_input.pause(0.02)
+
+            return
+
+        if method == "paste":
+            self._paste_text(text, widget)
+        elif not widget:
+            raise ValueError("No focused widget to type into")
+        elif method == "ime":
+            event = QtGui.QInputMethodEvent()
+            event.setCommitString(text)
+            _QApplication.sendEvent(widget, event)
+        else:
+            _type_characters(text, widget)
+
+    def _focus_start(self, ref: str | None) -> QtWidgets.QWidget:
+        """Return the widget that focus movement starts from."""
+        start = resolve_widget(self._registry, ref) if ref else active_window(running_app())
+
+        if start is None:
+            raise ValueError("No focus and no active window; pass ref or activate one")
+
+        return start
+
+    # ----------------------------------------------------------------- focus
+    def focus(
+        self, action: str = "get", ref: str | None = None, steps: int = 1, input_mode: str = "qt"
+    ) -> InputReply:
+        """Read or move keyboard focus: get, set (ref), next/prev (Tab / Shift+Tab walks)."""
+        check_mode(input_mode)
+        check_steps(steps)
+
+        if action not in _FOCUS_ACTIONS:
+            raise ValueError(f"action must be one of {_FOCUS_ACTIONS}, got {action!r}")
+
+        path: list[TargetInfo] = []
+
+        if self._is_quick_focus(ref) and input_mode == "qt":
+            return self._quick.focus(action, ref, steps)
+
+        if action == "set":
+            if not ref:
+                raise ValueError("action='set' needs ref")
+
+            widget = resolve_widget(self._registry, ref)
+
+            # Active only while we look: the reply names the focus the user would see, then the
+            # previously active window is restored (the OS foreground is never touched).
+            with qt_active_window(optional(widget.window())):
+                widget.setFocus()
+                pump(0)
+
+                return self._focus_reply(path)
+        elif action in ("next", "prev"):
+            for _ in range(max(1, int(steps))):
+                current = focus_widget(running_app())
+
+                if current is None:
+                    start = self._focus_start(ref)
+
+                    start.setFocus()
+                    pump(0)
+                    current = focus_widget(running_app())
+
+                    if current is None:
+                        raise ValueError("Could not give focus to the starting widget")
+
+                    path.append(describe(self._registry, current))
+
+                    continue
+
+                if input_mode == "os":
+                    self._os_chord(*_tab_args(action))
+                else:
+                    self._focus_step(current, action == "next")
+
+                pump(0)
+                after = focus_widget(running_app())
+
+                if after is not None:
+                    path.append(describe(self._registry, after))
+
+        return self._focus_reply(path)
+
+    def _focus_reply(self, path: list[TargetInfo]) -> InputReply:
+        current = focus_widget(running_app())
+        active = active_window(running_app())
+        inside = self._quick_focus_inside(current)
+        focus: TargetInfo | None = None
+
+        if inside is not None:
+            focus = describe_item(self._registry, inside)
+        elif current is not None:
+            focus = describe(self._registry, current)
+
+        return {
+            "ok": True,
+            "focus": focus,
+            "path": path,
+            "active_window": active.windowTitle() if active is not None else None,
+        }
+
+    @staticmethod
+    def _quick_focus_inside(widget: QtWidgets.QWidget | None) -> QuickItemLike | None:
+        """The QML item with active focus inside a focused ``QQuickWidget`` (else ``None``)."""
+        if not widget or not _quick.is_quick_widget(widget):
+            return None
+
+        item = widget.quickWindow().activeFocusItem()
+
+        # The scene's root item holds focus when nothing inside it does: that is the widget.
+        return item if item is not None and item is not widget.rootObject() else None
+
+    @staticmethod
+    def _focus_step(current: QtWidgets.QWidget, forward: bool) -> None:
+        """Tab / Shift+Tab as the focused widget would see it (Qt walks the focus chain)."""
+        no_mod = _Qt.KeyboardModifier.NoModifier
+
+        if forward:
+            event = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Tab, no_mod, "")
+        else:
+            event = _QKeyEvent(
+                _QEvent.Type.KeyPress, _Qt.Key.Key_Backtab, _Qt.KeyboardModifier.ShiftModifier, ""
+            )
+
+        _QApplication.sendEvent(current, event)
+
+
 def _normalized_modifiers(chord: str, names: list[str]) -> list[str]:
     """Resolve modifier aliases, rejecting unknown names."""
     mods: list[str] = []
@@ -179,401 +577,6 @@ def _type_characters(text: str, widget: QtWidgets.QWidget) -> None:
     no_mod = _Qt.KeyboardModifier.NoModifier
 
     _send_characters(no_mod, text, widget)
-
-
-class KeyboardInput:
-    """``keys`` and ``focus`` RPC methods."""
-
-    def __init__(self, registry: RefRegistry) -> None:
-        """Send keys to refs from the given registry."""
-        self._registry = registry
-        self._quick = QuickInput(registry)
-
-    def _is_quick_focus(self, ref: str | None) -> bool:
-        """Return whether keys go to Qt Quick.
-
-        They do if the ref is a QQuickItem/QQuickWindow, or (no ref) the focus window is a Qt Quick
-        window and no widget has focus.
-        """
-        if ref:
-            return self._quick.wants(ref)
-
-        return focus_widget(running_app()) is None and _quick.is_quick_window(
-            QtGui.QGuiApplication.focusWindow()
-        )
-
-    def _require_target(self, ref: str | None) -> QtWidgets.QWidget:
-        """Return the widget that receives keys."""
-        widget = self._target(ref)
-
-        if widget is None:
-            raise ValueError("No focused widget and no ref provided")
-
-        return widget
-
-    # ------------------------------------------------------------------ keys
-    def keys(
-        self,
-        keys: str | list[str] | None = None,
-        ref: str | None = None,
-        action: str = "press",
-        text: str | None = None,
-        method: str = "keys",
-        clear_first: bool = False,
-        delay_ms: int = 0,
-        input_mode: str = "qt",
-    ) -> InputReply:
-        """Press/hold/release keys or chords, run a sequence, or type/paste text.
-
-        ``keys`` is one chord ("Ctrl+Shift+P", "Return", "a") or a list sent in order (a key
-        sequence). ``action`` "press" = down then up; "down"/"up" hold and release (modifiers
-        are held while the key is down). ``text`` types (method "keys"), pastes through the
-        clipboard ("paste") or commits through the input method ("ime"); any Unicode works.
-        """
-        check_mode(input_mode)
-
-        if action not in _KEY_ACTIONS:
-            raise ValueError(f"action must be one of {_KEY_ACTIONS}, got {action!r}")
-
-        if method not in _TEXT_METHODS:
-            raise ValueError(f"method must be one of {_TEXT_METHODS}, got {method!r}")
-
-        if keys is None and text is None and not clear_first:
-            raise ValueError("Give keys= and/or text=")
-
-        widget: QtWidgets.QWidget | None = None
-
-        if self._is_quick_focus(ref):
-            if input_mode == "qt":
-                return self._quick.keys(ref, keys, action, text, method, clear_first, delay_ms)
-
-            if ref:  # real keys still need the item focused first
-                item = self._quick.resolve(ref)
-                self._quick.focus_item(item)
-                self._require_os_foreground(self._quick_owner(item), ref)
-        else:
-            widget = self._require_target(ref)
-
-            if ref:
-                widget.setFocus()
-                pump(0)
-
-            if input_mode == "os":
-                self._require_os_foreground(optional(widget.window()), ref)
-
-        result: InputReply = {"ok": True, "input_mode": input_mode}
-        sent: list[str] = []
-
-        if clear_first:
-            self._chord(widget, "Ctrl+A", "press", input_mode)
-            self._chord(widget, "Delete", "press", input_mode)
-
-        if text is not None:
-            self._text(widget, text, method, input_mode)
-            result["typed"] = len(text)
-
-        if keys is not None:
-            chords = [keys] if isinstance(keys, str) else list(keys)
-
-            for chord in chords:
-                self._chord(widget, chord, action, input_mode)
-                sent.append(chord)
-
-                if delay_ms:
-                    pump(delay_ms)
-
-            result["keys"] = sent
-
-        pump(0)
-        focus = focus_widget(running_app())
-        result["focus"] = describe(self._registry, focus) if focus is not None else None
-
-        return result
-
-    @staticmethod
-    def _quick_owner(obj: object) -> _QuickOwner | None:
-        """Return the native window that shows a Qt Quick object.
-
-        That is its host widget's top level, else the ``QQuickWindow`` itself.
-        """
-        host = _quick.host_widget(obj)
-
-        if isinstance(host, QtWidgets.QWidget):
-            return optional(host.window())
-
-        return _quick.quick_window_of(obj)
-
-    @staticmethod
-    def _is_foreground(owner: _QuickOwner) -> bool:
-        if isinstance(owner, QtWidgets.QWidget):
-            return owner.isActiveWindow()
-
-        return owner.isActive()
-
-    def _require_os_foreground(self, owner: _QuickOwner | None, ref: str | None) -> None:
-        """Real OS keys go to whatever window the OS has focused, not to ``ref``.
-
-        Activate the target's window and confirm it took the foreground; refuse otherwise,
-        before any key is injected (the keys would land in another window).
-        """
-        if owner is None or self._is_foreground(owner):
-            return
-
-        if isinstance(owner, QtWidgets.QWidget):
-            owner.raise_()
-            owner.activateWindow()
-        else:
-            owner.requestActivate()
-
-        deadline = time.monotonic() + _FOREGROUND_WAIT_S
-
-        while time.monotonic() < deadline:
-            pump(10)
-
-            if self._is_foreground(owner):
-                return
-
-        title = owner.windowTitle() if isinstance(owner, QtWidgets.QWidget) else owner.title()
-
-        raise ValueError(
-            f"Target window {title!r} (ref={ref}) is not the OS foreground window and could not "
-            "be activated (the OS may deny focus changes); real OS keys would go to another "
-            "window, so nothing was sent. Bring the window to the front, or use input_mode='qt'."
-        )
-
-    def _target(self, ref: str | None) -> QtWidgets.QWidget | None:
-        if ref:
-            return resolve_widget(self._registry, ref)
-
-        return key_target_widget(running_app())
-
-    def _chord(
-        self, widget: QtWidgets.QWidget | None, chord: str, action: str, input_mode: str
-    ) -> None:
-        mods, key = parse_chord(chord)
-        code, text = qt_key(key)
-
-        if input_mode == "os":
-            self._os_chord(mods, key, action)
-
-            return
-
-        if widget is None:
-            raise ValueError("No focused widget to send keys to")
-
-        flags = modifier_flags(mods)
-
-        with qt_active_window(optional(widget.window())):
-            self._deliver_chord(widget, mods, key, code, text, flags, action)
-
-    @staticmethod
-    def _deliver_chord(
-        widget: QtWidgets.QWidget,
-        mods: list[str],
-        key: str,
-        code: int,
-        text: str,
-        flags: QtCore.Qt.KeyboardModifier,
-        action: str,
-    ) -> None:
-        press, release = _QEvent.Type.KeyPress, _QEvent.Type.KeyRelease
-
-        if action == "press" and KeyboardInput._qtest_click(widget, key, code, flags):
-            return
-
-        held = _Qt.KeyboardModifier.NoModifier
-
-        if action in ("press", "down"):
-            for name in mods:  # each modifier goes down with the ones before it
-                _send_key(widget, press, MODIFIER_KEYS[name], held | MODIFIER_MAP[name], "")
-                held = held | MODIFIER_MAP[name]
-
-            _send_key(widget, press, code, flags, text)
-
-        if action in ("press", "up"):
-            _send_key(widget, release, code, flags, text)
-
-            _release_modifiers(mods, release, widget)
-
-    @staticmethod
-    def _qtest_click(
-        widget: QtWidgets.QWidget, key: str, code: int, flags: QtCore.Qt.KeyboardModifier
-    ) -> bool:
-        """QTest also runs the shortcut map, so global shortcuts and mnemonics fire."""
-        if not hasattr(QT_MODULE, "QtTest"):
-            logger.debug("QtTest is unavailable in this binding; skipping QTest key click")
-
-            return False
-
-        try:
-            QT_MODULE.QtTest.QTest.keyClick(widget, _Qt.Key(code), flags)
-        except (TypeError, ValueError, AttributeError):
-            return False
-
-        return True
-
-    def _os_chord(self, mods: list[str], key: str, action: str) -> None:
-        backend = os_input.get_backend()
-
-        if action in ("press", "down"):
-            for name in mods:
-                backend.key(name, True)
-
-            backend.key(key, True)
-            os_input.pause(0.01)
-
-        if action in ("press", "up"):
-            backend.key(key, False)
-
-            for name in reversed(mods):
-                backend.key(name, False)
-
-            os_input.pause(0.01)
-
-    def _paste_text(self, text: str, widget: QtWidgets.QWidget | None) -> None:
-        """Type text by pasting it, then restore the clipboard."""
-        clipboard = _QApplication.clipboard()
-        previous = clipboard.text()
-
-        try:
-            clipboard.setText(text)
-            self._chord(widget, "Ctrl+V", "press", "qt")
-            pump(0)
-        finally:
-            clipboard.setText(previous)
-
-    # ------------------------------------------------------------------ text
-    def _text(
-        self, widget: QtWidgets.QWidget | None, text: str, method: str, input_mode: str
-    ) -> None:
-        if input_mode == "os":
-            os_input.get_backend().text(text)
-            os_input.pause(0.02)
-
-            return
-
-        if method == "paste":
-            self._paste_text(text, widget)
-        elif widget is None:
-            raise ValueError("No focused widget to type into")
-        elif method == "ime":
-            event = QtGui.QInputMethodEvent()
-            event.setCommitString(text)
-            _QApplication.sendEvent(widget, event)
-        else:
-            _type_characters(text, widget)
-
-    def _focus_start(self, ref: str | None) -> QtWidgets.QWidget:
-        """Return the widget that focus movement starts from."""
-        start = resolve_widget(self._registry, ref) if ref else active_window(running_app())
-
-        if start is None:
-            raise ValueError("No focus and no active window; pass ref or activate one")
-
-        return start
-
-    # ----------------------------------------------------------------- focus
-    def focus(
-        self, action: str = "get", ref: str | None = None, steps: int = 1, input_mode: str = "qt"
-    ) -> InputReply:
-        """Read or move keyboard focus: get, set (ref), next/prev (Tab / Shift+Tab walks)."""
-        check_mode(input_mode)
-        check_steps(steps)
-
-        if action not in _FOCUS_ACTIONS:
-            raise ValueError(f"action must be one of {_FOCUS_ACTIONS}, got {action!r}")
-
-        path: list[TargetInfo] = []
-
-        if self._is_quick_focus(ref) and input_mode == "qt":
-            return self._quick.focus(action, ref, steps)
-
-        if action == "set":
-            if not ref:
-                raise ValueError("action='set' needs ref")
-
-            widget = resolve_widget(self._registry, ref)
-
-            # Active only while we look: the reply names the focus the user would see, then the
-            # previously active window is restored (the OS foreground is never touched).
-            with qt_active_window(optional(widget.window())):
-                widget.setFocus()
-                pump(0)
-
-                return self._focus_reply(path)
-        elif action in ("next", "prev"):
-            for _ in range(max(1, int(steps))):
-                current = focus_widget(running_app())
-
-                if current is None:
-                    start = self._focus_start(ref)
-
-                    start.setFocus()
-                    pump(0)
-                    current = focus_widget(running_app())
-
-                    if current is None:
-                        raise ValueError("Could not give focus to the starting widget")
-
-                    path.append(describe(self._registry, current))
-
-                    continue
-
-                if input_mode == "os":
-                    self._os_chord(*_tab_args(action))
-                else:
-                    self._focus_step(current, action == "next")
-
-                pump(0)
-                after = focus_widget(running_app())
-
-                if after is not None:
-                    path.append(describe(self._registry, after))
-
-        return self._focus_reply(path)
-
-    def _focus_reply(self, path: list[TargetInfo]) -> InputReply:
-        current = focus_widget(running_app())
-        active = active_window(running_app())
-        inside = self._quick_focus_inside(current)
-        focus: TargetInfo | None = None
-
-        if inside is not None:
-            focus = describe_item(self._registry, inside)
-        elif current is not None:
-            focus = describe(self._registry, current)
-
-        return {
-            "ok": True,
-            "focus": focus,
-            "path": path,
-            "active_window": active.windowTitle() if active is not None else None,
-        }
-
-    @staticmethod
-    def _quick_focus_inside(widget: QtWidgets.QWidget | None) -> QuickItemLike | None:
-        """The QML item with active focus inside a focused ``QQuickWidget`` (else ``None``)."""
-        if widget is None or not _quick.is_quick_widget(widget):
-            return None
-
-        item = widget.quickWindow().activeFocusItem()
-
-        # The scene's root item holds focus when nothing inside it does: that is the widget.
-        return item if item is not None and item is not widget.rootObject() else None
-
-    @staticmethod
-    def _focus_step(current: QtWidgets.QWidget, forward: bool) -> None:
-        """Tab / Shift+Tab as the focused widget would see it (Qt walks the focus chain)."""
-        no_mod = _Qt.KeyboardModifier.NoModifier
-
-        if forward:
-            event = _QKeyEvent(_QEvent.Type.KeyPress, _Qt.Key.Key_Tab, no_mod, "")
-        else:
-            event = _QKeyEvent(
-                _QEvent.Type.KeyPress, _Qt.Key.Key_Backtab, _Qt.KeyboardModifier.ShiftModifier, ""
-            )
-
-        _QApplication.sendEvent(current, event)
 
 
 def _tab_args(action: str) -> tuple[list[str], str, str]:

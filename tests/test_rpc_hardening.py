@@ -86,7 +86,7 @@ def _call(conn: socket.socket, method: str, request_id: int = 1) -> None:
 
 def _expect_unserialisable_error(reply: dict[str, object]) -> None:
     """Expect unserialisable error."""
-    assert reply["id"] == 7
+    assert 7 == reply["id"]
     assert isinstance(reply["error"], dict)
     assert reply["error"]["code"] == _ERROR_REPLY_UNSERIALISABLE
 
@@ -106,7 +106,7 @@ def test_a_result_json_cannot_hold_becomes_an_error_reply(
 
 def _expect_too_large_error(reply: dict[str, object]) -> None:
     """Expect too large error."""
-    assert reply["id"] == 3
+    assert 3 == reply["id"]
     assert isinstance(reply["error"], dict)
     assert reply["error"]["code"] == _ERROR_REQUEST_TOO_LARGE
 
@@ -147,5 +147,5 @@ def test_an_undecodable_line_gets_a_parse_error_and_the_connection_survives(
     _expect_parse_error(reply)
     _call(conn, "ok", request_id=9)
     follow_up = _read_line(qapp, conn)
-    assert follow_up["result"] == "fine"
-    assert follow_up["id"] == 9
+    assert "fine" == follow_up["result"]
+    assert 9 == follow_up["id"]

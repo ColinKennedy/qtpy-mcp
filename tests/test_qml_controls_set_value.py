@@ -44,9 +44,9 @@ def test_range_slider_takes_first_and_second(scene: Scene) -> None:
     """Range slider takes first and second."""
     reply = scene.actions.set_value(scene.ref("range"), [30, None])
     assert reply["ok"]
-    assert reply["value"] == [30.0, 80.0]
+    assert [30.0, 80.0] == reply["value"]
     reply = scene.actions.set_value(scene.ref("range"), [None, 95])
-    assert reply["value"] == [30.0, 95.0]
+    assert [30.0, 95.0] == reply["value"]
     # moving first past the old second must move second out of the way first
     reply = scene.actions.set_value(scene.ref("range"), [96, 99])
     _expect_ordered_range(reply)
@@ -66,10 +66,10 @@ def test_tristate_checkbox_reaches_the_requested_state(scene: Scene) -> None:
     ref = scene.ref("tri")
     reply = scene.actions.set_value(ref, True)
     assert reply["ok"] and reply["checked"] is True
-    assert reply["value"] == 2
+    assert 2 == reply["value"]
     reply = scene.actions.set_value(ref, False)
     assert reply["ok"] and reply["checked"] is False
-    assert reply["value"] == 0
+    assert 0 == reply["value"]
 
 
 def test_radio_button_cannot_be_unchecked(scene: Scene) -> None:
@@ -92,14 +92,14 @@ def test_editable_combo_accepts_text_that_is_not_an_entry(scene: Scene) -> None:
     ref = scene.ref("editCombo")
     reply = scene.actions.set_value(ref, "zz")
     assert reply["ok"] and reply["text"] == "zz"
-    assert reply["current"] == -1
+    assert -1 == reply["current"]
     reply = scene.actions.set_value(ref, "b")  # an entry still selects it through the popup
     assert reply["ok"] and reply["current"] == 1
 
 
 def _expect_rejected_text(reply: SetValueReply, scene: Scene) -> None:
     """Expect rejected text."""
-    assert reply["text"] == "50"
+    assert "50" == reply["text"]
     assert reply["ok"] is False
     assert scene.actions.set_value(scene.ref("plainField"), "new")["ok"] is True
 
@@ -121,4 +121,4 @@ def test_typing_into_read_only_or_disabled_fields_is_an_error(scene: Scene) -> N
     with pytest.raises(ValueError, match="disabled"):
         scene.actions.set_value(scene.ref("disabled"), "x")
 
-    assert _prop(scene, "plainField", "text") == "hello"
+    assert "hello" == _prop(scene, "plainField", "text")

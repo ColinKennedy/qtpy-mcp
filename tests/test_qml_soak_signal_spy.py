@@ -46,7 +46,7 @@ def test_qml_spy_bounds_storage_and_stops_after_sender_destruction(
                 [index, f"qml-payload-{index}"] for index in expected
             ]
             assert read["dropped"] == (block + 1) * (burst - _SPY_MAX_EVENTS)
-            assert control.spy_read(spy_id)["events"] == []
+            assert [] == control.spy_read(spy_id)["events"]
 
         actor.invoke_slot(ref, "emitBurst", [3 * burst, 1])
         actor.invoke_slot(root_ref, "unload")
@@ -59,8 +59,8 @@ def test_qml_spy_bounds_storage_and_stops_after_sender_destruction(
             f"native capture still retained {native_history} emissions after three clears"
         )
         stopped = control.spy_stop(spy_id)
-        assert [event["args"] for event in stopped["events"]] == [
-            [3 * burst, f"qml-payload-{3 * burst}"]
+        assert ([[3 * burst, f"qml-payload-{3 * burst}"]]) == [
+            event["args"] for event in stopped["events"]
         ]
     finally:
         view.close()

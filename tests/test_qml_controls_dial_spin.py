@@ -64,15 +64,15 @@ def test_dial_with_pointer_drag_input_is_rejected(scene: Scene) -> None:
 def _expect_wrap_past_end(ref: str, scene: Scene) -> None:
     """Expect wrap past end."""
     assert scene.actions.set_value(ref, None, 1)["ok"]
-    assert _value(scene, "wrapSpin") == 0
+    assert 0 == _value(scene, "wrapSpin")
     assert scene.actions.set_value(ref, None, -1)["ok"]
 
 
 def _expect_wrap_past_start(ref: str, scene: Scene) -> None:
     """Expect wrap past start."""
-    assert _value(scene, "wrapSpin") == 3
+    assert 3 == _value(scene, "wrapSpin")
     assert scene.actions.set_value(ref, None, 6)["ok"]
-    assert _value(scene, "wrapSpin") == 1
+    assert 1 == _value(scene, "wrapSpin")
 
 
 def test_wrapping_spin_box_steps_round_the_end(scene: Scene) -> None:

@@ -62,6 +62,88 @@ _QT_INTERNAL_PREFIX = "qt_"
 _MAX_NEIGHBOUR_DISTANCE = 3
 
 
+_WHY: dict[Strategy, str] = {
+    "object_name": "objectName is set by the developer and survives layout and text changes.",
+    "accessible": "accessibleName is set by the developer and survives layout changes.",
+    "text": "Visible text survives layout changes but breaks if the label is reworded or "
+    "translated.",
+    "neighbour": "Breaks if widgets are inserted or removed between the two, or the "
+    "neighbour is renamed.",
+    "tree_path": "Breaks whenever the widget structure changes. Prefer giving the widget an "
+    "objectName.",
+}
+
+
+class LocatorService:
+    """``generate_locator`` and ``resolve_locator`` probe methods."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        """Resolve and register refs in the given registry."""
+        self._registry = registry
+
+    def _widget(self, ref: str) -> _QWidget:
+        obj = self._registry.resolve_or_raise(ref)
+
+        if not isinstance(obj, _QWidget):
+            raise ValueError(f"Ref {ref} is a {type(obj).__name__}, not a QWidget or Quick item.")
+
+        return obj
+
+    def _try_strategies(
+        self, ref: str
+    ) -> tuple[tuple[Strategy, Locator, int] | None, list[LocatorAttempt]]:
+        """Try each locator strategy and pick the first that matches only this widget."""
+        widget = self._widget(ref)
+        chosen, tried = _pick_strategy(widget)
+
+        return chosen, tried
+
+    def generate_locator(self, ref: str) -> LocatorResult:
+        """The most stable locator for ``ref`` that matches only that widget right now."""
+        obj = self._registry.resolve_or_raise(ref)
+
+        if _quick.is_item(obj):
+            return _quick_locators.generate(self._registry, ref, obj)
+
+        chosen, tried = self._try_strategies(ref)
+
+        if chosen is None:
+            raise ValueError(f"Could not build a unique locator for {ref} (widget may be gone)")
+
+        strategy, locator, count = chosen
+        stability = _STABILITY[strategy]
+        explanation = (
+            f"Chose {strategy} ({stability} stability): {_describe(locator)}. "
+            f"Unique right now ({count} match). {_WHY[strategy]}"
+        )
+
+        return {
+            "ref": ref,
+            "locator": locator,
+            "strategy": strategy,
+            "stability": stability,
+            "unique": count == 1,
+            "match_count": count,
+            "explanation": explanation,
+            "tried": tried,
+        }
+
+    def resolve_locator(self, locator: Locator, visible_only: bool = True) -> ResolveResult:
+        """Refs of every widget ``locator`` matches now (registered for use with other tools)."""
+        if not isinstance(locator, dict):
+            raise ValueError(f"locator must be an object from generate_locator, got {locator!r}")
+
+        if locator.get("kind") == "quick":
+            items = _quick_locators.matching(locator, visible_only)
+            quick_refs = [self._registry.register(i, prefix="q") for i in items]
+
+            return {"count": len(quick_refs), "refs": quick_refs}
+
+        refs = [self._registry.register(w, prefix="w") for w in _matching(locator, visible_only)]
+
+        return {"count": len(refs), "refs": refs}
+
+
 def _class_of(widget: _QWidget) -> str:
     return type(widget).__name__
 
@@ -73,7 +155,7 @@ def _static_text(widget: _QWidget) -> str:
     elif isinstance(widget, _QGroupBox):
         value = widget.title()
     else:
-        return ""
+        return ""  # colint: ignore[API-004]
 
     return value
 
@@ -392,18 +474,6 @@ def _describe(locator: Locator) -> str:
     return "its position in the widget tree"
 
 
-_WHY: dict[Strategy, str] = {
-    "object_name": "objectName is set by the developer and survives layout and text changes.",
-    "accessible": "accessibleName is set by the developer and survives layout changes.",
-    "text": "Visible text survives layout changes but breaks if the label is reworded or "
-    "translated.",
-    "neighbour": "Breaks if widgets are inserted or removed between the two, or the "
-    "neighbour is renamed.",
-    "tree_path": "Breaks whenever the widget structure changes. Prefer giving the widget an "
-    "objectName.",
-}
-
-
 def _pick_strategy(
     widget: QtWidgets.QWidget,
 ) -> tuple[tuple[Strategy, Locator, int] | None, list[LocatorAttempt]]:
@@ -439,77 +509,7 @@ def _pick_strategy(
 
         tried.append({"strategy": strategy, "usable": is_it, "matches": len(found), "note": note})
 
-        if is_it and chosen is None:
+        if is_it and not chosen:
             chosen = (strategy, candidate, len(found))
 
     return chosen, tried
-
-
-class LocatorService:
-    """``generate_locator`` and ``resolve_locator`` probe methods."""
-
-    def __init__(self, registry: RefRegistry) -> None:
-        """Resolve and register refs in the given registry."""
-        self._registry = registry
-
-    def _widget(self, ref: str) -> _QWidget:
-        obj = self._registry.resolve_or_raise(ref)
-
-        if not isinstance(obj, _QWidget):
-            raise ValueError(f"Ref {ref} is a {type(obj).__name__}, not a QWidget or Quick item.")
-
-        return obj
-
-    def _try_strategies(
-        self, ref: str
-    ) -> tuple[tuple[Strategy, Locator, int] | None, list[LocatorAttempt]]:
-        """Try each locator strategy and pick the first that matches only this widget."""
-        widget = self._widget(ref)
-        chosen, tried = _pick_strategy(widget)
-
-        return chosen, tried
-
-    def generate_locator(self, ref: str) -> LocatorResult:
-        """The most stable locator for ``ref`` that matches only that widget right now."""
-        obj = self._registry.resolve_or_raise(ref)
-
-        if _quick.is_item(obj):
-            return _quick_locators.generate(self._registry, ref, obj)
-
-        chosen, tried = self._try_strategies(ref)
-
-        if chosen is None:
-            raise ValueError(f"Could not build a unique locator for {ref} (widget may be gone)")
-
-        strategy, locator, count = chosen
-        stability = _STABILITY[strategy]
-        explanation = (
-            f"Chose {strategy} ({stability} stability): {_describe(locator)}. "
-            f"Unique right now ({count} match). {_WHY[strategy]}"
-        )
-
-        return {
-            "ref": ref,
-            "locator": locator,
-            "strategy": strategy,
-            "stability": stability,
-            "unique": count == 1,
-            "match_count": count,
-            "explanation": explanation,
-            "tried": tried,
-        }
-
-    def resolve_locator(self, locator: Locator, visible_only: bool = True) -> ResolveResult:
-        """Refs of every widget ``locator`` matches now (registered for use with other tools)."""
-        if not isinstance(locator, dict):
-            raise ValueError(f"locator must be an object from generate_locator, got {locator!r}")
-
-        if locator.get("kind") == "quick":
-            items = _quick_locators.matching(locator, visible_only)
-            quick_refs = [self._registry.register(i, prefix="q") for i in items]
-
-            return {"count": len(quick_refs), "refs": quick_refs}
-
-        refs = [self._registry.register(w, prefix="w") for w in _matching(locator, visible_only)]
-
-        return {"count": len(refs), "refs": refs}

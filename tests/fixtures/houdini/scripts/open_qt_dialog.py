@@ -6,6 +6,8 @@ pressed is stored in the application property ``dialogAnswer``.
 
 from PySide2 import QtCore, QtWidgets
 
+QtWidgets.QApplication.instance().setProperty("dialogAnswer", 0)
+
 
 def _open():
     box = QtWidgets.QMessageBox(
@@ -19,5 +21,5 @@ def _open():
     QtWidgets.QApplication.instance().setProperty("dialogAnswer", int(answer))
 
 
-QtWidgets.QApplication.instance().setProperty("dialogAnswer", 0)
-QtCore.QTimer.singleShot(300, _open)
+# Uses, or must run after, a definition above it, so it cannot move up.
+QtCore.QTimer.singleShot(300, _open)  # colint: ignore[STY-004]

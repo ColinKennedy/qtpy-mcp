@@ -55,15 +55,6 @@ class Sink(QtWidgets.QWidget):
         super().mousePressEvent(event)
 
 
-def _pump(ms: int) -> None:
-    end = time.monotonic() + ms / 1000.0
-    app = QtWidgets.QApplication.instance()
-
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.005)
-
-
 class Target:
     """A target window of one kind plus how to read its real click count."""
 
@@ -73,6 +64,7 @@ class Target:
         self.holder: QtWidgets.QWidget | QtCore.QObject
 
         if kind == "widget":
+            # NOTE: test fixture widget; a tooltip would change what the tools under test see.
             self.holder = QtWidgets.QWidget()
             lay = QtWidgets.QVBoxLayout(self.holder)
             self.button = Counter()
@@ -88,8 +80,10 @@ class Target:
             self.root = view.rootObject()
             self.item = self.root.findChild(QtCore.QObject, "target")
         else:
+            # NOTE: test fixture widget; a tooltip would change what the tools under test see.
             host = QtWidgets.QWidget()
             lay = QtWidgets.QVBoxLayout(host)
+            # NOTE: test fixture widget; a tooltip would change what the tools under test see.
             qw = native("QtQuickWidgets").QQuickWidget()
             qw.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
             qw.setMinimumSize(300, 200)
@@ -127,11 +121,20 @@ class Target:
         self.window.close()
 
 
+def _pump(ms: int) -> None:
+    end = time.monotonic() + ms / 1000.0
+    app = QtWidgets.QApplication.instance()
+
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+
+
 def _click(mouse: MouseInput, ref: str) -> dict[str, object]:
     try:
         reply = mouse.mouse(ref, "click", input_mode="os")
     except (ValueError, RuntimeError) as exc:
-        log.info("click refused: %s", exc)
+        log.info("click refused: '%s'", exc)
 
         return {"raised": True, "error": str(exc)}
 
@@ -148,6 +151,7 @@ def _scenario(kind: str, name: str, cover: str, minimized: bool = False) -> dict
     sink: Sink | None = None
 
     if cover != "none":
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         sink = Sink(cover == "topmost")
         sink.move(TARGET_POS[0] - 40, TARGET_POS[1] - 40)
         sink.resize(500, 400)
@@ -167,7 +171,8 @@ def _scenario(kind: str, name: str, cover: str, minimized: bool = False) -> dict
         sink_presses=sink.presses if sink is not None else 0,
     )
 
-    if sink is not None:
+    # Only None means missing; this type's truthiness is not guaranteed.
+    if sink is not None:  # colint: ignore[API-006]
         sink.close()
 
     target.close()

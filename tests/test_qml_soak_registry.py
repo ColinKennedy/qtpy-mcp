@@ -23,13 +23,13 @@ def test_quick_registry_after_editor_replacement(mode: str) -> None:
     """Quick registry after editor replacement."""
     proc = run_native_case(SCRIPT, mode, "--cycles", "4", require_return=True)
     _, *cycles, cleared = [json.loads(line) for line in proc.stdout.splitlines()]
-    assert len(cycles) == 4
-    assert cycles[-1]["births"] - cycles[-1]["deaths"] == 100
+    assert 4 == len(cycles)
+    assert 100 == cycles[-1]["births"] - cycles[-1]["deaths"]
     assert cycles[-1]["deaths"] == (0 if mode == "fixed" else 400)
 
     if mode == "app":
-        assert cleared["phase"] == "final"
-        assert cleared["deaths"] == 400
+        assert "final" == cleared["phase"]
+        assert 400 == cleared["deaths"]
 
         return
 
@@ -45,7 +45,7 @@ def test_quick_registry_after_editor_replacement(mode: str) -> None:
         # Allow a few host wrappers while ruling out retention of even one old editor.
         assert max(sample["held"] for sample in cycles) < cycles[0]["held"] + 100
 
-    assert cleared["phase"] == "after_clear"
+    assert "after_clear" == cleared["phase"]
     assert cleared["generation"] == cycles[-1]["generation"] + 1
-    assert cleared["held"] == 0
+    assert 0 == cleared["held"]
     assert cleared["refs"] >= 100

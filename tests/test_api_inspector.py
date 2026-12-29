@@ -2,6 +2,7 @@
 
 import pytest
 
+from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 from qtpy_mcp.probe.api_inspector import ApiInspector
 
 
@@ -13,8 +14,6 @@ def api_inspector(registry):
 
 def test_signals_on_button(qapp, sample_window, api_inspector, registry):
     """Signals on button."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QPushButton = _QtWidgets.QPushButton
 
     btn = sample_window.findChild(QPushButton, "IncrementButton")
@@ -22,8 +21,8 @@ def test_signals_on_button(qapp, sample_window, api_inspector, registry):
     ref = registry.register(btn, prefix="w")
 
     result = api_inspector.signals(ref)
-    assert result["class"] == "QPushButton"
-    assert result["object_name"] == "IncrementButton"
+    assert "QPushButton" == result["class"]
+    assert "IncrementButton" == result["object_name"]
 
     # QPushButton has clicked signal
     sig_names = [s["name"] for s in result["signals"]]
@@ -37,10 +36,9 @@ def test_signals_on_button(qapp, sample_window, api_inspector, registry):
 
 def test_signals_unconnected(qapp, api_inspector, registry):
     """Signals unconnected."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QPushButton = _QtWidgets.QPushButton
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     btn = QPushButton("Lonely")
     btn.setObjectName("LonelyButton")
     ref = registry.register(btn, prefix="w")
@@ -48,15 +46,14 @@ def test_signals_unconnected(qapp, api_inspector, registry):
     result = api_inspector.signals(ref)
     clicked = next(s for s in result["signals"] if s["name"] == "clicked")
     assert clicked["connected"] is False
-    assert clicked["receiver_count"] == 0
+    assert 0 == clicked["receiver_count"]
 
 
 def test_signals_after_disconnect(qapp, api_inspector, registry):
     """Signals after disconnect."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QPushButton = _QtWidgets.QPushButton
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     btn = QPushButton("Toggle")
     ref = registry.register(btn, prefix="w")
 
@@ -75,8 +72,6 @@ def test_signals_after_disconnect(qapp, api_inspector, registry):
 # wanna-split: ignore[WS201]
 def test_signals_non_qobject_raises(qapp, api_inspector, registry):
     """Passing a non-QObject ref should raise ValueError."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QTreeWidgetItem = _QtWidgets.QTreeWidgetItem
 
     item = QTreeWidgetItem(["test"])
@@ -89,8 +84,6 @@ def test_signals_non_qobject_raises(qapp, api_inspector, registry):
 # wanna-split: ignore[WS201]
 def test_signals_lists_all_signals(qapp, api_inspector, registry):
     """A QLineEdit should have textChanged, returnPressed, etc."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     QLineEdit = _QtWidgets.QLineEdit
 
     edit = QLineEdit()

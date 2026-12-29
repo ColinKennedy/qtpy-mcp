@@ -32,6 +32,7 @@ def test_close_window_skips_a_widget_that_is_already_deleted(
 
 def test_close_window_closes_a_live_widget(qapp: QtWidgets.QApplication) -> None:
     """Close window closes a live widget."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = QtWidgets.QWidget()
     widget.show()
     _close_window(widget)

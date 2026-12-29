@@ -71,7 +71,7 @@ def _spatial(registry: RefRegistry) -> SpatialInspector:
 
 def _ref_of(registry: RefRegistry, object_name: str) -> str:
     found = Introspector(registry).find_widget(object_name=object_name, max_results=1)
-    assert found["count"] == 1
+    assert 1 == found["count"]
 
     return found["widgets"][0]["ref"]
 
@@ -80,7 +80,7 @@ def _expect_only_references(found: FindRelativeReply, near: NeighborsReply, ref:
     """Expect only references."""
     assert found["reference"]["ref"] == ref
     # Ancestors and descendants of the reference are never "near" it: the chain has no others.
-    assert found["widgets"] == []
+    assert [] == found["widgets"]
     assert near["reference"]["ref"] == ref
 
 
@@ -116,7 +116,7 @@ def test_relations_on_a_deep_chain_ask_for_ancestors_once(
 def _expect_right_neighbor(reply: NeighborsReply) -> None:
     """Expect right neighbor."""
     assert reply["right_of"] is not None
-    assert reply["right_of"]["objectName"] == "cell6"
+    assert "cell6" == reply["right_of"]["objectName"]
     assert reply["left_of"] is not None
 
 
@@ -141,9 +141,9 @@ def test_neighbors_scans_the_scene_once_for_all_four_directions(
 
     reply = inspector.neighbors(ref)
 
-    assert len(scans) == 1
+    assert 1 == len(scans)
     _expect_right_neighbor(reply)
-    assert reply["left_of"]["objectName"] == "cell4"
+    assert "cell4" == reply["left_of"]["objectName"]
 
 
 def _column(count: int) -> list[tuple[object, tuple[int, int, int, int]]]:
@@ -184,7 +184,7 @@ def test_row_grouping_keeps_items_that_share_a_row_together() -> None:
 
     rows = spatial._group_rows(items)
 
-    assert [[r[0] for _w, r in row] for row in rows] == [[0, 20], [0, 30]]
+    assert [[0, 20], [0, 30]] == [[r[0] for _w, r in row] for row in rows]
 
 
 # ------------------------------------------------------------------- budgets
@@ -236,7 +236,7 @@ def test_find_widget_stops_at_its_budget_and_says_so(view: _QuickViewLike) -> No
         _limits._SCAN_BUDGET_SECONDS = original
 
     assert partial["truncated"] is True
-    assert partial["count"] == 0
+    assert 0 == partial["count"]
 
 
 def _expect_truncated_relations(
@@ -298,7 +298,7 @@ def test_annotated_screenshot_stops_at_its_budget_and_says_so(view: _QuickViewLi
 def _expect_capped_issues(registry: RefRegistry, reply: IssuesReply) -> None:
     """Expect capped issues."""
     assert reply["truncated"] is True
-    assert len(reply["issues"]) == 25
+    assert 25 == len(reply["issues"])
     assert len(registry) <= 40  # the refs of the issues, not one per item scanned
 
 
@@ -385,10 +385,12 @@ def test_snapshot_of_a_deep_widget_tree_needs_no_deep_python_stack(
     qapp: QtWidgets.QApplication,
 ) -> None:
     """Snapshot of a deep widget tree needs no deep python stack."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     top = QtWidgets.QWidget()
     parent = top
 
     for _ in range(250):
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         parent = QtWidgets.QWidget(parent)
 
     top.show()
@@ -408,6 +410,7 @@ def test_snapshot_lists_the_items_of_a_very_deep_tree_widget(
     qapp: QtWidgets.QApplication,
 ) -> None:
     """``QTreeWidget`` items were read recursively: 1500 nested levels raised a RecursionError."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     tree = QtWidgets.QTreeWidget()
     item = QtWidgets.QTreeWidgetItem(tree, ["root"])
 
@@ -423,4 +426,4 @@ def test_snapshot_lists_the_items_of_a_very_deep_tree_widget(
         tree.close()
         tree.deleteLater()
 
-    assert reply["tree"].count("QTreeWidgetItem") == 1501
+    assert 1501 == reply["tree"].count("QTreeWidgetItem")

@@ -114,7 +114,7 @@ def ensure_repo(repo: Repo) -> Path:
 
     if not (target / ".git").exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-        log.info("cloning %s@%s into %s", repo.url, repo.tag, target)
+        log.info("cloning '%s'@'%s' into '%s'", repo.url, repo.tag, target)
         _git(
             [
                 "clone",

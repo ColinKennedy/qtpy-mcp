@@ -23,6 +23,7 @@ def _counting_button(label: QtWidgets.QLabel) -> QtWidgets.QPushButton:
         counter["value"] += 1
         label.setText(f"Count: {counter['value']}")
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("Increment")
     button.setObjectName("IncrementButton")
     button.clicked.connect(on_click)
@@ -34,6 +35,7 @@ def _counter_column(central: QtWidgets.QWidget) -> QtWidgets.QVBoxLayout:
     """Give the central widget a column with the label and button."""
     layout = QtWidgets.QVBoxLayout(central)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QtWidgets.QLabel("Count: 0")
     label.setObjectName("CounterLabel")
     layout.addWidget(label)
@@ -59,6 +61,7 @@ def _build_window() -> QtWidgets.QMainWindow:
     win.setWindowTitle("client-test-app")
     win.resize(400, 300)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     central = QtWidgets.QWidget()
     win.setCentralWidget(central)
     _fill_window(central)

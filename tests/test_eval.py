@@ -22,6 +22,7 @@ from mcp.shared.exceptions import MCPError
 from qtpy_mcp import registry
 from qtpy_mcp.client import QtClient
 from qtpy_mcp.client.launcher import launch_and_wait, terminate
+from qtpy_mcp.probe import install
 from qtpy_mcp.probe._json import ArgumentError, JsonValue, coerce_arg, to_json
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtWidgets
 from qtpy_mcp.probe.evaluator import (
@@ -30,6 +31,7 @@ from qtpy_mcp.probe.evaluator import (
     Evaluator,
     _EvalDisabledError,
 )
+from qtpy_mcp.probe.interactor import Interactor
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.slots import invoke
 from qtpy_mcp.server import capabilities, mcp_server
@@ -154,13 +156,13 @@ def test_args_round_trip(sink: Sink, method: str, value: JsonValue) -> None:
 def test_round_trip_survives_json_encoding(sink: Sink) -> None:
     """Round trip survives JSON encoding."""
     wire = json.loads(json.dumps({"args": [1.0, 7]}))
-    assert invoke(sink, "echo_float", [wire["args"][0]])["result"] == 1.0
-    assert invoke(sink, "add", wire["args"])["result"] == 8
+    assert 1.0 == invoke(sink, "echo_float", [wire["args"][0]])["result"]
+    assert 8 == invoke(sink, "add", wire["args"])["result"]
 
 
 def test_int_param_accepts_whole_float_but_not_fraction_string_or_bool(sink: Sink) -> None:
     """Int param accepts whole float but not fraction string or bool."""
-    assert invoke(sink, "echo_int", [3.0])["result"] == 3
+    assert 3 == invoke(sink, "echo_int", [3.0])["result"]
 
     for bad in (3.5, "3", True, None):
         with pytest.raises(ValueError, match="expected int"):
@@ -169,7 +171,7 @@ def test_int_param_accepts_whole_float_but_not_fraction_string_or_bool(sink: Sin
 
 def test_float_param_accepts_int_but_not_bool_or_string(sink: Sink) -> None:
     """Float param accepts int but not bool or string."""
-    assert invoke(sink, "echo_float", [2])["result"] == 2.0
+    assert 2.0 == invoke(sink, "echo_float", [2])["result"]
 
     for bad in (True, "2.0"):
         with pytest.raises(ValueError, match="expected double"):
@@ -179,8 +181,8 @@ def test_float_param_accepts_int_but_not_bool_or_string(sink: Sink) -> None:
 def test_void_slot_returns_none(sink: Sink) -> None:
     """Void slot returns none."""
     result = invoke(sink, "bump")
-    assert result == {"ok": True, "result": None, "result_type": "void", "lossy": False}
-    assert sink.void_calls == 1
+    assert {"ok": True, "result": None, "result_type": "void", "lossy": False} == result
+    assert 1 == sink.void_calls
 
 
 # wanna-split: ignore[WS204]
@@ -215,19 +217,17 @@ def test_builtin_qt_slot_with_args(qapp: QtWidgets.QApplication) -> None:
     """Builtin Qt slot with args."""
     edit = QtWidgets.QLineEdit()
     assert invoke(edit, "setText", ["from json"])["ok"]
-    assert edit.text() == "from json"
+    assert "from json" == edit.text()
     spin = QtWidgets.QSpinBox()
     invoke(spin, "setValue", [12])
-    assert spin.value() == 12
+    assert 12 == spin.value()
 
 
 def test_interactor_invoke_slot_resolves_refs(sink: Sink, refs: tuple[RefRegistry, str]) -> None:
     """Interactor invoke slot resolves refs."""
-    from qtpy_mcp.probe.interactor import Interactor
-
     registry_, ref = refs
     result = Interactor(registry_).invoke_slot(ref, "add", [2, 3])
-    assert result["result"] == 5
+    assert 5 == result["result"]
 
     with pytest.raises(ValueError, match="not found"):
         Interactor(registry_).invoke_slot("w999", "add", [2, 3])
@@ -238,7 +238,7 @@ def test_coerce_rejects_unsupported_parameter_types() -> None:
     with pytest.raises(ArgumentError, match="cannot be given as JSON"):
         coerce_arg(1, "QWidget*")
 
-    assert coerce_arg(["a", "b"], "QStringList") == ["a", "b"]
+    assert ["a", "b"] == coerce_arg(["a", "b"], "QStringList")
 
     with pytest.raises(ArgumentError):
         coerce_arg(["a", 1], "QStringList")
@@ -246,9 +246,9 @@ def test_coerce_rejects_unsupported_parameter_types() -> None:
 
 def test_to_json_marks_lossy_values() -> None:
     """To JSON marks lossy values."""
-    assert to_json({"a": [1, (2, 3)]}) == ({"a": [1, [2, 3]]}, True)
+    assert ({"a": [1, [2, 3]]}, True) == to_json({"a": [1, (2, 3)]})
     value, exact = to_json(float("nan"))
-    assert value == "nan"
+    assert "nan" == value
     assert not exact
 
 
@@ -279,8 +279,8 @@ def test_eval_runs_expression_with_env_switch(
     """Eval runs expression with env switch."""
     result = Evaluator(RefRegistry()).run("1 + 1")
     assert result["ok"]
-    assert result["value"] == 2
-    assert result["value_repr"] == "2"
+    assert 2 == result["value"]
+    assert "2" == result["value_repr"]
     assert result["error"] is None
 
 
@@ -289,8 +289,8 @@ def test_eval_statements_return_result_variable_and_output(
 ) -> None:
     """Eval statements return result variable and output."""
     result = Evaluator(RefRegistry()).run("print('hi')\nresult = [1, 2, 3]")
-    assert result["value"] == [1, 2, 3]
-    assert result["output"] == "hi\n"
+    assert [1, 2, 3] == result["value"]
+    assert "hi\n" == result["output"]
 
 
 # wanna-split: ignore[WS204]
@@ -300,11 +300,11 @@ def test_eval_scope_has_widget_app_and_qt(
     """Eval scope has widget app and Qt."""
     registry_, ref = refs
     evaluator = Evaluator(registry_)
-    assert evaluator.run("type(widget).__name__", ref=ref)["value"] == "Sink"
+    assert "Sink" == evaluator.run("type(widget).__name__", ref=ref)["value"]
     assert evaluator.run("app is not None")["value"] is True
     assert evaluator.run("widget", ref=None)["value"] is None
     assert evaluator.run("Qt.__binding__")["value"] == QT_BINDING
-    assert evaluator.run("QtCore.QObject.__name__")["value"] == "QObject"
+    assert "QObject" == evaluator.run("QtCore.QObject.__name__")["value"]
     assert evaluator.run("QtWidgets.QApplication.instance() is app")["value"] is True
 
     with pytest.raises(ValueError, match="not found"):
@@ -318,7 +318,7 @@ def test_eval_can_call_methods_with_arguments(
     """Eval can call methods with arguments."""
     registry_, ref = refs
     result = Evaluator(registry_).run("widget.add(20, 22)", ref=ref)
-    assert result["value"] == 42
+    assert 42 == result["value"]
 
 
 def test_eval_runs_on_the_gui_thread(qapp: QtWidgets.QApplication, allow_eval: None) -> None:
@@ -326,7 +326,7 @@ def test_eval_runs_on_the_gui_thread(qapp: QtWidgets.QApplication, allow_eval: N
     result = Evaluator(RefRegistry()).run(
         "__import__('threading').get_ident(), QtCore.QThread.currentThread() == app.thread()"
     )
-    assert result["value"] == [threading.get_ident(), True]
+    assert [threading.get_ident(), True] == result["value"]
 
 
 def test_eval_reports_a_traceback_instead_of_raising(
@@ -367,7 +367,7 @@ def test_eval_timeout_interrupts_and_leaves_no_stray_exception(
     assert "TimeoutError" in result["error"]
     # A fast call right after must not inherit a pending interrupt.
     time.sleep(0.3)
-    assert evaluator.run("sum(range(10))")["value"] == 45
+    assert 45 == evaluator.run("sum(range(10))")["value"]
 
 
 def test_eval_timeout_cannot_be_swallowed_by_except_exception(
@@ -441,7 +441,7 @@ def test_eval_output_is_capped(qapp: QtWidgets.QApplication, allow_eval: None) -
     """Eval output is capped."""
     evaluator = Evaluator(RefRegistry())
     printed = evaluator.run("print('x' * 100000)", max_output_chars=100)
-    assert len(printed["output"]) == 100
+    assert 100 == len(printed["output"])
     assert printed["truncated"]
 
     big = evaluator.run("'y' * 100000", max_output_chars=100)
@@ -486,8 +486,6 @@ def _serve_while(
     qapp: QtWidgets.QApplication, work: Callable[[int], dict[str, object]]
 ) -> dict[str, object]:
     """Run ``work(port)`` on a client thread while this (GUI) thread pumps Qt events."""
-    from qtpy_mcp.probe import install
-
     probe = install(port=0)
     assert probe is not None
     out: dict[str, object] = {}
@@ -564,7 +562,7 @@ def test_rpc_invoke_slot_args_over_json(qapp: QtWidgets.QApplication) -> None:
     result = reply["result"]
     assert isinstance(result, dict)
     assert result["ok"] is True
-    assert edit.text() == "hi"
+    assert "hi" == edit.text()
     edit.close()
 
 
@@ -676,7 +674,7 @@ def test_e2e_eval_works_with_both_switches(
 
     text, is_error = _call("qt_eval", {"code": "1 + 1", "instance": instance})
     assert not is_error
-    assert text == "Value: 2"
+    assert "Value: 2" == text
 
     text, is_error = _call(
         "qt_eval",
@@ -709,7 +707,7 @@ def test_e2e_invoke_slot_with_args_through_mcp(
         {"ref": edit, "method_name": "setText", "args": ["typed via slot"], "instance": instance},
     )
     assert not is_error, text
-    assert client.get_text(edit)["text"] == "typed via slot"
+    assert "typed via slot" == client.get_text(edit)["text"]
 
     text, is_error = _call(
         "qt_invoke_slot",
@@ -722,8 +720,8 @@ def test_e2e_invoke_slot_with_args_through_mcp(
 # wanna-split: ignore[WS204]
 def test_eval_tool_is_in_the_eval_group_only(default_capabilities: None) -> None:
     """Eval tool is in the eval group only."""
-    assert capabilities._tool_group("qt_eval") == "eval"
-    assert capabilities._tool_group("qt_invoke_slot") == "input"
+    assert "eval" == capabilities._tool_group("qt_eval")
+    assert "input" == capabilities._tool_group("qt_invoke_slot")
     config = capabilities.current_config()
     assert not config.allows("eval", read_only=False)
     assert config.allows("input", read_only=False)
@@ -732,12 +730,14 @@ def test_eval_tool_is_in_the_eval_group_only(default_capabilities: None) -> None
 
 def test_eval_result_type_documents_its_fields() -> None:
     """Eval result type documents its fields."""
-    assert set(EvalResult.__annotations__) == {
-        "ok",
-        "value",
-        "value_repr",
-        "output",
-        "error",
-        "truncated",
-        "elapsed_ms",
-    }
+    assert (
+        {
+            "ok",
+            "value",
+            "value_repr",
+            "output",
+            "error",
+            "truncated",
+            "elapsed_ms",
+        }
+    ) == set(EvalResult.__annotations__)

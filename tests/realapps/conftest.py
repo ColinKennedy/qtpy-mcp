@@ -20,20 +20,6 @@ STARTUP_TIMEOUT = 60.0
 APPS = load_manifest() if sys.version_info >= (3, 11) else []
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Run only on request: ``-m realapps`` or ``QTPY_MCP_REALAPPS=1``."""
-    if os.environ.get("QTPY_MCP_REALAPPS") == "1" or "realapps" in str(
-        config.getoption("-m", default="")
-    ):
-        return
-
-    skip = pytest.mark.skip(reason="opt-in: set QTPY_MCP_REALAPPS=1 or run `-m realapps`")
-
-    for item in items:
-        if "realapps" in item.keywords:
-            item.add_marker(skip)
-
-
 @dataclass
 class RunningApp:
     """A launched real app and the client connected to it."""
@@ -61,6 +47,24 @@ class RunningApp:
             )
 
         return found["widgets"][0]["ref"]
+
+
+# Looking the value up is part of this helper's job.
+def pytest_collection_modifyitems(  # colint: ignore[API-002]
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Run only on request: ``-m realapps`` or ``QTPY_MCP_REALAPPS=1``."""
+    # pytest calls this hook; there is no caller of ours to move this into.
+    if os.environ.get("QTPY_MCP_REALAPPS") == "1" or "realapps" in str(  # colint: ignore[API-001]
+        config.getoption("-m", default="")
+    ):
+        return
+
+    skip = pytest.mark.skip(reason="opt-in: set QTPY_MCP_REALAPPS=1 or run `-m realapps`")
+
+    for item in items:
+        if "realapps" in item.keywords:
+            item.add_marker(skip)
 
 
 def _prepare_app(running: RunningApp) -> RunningApp:

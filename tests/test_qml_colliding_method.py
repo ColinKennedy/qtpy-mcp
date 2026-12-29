@@ -56,27 +56,27 @@ def call(qapp: QtWidgets.QApplication) -> Iterator[_Call]:
 def test_typed_real_argument_and_return(call: _Call) -> None:
     """Typed real argument and return."""
     result, _ = call("scale_typed_double.qml", [2.5])
-    assert result == 3.75
+    assert 3.75 == result
     assert isinstance(result, float)
 
 
 def test_untyped_argument_and_return(call: _Call) -> None:
     """Untyped argument and return."""
     result, _ = call("scale_untyped.qml", ["untyped collision"])
-    assert result == "untyped collision"
+    assert "untyped collision" == result
 
 
 def test_no_arguments_typed_string_return(call: _Call) -> None:
     """No arguments typed string return."""
     result, _ = call("scale_no_args.qml", [])
-    assert result == "colliding return"
+    assert "colliding return" == result
 
 
 def test_typed_argument_without_return_has_side_effect(call: _Call) -> None:
     """Typed argument without return has side effect."""
     result, root = call("scale_no_return.qml", ["side effect"])
     assert result is None
-    assert root.property("lastCall") == "side effect"
+    assert "side effect" == root.property("lastCall")
 
 
 def test_false_return_is_kept(call: _Call) -> None:

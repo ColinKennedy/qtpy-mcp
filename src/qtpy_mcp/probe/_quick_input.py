@@ -57,300 +57,6 @@ _MODULES: dict[str, ModuleType | None] = {}
 _SETTLE_MS = 1000
 
 
-def _module(package: str) -> ModuleType | None:
-    """The binding's ``package`` module or ``None`` when it is not installed (cached)."""
-    if package not in _MODULES:
-        try:
-            _MODULES[package] = native(package)
-        except ImportError:
-            _log.debug("%s is not available in this host", package)
-            _MODULES[package] = None
-
-    return _MODULES[package]
-
-
-def qtest() -> ModuleType | None:
-    """``QtTest`` or ``None``: Maya's PySide6 ships without it, so every use needs a fallback."""
-    return _module("QtTest")
-
-
-def _send_mouse(
-    receiver: QuickWidgetLike | QuickWindowLike,
-    kind: QtCore.QEvent.Type,
-    point: QtCore.QPointF | QtCore.QPoint,
-    button: QtCore.Qt.MouseButton,
-    buttons: QtCore.Qt.MouseButton,
-    mods: QtCore.Qt.KeyboardModifier,
-) -> None:
-    """Send one ``QMouseEvent`` to a ``QQuickWidget`` or ``QQuickWindow`` (what QTest does)."""
-    event = QtGui.QMouseEvent(
-        kind,
-        _QPointF(point),
-        _QPointF(receiver.mapToGlobal(point.toPoint() if isinstance(point, _QPointF) else point)),
-        button,
-        buttons,
-        mods,
-    )
-    QtWidgets.QApplication.sendEvent(_quick.as_qobject(receiver), event)
-
-
-def _move_pointer(
-    receiver: QuickWidgetLike | QuickWindowLike, point: QtCore.QPoint | QtCore.QPointF
-) -> None:
-    """Move the pointer with no button held (hover): ``QTest.mouseMove`` or a plain move event."""
-    test = qtest()
-
-    if test is None:
-        _send_mouse(
-            receiver,
-            _QEvent.Type.MouseMove,
-            point,
-            _Qt.MouseButton.NoButton,
-            _Qt.MouseButton.NoButton,
-            _Qt.KeyboardModifier.NoModifier,
-        )
-
-        return
-
-    test.QTest.mouseMove(receiver, point)
-
-
-def _mouse_without_qtest(
-    fn: str,
-    receiver: QuickWidgetLike | QuickWindowLike,
-    button: QtCore.Qt.MouseButton,
-    mods: QtCore.Qt.KeyboardModifier,
-    point: QtCore.QPoint,
-) -> None:
-    """``QTest.mousePress/Release/Click/DClick`` rebuilt from plain events (no QtTest)."""
-    none = _Qt.MouseButton.NoButton
-    press, release = _QEvent.Type.MouseButtonPress, _QEvent.Type.MouseButtonRelease
-
-    if fn == "mousePress":
-        _send_mouse(receiver, press, point, button, button, mods)
-    elif fn == "mouseRelease":
-        _send_mouse(receiver, release, point, button, none, mods)
-    elif fn in ("mouseClick", "mouseDClick"):
-        _send_mouse(receiver, press, point, button, button, mods)
-        _send_mouse(receiver, release, point, button, none, mods)
-
-        if fn == "mouseDClick":
-            # Qt's own platform layer sends the second press followed by the double-click event
-            # (Qt Quick ignores a double-click event that no press precedes), then the release.
-            _send_mouse(receiver, press, point, button, button, mods)
-            _send_mouse(receiver, _QEvent.Type.MouseButtonDblClick, point, button, button, mods)
-            _send_mouse(receiver, release, point, button, none, mods)
-    else:
-        raise ValueError(f"Unknown mouse call {fn!r}")
-
-
-def pump(ms: int = 0) -> None:
-    end = time.monotonic() + ms / 1000.0
-
-    while True:
-        QtWidgets.QApplication.processEvents()
-
-        if time.monotonic() >= end:
-            return
-
-        QtCore.QThread.msleep(1)
-
-
-def wait_until(predicate: Callable[[], object], timeout_ms: int, what: str) -> None:
-    """Pump events until ``predicate()`` is true; raise ``TimeoutError`` naming ``what``."""
-    deadline = time.monotonic() + timeout_ms / 1000.0
-
-    while not predicate():
-        if time.monotonic() > deadline:
-            raise TimeoutError(f"Timed out after {timeout_ms}ms waiting for {what}")
-
-        QtWidgets.QApplication.processEvents()
-        QtCore.QThread.msleep(5)
-
-
-def _is_ancestor(maybe_ancestor: QuickItemLike, item: QuickItemLike) -> bool:
-    current: QuickItemLike | None = item
-
-    while current is not None:
-        if current is maybe_ancestor:
-            return True
-
-        current = _quick.parent_item(current)
-
-    return False
-
-
-def _sorted_children(item: QuickItemLike) -> list[QuickItemLike]:
-    children = _quick.child_items(item)
-    order = {id(c): i for i, c in enumerate(children)}
-
-    return sorted(children, key=lambda c: (c.z(), order[id(c)]))
-
-
-def _has_pointer_handler(item: QuickItemLike) -> bool:
-    """True when an enabled ``TapHandler``/``PointerHandler`` is attached to ``item``."""
-    if not _quick.is_alive(item):
-        # children() on a destroyed item is a native access violation (QTMCP-010).
-        _log.debug("pointer-handler scan skipped: %s was deleted", type(item).__name__)
-
-        return False
-
-    for child in item.children():
-        if not _quick.is_alive(child):
-            continue  # a stale wrapper PySide handed back for a QObject child
-
-        if "PointerHandler" in _quick.type_chain(child) and child.property("enabled") is not False:
-            return True
-
-    return False
-
-
-def _takes_pointer_input(item: QuickItemLike) -> bool:
-    """A MouseArea-style item (accepts buttons) or an item with a pointer handler."""
-    return item.acceptedMouseButtons() != _Qt.MouseButton.NoButton or _has_pointer_handler(item)
-
-
-def _receivers(item: QuickItemLike, scene_pt: QtCore.QPointF, out: list[QuickItemLike]) -> None:
-    """Items under ``scene_pt`` that accept mouse buttons, topmost first.
-
-    Iterative (children topmost first, then the item itself), because a QML tree can nest
-    thousands of levels. A frame is ``(item, expanded)``: an item is expanded into its children
-    once, and emitted when it comes up again.
-    """
-    stack: list[tuple[QuickItemLike, bool]] = [(item, False)]
-
-    while stack:
-        current, expanded = stack.pop()
-
-        if expanded:
-            if _accepts_at(current, scene_pt):
-                out.append(current)
-
-            continue
-
-        if not _quick.is_alive(current):
-            _log.debug("hit scan skipped: a %s was deleted mid-walk", type(current).__name__)
-
-            continue
-
-        if not current.isVisible() or current.opacity() <= 0:
-            continue
-
-        if current.clip() and not current.contains(current.mapFromScene(scene_pt)):
-            continue
-
-        stack.append((current, True))
-        # Popped last-first, so push in ascending order to visit the topmost child first.
-        stack.extend((child, False) for child in _sorted_children(current))
-
-
-def _accepts_at(item: QuickItemLike, scene_pt: QtCore.QPointF) -> bool:
-    """True when ``item`` takes pointer input at ``scene_pt`` and no closed overlay hides it."""
-    if not _takes_pointer_input(item) or not item.contains(item.mapFromScene(scene_pt)):
-        return False
-
-    return "Overlay" not in _quick.type_chain(item) or _overlay_blocks(item)
-
-
-def _overlay_blocks(overlay: QuickItemLike) -> bool:
-    for child in _quick.child_items(overlay):
-        popup = _quick.popup_object(child)
-
-        if popup is not None and child.isVisible() and popup.property("modal"):
-            return True
-
-    return False
-
-
-def describe_item(registry: RefRegistry | None, item: QuickItemLike) -> TargetInfo:
-    info: TargetInfo = {
-        "class": _quick.qml_type(item),
-        "object_name": item.objectName(),
-    }
-
-    if registry is not None:
-        info["ref"] = registry.register(item)
-
-    text = item.property("text")
-
-    if isinstance(text, str) and text:
-        info["text"] = redact_text(item, text)[:80]
-
-    return info
-
-
-def _problems(report: ActionabilityReport) -> list[str]:
-    """The ``problems`` of an ``actionability`` report."""
-    return report["problems"]
-
-
-def actionability(
-    registry: RefRegistry | None, item: QuickItemLike, scene_pt: QtCore.QPointF
-) -> ActionabilityReport:
-    """Why a click on ``item`` at ``scene_pt`` would (not) reach it."""
-    problems: list[str] = []
-    window = _quick.window_of(item)
-
-    if window is None:
-        problems.append("not attached to a window")
-
-        return {"actionable": False, "problems": problems}
-
-    if not item.isVisible():
-        problems.append("not visible")
-
-    if not _quick.is_shown(window):
-        problems.append("window is not visible (closed or hidden)")
-
-    if not item.isEnabled():
-        problems.append("disabled")
-
-    if _quick.effective_opacity(item) <= 0.0:
-        problems.append("fully transparent (opacity 0)")
-
-    if item.width() <= 0 or item.height() <= 0:
-        problems.append("zero size")
-
-    if not (0 <= scene_pt.x() < window.width() and 0 <= scene_pt.y() < window.height()):
-        problems.append("point is outside the window")
-
-    touched: list[object] = [window]  # temporaries PySide must not free yet, see RefRegistry.hold
-    current = _quick.parent_item(item)
-
-    while current is not None:
-        touched.append(current)
-
-        if current.clip() and not current.contains(current.mapFromScene(scene_pt)):
-            problems.append(f"clipped by {_quick.qml_type(current)} {current.objectName()!r}")
-
-            break
-
-        current = _quick.parent_item(current)
-
-    covered_by: TargetInfo | None = None
-
-    if not problems:
-        hits: list[QuickItemLike] = []
-        _receivers(window.contentItem(), scene_pt, hits)
-        # The hit wrappers, not the throwaway list: holding the list pinned one per call.
-        touched.extend(hits)
-        top = hits[0] if hits else None
-
-        if top is not None and not (_is_ancestor(top, item) or _is_ancestor(item, top)):
-            problems.append(f"covered by {_quick.qml_type(top)} {top.objectName()!r}")
-            covered_by = describe_item(registry, top)
-
-    if registry is not None:
-        registry.hold(*touched)
-
-    result: ActionabilityReport = {"actionable": not problems, "problems": problems}
-
-    if covered_by is not None:
-        result["covered_by"] = covered_by
-
-    return result
-
-
 # ------------------------------------------------------------------- targets
 
 
@@ -376,60 +82,6 @@ class QuickTarget:
     @property
     def local(self) -> QtCore.QPointF:
         return self.item.mapFromScene(self.point) if self.item is not None else self.point
-
-
-def _window_point(position: Sequence[float] | None, window: QuickWindowLike) -> QtCore.QPointF:
-    """Return the requested point, or the middle of the window."""
-    x, y = (position or [window.width() / 2, window.height() / 2])[:2]
-
-    return _QPointF(float(x), float(y))
-
-
-def _wheel_angle(WHEEL_NOTCH: int, dx: int, dy: int) -> QtCore.QPoint:
-    """Convert scroll directions into a wheel angle delta."""
-    sx = (1 if dx > 0 else -1) if dx else 0
-    sy = (1 if dy > 0 else -1) if dy else 0
-
-    return _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
-
-
-def _require_enabled_name(item: QuickItemLike) -> str:
-    """Describe the item, rejecting a disabled one."""
-    name = f"{_quick.qml_type(item)} {item.objectName()!r}"
-
-    if not item.isEnabled():
-        raise ValueError(f"{name} is disabled and cannot receive keys")
-
-    return name
-
-
-def _require_focus_item(window: QuickWindowLike | QuickItemLike) -> QuickItemLike:
-    """Return the item that receives input-method text."""
-    focus = window.activeFocusItem() if _quick.is_quick_window(window) else window
-
-    if focus is None:
-        raise ValueError("No active-focus item to receive the input-method text")
-
-    return focus
-
-
-def _commit_text(text: str, window: QuickWindowLike | QuickItemLike) -> None:
-    """Send the text to the focused item as an input-method commit."""
-    focus = _require_focus_item(window)
-
-    event = QtGui.QInputMethodEvent()
-    event.setCommitString(text)
-    QtWidgets.QApplication.sendEvent(_quick.as_qobject(focus), event)
-
-
-def _require_visible_name(item: QuickItemLike) -> str:
-    """Describe the item, rejecting a disabled or hidden one."""
-    name = _require_enabled_name(item)
-
-    if not item.isVisible():
-        raise ValueError(f"{name} is not visible and cannot receive keys")
-
-    return name
 
 
 class QuickInput:
@@ -461,20 +113,24 @@ class QuickInput:
         ``tab`` picks a TabBar button, ``row``/``text`` a view delegate, and ``position`` is [x, y]
         inside the item (scene coordinates for a window).
         """
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe import _quick_widgets as qw
 
         window = _quick.quick_window_of(obj)
         host = _quick.quick_widget_for(window)
         item: QuickItemLike | None = obj if _quick.is_item(obj) else None
 
-        if item is not None and tab is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if item and tab is not None:  # colint: ignore[API-006]
             item = qw.tab_button(item, tab)
-        elif item is not None and (row is not None or text is not None):
+        elif item and (row is not None or text is not None):  # colint: ignore[API-006]
             item = qw.delegate(item, row, text, column)
 
-        if item is None:
+        if not item:
             point = _window_point(position, window)
-        elif position is not None and (tab is None and row is None and text is None):
+        elif position is not None and (  # colint: ignore[API-006]
+            tab is None and row is None and text is None  # colint: ignore[API-006]
+        ):
             point = item.mapToScene(_QPointF(float(position[0]), float(position[1])))
         else:
             point = item.mapToScene(_QPointF(item.width() / 2, item.height() / 2))
@@ -533,12 +189,14 @@ class QuickInput:
     # --------------------------------------------------------------- events
     @staticmethod
     def _qmods(modifiers: list[str] | None) -> QtCore.Qt.KeyboardModifier:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe.interactor import parse_modifiers
 
         return parse_modifiers(modifiers)
 
     @staticmethod
     def _button(name: str) -> QtCore.Qt.MouseButton:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe.interactor import BUTTON_MAP
 
         return BUTTON_MAP[name]
@@ -729,6 +387,7 @@ class QuickInput:
         report: ActionabilityReport | None,
     ) -> InputReply:
         """Real cursor and buttons (needs a visible, non-offscreen window)."""
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe import _os_pointer_guard, os_input
         from qtpy_mcp.probe.mouse import OsPointer, modifier_names
 
@@ -772,13 +431,14 @@ class QuickInput:
             else:
                 result["target"] = live
 
-        if report is not None and report["problems"]:
+        if report and report["problems"]:
             result["forced_despite"] = report["problems"]
 
         return result
 
     def _choose_menu(self, window: QuickWindowLike, choose: str, timeout_ms: int) -> list[str]:
         """Click ``"File > Export > PNG"`` through the open QML ``Menu`` popups."""
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe import _quick_widgets as qw
 
         picked: list[str] = []
@@ -815,6 +475,7 @@ class QuickInput:
         modifiers: list[str] | None = None,
         input_mode: str = "qt",
     ) -> InputReply:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe import _quick_widgets as qw
 
         obj = self.resolve(ref)
@@ -827,7 +488,8 @@ class QuickInput:
         flick = qw.flickable_of(obj)
         before = qw.flick_values(flick)
 
-        if to is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if to is not None:  # colint: ignore[API-006]
             if flick is None:
                 raise ValueError(f"{_quick.qml_type(obj)} is not inside a Flickable/ListView")
 
@@ -844,6 +506,7 @@ class QuickInput:
             target = self.target(obj, position, row, text)
 
             if input_mode == "os":
+                # NOTE: a module-level import would be circular.
                 from qtpy_mcp.probe import _os_pointer_guard, os_input
 
                 gpt = self._global(target)
@@ -885,17 +548,21 @@ class QuickInput:
 
         A wheel event does not move these, so the reply used to say ``ok`` with nothing changed.
         """
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe import _quick_widgets as qw
 
-        if text is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if text is not None:  # colint: ignore[API-006]
             raise ValueError(
                 f"{_quick.qml_type(control)} scrolls by index: give row=, dx/dy or to=, not text="
             )
 
-        if into_view and row is None:
+        # Zero is a valid value here, not the same as None.
+        if into_view and row is None:  # colint: ignore[API-006]
             raise ValueError(f"into_view on a {_quick.qml_type(control)} needs row=")
 
-        if to is None and row is None and not dx and not dy:
+        # Zero, False and empty values differ from None here.
+        if to is None and row is None and not dx and not dy:  # colint: ignore[API-006]
             raise ValueError("Give dx/dy (notches), to=, or row=")
 
         before, after = qw.step_scroll(control, int(dx) + int(dy), to, row)
@@ -918,6 +585,7 @@ class QuickInput:
         return result
 
     def _wheel(self, target: QuickTarget, dx: int, dy: int, modifiers: list[str] | None) -> None:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe.mouse import WHEEL_NOTCH, make_wheel_event
 
         mods = self._qmods(modifiers)
@@ -941,6 +609,7 @@ class QuickInput:
     @staticmethod
     def _settle(item: QuickItemLike | None) -> None:
         """Wait until a wheel-driven Flickable stops moving (Qt animates wheel scrolling)."""
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe import _quick_widgets as qw
 
         flick = qw.flickable_of(item) if item is not None else None
@@ -961,7 +630,8 @@ class QuickInput:
     # ------------------------------------------------------------ keyboard
     def key_window(self, obj: QtObjectLike | None) -> QuickWindowLike:
         """The Qt Quick window that should receive keys (the focus window by default)."""
-        if obj is not None:
+        # Only None means missing; this type's truthiness is not guaranteed.
+        if obj is not None:  # colint: ignore[API-006]
             return _quick.quick_window_of(obj)
 
         focus = QtGui.QGuiApplication.focusWindow()
@@ -1056,11 +726,13 @@ class QuickInput:
             self._chord(window, "Ctrl+A", "press")
             self._chord(window, "Delete", "press")
 
-        if text is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if text is not None:  # colint: ignore[API-006]
             self._text(window, text, method)
             result["typed"] = len(text)
 
-        if keys is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if keys is not None:  # colint: ignore[API-006]
             sent: list[str] = []
 
             for chord in [keys] if isinstance(keys, str) else list(keys):
@@ -1091,6 +763,7 @@ class QuickInput:
         )
 
     def _chord(self, window: QuickWindowLike | QuickItemLike, chord: str, action: str) -> None:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe.interactor import MODIFIER_MAP
         from qtpy_mcp.probe.keyboard import MODIFIER_KEYS, modifier_flags, parse_chord, qt_key
 
@@ -1129,6 +802,7 @@ class QuickInput:
             clipboard.setText(previous)
 
     def _text(self, window: QuickWindowLike | QuickItemLike, text: str, method: str) -> None:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe.keyboard import special_char
 
         if method == "paste":
@@ -1191,7 +865,7 @@ class QuickInput:
     @staticmethod
     def _focus_landed(obj: QtObjectLike | None, current: QuickItemLike | None, action: str) -> bool:
         """Whether active focus is where ``action="set"`` asked (the item or a child of it)."""
-        if current is None:
+        if not current:
             return False
 
         if action != "set" or not _quick.is_item(obj):
@@ -1236,9 +910,10 @@ class QuickInput:
         )
         self.check(src, force)
 
-        if target is not None:
+        # An empty container is a value of its own here, not the same as None.
+        if target is not None:  # colint: ignore[API-006]
             end = self._drop_point(target)
-        elif delta is not None:
+        elif delta is not None:  # colint: ignore[API-006]
             end = _QPointF(src.point.x() + delta[0], src.point.y() + delta[1])
         else:
             raise ValueError("Give a target (ref/row/tab/position) or delta=[dx, dy]")
@@ -1363,6 +1038,356 @@ class QuickInput:
         try:
             return describe_item(self._registry, item)
         except RuntimeError:
-            _log.debug("the %s was deleted by QML during the action", type(item).__name__)
+            _log.debug("the '%s' was deleted by QML during the action", type(item).__name__)
 
             return None
+
+
+def _module(package: str) -> ModuleType | None:
+    """The binding's ``package`` module or ``None`` when it is not installed (cached)."""
+    if package not in _MODULES:
+        try:
+            _MODULES[package] = native(package)
+        except ImportError:
+            _log.debug("'%s' is not available in this host", package)
+            _MODULES[package] = None
+
+    return _MODULES[package]
+
+
+def qtest() -> ModuleType | None:
+    """``QtTest`` or ``None``: Maya's PySide6 ships without it, so every use needs a fallback."""
+    return _module("QtTest")
+
+
+def _send_mouse(
+    receiver: QuickWidgetLike | QuickWindowLike,
+    kind: QtCore.QEvent.Type,
+    point: QtCore.QPointF | QtCore.QPoint,
+    button: QtCore.Qt.MouseButton,
+    buttons: QtCore.Qt.MouseButton,
+    mods: QtCore.Qt.KeyboardModifier,
+) -> None:
+    """Send one ``QMouseEvent`` to a ``QQuickWidget`` or ``QQuickWindow`` (what QTest does)."""
+    event = QtGui.QMouseEvent(
+        kind,
+        _QPointF(point),
+        _QPointF(receiver.mapToGlobal(point.toPoint() if isinstance(point, _QPointF) else point)),
+        button,
+        buttons,
+        mods,
+    )
+    QtWidgets.QApplication.sendEvent(_quick.as_qobject(receiver), event)
+
+
+def _move_pointer(
+    receiver: QuickWidgetLike | QuickWindowLike, point: QtCore.QPoint | QtCore.QPointF
+) -> None:
+    """Move the pointer with no button held (hover): ``QTest.mouseMove`` or a plain move event."""
+    test = qtest()
+
+    if test is None:
+        _send_mouse(
+            receiver,
+            _QEvent.Type.MouseMove,
+            point,
+            _Qt.MouseButton.NoButton,
+            _Qt.MouseButton.NoButton,
+            _Qt.KeyboardModifier.NoModifier,
+        )
+
+        return
+
+    test.QTest.mouseMove(receiver, point)
+
+
+def _mouse_without_qtest(
+    fn: str,
+    receiver: QuickWidgetLike | QuickWindowLike,
+    button: QtCore.Qt.MouseButton,
+    mods: QtCore.Qt.KeyboardModifier,
+    point: QtCore.QPoint,
+) -> None:
+    """``QTest.mousePress/Release/Click/DClick`` rebuilt from plain events (no QtTest)."""
+    none = _Qt.MouseButton.NoButton
+    press, release = _QEvent.Type.MouseButtonPress, _QEvent.Type.MouseButtonRelease
+
+    if fn == "mousePress":
+        _send_mouse(receiver, press, point, button, button, mods)
+    elif fn == "mouseRelease":
+        _send_mouse(receiver, release, point, button, none, mods)
+    elif fn in ("mouseClick", "mouseDClick"):
+        _send_mouse(receiver, press, point, button, button, mods)
+        _send_mouse(receiver, release, point, button, none, mods)
+
+        if fn == "mouseDClick":
+            # Qt's own platform layer sends the second press followed by the double-click event
+            # (Qt Quick ignores a double-click event that no press precedes), then the release.
+            _send_mouse(receiver, press, point, button, button, mods)
+            _send_mouse(receiver, _QEvent.Type.MouseButtonDblClick, point, button, button, mods)
+            _send_mouse(receiver, release, point, button, none, mods)
+    else:
+        raise ValueError(f"Unknown mouse call {fn!r}")
+
+
+def pump(ms: int = 0) -> None:
+    end = time.monotonic() + ms / 1000.0
+
+    while True:
+        QtWidgets.QApplication.processEvents()
+
+        if time.monotonic() >= end:
+            return
+
+        QtCore.QThread.msleep(1)
+
+
+def wait_until(predicate: Callable[[], object], timeout_ms: int, what: str) -> None:
+    """Pump events until ``predicate()`` is true; raise ``TimeoutError`` naming ``what``."""
+    deadline = time.monotonic() + timeout_ms / 1000.0
+
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"Timed out after {timeout_ms}ms waiting for {what}")
+
+        QtWidgets.QApplication.processEvents()
+        QtCore.QThread.msleep(5)
+
+
+def _is_ancestor(maybe_ancestor: QuickItemLike, item: QuickItemLike) -> bool:
+    current: QuickItemLike | None = item
+
+    while current is not None:
+        if current is maybe_ancestor:
+            return True
+
+        current = _quick.parent_item(current)
+
+    return False
+
+
+def _sorted_children(item: QuickItemLike) -> list[QuickItemLike]:
+    children = _quick.child_items(item)
+    order = {id(c): i for i, c in enumerate(children)}
+
+    return sorted(children, key=lambda c: (c.z(), order[id(c)]))
+
+
+def _has_pointer_handler(item: QuickItemLike) -> bool:
+    """True when an enabled ``TapHandler``/``PointerHandler`` is attached to ``item``."""
+    if not _quick.is_alive(item):
+        # children() on a destroyed item is a native access violation (QTMCP-010).
+        _log.debug("pointer-handler scan skipped: '%s' was deleted", type(item).__name__)
+
+        return False
+
+    for child in item.children():
+        if not _quick.is_alive(child):
+            continue  # a stale wrapper PySide handed back for a QObject child
+
+        if "PointerHandler" in _quick.type_chain(child) and child.property("enabled") is not False:
+            return True
+
+    return False
+
+
+def _takes_pointer_input(item: QuickItemLike) -> bool:
+    """A MouseArea-style item (accepts buttons) or an item with a pointer handler."""
+    return item.acceptedMouseButtons() != _Qt.MouseButton.NoButton or _has_pointer_handler(item)
+
+
+def _receivers(item: QuickItemLike, scene_pt: QtCore.QPointF, out: list[QuickItemLike]) -> None:
+    """Items under ``scene_pt`` that accept mouse buttons, topmost first.
+
+    Iterative (children topmost first, then the item itself), because a QML tree can nest
+    thousands of levels. A frame is ``(item, expanded)``: an item is expanded into its children
+    once, and emitted when it comes up again.
+    """
+    stack: list[tuple[QuickItemLike, bool]] = [(item, False)]
+
+    while stack:
+        current, expanded = stack.pop()
+
+        if expanded:
+            if _accepts_at(current, scene_pt):
+                out.append(current)
+
+            continue
+
+        if not _quick.is_alive(current):
+            _log.debug("hit scan skipped: a '%s' was deleted mid-walk", type(current).__name__)
+
+            continue
+
+        if not current.isVisible() or current.opacity() <= 0:
+            continue
+
+        if current.clip() and not current.contains(current.mapFromScene(scene_pt)):
+            continue
+
+        stack.append((current, True))
+        # Popped last-first, so push in ascending order to visit the topmost child first.
+        stack.extend((child, False) for child in _sorted_children(current))
+
+
+def _accepts_at(item: QuickItemLike, scene_pt: QtCore.QPointF) -> bool:
+    """True when ``item`` takes pointer input at ``scene_pt`` and no closed overlay hides it."""
+    if not _takes_pointer_input(item) or not item.contains(item.mapFromScene(scene_pt)):
+        return False
+
+    return "Overlay" not in _quick.type_chain(item) or _overlay_blocks(item)
+
+
+def _overlay_blocks(overlay: QuickItemLike) -> bool:
+    for child in _quick.child_items(overlay):
+        popup = _quick.popup_object(child)
+
+        if popup is not None and child.isVisible() and popup.property("modal"):
+            return True
+
+    return False
+
+
+def describe_item(registry: RefRegistry | None, item: QuickItemLike) -> TargetInfo:
+    info: TargetInfo = {
+        "class": _quick.qml_type(item),
+        "object_name": item.objectName(),
+    }
+
+    # An empty registry is falsy (it has __len__) but is still a registry.
+    if registry is not None:  # colint: ignore[API-006]
+        info["ref"] = registry.register(item)
+
+    text = item.property("text")
+
+    if isinstance(text, str) and text:
+        info["text"] = redact_text(item, text)[:80]
+
+    return info
+
+
+def _problems(report: ActionabilityReport) -> list[str]:
+    """The ``problems`` of an ``actionability`` report."""
+    return report["problems"]
+
+
+def actionability(
+    registry: RefRegistry | None, item: QuickItemLike, scene_pt: QtCore.QPointF
+) -> ActionabilityReport:
+    """Why a click on ``item`` at ``scene_pt`` would (not) reach it."""
+    problems: list[str] = []
+    window = _quick.window_of(item)
+
+    if window is None:
+        problems.append("not attached to a window")
+
+        return {"actionable": False, "problems": problems}
+
+    if not item.isVisible():
+        problems.append("not visible")
+
+    if not _quick.is_shown(window):
+        problems.append("window is not visible (closed or hidden)")
+
+    if not item.isEnabled():
+        problems.append("disabled")
+
+    if _quick.effective_opacity(item) <= 0.0:
+        problems.append("fully transparent (opacity 0)")
+
+    if item.width() <= 0 or item.height() <= 0:
+        problems.append("zero size")
+
+    if not (0 <= scene_pt.x() < window.width() and 0 <= scene_pt.y() < window.height()):
+        problems.append("point is outside the window")
+
+    touched: list[object] = [window]  # temporaries PySide must not free yet, see RefRegistry.hold
+    current = _quick.parent_item(item)
+
+    while current is not None:
+        touched.append(current)
+
+        if current.clip() and not current.contains(current.mapFromScene(scene_pt)):
+            problems.append(f"clipped by {_quick.qml_type(current)} {current.objectName()!r}")
+
+            break
+
+        current = _quick.parent_item(current)
+
+    covered_by: TargetInfo | None = None
+
+    if not problems:
+        hits: list[QuickItemLike] = []
+        _receivers(window.contentItem(), scene_pt, hits)
+        # The hit wrappers, not the throwaway list: holding the list pinned one per call.
+        touched.extend(hits)
+        top = hits[0] if hits else None
+
+        if top is not None and not (_is_ancestor(top, item) or _is_ancestor(item, top)):
+            problems.append(f"covered by {_quick.qml_type(top)} {top.objectName()!r}")
+            covered_by = describe_item(registry, top)
+
+    # An empty registry is falsy (it has __len__) but is still a registry.
+    if registry is not None:  # colint: ignore[API-006]
+        registry.hold(*touched)
+
+    result: ActionabilityReport = {"actionable": not problems, "problems": problems}
+
+    if covered_by:
+        result["covered_by"] = covered_by
+
+    return result
+
+
+def _window_point(position: Sequence[float] | None, window: QuickWindowLike) -> QtCore.QPointF:
+    """Return the requested point, or the middle of the window."""
+    x, y = (position or [window.width() / 2, window.height() / 2])[:2]
+
+    return _QPointF(float(x), float(y))
+
+
+def _wheel_angle(WHEEL_NOTCH: int, dx: int, dy: int) -> QtCore.QPoint:
+    """Convert scroll directions into a wheel angle delta."""
+    sx = (1 if dx > 0 else -1) if dx else 0
+    sy = (1 if dy > 0 else -1) if dy else 0
+
+    return _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
+
+
+def _require_enabled_name(item: QuickItemLike) -> str:
+    """Describe the item, rejecting a disabled one."""
+    name = f"{_quick.qml_type(item)} {item.objectName()!r}"
+
+    if not item.isEnabled():
+        raise ValueError(f"{name} is disabled and cannot receive keys")
+
+    return name
+
+
+def _require_focus_item(window: QuickWindowLike | QuickItemLike) -> QuickItemLike:
+    """Return the item that receives input-method text."""
+    focus = window.activeFocusItem() if _quick.is_quick_window(window) else window
+
+    if focus is None:
+        raise ValueError("No active-focus item to receive the input-method text")
+
+    return focus
+
+
+def _commit_text(text: str, window: QuickWindowLike | QuickItemLike) -> None:
+    """Send the text to the focused item as an input-method commit."""
+    focus = _require_focus_item(window)
+
+    event = QtGui.QInputMethodEvent()
+    event.setCommitString(text)
+    QtWidgets.QApplication.sendEvent(_quick.as_qobject(focus), event)
+
+
+def _require_visible_name(item: QuickItemLike) -> str:
+    """Describe the item, rejecting a disabled or hidden one."""
+    name = _require_enabled_name(item)
+
+    if not item.isVisible():
+        raise ValueError(f"{name} is not visible and cannot receive keys")
+
+    return name

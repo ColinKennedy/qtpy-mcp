@@ -1,5 +1,6 @@
 """Tests for the QTPY_MCP_PROBE=1 auto-hook (subprocess-based)."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,6 @@ pytestmark = pytest.mark.requires_socket
 
 # wanna-split: ignore[WS201]
 def _run_script(script: str, env_vars: dict | None = None) -> subprocess.CompletedProcess:
-    import os
 
     env = os.environ.copy()
     env["QT_QPA_PLATFORM"] = "offscreen"
@@ -46,7 +46,7 @@ def test_auto_hook_installs_probe():
         """,
         env_vars={"QTPY_MCP_PROBE": "1", "QTPY_MCP_PORT": "0"},
     )
-    assert result.returncode == 0, f"stderr: {result.stderr}"
+    assert 0 == result.returncode, f"stderr: {result.stderr}"
     assert "probe_found=True" in result.stdout
 
 
@@ -64,7 +64,7 @@ def test_auto_hook_noop_without_env():
         print(f"probe_found={found}")
         """,
     )
-    assert result.returncode == 0, f"stderr: {result.stderr}"
+    assert 0 == result.returncode, f"stderr: {result.stderr}"
     assert "probe_found=False" in result.stdout
 
 
@@ -86,7 +86,7 @@ def test_auto_hook_custom_port():
         """,
         env_vars={"QTPY_MCP_PROBE": "1", "QTPY_MCP_PORT": "0"},
     )
-    assert result.returncode == 0, f"stderr: {result.stderr}"
+    assert 0 == result.returncode, f"stderr: {result.stderr}"
     assert "port=" in result.stdout
     port = int(result.stdout.strip().split("=")[1])
     assert port > 0

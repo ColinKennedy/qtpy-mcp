@@ -41,6 +41,7 @@ def test_tool_descriptions_carry_the_requirements() -> None:
 
 def test_the_os_input_warning_is_in_the_server_instructions() -> None:
     """Agents get the warning once, at connect time, instead of on every tool."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.server.mcp_server import mcp
 
     text = mcp.instructions or ""

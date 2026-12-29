@@ -10,6 +10,7 @@ NOTE: the item/popup lookups here are private stand-ins for the shared QML helpe
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
@@ -59,6 +60,55 @@ _NUMBER_MODEL_NOTE = (
 )
 
 
+# Controls that "scroll" by changing an index or a position instead of moving a Flickable: a
+# wheel event does nothing to them (PathView and ScrollBar ignore it, SwipeView and Tumbler
+# keep their own list internal), so ``qt_scroll`` steps them directly.
+_STEPPED = ("PathView", "SwipeView", "Tumbler", "ScrollBar")
+_SCROLLBAR_DEFAULT_STEP = 0.1
+
+
+_TEXT_ROLES = ("display", "text", "name", "title", "label", "fileName", "edit")
+
+
+_CHECKED, _UNCHECKED = 2, 0  # Qt.CheckState values; a tristate CheckBox also has 1 (partial)
+_MAX_CHECK_CLICKS = 3
+
+
+_DIAL_MAX_ARC = 90.0  # degrees per click
+_DEFAULT_DIAL_START, _DEFAULT_DIAL_END = -140.0, 140.0  # Qt's own default sweep, in degrees
+
+
+_MAX_SETTLE_STEPS = 5
+
+
+class _PythonSignalSpy:
+    """A ``QSignalSpy`` stand-in for bindings without QtTest (Maya's PySide6 ships none).
+
+    It connects to the signal by its meta-method signature, which works for signals declared in
+    QML, and records every emission's arguments. PyQt has no string-based ``QObject.connect``;
+    it exposes a QML-declared signal as an attribute of the object instead.
+    """
+
+    def __init__(self, obj: QtObjectLike, name: str, signature: str) -> None:
+        self._records: list[tuple[object, ...]] = []
+
+        if hasattr(QtCore.QObject, "connect"):
+            QtCore.QObject.connect(obj, "2" + signature, self._record)  # type: ignore[call-overload]
+        elif hasattr(obj, name):
+            getattr(obj, name).connect(self._record)
+        else:
+            raise ValueError(f"Cannot connect to {type(obj).__name__}.{name} in this binding")
+
+    def _record(self, *args: object) -> None:
+        self._records.append(args)
+
+    def count(self) -> int:
+        return len(self._records)
+
+    def at(self, index: int) -> Sequence[object]:
+        return self._records[index]
+
+
 # ----------------------------------------------------------------- flickables
 
 
@@ -85,13 +135,6 @@ def flickable_of(obj: QtObjectLike) -> QuickItemLike | None:
         current = current.parentItem()
 
     return None
-
-
-# Controls that "scroll" by changing an index or a position instead of moving a Flickable: a
-# wheel event does nothing to them (PathView and ScrollBar ignore it, SwipeView and Tumbler
-# keep their own list internal), so ``qt_scroll`` steps them directly.
-_STEPPED = ("PathView", "SwipeView", "Tumbler", "ScrollBar")
-_SCROLLBAR_DEFAULT_STEP = 0.1
 
 
 def stepper_of(obj: QtObjectLike) -> QuickItemLike | None:
@@ -147,7 +190,8 @@ def _require_item_count(control: QuickItemLike) -> int:
 def _target_index(control: QuickItemLike, notches: int, to: str | None, row: int | None) -> int:
     count = _require_item_count(control)
 
-    if to is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if to is not None:  # colint: ignore[API-006]
         if to not in ("top", "bottom", "left", "right", "start", "end"):
             raise ValueError("to must be one of top, bottom, left, right, start, end")
 
@@ -155,7 +199,8 @@ def _target_index(control: QuickItemLike, notches: int, to: str | None, row: int
 
     wanted = to_int(control.property("currentIndex")) + notches if row is None else int(row)
 
-    if row is not None and not 0 <= wanted < count:
+    # Zero is a valid value here, not the same as None.
+    if row is not None and not 0 <= wanted < count:  # colint: ignore[API-006]
         raise ValueError(f"Row {row} out of range ({_quick.qml_type(control)} has {count} items)")
 
     # A PathView is a loop; a Tumbler loops when ``wrap`` is set; a SwipeView stops at its ends.
@@ -174,13 +219,15 @@ def step_scroll(
     before = _stepper_value(control)
 
     if _quick.is_type(control, "ScrollBar"):
-        if row is not None:
+        # Zero is a valid value here, not the same as None.
+        if row is not None:  # colint: ignore[API-006]
             raise ValueError("A ScrollBar has no rows; give dx/dy or to=")
 
         size = to_float(control.property("size"))
         last = max(0.0, 1.0 - size)
 
-        if to is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if to is not None:  # colint: ignore[API-006]
             if to not in ("top", "bottom", "left", "right", "start", "end"):
                 raise ValueError("to must be one of top, bottom, left, right, start, end")
 
@@ -200,7 +247,8 @@ def step_scroll(
 
 
 def flick_values(flick: QuickItemLike | None) -> FlickValues | None:
-    if flick is None:
+    # Safe to call in any state is this function's contract.
+    if not flick:  # colint: ignore[API-001]
         return None
 
     return {
@@ -252,7 +300,8 @@ def flick_set(flick: QuickItemLike, x: float | None, y: float | None) -> None:
 def flick_into_view(
     flick: QuickItemLike, obj: QuickItemLike, row: int | None, text: str | None
 ) -> None:
-    if row is not None or text is not None:
+    # Zero, False and empty values differ from None here.
+    if row is not None or text is not None:  # colint: ignore[API-006]
         index = row if row is not None else _row_for_text(flick, str(text))
         _position_at(flick, index)
 
@@ -367,9 +416,6 @@ def _tree_rows(view: QuickItemLike, limit: int, column: int) -> list[object]:
         rows.append(index.data(QtCore.Qt.ItemDataRole.DisplayRole) if index is not None else None)
 
     return rows
-
-
-_TEXT_ROLES = ("display", "text", "name", "title", "label", "fileName", "edit")
 
 
 def _row_text(entry: object) -> str:
@@ -495,7 +541,8 @@ def delegate(
     """The instantiated delegate item for ``row`` / ``text`` (scrolled into view if needed)."""
     view = _view_of(view)
 
-    if row is None:
+    # Zero is a valid value here, not the same as None.
+    if row is None:  # colint: ignore[API-006]
         return _named_delegate(view, str(text), column)[1]
 
     row = int(row)
@@ -715,7 +762,8 @@ def _qobject(obj: object, ref: str) -> QtCore.QObject:
 
 
 def _find_popup(registry: RefRegistry, ref: str | None) -> QtObjectLike:
-    if ref is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if ref is not None:  # colint: ignore[API-006]
         obj = _qobject(registry.resolve_or_raise(ref), ref)
 
         if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
@@ -783,7 +831,8 @@ def popup_action(
 
         clicked = None
 
-        if button is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if button is not None:  # colint: ignore[API-006]
             wanted = button.replace("&", "").strip().casefold()
             match = next(
                 (
@@ -897,10 +946,6 @@ def set_value(
     raise ValueError(f"set_value does not support {_quick.qml_type(obj)}")
 
 
-_CHECKED, _UNCHECKED = 2, 0  # Qt.CheckState values; a tristate CheckBox also has 1 (partial)
-_MAX_CHECK_CLICKS = 3
-
-
 def _check_state(button: QuickItemLike) -> int:
     state = button.property("checkState")
 
@@ -969,7 +1014,8 @@ def _set_combo(
     if count == 0 and not editable:
         raise ValueError("ComboBox has no entries")
 
-    if step is not None:
+    # Zero is a valid value here, not the same as None.
+    if step is not None:  # colint: ignore[API-006]
         index = current + int(step)
     elif isinstance(value, int) and not isinstance(value, bool):
         index = value
@@ -1033,7 +1079,6 @@ def _type_into_combo(quick_input: qi.QuickInput, combo: QuickItemLike, text: str
 
 
 def _js_str(text: str) -> str:
-    import json
 
     return json.dumps(text)
 
@@ -1058,7 +1103,8 @@ def _set_spin(
     goal = current + int(step) * stepsize if step is not None else to_float(value)
     presses = round((goal - current) / stepsize)
 
-    if wrap and step is not None:
+    # Zero is a valid value here, not the same as None.
+    if wrap and step is not None:  # colint: ignore[API-006]
         # Stepping past either end wraps round to the other: press the indicator ``step`` times
         # and expect the value modulo the range.
         span = hi - lo + stepsize
@@ -1085,10 +1131,6 @@ def _set_spin(
     }
 
 
-_DIAL_MAX_ARC = 90.0  # degrees per click
-_DEFAULT_DIAL_START, _DEFAULT_DIAL_END = -140.0, 140.0  # Qt's own default sweep, in degrees
-
-
 def _set_dial(
     quick_input: qi.QuickInput, dial: QuickItemLike, value: object, step: int | None
 ) -> SetValueReply:
@@ -1101,7 +1143,8 @@ def _set_dial(
     lo, hi = to_float(dial.property("from")), to_float(dial.property("to"))
     current = to_float(dial.property("value"))
 
-    if step is not None:
+    # Zero is a valid value here, not the same as None.
+    if step is not None:  # colint: ignore[API-006]
         goal = current + int(step) * (as_float(dial.property("stepSize")) or 1.0)
     else:
         goal = to_float(value)
@@ -1144,7 +1187,8 @@ def _set_slider(
     lo, hi = to_float(slider.property("from")), to_float(slider.property("to"))
     current = to_float(slider.property("value"))
 
-    if step is not None:
+    # Zero is a valid value here, not the same as None.
+    if step is not None:  # colint: ignore[API-006]
         goal = current + int(step) * (as_float(slider.property("stepSize")) or 1.0)
     else:
         goal = to_float(value)
@@ -1201,7 +1245,8 @@ def _set_range_slider(
     quick_input: qi.QuickInput, slider: QuickItemLike, value: object, step: int | None
 ) -> SetValueReply:
     """A RangeSlider takes ``[first, second]``; ``None`` leaves that handle where it is."""
-    if step is not None:
+    # Zero is a valid value here, not the same as None.
+    if step is not None:  # colint: ignore[API-006]
         raise ValueError("step is not supported for a RangeSlider; pass value=[first, second]")
 
     if not isinstance(value, (list, tuple)) or len(value) != 2:
@@ -1239,9 +1284,6 @@ def _set_range_slider(
     ok = abs(got[0] - want_first) < tolerance and abs(got[1] - want_second) < tolerance
 
     return {"ok": ok, "value": [got[0], got[1]], "qml": True}
-
-
-_MAX_SETTLE_STEPS = 5
 
 
 def _step_key(horizontal: bool, missing: int) -> str:
@@ -1315,7 +1357,8 @@ def container(
     if action != "select":
         raise ValueError(f"Unknown action {action!r} for QML containers (info, select)")
 
-    if target is None:
+    # An empty string is a value of its own here, not the same as None.
+    if target is None:  # colint: ignore[API-006]
         raise ValueError("select needs target (text or index)")
 
     if _quick.is_type(obj, "TabBar"):
@@ -1465,7 +1508,8 @@ def item_view(
         return _read_model_view(limit, view)
 
     if action == "find":
-        if text is None:
+        # An empty string is a value of its own here, not the same as None.
+        if text is None:  # colint: ignore[API-006]
             raise ValueError("find needs text")
 
         wanted = text.casefold()
@@ -1515,7 +1559,8 @@ def item_view(
         return _selected(view)
 
     if action == "select":
-        if row is None:
+        # Zero is a valid value here, not the same as None.
+        if row is None:  # colint: ignore[API-006]
             row, item = _named_delegate(view, str(text), column or 0)
         else:
             item = delegate(view, row, None, column or 0)
@@ -1744,7 +1789,8 @@ def _find_in_tree(root: QuickItemLike, object_name: str) -> QuickItemLike | None
 
 def find_item(object_name: str) -> QuickItemLike | None:
     """A visible QQuickItem called ``object_name`` in any Qt Quick window, else ``None``."""
-    if _quick.quick_module() is None:
+    # Safe to call in any state is this function's contract.
+    if _quick.quick_module() is None:  # colint: ignore[API-001]
         return None
 
     for window in _windows():
@@ -1812,34 +1858,6 @@ def signal_method(obj: QtObjectLike, name: str) -> QtCore.QMetaMethod:
     raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
 
 
-class _PythonSignalSpy:
-    """A ``QSignalSpy`` stand-in for bindings without QtTest (Maya's PySide6 ships none).
-
-    It connects to the signal by its meta-method signature, which works for signals declared in
-    QML, and records every emission's arguments. PyQt has no string-based ``QObject.connect``;
-    it exposes a QML-declared signal as an attribute of the object instead.
-    """
-
-    def __init__(self, obj: QtObjectLike, name: str, signature: str) -> None:
-        self._records: list[tuple[object, ...]] = []
-
-        if hasattr(QtCore.QObject, "connect"):
-            QtCore.QObject.connect(obj, "2" + signature, self._record)  # type: ignore[call-overload]
-        elif hasattr(obj, name):
-            getattr(obj, name).connect(self._record)
-        else:
-            raise ValueError(f"Cannot connect to {type(obj).__name__}.{name} in this binding")
-
-    def _record(self, *args: object) -> None:
-        self._records.append(args)
-
-    def count(self) -> int:
-        return len(self._records)
-
-    def at(self, index: int) -> Sequence[object]:
-        return self._records[index]
-
-
 def signal_spy(obj: QtObjectLike, name: str) -> SignalSpyLike:
     """A native spy for a caller waiting for a QML signal (a Python one without QtTest)."""
     method = signal_method(obj, name)
@@ -1869,8 +1887,6 @@ def wait_signal(obj: QtObjectLike, name: str, timeout_ms: int) -> list[str] | No
 
 def emit_qml_signal(obj: QtObjectLike, name: str, args: JsonList) -> None:
     """Emit the QML signal ``name`` on ``obj`` (JSON ``args`` become JS literals)."""
-    import json
-
     _quick.qml_eval(obj, f"{name}({', '.join(json.dumps(a) for a in args)})")
     qi.pump(0)
 
@@ -1932,7 +1948,7 @@ def _qml_call(obj: QtObjectLike, expression: str) -> object:
     try:
         return _quick.qml_eval(obj, expression)
     except ValueError:
-        _log.debug("QML expression %r failed on %s", expression, type(obj).__name__)
+        _log.debug("QML expression %r failed on '%s'", expression, type(obj).__name__)
 
         return None
 
@@ -1999,10 +2015,12 @@ def menu_entries(menu: QtObjectLike) -> list[MenuEntry]:
 def _pick_item(
     items: list[QtObjectLike], action_text: str | None, action_index: int | None
 ) -> QtObjectLike:
-    if (action_text is None) == (action_index is None):
+    # Zero, False and empty values differ from None here.
+    if (action_text is None) == (action_index is None):  # colint: ignore[API-006]
         raise ValueError("Provide exactly one of action_text or action_index")
 
-    if action_index is not None:
+    # Zero is a valid value here, not the same as None.
+    if action_index is not None:  # colint: ignore[API-006]
         if not 0 <= action_index < len(items):
             raise ValueError(f"action_index {action_index} out of range (0..{len(items) - 1})")
 
@@ -2131,7 +2149,8 @@ def _menus_of(ref: str, registry: RefRegistry) -> list[QtObjectLike]:
 
 def _menu_root(registry: RefRegistry, ref: str | None) -> list[QtObjectLike]:
     """The top-level menus for ``qt_menu``: a ``MenuBar``'s menus, or one ``Menu``."""
-    if ref is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if ref is not None:  # colint: ignore[API-006]
         return _menus_of(ref, registry)
 
     for window in _quick.quick_windows():
@@ -2162,7 +2181,10 @@ def _walk_menu_path(
     found: QtObjectLike | None = None
 
     for index, segment in enumerate(segments):
-        if index == 0 and (ref is None or not is_menu(registry.resolve(ref))):
+        # An empty string is a value of its own here, not the same as None.
+        if index == 0 and (
+            ref is None or not is_menu(registry.resolve(ref))  # colint: ignore[API-006]
+        ):
             candidates = menus  # a MenuBar's menus are matched on their title
             labels = [_clean(m.property("title")) for m in candidates]
         else:

@@ -87,5 +87,5 @@ def test_dock_areas(area: str) -> None:
 
 def test_drop_position_accepts_what_the_probe_checks() -> None:
     """Drop position accepts what the probe checks."""
-    assert _choices("qt_drop", "drop_position") == {"on", "before", "after"}
-    assert _choices("qt_drag", "drop_position") == {"on", "before", "after"}
+    assert {"on", "before", "after"} == _choices("qt_drop", "drop_position")
+    assert {"on", "before", "after"} == _choices("qt_drag", "drop_position")

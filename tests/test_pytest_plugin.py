@@ -27,17 +27,17 @@ CLIENT_APP = ROOT / "tests" / "fixtures" / "client_app.py"
 STARTUP_TIMEOUT = 30.0
 
 
-@pytest.fixture(autouse=True)
-def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
-    monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
-
-
 class _Launch(Protocol):
     """The part of the ``qtpy_mcp_launch`` fixture used here."""
 
     def __call__(self, command: list[str], *, name: str, timeout: float) -> QtClient:
         """Launch ``command`` and attach to it."""
+
+
+@pytest.fixture(autouse=True)
+def _isolated_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path / "reg"))
+    monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
 
 
 def test_settings_env_points_away_from_the_real_profile(
@@ -57,7 +57,7 @@ def test_launch_attaches_and_cleans_up_automatically(
         [sys.executable, str(CLIENT_APP)], name="plugin-fixture-app", timeout=STARTUP_TIMEOUT
     )
     found = qt.find_widget(object_name="IncrementButton")
-    assert found["count"] == 1
+    assert 1 == found["count"]
     # No manual close()/terminate() here: the fixture's teardown does both.
 
 

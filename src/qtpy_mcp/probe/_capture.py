@@ -138,7 +138,7 @@ def _screen_fallback(widget: QtWidgets.QWidget, rendered: QtGui.QPixmap) -> QtGu
     if screen_pixmap.isNull() or _is_uniform(screen_pixmap.toImage()):
         return None
 
-    _log.debug("%s rendered a uniform image; using the screen capture", type(widget).__name__)
+    _log.debug("'%s' rendered a uniform image; using the screen capture", type(widget).__name__)
 
     return screen_pixmap
 
@@ -196,7 +196,7 @@ def _window_screen_fallback(
     if captured.isNull() or _is_uniform(captured.toImage()):
         return None
 
-    _log.debug("%s rendered a uniform image; using the screen capture", type(window).__name__)
+    _log.debug("'%s' rendered a uniform image; using the screen capture", type(window).__name__)
 
     return captured
 
@@ -316,7 +316,8 @@ def annotation_targets(
 
         pending.extend(reversed(child.childItems()))
 
-    def key(item: QuickItemLike) -> tuple[int, float]:
+    # Looking the value up is part of this helper's job.
+    def key(item: QuickItemLike) -> tuple[int, float]:  # colint: ignore[API-002]
         p = item.mapToItem(root, QtCore.QPointF(0, 0))
 
         return (round(p.y() / 12), p.x())

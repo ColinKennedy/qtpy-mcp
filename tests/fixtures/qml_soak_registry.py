@@ -40,9 +40,9 @@ def _timed_queries(client: InProcessQtClient, mode: str) -> float:
         client.snapshot()
 
     found = as_json_object(client.call("find_semantic", object_name="permanentSentinel"))
-    assert found["count"] == 1, found
+    assert 1 == found["count"], found
     missing = as_json_object(client.call("find_semantic", object_name="absentSentinel"))
-    assert missing["count"] == 0, missing
+    assert 0 == missing["count"], missing
 
     if mode == "rooted":
         root = as_json_object(client.call("find_semantic", object_name="soakRoot"))
@@ -64,7 +64,8 @@ def _drive(
     for cycle in range(1, cycles + 1):
         _barrier(queue, "replace" if mode != "fixed" else "sample")
 
-        if instance is not None and mode != "idle":
+        # An empty string is a value of its own here, not the same as None.
+        if instance is not None and mode != "idle":  # colint: ignore[API-006]
             # Each visit reconnects to the same host. Even an unsuccessful search walks the tree.
             with QtClient.connect(instance) as client:
                 latency_ms = _timed_queries(client, mode)
@@ -75,7 +76,8 @@ def _drive(
         print(json.dumps({"cycle": cycle, "rpc_ms": latency_ms, **counts}), flush=True)
 
     # Measure cleanup in the same populated scene. Snapshot creates fresh refs.
-    if instance is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if instance is not None:  # colint: ignore[API-006]
         with QtClient.connect(instance) as client:
             client.snapshot()
 
@@ -87,7 +89,7 @@ def _sample(root: QtCore.QObject, probe: Probe | None) -> dict[str, int]:
     births, deaths = root.property("births"), root.property("deaths")
     assert isinstance(births, int) and isinstance(deaths, int)
 
-    if probe is None:
+    if not probe:
         return {"births": births, "deaths": deaths}
 
     refs = probe._registry

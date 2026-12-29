@@ -15,8 +15,8 @@ def test_recorder_keeps_calls_in_order() -> None:
     rec = Recorder()
     rec.record("find_widget", {"object_name": "Go"}, note="find the button")
     rec.record("click", {"ref": "w1"})
-    assert [c.method for c in rec.calls] == ["find_widget", "click"]
-    assert rec.calls[1].params == {"ref": "w1"}
+    assert ["find_widget", "click"] == [c.method for c in rec.calls]
+    assert {"ref": "w1"} == rec.calls[1].params
 
 
 def test_clear_empties_the_recording() -> None:
@@ -24,7 +24,7 @@ def test_clear_empties_the_recording() -> None:
     rec = Recorder()
     rec.record("click", {"ref": "w1"})
     rec.clear()
-    assert rec.calls == []
+    assert [] == rec.calls
 
 
 # wanna-split: ignore[WS204]
@@ -74,7 +74,7 @@ def test_locators_replace_refs_in_generated_code() -> None:
 
     ast.parse(source)
     assert "w7" not in source
-    assert source.count("GO: Locator") == 1  # one constant shared by every use
+    assert 1 == source.count("GO: Locator")  # one constant shared by every use
     assert "qt.call('click', ref=locate(qt, GO))" in source
     assert "assert qt.call('get_text', ref=locate(qt, GO))[\"text\"] == 'hi'" in source
 
@@ -97,8 +97,8 @@ def test_calls_for_several_apps_launch_each_and_go_to_their_own_client() -> None
     assert "qt_app1 = qtpy_mcp_launch(['a', 'one'])" in source
     assert "qt_app2 = qtpy_mcp_launch('b')" in source
     assert source.index("qt_app1 = ") < source.index("qt_app2 = ")
-    assert source.count("qt_app1.call('click'") == 2
-    assert source.count("qt_app2.call('click'") == 1
+    assert 2 == source.count("qt_app1.call('click'")
+    assert 1 == source.count("qt_app2.call('click'")
 
 
 # wanna-split: ignore[WS201]

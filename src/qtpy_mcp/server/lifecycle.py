@@ -39,6 +39,9 @@ BINDINGS = {
 }
 
 
+_apps: dict[str, LaunchedApp] = {}
+
+
 @dataclass
 class LaunchedApp:
     """One process started by ``qt_launch``."""
@@ -47,9 +50,6 @@ class LaunchedApp:
     process: subprocess.Popen[bytes]
     output: CapturedOutput
     keep_alive: bool
-
-
-_apps: dict[str, LaunchedApp] = {}
 
 
 def launched(instance_id: str) -> LaunchedApp | None:
@@ -185,4 +185,5 @@ def stop_all() -> None:
     _apps.clear()
 
 
-atexit.register(stop_all)
+# Uses, or must run after, a definition above it, so it cannot move up.
+atexit.register(stop_all)  # colint: ignore[STY-004]

@@ -40,6 +40,15 @@ _DIGIT = re.compile(r"\d")
 _QT_INTERNAL_PREFIX = "qt_"
 
 
+_WHY: dict[Strategy, str] = {
+    "object_name": "objectName is set by the developer and survives layout and text changes.",
+    "qml_id": "The QML id is set by the developer and survives layout and text changes.",
+    "text": "Visible text survives layout changes but breaks if reworded or translated.",
+    "tree_path": "Breaks whenever the item structure changes. Prefer giving the item an "
+    "objectName.",
+}
+
+
 def _walk(visible_only: bool) -> Iterator[QuickItemLike]:
     # Keep visited wrappers alive so their Python IDs cannot be recycled mid-walk.
     seen: dict[int, QuickItemLike] = {}
@@ -205,15 +214,6 @@ def _describe(locator: Locator) -> str:
     return "its position in the item tree"
 
 
-_WHY: dict[Strategy, str] = {
-    "object_name": "objectName is set by the developer and survives layout and text changes.",
-    "qml_id": "The QML id is set by the developer and survives layout and text changes.",
-    "text": "Visible text survives layout changes but breaks if reworded or translated.",
-    "tree_path": "Breaks whenever the item structure changes. Prefer giving the item an "
-    "objectName.",
-}
-
-
 def _try_strategies(
     item: QuickItemLike,
 ) -> tuple[tuple[Strategy, Locator, int] | None, list[LocatorAttempt]]:
@@ -237,7 +237,7 @@ def _try_strategies(
 
         tried.append({"strategy": strategy, "usable": is_it, "matches": len(found), "note": note})
 
-        if is_it and chosen is None:
+        if is_it and not chosen:
             chosen = (strategy, candidate, len(found))
 
     return chosen, tried

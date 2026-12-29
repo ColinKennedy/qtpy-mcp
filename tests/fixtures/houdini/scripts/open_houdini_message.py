@@ -24,4 +24,5 @@ def _open():
         out.write(str(answer))
 
 
-QtCore.QTimer.singleShot(300, _open)
+# Uses, or must run after, a definition above it, so it cannot move up.
+QtCore.QTimer.singleShot(300, _open)  # colint: ignore[STY-004]

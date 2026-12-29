@@ -55,7 +55,7 @@ def qml_import_path(binding: str, version: str) -> Path:
     project = _PROJECTS[binding]
     wheel = cache_root() / f"{binding}-{version}.whl"
     wheel.parent.mkdir(parents=True, exist_ok=True)
-    logger.debug("downloading %s %s for its QML modules", project, version)
+    logger.debug("downloading '%s' '%s' for its QML modules", project, version)
     urllib.request.urlretrieve(_wheel_url(project, version), wheel)
     prefix = f"{binding}/qml/"
 

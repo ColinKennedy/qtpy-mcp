@@ -43,15 +43,6 @@ class CallObserver(Protocol):
         """Receive the outcome of the call that returned the token."""
 
 
-def _raise_probe_error(resp: JsonObject) -> None:
-    """Raise ``ProbeError`` if the reply carries an error."""
-    if "error" in resp:
-        err = resp["error"]
-        message = err.get("message", err) if isinstance(err, dict) else err
-
-        raise ProbeError(f"Probe error: {message}")
-
-
 class ProbeClient:
     """Connects to the probe's JSON-RPC TCP server and sends requests.
 
@@ -255,6 +246,7 @@ class ProbeClient:
             try:
                 await self._reader_task
             except asyncio.CancelledError:
+                # NOTE: the connection is being closed; this outcome is expected.
                 pass
 
             self._reader_task = None
@@ -265,7 +257,17 @@ class ProbeClient:
             try:
                 await self._writer.wait_closed()
             except (OSError, ConnectionError):
+                # NOTE: the connection is being closed; this outcome is expected.
                 pass
             finally:
                 self._writer = None
                 self._reader = None
+
+
+def _raise_probe_error(resp: JsonObject) -> None:
+    """Raise ``ProbeError`` if the reply carries an error."""
+    if "error" in resp:
+        err = resp["error"]
+        message = err.get("message", err) if isinstance(err, dict) else err
+
+        raise ProbeError(f"Probe error: {message}")

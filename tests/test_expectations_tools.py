@@ -60,11 +60,11 @@ def test_qt_expect_success(stub: StubClient) -> None:
     assert not error
     assert "OK: text on w1 matches" in text
     method, params = stub.calls[0]
-    assert method == "expect"
-    assert params["ref"] == "w1"
-    assert params["kind"] == "text"
-    assert params["expected"] == "hello"
-    assert params["mode"] == "equals"
+    assert "expect" == method
+    assert "w1" == params["ref"]
+    assert "text" == params["kind"]
+    assert "hello" == params["expected"]
+    assert "equals" == params["mode"]
 
 
 # wanna-split: ignore[WS204]
@@ -86,10 +86,10 @@ def test_qt_expect_passes_property_and_row(stub: StubClient) -> None:
         )
     )
     _method, params = stub.calls[0]
-    assert params["property_name"] == "text"
+    assert "text" == params["property_name"]
     run(lambda: call("qt_expect", {"ref": "w2", "kind": "model_data", "row": 1, "expected": "b"}))
     _method, params2 = stub.calls[1]
-    assert params2["row"] == 1
+    assert 1 == params2["row"]
 
 
 # wanna-split: ignore[WS204]
@@ -111,8 +111,8 @@ def test_qt_wait_until(stub: StubClient) -> None:
     assert not error
     assert '"ok": true' in text.lower()
     method, params = stub.calls[0]
-    assert method == "wait_until"
-    assert params["condition"] == "event_loop_idle"
+    assert "wait_until" == method
+    assert "event_loop_idle" == params["condition"]
     assert "window_title" not in params
     assert "class_name" not in params
     assert "ref" not in params
@@ -134,9 +134,9 @@ def test_qt_wait_until_passes_through_window_filters(stub: StubClient) -> None:
         )
     )
     _method, params = stub.calls[0]
-    assert params["window_title"] == "Save As"
-    assert params["class_name"] == "QFileDialog"
-    assert params["timeout_ms"] == 1500
+    assert "Save As" == params["window_title"]
+    assert "QFileDialog" == params["class_name"]
+    assert 1500 == params["timeout_ms"]
 
 
 def test_qt_wait_until_passes_through_signal_fields(stub: StubClient) -> None:
@@ -148,5 +148,5 @@ def test_qt_wait_until_passes_through_signal_fields(stub: StubClient) -> None:
         )
     )
     _method, params = stub.calls[0]
-    assert params["ref"] == "w5"
-    assert params["signal_name"] == "clicked"
+    assert "w5" == params["ref"]
+    assert "clicked" == params["signal_name"]

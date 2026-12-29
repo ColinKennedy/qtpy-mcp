@@ -21,16 +21,16 @@ _QMetaObject = QtCore.QMetaObject
 QObject = QtCore.QObject
 
 
+_MethodType = scoped(_QMetaMethod).MethodType
+_QML_META_ARGUMENTS = frozenset({"bool", "int", "double", "float", "qreal", "QString"})
+_QML_META_RETURNS = _QML_META_ARGUMENTS | {"void", "QVariant"}
+
+
 class _Candidate(TypedDict):
     method: QtCore.QMetaMethod
     types: list[str]
     return_type: str
     is_signal: bool
-
-
-_MethodType = scoped(_QMetaMethod).MethodType
-_QML_META_ARGUMENTS = frozenset({"bool", "int", "double", "float", "qreal", "QString"})
-_QML_META_RETURNS = _QML_META_ARGUMENTS | {"void", "QVariant"}
 
 
 def _candidates(obj: object, method_name: str) -> tuple[list[_Candidate], list[int]]:
@@ -101,7 +101,9 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
 
 def _invoke_direct(converted: list[object], method_name: str, obj: QtCore.QObject) -> bool:
     """Invoke a method on the object through the meta-object system."""
-    assert Q_ARG is not None  # the caller takes another path without it
+    if Q_ARG is None:  # the caller takes another path without it
+        raise RuntimeError("expected Q_ARG is not None")
+
     direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
     qt_args = [Q_ARG(type(v), v) for v in converted]
 

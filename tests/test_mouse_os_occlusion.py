@@ -65,6 +65,24 @@ class _Desktop:
         return self.top.title() if self.top is not None else ""
 
 
+class _Cover(QtWidgets.QWidget):
+    """Stands in for the window that covers the target."""
+
+
+@runtime_checkable
+class _QuickItem(Protocol):
+    """The parts of a QQuickItem used here; QtQuick is imported lazily."""
+
+    def width(self) -> float:
+        """Return the item width."""
+
+    def height(self) -> float:
+        """Return the item height."""
+
+    def mapToScene(self, point: QtCore.QPointF) -> QtCore.QPointF:
+        """Map an item point to scene coordinates."""
+
+
 @pytest.fixture
 def recorder() -> Iterator[_Recorder]:
     """Install a recording OS input backend."""
@@ -107,20 +125,19 @@ def _handle(widget: QtWidgets.QWidget) -> QtGui.QWindow:
     return handle
 
 
-class _Cover(QtWidgets.QWidget):
-    """Stands in for the window that covers the target."""
-
-
 @pytest.fixture
 def widget_target(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[TargetPair]:
     """Show a target widget and a window that can cover it."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     host = QtWidgets.QWidget()
     host.setWindowTitle("TARGET")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("go", host)
     button.setGeometry(20, 20, 80, 30)
     host.resize(200, 120)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     cover = _Cover()
     cover.setWindowTitle("COVER")
     _shown(qapp, host)
@@ -150,8 +167,8 @@ def test_widget_click_refused_when_covered(
     with pytest.raises(ValueError, match="COVER"):
         MouseInput(reg).mouse(reg.register(button), "click", input_mode="os")
 
-    assert recorder.calls == []  # nothing injected: it would have hit the cover
-    assert clicks == []
+    assert [] == recorder.calls  # nothing injected: it would have hit the cover
+    assert [] == clicks
     centre = button.mapToGlobal(button.rect().center())
     assert (centre.x(), centre.y()) in desktop.queried  # it hit-tested the exact click point
 
@@ -159,8 +176,8 @@ def test_widget_click_refused_when_covered(
 def _assert_right_click(centre: QtCore.QPointF, recorder: _Recorder, reply: JsonObject) -> None:
     """Assert a right click at the centre."""
     assert reply["ok"] is True
-    assert recorder.calls[0] == ("move", centre.x(), centre.y())
-    assert recorder.calls[1:] == [("button", "right", True), ("button", "right", False)]
+    assert ("move", centre.x(), centre.y()) == recorder.calls[0]
+    assert [("button", "right", True), ("button", "right", False)] == recorder.calls[1:]
 
 
 def test_widget_click_lands_on_target_when_on_top(
@@ -175,7 +192,7 @@ def test_widget_click_lands_on_target_when_on_top(
     reply = MouseInput(reg).mouse(reg.register(button), "click", button="right", input_mode="os")
     centre = button.mapToGlobal(button.rect().center())
     _assert_right_click(centre, recorder, reply)
-    assert reply["target"]["global"] == [centre.x(), centre.y()]
+    assert [centre.x(), centre.y()] == reply["target"]["global"]
 
 
 def test_widget_covered_target_is_raised_then_clicked(
@@ -196,9 +213,9 @@ def test_widget_covered_target_is_raised_then_clicked(
     monkeypatch.setattr(guard, "_bring_forward", bring_forward)
     reg = RefRegistry()
     MouseInput(reg).mouse(reg.register(button), "double_click", input_mode="os")
-    assert raised == ["raised"]
+    assert ["raised"] == raised
     downs = [c for c in recorder.calls if c[0] == "button" and c[2] is True]
-    assert len(downs) == 2  # the click was sent only after the target was on top
+    assert 2 == len(downs)  # the click was sent only after the target was on top
 
 
 def test_widget_release_is_not_blocked(
@@ -212,7 +229,7 @@ def test_widget_release_is_not_blocked(
     desktop.top = _handle(cover)
     reg = RefRegistry()
     MouseInput(reg).mouse(reg.register(button), "release", input_mode="os")
-    assert recorder.calls == [("button", "left", False)]
+    assert [("button", "left", False)] == recorder.calls
 
 
 @pytest.mark.parametrize("action", ["move", "hover", "press", "context_menu", "triple_click"])
@@ -232,7 +249,7 @@ def test_widget_every_pointer_action_refused_when_covered(
     with pytest.raises(ValueError, match="nothing was sent"):
         MouseInput(reg).mouse(reg.register(button), action, input_mode="os")
 
-    assert recorder.calls == []
+    assert [] == recorder.calls
 
 
 def test_widget_scroll_refused_when_covered_and_exact_when_on_top(
@@ -242,8 +259,10 @@ def test_widget_scroll_refused_when_covered_and_exact_when_on_top(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Scrolling is refused when covered and sent at the target when on top."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     lw = QtWidgets.QListWidget()
     lw.addItems([str(i) for i in range(100)])
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     cover = _Cover()
     _shown(qapp, lw)
     _shown(qapp, cover)
@@ -256,11 +275,11 @@ def test_widget_scroll_refused_when_covered_and_exact_when_on_top(
     with pytest.raises(ValueError, match="nothing was sent"):
         mouse.scroll(ref, dy=2, input_mode="os")
 
-    assert recorder.calls == []
+    assert [] == recorder.calls
     desktop.top = _handle(lw)
     mouse.scroll(ref, dy=2, input_mode="os")
-    assert recorder.calls[-1] == ("wheel", 0, 2)
-    assert recorder.calls[0][0] == "move"
+    assert ("wheel", 0, 2) == recorder.calls[-1]
+    assert "move" == recorder.calls[0][0]
     cover.close()
     lw.close()
 
@@ -285,7 +304,8 @@ def _quick() -> object | None:
         return None
 
 
-qml_only = pytest.mark.skipif(
+# Uses, or must run after, a definition above it, so it cannot move up.
+qml_only = pytest.mark.skipif(  # colint: ignore[STY-004]
     _quick() is None or QT_BINDING == "PySide2", reason="Qt Quick is unavailable here"
 )
 
@@ -312,8 +332,10 @@ def quick_widget(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[HostPair]:
     """Show a QQuickWidget of the test scene inside a host widget."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     host = QtWidgets.QWidget()
     lay = QtWidgets.QVBoxLayout(host)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     qw = native("QtQuickWidgets").QQuickWidget()
     qw.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
     qw.setMinimumSize(300, 200)
@@ -329,20 +351,6 @@ def quick_widget(
     _pump(qapp)
 
 
-@runtime_checkable
-class _QuickItem(Protocol):
-    """The parts of a QQuickItem used here; QtQuick is imported lazily."""
-
-    def width(self) -> float:
-        """Return the item width."""
-
-    def height(self) -> float:
-        """Return the item height."""
-
-    def mapToScene(self, point: QtCore.QPointF) -> QtCore.QPointF:
-        """Map an item point to scene coordinates."""
-
-
 def _item_centre(item: QtCore.QObject) -> QtCore.QPointF:
     assert isinstance(item, _QuickItem)
     quick_item = item
@@ -356,8 +364,8 @@ def _item_centre(item: QtCore.QObject) -> QtCore.QPointF:
 def _assert_left_click(gpt: QtCore.QPoint, recorder: _Recorder, reply: JsonObject) -> None:
     """Assert an OS left click at the point."""
     assert reply["ok"] is True and reply["input_mode"] == "os"
-    assert recorder.calls[0] == ("move", gpt.x(), gpt.y())
-    assert recorder.calls[1:] == [("button", "left", True), ("button", "left", False)]
+    assert ("move", gpt.x(), gpt.y()) == recorder.calls[0]
+    assert [("button", "left", True), ("button", "left", False)] == recorder.calls[1:]
 
 
 @qml_only
@@ -381,7 +389,7 @@ def test_qquickwindow_item_covered_refused_and_on_top_exact(
     with pytest.raises(ValueError, match="nothing was sent"):
         mouse.mouse(ref, "click", input_mode="os")
 
-    assert recorder.calls == []
+    assert [] == recorder.calls
 
     desktop.top = view
     reply = mouse.mouse(ref, "click", input_mode="os")
@@ -421,11 +429,11 @@ def test_qquickwidget_item_hit_tests_the_host_window(
     with pytest.raises(ValueError, match="nothing was sent"):
         mouse.mouse(ref, "click", input_mode="os")
 
-    assert recorder.calls == []
+    assert [] == recorder.calls
 
     desktop.top = _handle(host)  # the host top-level, not the internal offscreen surface
     mouse.mouse(ref, "click", button="right", input_mode="os")
     gpt = _quick_target_point(host, item)
-    assert recorder.calls[0] == ("move", gpt.x(), gpt.y())
-    assert recorder.calls[1:] == [("button", "right", True), ("button", "right", False)]
+    assert ("move", gpt.x(), gpt.y()) == recorder.calls[0]
+    assert [("button", "right", True), ("button", "right", False)] == recorder.calls[1:]
     cover.close()

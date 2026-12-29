@@ -26,6 +26,16 @@ logger = logging.getLogger(__name__)
 _R = TypeVar("_R")
 
 
+_MAX_INT = 2**31 - 1  # the largest C ``int``: what Qt setters and counts take
+_MAX_QVARIANT_INT = 2**63 - 1
+_ANY_VALUE_NAMES = frozenset({"object", "JSON", "JsonValue"})
+_MAX_FLOAT = 2**53  # beyond this a JSON number is no longer exact
+_NUMBER_NAMES = frozenset({"int", "float"})
+_SEQUENCE_PATTERN = re.compile(r"^(?:list|Sequence)\[(.+)\]$")
+_TUPLE_PATTERN = re.compile(r"^tuple\[(.+)\]$")
+_DICT_PATTERN = re.compile(r"^(?:dict|Mapping)\[(.+)\]$")
+
+
 def call_with_params(func: Factory[_R], params: Mapping[str, JSON]) -> _R:
     """Call ``func`` with the keyword arguments of a JSON-RPC request.
 
@@ -37,16 +47,6 @@ def call_with_params(func: Factory[_R], params: Mapping[str, JSON]) -> _R:
     ``OverflowError`` from deep inside Qt).
     """
     return func(**_checked_params(func, params))
-
-
-_MAX_INT = 2**31 - 1  # the largest C ``int``: what Qt setters and counts take
-_MAX_QVARIANT_INT = 2**63 - 1
-_ANY_VALUE_NAMES = frozenset({"object", "JSON", "JsonValue"})
-_MAX_FLOAT = 2**53  # beyond this a JSON number is no longer exact
-_NUMBER_NAMES = frozenset({"int", "float"})
-_SEQUENCE_PATTERN = re.compile(r"^(?:list|Sequence)\[(.+)\]$")
-_TUPLE_PATTERN = re.compile(r"^tuple\[(.+)\]$")
-_DICT_PATTERN = re.compile(r"^(?:dict|Mapping)\[(.+)\]$")
 
 
 def _split_before_last(separator: str, text: str) -> tuple[list[str], int]:
@@ -436,21 +436,26 @@ def as_json(value: object) -> JSON:
     raise TypeError(f"Not JSON-serialisable: {type(value).__name__}: {value!r}")
 
 
-def opt_str(mapping: Mapping[str, JSON], key: str) -> str | None:
+# Typed accessor: reading the key and checking its type is the whole job.
+def opt_str(mapping: Mapping[str, JSON], key: str) -> str | None:  # colint: ignore[API-002]
     """``mapping[key]`` as a string, or ``None`` when it is absent or ``null``."""
     value = mapping.get(key)
 
     return None if value is None else str(value)
 
 
-def opt_int(mapping: Mapping[str, JSON], key: str) -> int | None:
+# Typed accessor: reading the key and checking its type is the whole job.
+def opt_int(mapping: Mapping[str, JSON], key: str) -> int | None:  # colint: ignore[API-002]
     """``mapping[key]`` as an int, or ``None`` when it is absent or ``null``."""
     value = mapping.get(key)
 
     return None if value is None else json_int(value)
 
 
-def opt_int_list(mapping: Mapping[str, JSON], key: str) -> list[int] | None:
+# Typed accessor: reading the key and checking its type is the whole job.
+def opt_int_list(  # colint: ignore[API-002]
+    mapping: Mapping[str, JSON], key: str
+) -> list[int] | None:
     """``mapping[key]`` as a list of ints, or ``None`` when it is absent or ``null``."""
     value = mapping.get(key)
 
@@ -463,7 +468,10 @@ def opt_int_list(mapping: Mapping[str, JSON], key: str) -> list[int] | None:
     return [json_int(item) for item in value]
 
 
-def opt_float_list(mapping: Mapping[str, JSON], key: str) -> list[float] | None:
+# Typed accessor: reading the key and checking its type is the whole job.
+def opt_float_list(  # colint: ignore[API-002]
+    mapping: Mapping[str, JSON], key: str
+) -> list[float] | None:
     """``mapping[key]`` as a list of numbers, or ``None`` when it is absent or ``null``."""
     value = mapping.get(key)
 
@@ -476,7 +484,8 @@ def opt_float_list(mapping: Mapping[str, JSON], key: str) -> list[float] | None:
     return [_json_float(item) for item in value]
 
 
-def opt_tab(mapping: Mapping[str, JSON], key: str) -> int | str | None:
+# Typed accessor: reading the key and checking its type is the whole job.
+def opt_tab(mapping: Mapping[str, JSON], key: str) -> int | str | None:  # colint: ignore[API-002]
     """``mapping[key]`` as a tab index or title fragment, or ``None`` when absent."""
     value = mapping.get(key)
 

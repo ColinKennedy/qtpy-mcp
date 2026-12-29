@@ -43,137 +43,13 @@ logger = logging.getLogger(__name__)
 _QT_PY_CANDIDATES = ("Qt", "hutil.Qt")
 
 
-def _import_candidate(name: str) -> ModuleType | None:
-    try:
-        return importlib.import_module(name)
-    except ImportError as exc:
-        logger.debug("Qt.py candidate %r is not importable: %s", name, exc)
-
-        return None
-
-
-def _is_qt_py(module: ModuleType) -> bool:
-    """A real Qt.py has a binding name and has loaded its ``QtCore``."""
-    return hasattr(module, "__binding__") and hasattr(module, "QtCore")
-
-
 _BINDINGS = ("PySide2", "PySide6", "PyQt5", "PyQt6")
-
-
-def _prefer_host_binding() -> None:
-    """Point Qt.py at the binding the host already loaded.
-
-    Loading a second Qt major version into a running host aborts the process (a Houdini
-    20.5 session crashed in ``Qt6Core.dll`` when a user-site PySide6 was picked over the
-    host's PySide2). An explicit ``QT_PREFERRED_BINDING`` is left alone.
-    """
-    if "QT_PREFERRED_BINDING" in os.environ:
-        return
-
-    for binding in _BINDINGS:
-        if f"{binding}.QtCore" in sys.modules:
-            logger.debug("Host already loaded %s; asking Qt.py to use it", binding)
-            os.environ["QT_PREFERRED_BINDING"] = binding
-
-            return
-
-
-def resolve_qt_py() -> ModuleType:
-    """The Qt.py module to use, wherever the host keeps it.
-
-    Raises:
-        ImportError: No usable Qt.py exists; the message names the fix.
-    """
-    _prefer_host_binding()
-
-    for name in _QT_PY_CANDIDATES:
-        module = _import_candidate(name)
-
-        if module is None:
-            continue
-
-        if _is_qt_py(module):
-            logger.debug(
-                "Using Qt.py from %r (%s)",
-                name,
-                module.__file__ if hasattr(module, "__file__") else None,
-            )
-
-            return module
-
-        logger.debug("Candidate %r is not Qt.py (no __binding__/QtCore); skipping", name)
-
-    raise ImportError(
-        "qtpy-mcp needs Qt.py, and none was found (tried: "
-        + ", ".join(_QT_PY_CANDIDATES)
-        + "). Make Qt.py importable in the target app, or install 'qtpy-mcp[qt]'."
-    )
 
 
 _MIN_QT_PY = (2, 0, 3)
 
 
-def _version_tuple(text: str) -> tuple[int, ...]:
-    parts: list[int] = []
-
-    for piece in text.split(".")[:3]:
-        digits = "".join(ch for ch in piece if ch.isdigit())
-        parts.append(int(digits) if digits else 0)
-
-    return tuple(parts)
-
-
 _T = TypeVar("_T")
-
-
-class _WithNativeFallback:
-    """A Qt.py sub-module that falls back to the binding's own module for missing names.
-
-    Qt.py exposes only a whitelist of names. Hosts may ship an old Qt.py (Houdini 20.5 ships
-    1.2.3, which has no ``QtGui.QWindow``), so a name it lacks is looked up on the real binding
-    (``PySide2.QtGui``) instead.
-    """
-
-    def __init__(self, primary: ModuleType, binding: str, name: str) -> None:
-        self._primary = primary
-        self._native_path = f"{binding}.{name}"
-
-    def __getattr__(self, attribute: str) -> object:
-        if hasattr(self._primary, attribute):
-            return getattr(self._primary, attribute)
-
-        logger.debug(
-            "Qt.py lacks %s.%s; using the binding's own", self._primary.__name__, attribute
-        )
-        native = importlib.import_module(self._native_path)
-
-        if not hasattr(native, attribute):
-            raise AttributeError(f"{self._native_path} has no attribute {attribute!r}")
-
-        return getattr(native, attribute)
-
-
-def _qt_submodule(qt_py: ModuleType, name: str) -> ModuleType | _WithNativeFallback:
-    if not hasattr(qt_py, name):
-        raise AttributeError(f"Qt.py has no submodule {name!r}")
-
-    module: ModuleType = getattr(qt_py, name)
-    version = _version_tuple(str(qt_py.__version__) if hasattr(qt_py, "__version__") else "0")
-
-    if version >= _MIN_QT_PY:
-        return module
-
-    return _WithNativeFallback(module, str(qt_py.__binding__), name)
-
-
-if not TYPE_CHECKING:
-    Qt = resolve_qt_py()
-    QtCore = _qt_submodule(Qt, "QtCore")
-    QtGui = _qt_submodule(Qt, "QtGui")
-    QtNetwork = _qt_submodule(Qt, "QtNetwork")
-    QtWidgets = _qt_submodule(Qt, "QtWidgets")
-
-QT_MODULE: ModuleType = Qt
 
 __all__ = [
     "QT_BINDING",
@@ -199,7 +75,165 @@ __all__ = [
     "top_level_widgets",
 ]
 
-QT_BINDING: str = str(Qt.__binding__)
+
+_SHIBOKEN_FOR = {"PySide2": "shiboken2", "PySide6": "shiboken6"}
+
+
+class _WithNativeFallback:
+    """A Qt.py sub-module that falls back to the binding's own module for missing names.
+
+    Qt.py exposes only a whitelist of names. Hosts may ship an old Qt.py (Houdini 20.5 ships
+    1.2.3, which has no ``QtGui.QWindow``), so a name it lacks is looked up on the real binding
+    (``PySide2.QtGui``) instead.
+    """
+
+    def __init__(self, primary: ModuleType, binding: str, name: str) -> None:
+        self._primary = primary
+        self._native_path = f"{binding}.{name}"
+
+    def __getattr__(self, attribute: str) -> object:
+        if hasattr(self._primary, attribute):
+            return getattr(self._primary, attribute)
+
+        logger.debug(
+            "Qt.py lacks '%s'.'%s'; using the binding's own", self._primary.__name__, attribute
+        )
+        native = importlib.import_module(self._native_path)
+
+        if not hasattr(native, attribute):
+            raise AttributeError(f"{self._native_path} has no attribute {attribute!r}")
+
+        return getattr(native, attribute)
+
+
+class _Scope:
+    """``owner.<scope>.<name>`` with a fallback to the Qt5 flat ``owner.<name>``."""
+
+    def __init__(self, owner: object, scope: str) -> None:
+        self._owner = owner
+        self._scope = scope
+
+    def __getattr__(self, name: str) -> object:
+        if hasattr(self._owner, self._scope):
+            scope = getattr(self._owner, self._scope)
+
+            if scope is not None and hasattr(scope, name):
+                return getattr(scope, name)
+
+        if not hasattr(self._owner, name):
+            raise AttributeError(f"{type(self._owner).__name__} has no attribute {name!r}")
+
+        return getattr(self._owner, name)
+
+
+class _Scoped:
+    def __init__(self, owner: object) -> None:
+        self._owner = owner
+
+    def __getattr__(self, scope: str) -> _Scope:
+        return _Scope(self._owner, scope)
+
+
+def _import_candidate(name: str) -> ModuleType | None:
+    try:
+        return importlib.import_module(name)
+    except ImportError as exc:
+        logger.debug("Qt.py candidate %r is not importable: '%s'", name, exc)
+
+        return None
+
+
+def _is_qt_py(module: ModuleType) -> bool:
+    """A real Qt.py has a binding name and has loaded its ``QtCore``."""
+    return hasattr(module, "__binding__") and hasattr(module, "QtCore")
+
+
+def _prefer_host_binding() -> None:
+    """Point Qt.py at the binding the host already loaded.
+
+    Loading a second Qt major version into a running host aborts the process (a Houdini
+    20.5 session crashed in ``Qt6Core.dll`` when a user-site PySide6 was picked over the
+    host's PySide2). An explicit ``QT_PREFERRED_BINDING`` is left alone.
+    """
+    if "QT_PREFERRED_BINDING" in os.environ:
+        return
+
+    for binding in _BINDINGS:
+        if f"{binding}.QtCore" in sys.modules:
+            logger.debug("Host already loaded '%s'; asking Qt.py to use it", binding)
+            os.environ["QT_PREFERRED_BINDING"] = binding
+
+            return
+
+
+def resolve_qt_py() -> ModuleType:
+    """The Qt.py module to use, wherever the host keeps it.
+
+    Raises:
+        ImportError: No usable Qt.py exists; the message names the fix.
+    """
+    _prefer_host_binding()
+
+    for name in _QT_PY_CANDIDATES:
+        module = _import_candidate(name)
+
+        if module is None:
+            continue
+
+        if _is_qt_py(module):
+            logger.debug(
+                "Using Qt.py from %r ('%s')",
+                name,
+                module.__file__ if hasattr(module, "__file__") else None,
+            )
+
+            return module
+
+        logger.debug("Candidate %r is not Qt.py (no __binding__/QtCore); skipping", name)
+
+    raise ImportError(
+        "qtpy-mcp needs Qt.py, and none was found (tried: "
+        + ", ".join(_QT_PY_CANDIDATES)
+        + "). Make Qt.py importable in the target app, or install 'qtpy-mcp[qt]'."
+    )
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    parts: list[int] = []
+
+    for piece in text.split(".")[:3]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+
+    return tuple(parts)
+
+
+def _qt_submodule(qt_py: ModuleType, name: str) -> ModuleType | _WithNativeFallback:
+    if not hasattr(qt_py, name):
+        raise AttributeError(f"Qt.py has no submodule {name!r}")
+
+    module: ModuleType = getattr(qt_py, name)
+    version = _version_tuple(str(qt_py.__version__) if hasattr(qt_py, "__version__") else "0")
+
+    if version >= _MIN_QT_PY:
+        return module
+
+    return _WithNativeFallback(module, str(qt_py.__binding__), name)
+
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+if not TYPE_CHECKING:  # colint: ignore[STY-004]
+    Qt = resolve_qt_py()
+    QtCore = _qt_submodule(Qt, "QtCore")
+    QtGui = _qt_submodule(Qt, "QtGui")
+    QtNetwork = _qt_submodule(Qt, "QtNetwork")
+    QtWidgets = _qt_submodule(Qt, "QtWidgets")
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+QT_MODULE: ModuleType = Qt  # colint: ignore[STY-004]
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+QT_BINDING: str = str(Qt.__binding__)  # colint: ignore[STY-004]
 
 
 def native(module: str) -> ModuleType:
@@ -208,6 +242,13 @@ def native(module: str) -> ModuleType:
     Qt.py does not re-export everything (``Q_ARG`` is one example); this reaches past it.
     """
     return importlib.import_module(f"{QT_BINDING}.{module}")
+
+
+# PySide2 does not provide Q_ARG; callers fall back to calling the method directly.
+# Uses, or must run after, a definition above it, so it cannot move up.
+Q_ARG: AnyCallable | None = (  # colint: ignore[STY-004]
+    native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
+)
 
 
 def optional(value: _T) -> _T | None:
@@ -355,38 +396,6 @@ def focus_chain(window: QtWidgets.QWidget, limit: int = 5000) -> list[QtWidgets.
     return chain
 
 
-# PySide2 does not provide Q_ARG; callers fall back to calling the method directly.
-Q_ARG: AnyCallable | None = native("QtCore").Q_ARG if hasattr(native("QtCore"), "Q_ARG") else None
-
-
-class _Scope:
-    """``owner.<scope>.<name>`` with a fallback to the Qt5 flat ``owner.<name>``."""
-
-    def __init__(self, owner: object, scope: str) -> None:
-        self._owner = owner
-        self._scope = scope
-
-    def __getattr__(self, name: str) -> object:
-        if hasattr(self._owner, self._scope):
-            scope = getattr(self._owner, self._scope)
-
-            if scope is not None and hasattr(scope, name):
-                return getattr(scope, name)
-
-        if not hasattr(self._owner, name):
-            raise AttributeError(f"{type(self._owner).__name__} has no attribute {name!r}")
-
-        return getattr(self._owner, name)
-
-
-class _Scoped:
-    def __init__(self, owner: object) -> None:
-        self._owner = owner
-
-    def __getattr__(self, scope: str) -> _Scope:
-        return _Scope(self._owner, scope)
-
-
 def scoped(owner: _T) -> _T:
     """Wrap a Qt class/module so ``scoped(Qt).MouseButton.LeftButton`` works everywhere.
 
@@ -412,9 +421,6 @@ def _optional_module(name: str) -> ModuleType | None:
         logger.debug("optional module %r is not installed", name)
 
         return None
-
-
-_SHIBOKEN_FOR = {"PySide2": "shiboken2", "PySide6": "shiboken6"}
 
 
 def _shiboken() -> ModuleType | None:
@@ -480,7 +486,8 @@ def release_wrapper_parent(obj: object) -> None:
     ``setParent(None)``, which only clears that wrapper link. A no-op without shiboken, and for
     ``None`` or anything that is not a ``QObject``.
     """
-    if _shiboken() is None or not isinstance(obj, QtCore.QObject):
+    # Safe to call in any state is this function's contract.
+    if _shiboken() is None or not isinstance(obj, QtCore.QObject):  # colint: ignore[API-001]
         return
 
     if QtCore.QObject.parent(obj) is None:

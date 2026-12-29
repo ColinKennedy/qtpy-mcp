@@ -31,6 +31,7 @@ def _parse_args() -> argparse.Namespace:
 
 def _tool_sizes() -> list[tuple[int, str]]:
     """List each tool's schema size and name, largest first."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.server import mcp_server
 
     tools = asyncio.run(mcp_server.mcp.list_tools())

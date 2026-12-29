@@ -55,5 +55,8 @@ def _pump() -> float:
     return 0.01  # run again in 10 ms
 
 
-bpy.app.timers.register(_pump, persistent=True)
-print(f"qtpy-mcp probe ready: {probe.instance_id if probe else 'FAILED to start'}")
+# Uses, or must run after, a definition above it, so it cannot move up.
+bpy.app.timers.register(_pump, persistent=True)  # colint: ignore[STY-004]
+print(  # colint: ignore[STY-004]
+    f"qtpy-mcp probe ready: {probe.instance_id if probe else 'FAILED to start'}"
+)

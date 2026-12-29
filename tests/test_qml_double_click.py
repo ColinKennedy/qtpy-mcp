@@ -60,6 +60,7 @@ def host(request: pytest.FixtureRequest, qapp: QtWidgets.QApplication) -> Iterat
         window.setSource(url)
         _show(window, qapp)
     else:
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         window = native("QtQuickWidgets").QQuickWidget()
         window.setSource(url)
         _show(window, qapp)
@@ -84,7 +85,7 @@ def _pressed(host: Host, name: str) -> bool:
 
 def _expect_completed_double_click(counts: dict[str, int], host: Host) -> None:
     """Expect completed double click."""
-    assert counts["doubleClicks"] == 1
+    assert 1 == counts["doubleClicks"]
     assert counts["clicks"] >= 1, "the first press and release of the double click is a click"
     assert not _pressed(host, "dblButton"), "the button is left pressed"
 
@@ -98,7 +99,7 @@ def test_double_click_a_button_clicks_then_double_clicks_and_releases(host: Host
 
 def _expect_balanced_area_clicks(counts: dict[str, int]) -> None:
     """Expect balanced area clicks."""
-    assert counts["areaDoubleClicks"] == 1
+    assert 1 == counts["areaDoubleClicks"]
     assert counts["areaClicks"] >= 1
     assert counts["presses"] == counts["releases"]
 

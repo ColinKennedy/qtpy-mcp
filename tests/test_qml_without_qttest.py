@@ -32,8 +32,8 @@ def scene(qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch) -> Iter
 def _expect_click_result(result: InputReply, scene: Scene) -> None:
     """Expect click result."""
     assert result["ok"]
-    assert scene.prop("clicks") == 1
-    assert scene.prop("status") == "clicked"
+    assert 1 == scene.prop("clicks")
+    assert "clicked" == scene.prop("status")
 
 
 def test_click_button(scene: Scene) -> None:
@@ -48,18 +48,18 @@ def test_double_click_and_hover(scene: Scene) -> None:
     ref = scene.ref("mouseArea")
 
     scene.mouse.mouse(ref, action="double_click")
-    assert scene.prop("doubleClicks") == 1
+    assert 1 == scene.prop("doubleClicks")
     scene.mouse.mouse(ref, action="hover")
-    assert scene.prop("hovered") == "in"
+    assert "in" == scene.prop("hovered")
     scene.mouse.mouse(scene.ref("button"), action="hover")
-    assert scene.prop("hovered") == "out"
+    assert "out" == scene.prop("hovered")
 
 
 def test_right_click_menu_choice(scene: Scene) -> None:
     """Right click menu choice."""
     scene.mouse.mouse(scene.ref("menuArea"), action="context_menu", choose="Copy")
 
-    assert scene.prop("status") == "copied"
+    assert "copied" == scene.prop("status")
 
 
 def test_wheel_scrolls_a_flickable(scene: Scene) -> None:

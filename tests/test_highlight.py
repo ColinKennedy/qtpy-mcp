@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 from qtpy_mcp.probe.highlight import MAX_LINE_WIDTH_PX, Highlighter, box_rect
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -23,13 +24,11 @@ def test_box_rect_pads_around_widget() -> None:
 
 def test_box_rect_zero_padding() -> None:
     """Zero padding leaves the box unchanged."""
-    assert box_rect(10, 20, 100, 50, padding=0) == (10, 20, 100, 50)
+    assert (10, 20, 100, 50) == box_rect(10, 20, 100, 50, padding=0)
 
 
 def _increment_button(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QPushButton:
     """Return the increment button of the sample window."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
     return sample_window.findChild(_QtWidgets.QPushButton, "IncrementButton")
 
 
@@ -54,9 +53,9 @@ def test_highlight_returns_annotated_image(
     assert "image" in result
     decoded = base64.b64decode(result["image"])
     img = Image.open(io.BytesIO(decoded)).convert("RGB")
-    assert img.size == (result["width"], result["height"])
+    assert (result["width"], result["height"]) == img.size
     # line_width=1 keeps the inset at 0, so the outline is drawn right at the image edge.
-    assert img.getpixel((0, 0)) == (255, 0, 0)
+    assert (255, 0, 0) == img.getpixel((0, 0))
 
     highlighter.highlight_stop(result["highlight_id"])
 

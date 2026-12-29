@@ -45,6 +45,8 @@ def _run_client(port, fn):
 
     t = threading.Thread(target=_worker)
     t.start()
+
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QApplication = _QtWidgets.QApplication
@@ -65,6 +67,8 @@ def _run_client(port, fn):
 
 
 def _install_and_get_port(qapp):
+
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe import install
 
     probe = install(port=0)
@@ -121,11 +125,11 @@ def test_batch_sequential_click_and_read(qapp, sample_window):
     results = _run_client(port, _client)
     assert "error" not in results, results.get("error")
     batch = results["batch"]
-    assert batch["completed"] == 3
+    assert 3 == batch["completed"]
     assert batch["failed_at"] is None
     # Third step is get_text — should read "Count: 2"
     assert batch["results"][2]["ok"]
-    assert batch["results"][2]["result"]["text"] == "Count: 2"
+    assert "Count: 2" == batch["results"][2]["result"]["text"]
 
 
 # wanna-split: ignore[WS204]
@@ -147,8 +151,8 @@ def test_batch_wait_step(qapp, sample_window):
 
     results = _run_client(port, _client)
     assert "error" not in results, results.get("error")
-    assert results["resp"]["completed"] == 1
-    assert results["resp"]["results"][0]["result"]["waited_ms"] == 200
+    assert 1 == results["resp"]["completed"]
+    assert 200 == results["resp"]["results"][0]["result"]["waited_ms"]
     assert results["elapsed"] >= 0.15  # at least 150ms
 
 
@@ -176,9 +180,9 @@ def test_batch_stops_on_error(qapp, sample_window):
     assert "error" not in results, results.get("error")
     batch = results["resp"]
     # Step 0 (ping) succeeds, step 1 (bad click) fails, step 2 never runs
-    assert batch["completed"] == 1
-    assert batch["failed_at"] == 1
-    assert len(batch["results"]) == 2
+    assert 1 == batch["completed"]
+    assert 1 == batch["failed_at"]
+    assert 2 == len(batch["results"])
     assert batch["results"][0]["ok"]
     assert not batch["results"][1]["ok"]
     assert "nonexistent_ref" in batch["results"][1]["error"]
@@ -200,7 +204,7 @@ def test_batch_nested_batch_rejected(qapp, sample_window):
     results = _run_client(port, _client)
     assert "error" not in results, results.get("error")
     batch = results["resp"]
-    assert batch["failed_at"] == 0
+    assert 0 == batch["failed_at"]
     assert "Nested batch" in batch["results"][0]["error"]
 
 
@@ -220,7 +224,7 @@ def test_batch_snapshot_inline(qapp, sample_window):
     results = _run_client(port, _client)
     assert "error" not in results, results.get("error")
     batch = results["resp"]
-    assert batch["completed"] == 1
+    assert 1 == batch["completed"]
     tree_result = batch["results"][0]["result"]
     assert "tree" in tree_result
     assert "MainWindow" in tree_result["tree"]
@@ -249,10 +253,10 @@ def test_batch_find_widget_inline(qapp, sample_window):
     results = _run_client(port, _client)
     assert "error" not in results, results.get("error")
     batch = results["resp"]
-    assert batch["completed"] == 1
+    assert 1 == batch["completed"]
     fw_result = batch["results"][0]["result"]
     assert fw_result["count"] >= 1
-    assert fw_result["widgets"][0]["objectName"] == "IncrementButton"
+    assert "IncrementButton" == fw_result["widgets"][0]["objectName"]
 
 
 def test_batch_wait_ms_between_steps(qapp, sample_window):

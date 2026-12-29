@@ -16,7 +16,7 @@ from tests.real.conftest import png_of, text_of
 MIN_DISTINCT_COLOURS = 8
 
 
-def distinct_colours(image: object) -> int:
+def _distinct_colours(image: object) -> int:
     """Count the colours in the image, capped at one million."""
     colours = image.getcolors(maxcolors=1_000_000)  # type: ignore[attr-defined]
 
@@ -27,7 +27,7 @@ def _assert_panel_painted(image: Image.Image) -> None:
     """The image covers the panel and shows real content."""
     assert image.width >= 300
     assert image.height >= 400
-    assert distinct_colours(image) >= MIN_DISTINCT_COLOURS
+    assert _distinct_colours(image) >= MIN_DISTINCT_COLOURS
 
 
 def test_screenshot_of_the_docked_qml_panel(panel: QmlPanel) -> None:

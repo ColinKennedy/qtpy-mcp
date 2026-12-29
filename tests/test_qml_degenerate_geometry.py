@@ -42,7 +42,7 @@ def _call(probe: Probe, method: str, **params: JSON) -> object:
 
 def _expect_non_finite_rounding() -> None:
     """Expect non finite rounding."""
-    assert _quick.finite_round(float("nan")) == 0
+    assert 0 == _quick.finite_round(float("nan"))
     assert _quick.finite_round(float("inf")) == 2**30
     assert _quick.finite_round(float("-inf")) == -(2**30)
 
@@ -51,7 +51,7 @@ def test_finite_round_handles_non_finite_values() -> None:
     """Finite round handles non finite values."""
     _expect_non_finite_rounding()
     assert _quick.finite_round(1e300) == 2**30
-    assert _quick.finite_round(2.6) == 3
+    assert 3 == _quick.finite_round(2.6)
 
 
 def test_snapshot_lists_every_item_including_the_degenerate_ones(probe: Probe) -> None:
@@ -82,7 +82,7 @@ def test_find_and_details_work_on_a_degenerate_item(probe: Probe) -> None:
     found = _call(probe, "find_widget", object_name="infiniteHeight")
     ref = found["widgets"][0]["ref"]
     details = _call(probe, "widget_details", ref=ref)
-    assert details["objectName"] == "infiniteHeight"
+    assert "infiniteHeight" == details["objectName"]
     _call(probe, "neighbors", ref=ref)
     _call(probe, "occlusion", ref=ref, grid=3)
 

@@ -13,6 +13,7 @@ foreground window, only the topmost window at the point.
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes as wt
 import logging
 import platform
 import time
@@ -40,8 +41,6 @@ def _hit_test_supported() -> bool:
 
 def _win32_root_at(global_pt: QtCore.QPoint) -> int | None:
     """Native root window handle (``HWND``) at ``global_pt`` on Windows, ``None`` if none."""
-    import ctypes.wintypes as wt
-
     user32 = ctypes.windll.user32  # type: ignore[attr-defined,unused-ignore]
     user32.WindowFromPoint.argtypes = [wt.POINT]
     user32.WindowFromPoint.restype = wt.HWND
@@ -82,12 +81,13 @@ def _window_title_at(global_pt: QtCore.QPoint) -> str:
     if _IS_WINDOWS:
         return _win32_title(_window_id_at(global_pt))
 
-    return ""
+    return ""  # colint: ignore[API-004]
 
 
 def _win32_title(hwnd: int | None) -> str:
-    if hwnd is None:
-        return ""
+    # Zero is a valid value here, not the same as None.
+    if hwnd is None:  # colint: ignore[API-006]
+        return ""  # colint: ignore[API-004]
 
     user32 = ctypes.windll.user32  # type: ignore[attr-defined,unused-ignore]
     buffer = ctypes.create_unicode_buffer(256)
@@ -179,11 +179,13 @@ def require_pointer_target(owner: PointerOwner | None, global_pt: QtCore.QPoint,
     If something covers the point, the target window is restored/raised first and the point is
     checked again for up to a second. Skipped on platforms where Qt cannot hit-test.
     """
-    if owner is None:
+    # Only None means missing; this type's truthiness is not guaranteed.
+    # Safe to call in any state is this function's contract.
+    if owner is None:  # colint: ignore[API-006]  # colint: ignore[API-001]
         return
 
     if not _hit_test_supported():
-        logger.debug("OS pointer hit-test unavailable on this Qt platform; not verifying %s", ref)
+        logger.debug("OS pointer hit-test unavailable on this Qt platform; not verifying '%s'", ref)
 
         return
 

@@ -106,7 +106,8 @@ def resolve(tool: str, input_mode: str) -> str | None:
 
     Raises :class:`OsInputDisabledError` when ``os`` is asked for and the policy forbids it.
     """
-    if input_mode == "qt":
+    # Safe to call in any state is this function's contract.
+    if input_mode == "qt":  # colint: ignore[API-001]
         return None
 
     if input_mode == "os" and not _allows(tool):
@@ -115,9 +116,13 @@ def resolve(tool: str, input_mode: str) -> str | None:
     return input_mode
 
 
-def check_batch_step(method: str, params: Mapping[str, object]) -> str | None:
+# Looking the value up is part of this helper's job.
+def check_batch_step(  # colint: ignore[API-002]
+    method: str, params: Mapping[str, object]
+) -> str | None:
     """Why a ``qt_batch`` step may not run under the policy, or ``None``."""
-    if params.get(_PARAMETER) != "os":
+    # Safe to call in any state is this function's contract.
+    if params.get(_PARAMETER) != "os":  # colint: ignore[API-001]
         return None
 
     tool = _BATCH_METHOD_TOOLS.get(method, method)
@@ -127,7 +132,8 @@ def check_batch_step(method: str, params: Mapping[str, object]) -> str | None:
 
 def hide_parameter(tool: str, schema: dict[str, object]) -> None:
     """Remove ``input_mode`` from a tool's input schema (in place) unless the tool offers os."""
-    if _allows(tool):
+    # Safe to call in any state is this function's contract.
+    if _allows(tool):  # colint: ignore[API-001]
         return
 
     properties = schema.get("properties")

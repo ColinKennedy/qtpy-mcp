@@ -57,6 +57,24 @@ SRC = Path(os.environ.get("QTPY_MCP_NUKE_SRC") or Path(__file__).resolve().paren
 CRASH_FEEDBACK = "nukeCrashFeedback.exe"
 
 
+Snapshot = dict[str, tuple[float, int]]
+
+
+STARTUP = """import sys
+import traceback
+sys.path.insert(0, {src!r})
+sys.path.append({qt_py!r})
+try:
+    from qtpy_mcp import probe
+
+    outcome = "installed" if probe.install(name="nuke-exit-test") is not None else "failed"
+except Exception:  # report to the test through the marker file
+    outcome = "failed: " + traceback.format_exc()
+with open({marker!r}, "w") as handle:
+    handle.write(outcome)
+"""
+
+
 def _nuke_search_roots() -> list[Path]:
     """Return the folders that may hold a Nuke install."""
     roots: list[Path] = []
@@ -91,14 +109,11 @@ def find_nuke_executable() -> Path | None:
     return Path(on_path) if on_path else None
 
 
-Snapshot = dict[str, tuple[float, int]]
-
-
 def _is_fatal_event(path: Path) -> bool:
     try:
         return b'"fatal"' in path.read_bytes()
     except OSError as exc:
-        logger.debug("could not read sentry event %s: %s", path, exc)
+        logger.debug("could not read sentry event '%s': '%s'", path, exc)
 
         return False
 
@@ -141,7 +156,7 @@ def process_ids(image: str) -> set[int]:
     return {int(m.group(1)) for m in re.finditer(r'^"[^"]+","(\d+)"', done.stdout, re.MULTILINE)}
 
 
-def kill_tree(proc: subprocess.Popen[bytes]) -> None:
+def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
     """Kill this test's own Nuke and its children; never anything addressed by image name."""
     if proc.poll() is not None:
         return
@@ -153,7 +168,7 @@ def kill_tree(proc: subprocess.Popen[bytes]) -> None:
     try:
         proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
-        logger.debug("taskkill did not end PID %s; killing it directly", proc.pid)
+        logger.debug("taskkill did not end PID '%s'; killing it directly", proc.pid)
         proc.kill()
         proc.wait(timeout=15)
 
@@ -213,7 +228,7 @@ def quit_nuke(pid: int) -> None:
     try:
         asyncio.run(_call_probe(instance, "host_run", params))
     except (ToolError, OSError, TimeoutError) as exc:
-        logger.debug("scriptExit call ended: %s", exc)
+        logger.debug("scriptExit call ended: '%s'", exc)
 
 
 def _main_window(pid: int) -> int | None:
@@ -222,21 +237,6 @@ def _main_window(pid: int) -> int | None:
             return hwnd
 
     return None
-
-
-STARTUP = """import sys
-import traceback
-sys.path.insert(0, {src!r})
-sys.path.append({qt_py!r})
-try:
-    from qtpy_mcp import probe
-
-    outcome = "installed" if probe.install(name="nuke-exit-test") is not None else "failed"
-except Exception:  # report to the test through the marker file
-    outcome = "failed: " + traceback.format_exc()
-with open({marker!r}, "w") as handle:
-    handle.write(outcome)
-"""
 
 
 @pytest.fixture
@@ -301,7 +301,7 @@ def nuke_process(
     try:
         yield proc, marker, before
     finally:
-        kill_tree(proc)
+        _kill_tree(proc)
 
 
 def wait_for_main_window(proc: subprocess.Popen[bytes]) -> int:
@@ -346,7 +346,7 @@ def exercise_exit(proc: subprocess.Popen[bytes], marker: Path, crashes_before: S
         time.sleep(1)
 
     assert marker.exists(), "the start-up script never ran inside Nuke"
-    assert marker.read_text(encoding="utf-8") == "installed", (
+    assert "installed" == marker.read_text(encoding="utf-8"), (
         f"the probe did not install: {marker.read_text(encoding='utf-8')}"
     )
     assert any(i.pid == proc.pid for i in registry.list_instances()), "probe never registered"
@@ -378,12 +378,12 @@ def exercise_exit(proc: subprocess.Popen[bytes], marker: Path, crashes_before: S
 def _check_exit(proc: subprocess.Popen[bytes], spawned: set[int], crashes_before: Snapshot) -> None:
     if proc.poll() is None:
         titles = [title for _, title in _windows(proc.pid)]
-        kill_tree(proc)
+        _kill_tree(proc)
         pytest.fail(
             f"Nuke did not exit within {EXIT_TIMEOUT}s of being asked to close; windows: {titles}"
         )
 
-    assert proc.returncode == 0, f"Nuke exit code {proc.returncode:#x}"
+    assert 0 == proc.returncode, f"Nuke exit code {proc.returncode:#x}"
     assert not spawned, f"{CRASH_FEEDBACK} was started (PIDs {sorted(spawned)})"
     after = crash_evidence()
     changed = sorted(k for k in after if crashes_before.get(k) != after[k])

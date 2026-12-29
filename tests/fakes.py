@@ -20,15 +20,6 @@ from qtpy_mcp.json_types import JSON
 from qtpy_mcp.registry import InstanceInfo
 from qtpy_mcp.server import mcp_server
 
-
-def png_b64(color: tuple[int, int, int], size: tuple[int, int] = (48, 32)) -> str:
-    """Return a solid-colour PNG as base64."""
-    buf = io.BytesIO()
-    Image.new("RGB", size, color).save(buf, format="PNG")
-
-    return base64.b64encode(buf.getvalue()).decode()
-
-
 _T = TypeVar("_T")
 
 
@@ -108,6 +99,7 @@ class FakeProbe:
                 writer.write(json.dumps(resp).encode() + b"\n")
                 await writer.drain()
         except (ConnectionError, asyncio.CancelledError):
+            # NOTE: the fake server is shutting down or the client left.
             pass
         finally:
             self._writers.discard(writer)
@@ -208,6 +200,14 @@ class FakeProbe:
             }
 
         return "pong"
+
+
+def png_b64(color: tuple[int, int, int], size: tuple[int, int] = (48, 32)) -> str:
+    """Return a solid-colour PNG as base64."""
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format="PNG")
+
+    return base64.b64encode(buf.getvalue()).decode()
 
 
 @asynccontextmanager

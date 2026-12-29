@@ -11,6 +11,7 @@ from qtpy_mcp.locator_types import Locator
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.locators import LocatorService
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from tests.fixtures.sample_app import build_sample_app
 
 if TYPE_CHECKING:
     from qtpy_mcp.json_types import JsonObject
@@ -43,16 +44,23 @@ def small_ui(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[dict[str, QtWidgets.QWidget | QtWidgets.QLabel]]:
     """Show a small window with named widgets for locating."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     win.setObjectName("Win")
     layout = QtWidgets.QVBoxLayout(win)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     named = QtWidgets.QPushButton("Save")
     named.setObjectName("SaveButton")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     texted = QtWidgets.QPushButton("Cancel")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     accessible = QtWidgets.QPushButton("x")
     accessible.setAccessibleName("Close dialog")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     counter = QtWidgets.QLabel("Count: 3")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     twin_a = QtWidgets.QPushButton("OK")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     twin_b = QtWidgets.QPushButton("OK")
 
     for w in (named, texted, accessible, counter, twin_a, twin_b):
@@ -85,8 +93,8 @@ def _generate(
 
 def _assert_object_name_strategy(result: JsonObject) -> None:
     """Assert a unique, stable object-name locator."""
-    assert result["strategy"] == "object_name"
-    assert result["stability"] == "high"
+    assert "object_name" == result["strategy"]
+    assert "high" == result["stability"]
     assert result["unique"] is True
 
 
@@ -103,7 +111,7 @@ def test_accessible_name_comes_before_text(
     service: LocatorService, small_ui: dict[str, QtWidgets.QWidget | QtWidgets.QLabel]
 ) -> None:
     """Without an object name, the accessible name is preferred over text."""
-    assert _generate(service, small_ui["accessible"])["strategy"] == "accessible"
+    assert "accessible" == _generate(service, small_ui["accessible"])["strategy"]
 
 
 def test_unique_text_is_used_when_there_is_no_name(
@@ -111,8 +119,8 @@ def test_unique_text_is_used_when_there_is_no_name(
 ) -> None:
     """Unique visible text is used with medium stability."""
     result = _generate(service, small_ui["texted"])
-    assert result["strategy"] == "text"
-    assert result["stability"] == "medium"
+    assert "text" == result["strategy"]
+    assert "medium" == result["stability"]
 
 
 def test_text_with_digits_is_not_trusted(
@@ -134,15 +142,16 @@ def test_duplicate_text_falls_back_to_a_neighbour_and_still_resolves_uniquely(
     """Twins are told apart by a neighbouring widget."""
     for key in ("twin_a", "twin_b"):
         result = _generate(service, small_ui[key])
-        assert result["strategy"] == "neighbour"
+        assert "neighbour" == result["strategy"]
         locator: Locator = result["locator"]  # type: ignore[assignment]
         resolved = service.resolve_locator(locator)
-        assert resolved["count"] == 1
+        assert 1 == resolved["count"]
         assert service._registry.resolve(resolved["refs"][0]) is small_ui[key]
 
 
 def test_tree_path_is_the_last_resort(qapp: QtWidgets.QApplication) -> None:
     """Unnamed identical widgets fall back to a low-stability tree path."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(win)
     boxes = [QtWidgets.QCheckBox() for _ in range(2)]
@@ -154,11 +163,11 @@ def test_tree_path_is_the_last_resort(qapp: QtWidgets.QApplication) -> None:
     qapp.processEvents()
     service = LocatorService(RefRegistry())
     result = _generate(service, boxes[1])
-    assert result["strategy"] == "tree_path"
-    assert result["stability"] == "low"
+    assert "tree_path" == result["strategy"]
+    assert "low" == result["stability"]
     locator: Locator = result["locator"]  # type: ignore[assignment]
     resolved = service.resolve_locator(locator)
-    assert resolved["count"] == 1
+    assert 1 == resolved["count"]
     assert service._registry.resolve(resolved["refs"][0]) is boxes[1]
     win.close()
 
@@ -179,8 +188,6 @@ def test_locators_survive_moved_widgets_with_the_same_object_names(
     qapp: QtWidgets.QApplication,
 ) -> None:
     """Object-name locators still resolve after the widgets are rearranged."""
-    from tests.fixtures.sample_app import build_sample_app
-
     original: QtWidgets.QWidget = build_sample_app(qapp)
     original.show()
     qapp.processEvents()
@@ -192,7 +199,7 @@ def test_locators_survive_moved_widgets_with_the_same_object_names(
         widget = original.findChild(QtWidgets.QWidget, name)
         assert widget is not None
         locators[name] = service.generate_locator(service._registry.register(widget))["locator"]
-        assert locators[name]["strategy"] == "object_name"
+        assert "object_name" == locators[name]["strategy"]
 
     inspector = QtWidgets.QLabel
     label = next(w for w in original.findChildren(inspector) if w.text() == "Property Inspector")
@@ -212,14 +219,14 @@ def test_locators_survive_moved_widgets_with_the_same_object_names(
 
     for name, locator in locators.items():
         found = fresh.resolve_locator(locator)
-        assert found["count"] == 1, name
+        assert 1 == found["count"], name
         resolved = fresh._registry.resolve(found["refs"][0])
         assert isinstance(resolved, QtWidgets.QWidget)
         assert resolved.objectName() == name
 
-    assert fresh.resolve_locator(text_locator)["count"] == 1
+    assert 1 == fresh.resolve_locator(text_locator)["count"]
     # The tab widget has an objectName, so it is a name locator and survives too.
-    assert path_locator["strategy"] == "object_name"
-    assert fresh.resolve_locator(path_locator)["count"] == 1
+    assert "object_name" == path_locator["strategy"]
+    assert 1 == fresh.resolve_locator(path_locator)["count"]
     moved.close()
     qapp.processEvents()

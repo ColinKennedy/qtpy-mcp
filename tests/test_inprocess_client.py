@@ -18,8 +18,10 @@ class _Counter(QtWidgets.QWidget):
         super().__init__()
         self.setWindowTitle("counter")
         self.count = 0
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         self.button = QtWidgets.QPushButton("Increment")
         self.button.setObjectName("IncrementButton")
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         self.label = QtWidgets.QLabel("0")
         self.label.setObjectName("CounterLabel")
         self.edit = QtWidgets.QLineEdit()
@@ -39,6 +41,7 @@ class _Counter(QtWidgets.QWidget):
 @pytest.fixture
 def window(qapp: QtWidgets.QApplication) -> Iterator[_Counter]:
     """Show the counter window."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     w = _Counter()
     w.show()
     qapp.processEvents()
@@ -63,26 +66,26 @@ def _ref(qt: InProcessQtClient, name: str) -> str:
 def test_it_has_no_server_and_registers_nowhere(qt: InProcessQtClient) -> None:
     """The in-process client neither listens on a socket nor registers an instance."""
     assert qt.probe._rpc._server.isListening() is False
-    assert qt.instance_id == "in-process"
+    assert "in-process" == qt.instance_id
 
 
 def test_click_and_read_back(qt: InProcessQtClient, window: _Counter) -> None:
     """Two clicks on the button are reflected in the label text."""
     qt.click(_ref(qt, "IncrementButton"))
     qt.click(_ref(qt, "IncrementButton"))
-    assert window.count == 2
-    assert qt.get_text(_ref(qt, "CounterLabel"))["text"] == "2"
+    assert 2 == window.count
+    assert "2" == qt.get_text(_ref(qt, "CounterLabel"))["text"]
 
 
 def test_keys_type_without_the_desktop(qt: InProcessQtClient, window: _Counter) -> None:
     """``method="keys"`` types into the field without OS input."""
     qt.call("keys", ref=_ref(qt, "Field"), text="hello", method="keys")
-    assert window.edit.text() == "hello"
+    assert "hello" == window.edit.text()
 
 
 def test_screenshot_and_expect_and_snapshot(qt: InProcessQtClient) -> None:
     """Expect, screenshot and snapshot all work in process."""
-    assert qt.screenshot(full_window=True)[:4] == b"\x89PNG"
+    assert b"\x89PNG" == qt.screenshot(full_window=True)[:4]
     qt.call("expect", ref=_ref(qt, "CounterLabel"), kind="text", expected="0")  # raises if false
     assert "IncrementButton" in qt.snapshot()["tree"]
 
@@ -128,5 +131,5 @@ def _run_click_script() -> subprocess.CompletedProcess[str]:
 def test_qtpy_mcp_inprocess_fixture_is_headless_when_it_makes_the_app() -> None:
     """A fresh interpreter with no QApplication gets one on the offscreen platform."""
     done = _run_click_script()
-    assert done.returncode == 0, done.stderr
+    assert 0 == done.returncode, done.stderr
     assert "PLATFORM offscreen" in done.stdout

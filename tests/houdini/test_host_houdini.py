@@ -18,12 +18,12 @@ def test_host_is_houdini(houdini: HoudiniApp) -> None:
     """Host is Houdini."""
     reply = json.loads(houdini.text("qt_host", action="info"))
 
-    assert reply == {"host": "houdini"}
+    assert {"host": "houdini"} == reply
 
 
 def test_hscript_round_trip(houdini: HoudiniApp) -> None:
     """Hscript round trip."""
-    assert houdini.hscript("echo hello").strip() == "hello"
+    assert "hello" == houdini.hscript("echo hello").strip()
 
 
 def test_hscript_error_comes_back_as_an_error(houdini: HoudiniApp) -> None:
@@ -39,7 +39,7 @@ def test_houdini_selection_is_readable(houdini: HoudiniApp) -> None:
 
     reply = json.loads(houdini.text("qt_host", action="selection"))
 
-    assert reply["selection"] == ["/obj/qml_demo"]
+    assert ["/obj/qml_demo"] == reply["selection"]
 
 
 def test_houdini_gl_windows_are_qt_windows(houdini: HoudiniApp) -> None:

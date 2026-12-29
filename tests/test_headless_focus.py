@@ -67,7 +67,7 @@ def _assert_holder_untouched(holder: _Window) -> None:
     """Assert the holder is still the active window and received no text."""
     assert holder.isActiveWindow()
     assert QtWidgets.QApplication.activeWindow() is holder
-    assert holder.edit.text() == ""
+    assert "" == holder.edit.text()
 
 
 def test_keys_reach_a_background_window_without_taking_the_foreground(
@@ -81,16 +81,16 @@ def test_keys_reach_a_background_window_without_taking_the_foreground(
     keyboard.keys(ref=registry.register(target.edit), text="hello", method="keys")
     keyboard.keys(ref=registry.register(target.edit), keys="Ctrl+A")
 
-    assert target.edit.text() == "hello"
-    assert target.os_activations == 0  # the OS was never asked to move the foreground
+    assert "hello" == target.edit.text()
+    assert 0 == target.os_activations  # the OS was never asked to move the foreground
     _assert_holder_untouched(holder)
 
 
 def _assert_focused_without_activation(reply: JsonObject, target: _Window) -> None:
     """Assert the focus moved without any OS activation."""
-    assert target.os_activations == 0
+    assert 0 == target.os_activations
     assert reply["focus"] is not None
-    assert reply["focus"]["object_name"] == "target_edit"
+    assert "target_edit" == reply["focus"]["object_name"]
 
 
 def test_focus_set_does_not_ask_the_os_to_activate(
@@ -125,6 +125,6 @@ def test_shortcuts_fire_in_a_background_window(
 
     keyboard.keys(ref=registry.register(target.edit), keys="Ctrl+K")
 
-    assert fired == [True]
-    assert target.os_activations == 0
+    assert [True] == fired
+    assert 0 == target.os_activations
     assert holder.isActiveWindow()

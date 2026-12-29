@@ -36,6 +36,7 @@ OFFSCREEN_ARGS = ["-platform", "offscreen"]
 
 def _project_tree() -> QTreeWidget:
     """Build the project explorer tree."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     tree = QTreeWidget()
     tree.setObjectName("ProjectExplorer")
     tree.setHeaderLabels(["Name"])
@@ -67,11 +68,14 @@ def _graphics_view() -> QGraphicsView:
 
 def _no_layout_container() -> QWidget:
     """Build a layout-less widget with two overlapping labels."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     no_layout_container = QWidget()
     no_layout_container.setObjectName("NoLayoutContainer")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     child_a = QLabel("ChildA", no_layout_container)
     child_a.setObjectName("ChildA")
     child_a.setGeometry(0, 0, 50, 20)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     child_b = QLabel("ChildB", no_layout_container)
     child_b.setObjectName("ChildB")
     child_b.setGeometry(0, 0, 50, 20)  # overlaps with ChildA
@@ -112,6 +116,7 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
     win.setObjectName("MainWindow")
     win.resize(800, 600)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     central = QWidget()
     central.setObjectName("CentralWidget")
     win.setCentralWidget(central)
@@ -136,10 +141,12 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
     right_layout.addWidget(edit)
 
     # Counter label (updated by button click)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     counter_label = QLabel("Count: 0")
     counter_label.setObjectName("CounterLabel")
     right_layout.addWidget(counter_label)
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     btn = QPushButton("Increment")
     btn.setObjectName("IncrementButton")
     # Connect: clicking button increments the counter label
@@ -153,6 +160,7 @@ def build_sample_app(app: QApplication, rearranged: bool = False) -> QMainWindow
     right_layout.addWidget(btn)
 
     # Tab widget
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     tabs = QTabWidget()
     tabs.setObjectName("TestTabWidget")
     tabs.addTab(QTextEdit("Editor content"), "Editor")

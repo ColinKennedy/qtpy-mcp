@@ -9,9 +9,10 @@ from typing import TypedDict
 
 import pytest
 
-from qtpy_mcp.probe._qt import QtGui, QtWidgets
+from qtpy_mcp.probe._qt import QT_BINDING, QtGui, QtWidgets
 from qtpy_mcp.probe.dragdrop import DragDrop
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from tests.test_qml_input import Scene, _destroy
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -54,9 +55,12 @@ def host(
     qapp: QtWidgets.QApplication,
 ) -> Iterator[tuple[QtWidgets.QWidget, DropLabel, RefRegistry]]:
     """Show a window holding a drop target label."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = DropLabel()
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     inert = QtWidgets.QPushButton("not a target")
     layout.addWidget(label)
     layout.addWidget(inert)
@@ -81,7 +85,7 @@ def test_drop_files_onto_a_widget(
     file.write_text("x", encoding="utf-8")
     result = DragDrop(registry).drop(registry.register(label), files=[str(file)])
     assert result["accepted"] and result["action"] == "copy"
-    assert [Path(p).name for p in label.got["urls"]] == ["a.txt"]
+    assert ["a.txt"] == [Path(p).name for p in label.got["urls"]]
 
 
 # wanna-split: ignore[WS204, WS213]
@@ -92,7 +96,7 @@ def test_drop_text_and_mime(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistr
         registry.register(label), text="hello", mime={"application/x-thing": "id=3"}
     )
     assert result["accepted"]
-    assert label.got["text"] == "hello"
+    assert "hello" == label.got["text"]
     assert "application/x-thing" in result["mime_formats"]
 
 
@@ -126,12 +130,8 @@ def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRe
 
 def test_drop_onto_a_qml_drop_area(qapp: QtWidgets.QApplication) -> None:
     """Drop onto a QML drop area."""
-    from qtpy_mcp.probe._qt import QT_BINDING
-
     if QT_BINDING == "PySide2":
         pytest.skip("Qt Quick is unstable on PySide2 offscreen")
-
-    from tests.test_qml_input import Scene, _destroy
 
     scene = Scene(qapp, "drop.qml")
 
@@ -141,6 +141,6 @@ def test_drop_onto_a_qml_drop_area(qapp: QtWidgets.QApplication) -> None:
         assert result["accepted"] and scene.prop("dropped") == "from outside"
         plain = scene.drag.drop(scene.ref("plain"), text="nope")
         assert plain["accepted"] is False
-        assert scene.prop("dropCount") == 1
+        assert 1 == scene.prop("dropCount")
     finally:
         _destroy(qapp, scene.window, scene.engine)

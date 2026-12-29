@@ -37,9 +37,9 @@ def _exercise(arm: str) -> None:
                 assert target.property("lastValue") == index
 
                 if index == 0:
-                    assert slots.invoke(target, "addFour", [1, 2, 3, 4])["result"] == 10
+                    assert 10 == slots.invoke(target, "addFour", [1, 2, 3, 4])["result"]
                     value = {"saved": [1, False]}
-                    assert slots.invoke(target, "inspectVariant", [value])["result"] == 1
+                    assert 1 == slots.invoke(target, "inspectVariant", [value])["result"]
 
             assert root.setProperty("showEditor", False)
             app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

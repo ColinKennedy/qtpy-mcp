@@ -74,6 +74,7 @@ dev = [
     "make-space>=0.1.0 ; python_full_version >= '3.11'",
     "wanna-split>=0.1.2,<0.2 ; python_full_version >= '3.11'",
     "tach-signatures>=0.1.1 ; python_full_version >= '3.11'",
+    "colint~=0.22.0",
 ]
 
 [tool.uv]
@@ -107,6 +108,7 @@ ignore = [
     "RET505",
     "PERF203",  # try/except in loops is deliberate (per-widget tolerance)
     "PERF401",
+    "SIM300",  # colint STY-002 wants the expected value on the left of pytest equality
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -135,6 +137,10 @@ convention = "google"
 
 [tool.ruff.lint.isort]
 known-first-party = ["qtpy_mcp"]
+
+# ---------------------------------------------------------------- colint
+[tool.colint]
+strict = true
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]

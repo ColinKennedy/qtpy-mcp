@@ -24,7 +24,7 @@ def _stop_target(target: subprocess.Popen[bytes]) -> None:
         target.wait(timeout=5)
     except subprocess.TimeoutExpired:
         logger.error(
-            "Attached QML target PID %s did not quit after the control request", target.pid
+            "Attached QML target PID '%s' did not quit after the control request", target.pid
         )
 
         if os.name == "nt":
@@ -56,7 +56,7 @@ def _exercise(target: subprocess.Popen[bytes], gate: Path, ready: Path, source: 
         time.sleep(0.05)
 
     with QtClient.connect(pid) as client:
-        assert client.find_widget(object_name="entry", visible_only=False)["count"] == 0
+        assert 0 == client.find_widget(object_name="entry", visible_only=False)["count"]
         gate.write_text("load", encoding="utf-8")
         deadline = time.monotonic() + 10
         found = client.find_widget(object_name="entry", visible_only=False)
@@ -65,16 +65,16 @@ def _exercise(target: subprocess.Popen[bytes], gate: Path, ready: Path, source: 
             time.sleep(0.05)
             found = client.find_widget(object_name="entry", visible_only=False)
 
-        assert found["count"] == 1, found
+        assert 1 == found["count"], found
         ref = found["widgets"][0]["ref"]
         client.call("type_text", ref=ref, text="Attached late", clear_first=True)
         text = client.call("get_text", ref=ref)
         assert isinstance(text, dict)
-        assert text["text"] == "Attached late"
+        assert "Attached late" == text["text"]
         assert client.screenshot(ref=ref).startswith(b"\x89PNG")
 
     gate.write_text("quit", encoding="utf-8")
-    assert target.wait(timeout=10) == 0
+    assert 0 == target.wait(timeout=10)
 
 
 @pytest.mark.parametrize("mode", ["gui", "widgets"])

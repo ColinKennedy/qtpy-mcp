@@ -28,85 +28,25 @@ _QApplication = QtWidgets.QApplication
 _QWidget = QtWidgets.QWidget
 
 
+_FORMATS = {"PNG": "PNG", "JPEG": "JPEG", "JPG": "JPEG"}
+
+
 def _clamp_env(name: str, default: int, lo: int, hi: int) -> int:
     return max(lo, min(int(os.getenv(name, str(default))), hi))
 
 
-_DEFAULT_SCREENSHOT_MAX_WIDTH = _clamp_env("QTPY_MCP_SCREENSHOT_MAX_WIDTH", 1920, 1, 7680)
-_DEFAULT_SCREENSHOT_MAX_HEIGHT = _clamp_env("QTPY_MCP_SCREENSHOT_MAX_HEIGHT", 1080, 1, 4320)
-_DEFAULT_JPEG_QUALITY = _clamp_env("QTPY_MCP_JPEG_QUALITY", 80, 1, 100)
+# Uses, or must run after, a definition above it, so it cannot move up.
+_DEFAULT_SCREENSHOT_MAX_WIDTH = _clamp_env(  # colint: ignore[STY-004]
+    "QTPY_MCP_SCREENSHOT_MAX_WIDTH", 1920, 1, 7680
+)
+_DEFAULT_SCREENSHOT_MAX_HEIGHT = _clamp_env(  # colint: ignore[STY-004]
+    "QTPY_MCP_SCREENSHOT_MAX_HEIGHT", 1080, 1, 4320
+)
+_DEFAULT_JPEG_QUALITY = _clamp_env("QTPY_MCP_JPEG_QUALITY", 80, 1, 100)  # colint: ignore[STY-004]
 
 
-_FORMATS = {"PNG": "PNG", "JPEG": "JPEG", "JPG": "JPEG"}
-
-
-def _checked_format(format: str) -> str:
-    """The Qt image format name for ``format`` (png, jpeg or jpg); anything else is refused."""
-    if format.upper() not in _FORMATS:
-        raise ValueError(f"format must be 'png' or 'jpeg', got {format!r}")
-
-    return _FORMATS[format.upper()]
-
-
-def _check_quality(quality: int) -> None:
-    """Refuse a JPEG ``quality`` outside 1-100."""
-    if not 1 <= quality <= 100:
-        raise ValueError(f"quality must be an integer from 1 to 100, got {quality!r}")
-
-
-def _largest_window() -> QtWidgets.QWidget | QuickWindowLike:
-    """Choose the largest visible window."""
-    widget: QtWidgets.QWidget | QuickWindowLike | None
-    app = running_app()
-
-    if app is None:
-        raise ValueError("No QApplication running")
-
-    # Hosts keep zero-sized helper windows around; the real window is the biggest.
-    windows = [w for w in top_level_widgets(app) if w.isVisible() and w.width() > 0]
-
-    if windows:
-        widget = max(windows, key=lambda w: w.width() * w.height())
-    else:
-        widget = default_quick_window()
-
-        if widget is None:
-            raise ValueError("No visible top-level window")
-
-    return widget
-
-
-def _first_visible_window(app: QtWidgets.QApplication) -> QtWidgets.QWidget | QuickWindowLike:
-    """Choose the first visible window."""
-    windows = [w for w in top_level_widgets(app) if w.isVisible()]
-
-    if windows:
-        return windows[0]
-
-    widget = default_quick_window()
-
-    if widget is None:
-        raise ValueError("No visible window")
-
-    return widget
-
-
-def _active_or_first_window() -> QtWidgets.QWidget | QuickWindowLike:
-    """Choose the active window, else the first visible one."""
-    app = running_app()
-
-    if app is None:
-        raise ValueError("No QApplication running")
-
-    active = active_window(app)
-
-    if active is not None:
-        return active
-
-    return _first_visible_window(app)
-
-
-class Screenshotter:
+# Uses, or must run after, a definition above it, so it cannot move up.
+class Screenshotter:  # colint: ignore[STY-004]
     """Captures widget screenshots as base64-encoded images."""
 
     def __init__(self, registry: RefRegistry) -> None:
@@ -191,3 +131,69 @@ class Screenshotter:
             "format": fmt.lower(),
             "capture_method": method,
         }
+
+
+def _checked_format(format: str) -> str:
+    """The Qt image format name for ``format`` (png, jpeg or jpg); anything else is refused."""
+    if format.upper() not in _FORMATS:
+        raise ValueError(f"format must be 'png' or 'jpeg', got {format!r}")
+
+    return _FORMATS[format.upper()]
+
+
+def _check_quality(quality: int) -> None:
+    """Refuse a JPEG ``quality`` outside 1-100."""
+    if not 1 <= quality <= 100:
+        raise ValueError(f"quality must be an integer from 1 to 100, got {quality!r}")
+
+
+def _largest_window() -> QtWidgets.QWidget | QuickWindowLike:
+    """Choose the largest visible window."""
+    widget: QtWidgets.QWidget | QuickWindowLike | None
+    app = running_app()
+
+    if app is None:
+        raise ValueError("No QApplication running")
+
+    # Hosts keep zero-sized helper windows around; the real window is the biggest.
+    windows = [w for w in top_level_widgets(app) if w.isVisible() and w.width() > 0]
+
+    if windows:
+        widget = max(windows, key=lambda w: w.width() * w.height())
+    else:
+        widget = default_quick_window()
+
+        if not widget:
+            raise ValueError("No visible top-level window")
+
+    return widget
+
+
+def _first_visible_window(app: QtWidgets.QApplication) -> QtWidgets.QWidget | QuickWindowLike:
+    """Choose the first visible window."""
+    windows = [w for w in top_level_widgets(app) if w.isVisible()]
+
+    if windows:
+        return windows[0]
+
+    widget = default_quick_window()
+
+    if widget is None:
+        raise ValueError("No visible window")
+
+    return widget
+
+
+def _active_or_first_window() -> QtWidgets.QWidget | QuickWindowLike:
+    """Choose the active window, else the first visible one."""
+    app = running_app()
+
+    if app is None:
+        raise ValueError("No QApplication running")
+
+    active = active_window(app)
+
+    if active is not None:
+        return active
+
+    return _first_visible_window(app)

@@ -74,7 +74,7 @@ async def test_timeout_is_a_readable_error_and_a_late_reply_is_not_reused(
         await client.call("slow", timeout=0.1)
 
     await asyncio.sleep(0.5)  # the abandoned reply arrives now
-    assert await client.call("fast") == "fast"
+    assert "fast" == await client.call("fast")
 
 
 async def test_a_slow_request_does_not_block_others(
@@ -85,9 +85,9 @@ async def test_a_slow_request_does_not_block_others(
     delays["slow"] = 0.5
     slow = asyncio.create_task(client.call("slow"))
     await asyncio.sleep(0.05)
-    assert await asyncio.wait_for(client.call("fast"), timeout=0.3) == "fast"
+    assert "fast" == await asyncio.wait_for(client.call("fast"), timeout=0.3)
     assert not slow.done()
-    assert await slow == "slow"
+    assert "slow" == await slow
 
 
 async def test_probe_exit_fails_pending_calls_with_a_clear_error() -> None:

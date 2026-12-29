@@ -30,6 +30,7 @@ def main(clicks: int) -> None:
     dialog = QtWidgets.QDialog()
     layout = QtWidgets.QVBoxLayout(dialog)
     layout.addWidget(QtWidgets.QLineEdit())
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     apply_button = QtWidgets.QPushButton("Apply")
     layout.addWidget(apply_button)
     applied = {"count": 0}

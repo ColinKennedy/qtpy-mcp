@@ -25,6 +25,11 @@ _NAN = float("nan")
 _INF = float("inf")
 
 
+# ---------------------------------------------------------------- deep trees need no recursion
+
+DEPTH = 1200  # deeper than Python's default recursion limit of 1000
+
+
 @pytest.fixture
 def probe(qapp: QtWidgets.QApplication) -> Iterator[Probe]:
     """Provide a probe and shut it down afterwards."""
@@ -40,6 +45,7 @@ def probe(qapp: QtWidgets.QApplication) -> Iterator[Probe]:
 @pytest.fixture
 def button_ref(probe: Probe, qapp: QtWidgets.QApplication) -> Iterator[str]:
     """A ref to a live widget, so argument checks are reached rather than a stale-ref error."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     button = QtWidgets.QPushButton("numeric abuse")
     button.setObjectName("numericAbuseButton")
     button.show()
@@ -96,8 +102,8 @@ def test_an_int_parameter_refuses_everything_that_is_not_a_usable_whole_number(
 
 def test_an_int_parameter_takes_whole_numbers_even_as_floats() -> None:
     """A whole float becomes an int; a fractional one is refused."""
-    assert call_with_params(_numbers, {"count": 3.0}) == "3xNone"
-    assert call_with_params(_numbers, {"count": -4}) == "-4xNone"
+    assert "3xNone" == call_with_params(_numbers, {"count": 3.0})
+    assert "-4xNone" == call_with_params(_numbers, {"count": -4})
 
     with pytest.raises(ValueError, match="whole number"):
         call_with_params(_numbers, {"count": 2.5})
@@ -112,8 +118,8 @@ def test_a_float_parameter_refuses_nan_infinity_and_wrong_types(value: object) -
 
 def test_a_float_parameter_takes_an_int_and_a_float() -> None:
     """Both ints and floats are accepted for a float."""
-    assert call_with_params(_floats, {"scale": 2}) == "2None"
-    assert call_with_params(_floats, {"scale": 0.5, "point": [1, 2.5]}) == "0.5[1, 2.5]"
+    assert "2None" == call_with_params(_floats, {"scale": 2})
+    assert "0.5[1, 2.5]" == call_with_params(_floats, {"scale": 0.5, "point": [1, 2.5]})
 
 
 @pytest.mark.parametrize(
@@ -134,12 +140,12 @@ def test_nested_lists_and_dicts_are_checked_recursively() -> None:
         call_with_params(_rows, {"mime": {"text/plain": 5}})
 
     reply = call_with_params(_rows, {"regions": [[1, 2]], "mime": {"a": "b"}})
-    assert reply == "[[1, 2]]{'a': 'b'}"
+    assert "[[1, 2]]{'a': 'b'}" == reply
 
 
 def test_none_is_only_accepted_where_the_annotation_allows_it() -> None:
     """``None`` is refused unless the type allows it."""
-    assert call_with_params(_optional, {"count": None, "names": None}) == "NoneNone"
+    assert "NoneNone" == call_with_params(_optional, {"count": None, "names": None})
 
     with pytest.raises(ValueError, match="names"):
         call_with_params(_optional, {"names": [1, 2]})
@@ -176,7 +182,7 @@ def test_probe_dispatch_gives_a_value_error_not_a_type_error(probe: Probe) -> No
 def _assert_wait_rejected(reply: object, started: float) -> None:
     """Assert the first step failed quickly."""
     assert isinstance(reply, dict)
-    assert reply["failed_at"] == 0
+    assert 0 == reply["failed_at"]
     assert time.monotonic() - started < 2
 
 
@@ -220,6 +226,7 @@ def test_find_min_size_refuses_a_giant_start_size(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
     """A start size too large for Qt is refused."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
     window.setObjectName("minSizeWindow")
     window.show()
@@ -262,13 +269,14 @@ def test_screenshot_refuses_a_non_positive_size(probe: Probe, size: int) -> None
 
 def test_screenshot_accepts_jpg_as_jpeg(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     """``jpg`` is an alias for the JPEG format."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QLabel("shot")
     window.show()
 
     try:
         shot = probe._dispatch_guarded("screenshot", {"full_window": True, "format": "jpg"})
         assert isinstance(shot, dict)
-        assert shot["format"] == "jpeg"
+        assert "jpeg" == shot["format"]
     finally:
         window.close()
         window.deleteLater()
@@ -293,7 +301,7 @@ def test_qml_screenshot_validates_arguments_before_grabbing(
 
         shot = probe._dispatch_guarded("screenshot", {"ref": ref, "format": "jpeg", "quality": 90})
         assert isinstance(shot, dict)
-        assert shot["format"] == "jpeg"
+        assert "jpeg" == shot["format"]
     finally:
         view.close()
         view.deleteLater()
@@ -312,10 +320,12 @@ def test_highlight_stop_without_an_id_says_what_is_needed(probe: Probe) -> None:
     with pytest.raises(ValueError, match="highlight_id must be a string"):
         probe._dispatch_guarded("highlight_stop", {"highlight_id": 7})
 
-    assert probe._dispatch_guarded("highlight_stop", {"highlight_id": "h99"}) == {
-        "ok": False,
-        "error": "Unknown highlight_id 'h99'",
-    }
+    assert (
+        {
+            "ok": False,
+            "error": "Unknown highlight_id 'h99'",
+        }
+    ) == probe._dispatch_guarded("highlight_stop", {"highlight_id": "h99"})
 
 
 # ---------------------------------------------------------------- output budgets
@@ -350,7 +360,7 @@ def test_get_text_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, pro
 def _assert_whole_text(reply: object) -> None:
     """Assert the short text came back with no truncated marker."""
     assert isinstance(reply, dict)
-    assert reply["text"] == "hello"
+    assert "hello" == reply["text"]
     assert "truncated" not in reply
 
 
@@ -421,27 +431,25 @@ def test_to_json_keeps_ordinary_values_exact() -> None:
     """Small values convert unchanged and are reported exact."""
     value = {"a": [1, 2.5, "x", None, True], "b": {"c": "d"}}
 
-    assert to_json(value) == (value, True)
-
-
-# ---------------------------------------------------------------- deep trees need no recursion
-
-DEPTH = 1200  # deeper than Python's default recursion limit of 1000
+    assert (value, True) == to_json(value)
 
 
 @pytest.fixture
 def deep_window(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QWidget]:
     """Build a very deeply nested widget tree."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     top = QtWidgets.QWidget()
     top.resize(300, 300)
     parent = top
 
     for index in range(DEPTH):
+        # NOTE: test fixture widget; a tooltip would change what the tools under test see.
         child = QtWidgets.QWidget(parent)
         child.setObjectName(f"deepw{index}")
         child.resize(250, 250)
         parent = child
 
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QtWidgets.QLabel("deep label", parent)
     label.setObjectName("deepLabel")
     top.show()
@@ -552,7 +560,7 @@ def test_set_value_refuses_unusable_numbers_for_spin_boxes_and_sliders(
                 probe._dispatch_guarded("set_value", {"ref": ref, "value": value})
 
         probe._dispatch_guarded("set_value", {"ref": ref, "value": 7})
-        assert spin.value() == 7
+        assert 7 == spin.value()
     finally:
         spin.close()
         spin.deleteLater()
@@ -577,6 +585,7 @@ def test_an_integer_too_large_for_qt_is_refused_before_it_reaches_the_binding(
     qapp: QtWidgets.QApplication, probe: Probe
 ) -> None:
     """Huge integers raise ``ValueError`` before reaching Qt."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QtWidgets.QLabel("x")
     label.setObjectName("bigInt")
     label.show()

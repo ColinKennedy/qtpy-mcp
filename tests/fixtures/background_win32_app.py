@@ -45,6 +45,7 @@ def pump(app: QtWidgets.QApplication, seconds: float) -> None:
 def _widget_target() -> tuple[QtCore.QObject, str]:
     """Show a widget window holding the field."""
     win = QtWidgets.QMainWindow()
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     central = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(central)
     edit = QtWidgets.QLineEdit()
@@ -84,7 +85,7 @@ def make_target(kind: str) -> tuple[QtCore.QObject, str]:
     return _quick_target()
 
 
-def hwnd_of(target: QtCore.QObject) -> int:
+def _hwnd_of(target: QtCore.QObject) -> int:
     """Return the native window handle of ``target``."""
     return int(target.winId())  # type: ignore[attr-defined]
 
@@ -103,11 +104,12 @@ def main(scenario: str, kind: str) -> dict[str, object]:
     app = QtWidgets.QApplication([])
     qt = InProcessQtClient.create()
     target, field = make_target(kind)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     occluder = QtWidgets.QWidget()
     occluder.setGeometry(900, 100, 300, 200)
     occluder.show()
     pump(app, 0.5)
-    hwnd = hwnd_of(target)
+    hwnd = _hwnd_of(target)
     out: dict[str, object] = {}
 
     if scenario == "minimized_resize":
@@ -123,10 +125,10 @@ def main(scenario: str, kind: str) -> dict[str, object]:
 
     # foreground scenario: the occluder owns the foreground, then keys go to the target
     USER32.keybd_event(0x12, 0, 0, 0)
-    USER32.SetForegroundWindow(hwnd_of(occluder))
+    USER32.SetForegroundWindow(_hwnd_of(occluder))
     USER32.keybd_event(0x12, 0, 2, 0)
     pump(app, 0.5)
-    out["occluder_foreground"] = USER32.GetForegroundWindow() == hwnd_of(occluder)
+    out["occluder_foreground"] = USER32.GetForegroundWindow() == _hwnd_of(occluder)
     ref = qt.find_widget(object_name=field)["widgets"][0]["ref"]
     qt.call("keys", ref=ref, keys="Ctrl+A")
     pump(app, 0.3)

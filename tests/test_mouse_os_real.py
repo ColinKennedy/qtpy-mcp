@@ -37,7 +37,7 @@ def _run(kind: str) -> dict[str, dict[str, object]]:
         env=env,
         check=False,
     )
-    assert done.returncode == 0, done.stderr
+    assert 0 == done.returncode, done.stderr
     payload = json.loads(done.stdout.strip().splitlines()[-1])
 
     if "skipped" in payload:
@@ -66,7 +66,7 @@ def test_real_click_never_lands_on_the_covering_window(kind: str) -> None:
 
     # The cover can be raised past: the target is brought forward and gets the click.
     plain = results["covered_plain"]
-    assert plain["sink_presses"] == 0
+    assert 0 == plain["sink_presses"]
     assert plain["target_clicks"] == 1 and plain["raised"] is False
 
     # A topmost cover cannot be raised past: refuse, and inject nothing anywhere.

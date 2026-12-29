@@ -70,13 +70,6 @@ WHEEL_NOTCH = 120
 _MAX_WHEEL_NOTCHES = 5000
 
 
-def _check_notches(dx: float, dy: float) -> None:
-    """Raise ``ValueError`` for a non-finite or absurd scroll amount."""
-    for name, value in (("dx", dx), ("dy", dy)):
-        if not math.isfinite(value) or abs(value) > _MAX_WHEEL_NOTCHES:
-            raise ValueError(f"{name} must be a number of notches within +/-{_MAX_WHEEL_NOTCHES}")
-
-
 _OS_STEP_DELAY_S = 0.015
 
 logger = logging.getLogger(__name__)
@@ -173,6 +166,7 @@ class _QtPointer:
             enter = QtGui.QEnterEvent(_QPointF(local), _QPointF(local), _QPointF(global_pt))
             _QApplication.sendEvent(self.widget, enter)
         except (TypeError, AttributeError):
+            # NOTE: this binding lacks that event signature; carry on without it.
             pass
 
         self.move(global_pt)
@@ -217,13 +211,13 @@ class OsPointer:
         if actual is None or actual == want:
             return
 
-        logger.warning("OS cursor at %s after move to %s; retrying once", actual, want)
+        logger.warning("OS cursor at '%s' after move to '%s'; retrying once", actual, want)
         self.backend.move(*want)
         self._settle()
         actual = self.backend.cursor_pos()
 
         if actual != want:
-            logger.warning("OS cursor still at %s after retry (wanted %s)", actual, want)
+            logger.warning("OS cursor still at '%s' after retry (wanted '%s')", actual, want)
 
     def hover(self, global_pt: QtCore.QPoint) -> None:
         """Hover, which for the system cursor is a plain move."""
@@ -261,46 +255,6 @@ class OsPointer:
     def wait(self) -> None:
         """Give the application time to process system events."""
         self._settle()
-
-
-def make_pointer(
-    input_mode: str, widget: QtWidgets.QWidget, modifiers: list[str] | None
-) -> Pointer:
-    """Return the pointer for the requested input mode."""
-    check_mode(input_mode)
-
-    if input_mode == "os":
-        return OsPointer(os_input.get_backend())
-
-    return _QtPointer(widget, parse_modifiers(modifiers))
-
-
-def modifier_names(modifiers: list[str] | None) -> list[str]:
-    """Lower-case the modifier names, rejecting unknown ones."""
-    names = [m.lower() for m in modifiers or []]
-    unknown = [m for m in names if m not in MODIFIER_MAP]
-
-    if unknown:
-        raise ValueError(f"Unknown modifiers {unknown}; use shift, ctrl, alt, meta")
-
-    return names
-
-
-def _clean(text: str) -> str:
-    return text.replace("&", "").replace("...", "").replace("…", "").strip().lower()
-
-
-def _scroll_area_of(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractScrollArea | None:
-    """The nearest QAbstractScrollArea at or above ``widget`` (a viewport counts)."""
-    current: QtWidgets.QWidget | None = widget
-
-    while current is not None:
-        if isinstance(current, _QAbstractScrollArea):
-            return current
-
-        current = current.parentWidget()
-
-    return None
 
 
 class MouseInput:
@@ -543,7 +497,8 @@ class MouseInput:
                 _QApplication.processEvents()
 
         def poll_step() -> None:
-            if poll.error is not None or len(picked) >= len(path):
+            # Callback run by Qt, which cannot check first.
+            if poll.error is not None or len(picked) >= len(path):  # colint: ignore[API-001]
                 return
 
             if time.monotonic() > deadline:
@@ -592,7 +547,7 @@ class MouseInput:
             _QApplication.processEvents()
             QtCore.QThread.msleep(2)
 
-        if state is not None:
+        if state:
             while not state.done and time.monotonic() < deadline + 1.0:
                 _QApplication.processEvents()
                 QtCore.QThread.msleep(2)
@@ -633,7 +588,8 @@ class MouseInput:
         area = _scroll_area_of(widget)
         before = self._scroll_values(area)
 
-        if to is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if to is not None:  # colint: ignore[API-006]
             if to not in ("top", "bottom", "left", "right", "start", "end"):
                 raise ValueError("to must be one of top, bottom, left, right, start, end")
 
@@ -663,7 +619,7 @@ class MouseInput:
 
     @staticmethod
     def _scroll_values(area: QtWidgets.QAbstractScrollArea | None) -> FlickValues | None:
-        if area is None:
+        if not area:
             return None
 
         h, v = area.horizontalScrollBar(), area.verticalScrollBar()
@@ -678,7 +634,8 @@ class MouseInput:
     def _scroll_into_view(
         self, widget: QtWidgets.QWidget, row: int | None, text: str | None
     ) -> None:
-        if row is not None or text is not None:
+        # Zero, False and empty values differ from None here.
+        if row is not None or text is not None:  # colint: ignore[API-006]
             resolve_target(widget, row=row, text=text)  # scrolls the item into view
 
             return
@@ -733,6 +690,53 @@ class MouseInput:
         run_steps(steps, interval_ms=0)
 
 
+def _check_notches(dx: float, dy: float) -> None:
+    """Raise ``ValueError`` for a non-finite or absurd scroll amount."""
+    for name, value in (("dx", dx), ("dy", dy)):
+        if not math.isfinite(value) or abs(value) > _MAX_WHEEL_NOTCHES:
+            raise ValueError(f"{name} must be a number of notches within +/-{_MAX_WHEEL_NOTCHES}")
+
+
+def make_pointer(
+    input_mode: str, widget: QtWidgets.QWidget, modifiers: list[str] | None
+) -> Pointer:
+    """Return the pointer for the requested input mode."""
+    check_mode(input_mode)
+
+    if input_mode == "os":
+        return OsPointer(os_input.get_backend())
+
+    return _QtPointer(widget, parse_modifiers(modifiers))
+
+
+def modifier_names(modifiers: list[str] | None) -> list[str]:
+    """Lower-case the modifier names, rejecting unknown ones."""
+    names = [m.lower() for m in modifiers or []]
+    unknown = [m for m in names if m not in MODIFIER_MAP]
+
+    if unknown:
+        raise ValueError(f"Unknown modifiers {unknown}; use shift, ctrl, alt, meta")
+
+    return names
+
+
+def _clean(text: str) -> str:
+    return text.replace("&", "").replace("...", "").replace("…", "").strip().lower()
+
+
+def _scroll_area_of(widget: QtWidgets.QWidget) -> QtWidgets.QAbstractScrollArea | None:
+    """The nearest QAbstractScrollArea at or above ``widget`` (a viewport counts)."""
+    current: QtWidgets.QWidget | None = widget
+
+    while current is not None:
+        if isinstance(current, _QAbstractScrollArea):
+            return current
+
+        current = current.parentWidget()
+
+    return None
+
+
 def _wheel_step(
     widget: QtWidgets.QWidget,
     local: QtCore.QPoint,
@@ -764,6 +768,7 @@ def make_wheel_event(
 
         return QtGui.QWheelEvent(local, gpt, _QPoint(), angle, no_button, mods, phase, False)
     except (TypeError, AttributeError):
+        # NOTE: this binding lacks that event signature; carry on without it.
         pass
 
     orientation = _Qt.Orientation.Horizontal if angle.x() else _Qt.Orientation.Vertical

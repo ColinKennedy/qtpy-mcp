@@ -12,7 +12,7 @@ from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native
 def _grab_root(client: InProcessQtClient) -> bytes:
     """Screenshot the scene's root item through the probe."""
     found = client.find_widget(object_name="animatedRoot")
-    assert found["count"] == 1
+    assert 1 == found["count"]
     ref = found["widgets"][0]["ref"]
 
     return client.screenshot(ref=ref)
@@ -43,7 +43,7 @@ def main(mode: str) -> None:
             frames.add(frame)
             image = QtGui.QImage.fromData(frame)
             assert not image.isNull()
-            assert image.pixelColor(265, 225).name() == "#ed127a"
+            assert "#ed127a" == image.pixelColor(265, 225).name()
             calls += 2
         else:
             image = view.grabWindow()
@@ -55,7 +55,7 @@ def main(mode: str) -> None:
                 image = screen.grabWindow(view.winId()).toImage()
 
             assert not image.isNull()
-            assert image.pixelColor(265, 225).name() == "#ed127a"
+            assert "#ed127a" == image.pixelColor(265, 225).name()
 
     result = {
         "mode": mode,

@@ -12,16 +12,6 @@ from qtpy_mcp.reply_types import ThreadCheckReply, ThreadInfo, ThreadWarning
 logger = logging.getLogger(__name__)
 
 
-def _children_of(obj: QtCore.QObject) -> list[QtCore.QObject]:
-    """``obj.children()``, or nothing when the C++ object was deleted meanwhile."""
-    try:
-        return list(obj.children())
-    except RuntimeError:
-        logger.debug("thread check: %s was deleted while listing its children", type(obj).__name__)
-
-        return []
-
-
 _QObject = QtCore.QObject
 _QThread = QtCore.QThread
 _QApplication = QtWidgets.QApplication
@@ -143,3 +133,15 @@ class ThreadInspector:
             result.append(current)
             children = _children_of(current)
             pending.extend(reversed(children))
+
+
+def _children_of(obj: QtCore.QObject) -> list[QtCore.QObject]:
+    """``obj.children()``, or nothing when the C++ object was deleted meanwhile."""
+    try:
+        return list(obj.children())
+    except RuntimeError:
+        logger.debug(
+            "thread check: '%s' was deleted while listing its children", type(obj).__name__
+        )
+
+        return []

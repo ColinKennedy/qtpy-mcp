@@ -36,35 +36,6 @@ _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _MAX_REPLY_BYTES = 15 * 1024 * 1024
 
 
-def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
-    idx = buffer.find(b"\n")
-
-    if idx == -1:
-        return None, buffer
-
-    return buffer[:idx], buffer[idx + 1 :]
-
-
-def _parse_line(line: bytes) -> tuple[JSON, str | None]:
-    """``(request, None)`` for a JSON line, or ``(None, reason)`` when it cannot be decoded.
-
-    Deeply nested input raises ``RecursionError`` from the decoder and bytes that are not valid
-    text raise ``UnicodeDecodeError``; neither may escape into the Qt slot that read the line.
-    """
-    try:
-        return json.loads(line), None
-    except (ValueError, RecursionError) as exc:  # JSONDecodeError and UnicodeDecodeError are both
-        return None, f"{type(exc).__name__}: {exc}"
-
-
-def _token_matches(supplied: object, expected: str) -> bool:
-    """Constant-time token check (bytes, so non-ASCII input cannot raise)."""
-    if not isinstance(supplied, str):
-        return False
-
-    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
-
-
 class _SocketServer(_QTcpServer):
     """Create accepted sockets with a native wrapper owned by the Python binding."""
 
@@ -72,7 +43,7 @@ class _SocketServer(_QTcpServer):
         sock = QtNetwork.QTcpSocket(self)
 
         if not sock.setSocketDescriptor(socketDescriptor):
-            logger.warning("Unable to adopt an accepted RPC socket: %s", sock.errorString())
+            logger.warning("Unable to adopt an accepted RPC socket: '%s'", sock.errorString())
             sock.deleteLater()
 
             return
@@ -118,7 +89,8 @@ class JsonRpcServer(QObject):
         ``aboutToQuit``; a socket or timer callback that Qt delivers after that calls into Python
         without a thread state and crashes the host.
         """
-        if self._closed:
+        # Safe to call in any state is this function's contract.
+        if self._closed:  # colint: ignore[API-001]
             return
 
         self._closed = True
@@ -375,6 +347,35 @@ class JsonRpcServer(QObject):
         self._defer(sock)
 
 
+def _pop_line(buffer: bytes) -> tuple[bytes | None, bytes]:
+    idx = buffer.find(b"\n")
+
+    if idx == -1:
+        return None, buffer
+
+    return buffer[:idx], buffer[idx + 1 :]
+
+
+def _parse_line(line: bytes) -> tuple[JSON, str | None]:
+    """``(request, None)`` for a JSON line, or ``(None, reason)`` when it cannot be decoded.
+
+    Deeply nested input raises ``RecursionError`` from the decoder and bytes that are not valid
+    text raise ``UnicodeDecodeError``; neither may escape into the Qt slot that read the line.
+    """
+    try:
+        return json.loads(line), None
+    except (ValueError, RecursionError) as exc:  # JSONDecodeError and UnicodeDecodeError are both
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def _token_matches(supplied: object, expected: str) -> bool:
+    """Constant-time token check (bytes, so non-ASCII input cannot raise)."""
+    if not isinstance(supplied, str):
+        return False
+
+    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+
+
 def _disconnect_socket(sock: QtNetwork.QTcpSocket) -> None:
     _disconnect(sock.readyRead.disconnect, "client readyRead")
     _disconnect(sock.disconnected.disconnect, "client disconnected")
@@ -392,7 +393,7 @@ def _detach_socket(sock: QtNetwork.QTcpSocket) -> None:
     try:
         sock.setParent(None)
     except RuntimeError as exc:
-        logger.debug("client socket already deleted before detaching from its server: %s", exc)
+        logger.debug("client socket already deleted before detaching from its server: '%s'", exc)
 
         return
 
@@ -404,14 +405,14 @@ def _disconnect(disconnect: Callable[[], object], what: str) -> None:
     try:
         disconnect()
     except (RuntimeError, TypeError) as exc:
-        logger.debug("nothing to disconnect on %s: %s", what, exc)
+        logger.debug("nothing to disconnect on '%s': '%s'", what, exc)
 
 
 def _abort(sock: QtNetwork.QTcpSocket) -> None:
     try:
         sock.abort()
     except RuntimeError as exc:
-        logger.debug("client socket already deleted, not aborted: %s", exc)
+        logger.debug("client socket already deleted, not aborted: '%s'", exc)
 
 
 def _error_reply(request_id: object, code: int, message: str) -> bytes:
@@ -431,7 +432,7 @@ def _encode_reply(resp: Mapping[str, object]) -> bytes:
     try:
         payload = json.dumps(resp).encode("utf-8") + b"\n"
     except (TypeError, ValueError, RecursionError) as exc:
-        logger.warning("reply for id %r is not JSON-serialisable: %s", request_id, exc)
+        logger.warning("reply for id %r is not JSON-serialisable: '%s'", request_id, exc)
 
         return _error_reply(
             request_id, _ERROR_REPLY_UNSERIALISABLE, f"result is not JSON-serialisable: {exc}"
@@ -455,14 +456,14 @@ def _write_and_flush(sock: QtNetwork.QTcpSocket, payload: bytes) -> bool:
     try:
         sock.write(payload)
     except RuntimeError as exc:
-        logger.debug("client socket deleted before the reply was written: %s", exc)
+        logger.debug("client socket deleted before the reply was written: '%s'", exc)
 
         return False
 
     try:
         sock.flush()
     except RuntimeError as exc:
-        logger.debug("client socket deleted before the reply was flushed: %s", exc)
+        logger.debug("client socket deleted before the reply was flushed: '%s'", exc)
 
         return False
 
@@ -473,4 +474,4 @@ def _delete_later(sock: QtNetwork.QTcpSocket) -> None:
     try:
         sock.deleteLater()
     except RuntimeError as exc:
-        logger.debug("client socket already deleted: %s", exc)
+        logger.debug("client socket already deleted: '%s'", exc)

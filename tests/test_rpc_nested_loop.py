@@ -90,7 +90,7 @@ def _exchange_while_blocked(
     qapp.processEvents()
     assert not errors, errors
     by_id = {r["id"]: r["result"] for r in replies}
-    assert by_id == {1: "unblocked", 2: "ping", 3: "release"}
+    assert {1: "unblocked", 2: "ping", 3: "release"} == by_id
 
     return replies
 
@@ -102,4 +102,4 @@ def test_second_request_is_answered_while_the_first_runs_a_nested_loop(
     server = _start_nested_loop_server()
     assert server.start(0)
     replies = _exchange_while_blocked(qapp, server)
-    assert replies[0]["id"] == 2, "ping should be answered before the dialog closes"
+    assert 2 == replies[0]["id"], "ping should be answered before the dialog closes"

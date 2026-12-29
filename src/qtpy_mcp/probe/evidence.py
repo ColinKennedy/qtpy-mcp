@@ -38,95 +38,6 @@ _DIFF_HIGHLIGHT_COLOR = (255, 0, 0)
 _BASELINE_SUFFIX = ".png"
 
 
-def _baseline_path(name: str) -> Path:
-    return evidence_root() / "baselines" / f"{slugify(name)}{_BASELINE_SUFFIX}"
-
-
-def _apply_ignore_regions(image: Image.Image, regions: list[list[int]]) -> Image.Image:
-    """Paint ignore regions solid black on a copy so they never register as a diff."""
-    if not regions:
-        return image
-
-    from PIL import ImageDraw
-
-    masked = image.copy()
-    draw = ImageDraw.Draw(masked)
-
-    for region in regions:
-        if len(region) != 4:
-            raise ValueError(f"ignore_regions entries must be [x, y, width, height], got {region}")
-
-        x, y, w, h = region
-        draw.rectangle([x, y, x + w, y + h], fill=(0, 0, 0))
-
-    return masked
-
-
-def compute_diff(
-    baseline: Image.Image,
-    current: Image.Image,
-    *,
-    tolerance: float = DEFAULT_TOLERANCE,
-    pixel_threshold: int = DEFAULT_PIXEL_THRESHOLD,
-    ignore_regions: list[list[int]] | None = None,
-) -> DiffReply:
-    """Pure pixel diff between two images: no Qt, no disk I/O — easy to unit test.
-
-    Returns a dict with ``match`` (bool), ``diff_ratio`` (0-1), pixel counts, and a
-    base64-encoded PNG ``diff_image`` highlighting differing pixels in red (absent on a
-    size mismatch, where the whole image is reported as differing).
-    """
-    if not (0.0 <= tolerance <= 1.0):
-        raise ValueError("tolerance must be between 0.0 and 1.0")
-
-    from PIL import Image as PilImage
-    from PIL import ImageChops, ImageStat
-
-    if baseline.size != current.size:
-        return {
-            "match": False,
-            "error": (
-                f"size mismatch: baseline {baseline.size[0]}x{baseline.size[1]}, "
-                f"current {current.size[0]}x{current.size[1]}"
-            ),
-            "diff_ratio": 1.0,
-            "width": current.width,
-            "height": current.height,
-        }
-
-    base_rgb = baseline.convert("RGB")
-    cur_rgb = current.convert("RGB")
-    regions = ignore_regions or []
-    masked_base = _apply_ignore_regions(base_rgb, regions)
-    masked_cur = _apply_ignore_regions(cur_rgb, regions)
-
-    diff = ImageChops.difference(masked_base, masked_cur)
-    red, green, blue = diff.split()
-    total_channel_diff = ImageChops.add(ImageChops.add(red, green), blue)
-    mask = total_channel_diff.point(lambda p: 255 if p > pixel_threshold else 0)
-
-    total_pixels = cur_rgb.width * cur_rgb.height
-    diff_pixels = int(ImageStat.Stat(mask).sum[0] / 255) if total_pixels else 0
-    diff_ratio = diff_pixels / total_pixels if total_pixels else 0.0
-
-    overlay = PilImage.new("RGB", cur_rgb.size, _DIFF_HIGHLIGHT_COLOR)
-    diff_image = PilImage.composite(overlay, cur_rgb, mask)
-    buf = io.BytesIO()
-    diff_image.save(buf, format="PNG")
-
-    return {
-        "match": diff_ratio <= tolerance,
-        "diff_ratio": diff_ratio,
-        "diff_pixel_count": diff_pixels,
-        "total_pixels": total_pixels,
-        "tolerance": tolerance,
-        "pixel_threshold": pixel_threshold,
-        "width": cur_rgb.width,
-        "height": cur_rgb.height,
-        "diff_image": base64.b64encode(buf.getvalue()).decode("ascii"),
-    }
-
-
 class VisualRegression:
     """Baseline capture + pixel diff for visual regression, built on :class:`Screenshotter`."""
 
@@ -175,6 +86,7 @@ class VisualRegression:
                 name, ref, full_window, tolerance, pixel_threshold, ignore_regions, update_baseline
             )
 
+        # NOTE: Pillow may be missing in a host's Python; load it only when needed.
         from PIL import Image as PilImage
 
         shot = self._screenshotter.screenshot(ref=ref, full_window=full_window, format="png")
@@ -256,3 +168,94 @@ class VisualRegression:
         result["baseline_updated"] = False
 
         return result
+
+
+def _baseline_path(name: str) -> Path:
+    return evidence_root() / "baselines" / f"{slugify(name)}{_BASELINE_SUFFIX}"
+
+
+def _apply_ignore_regions(image: Image.Image, regions: list[list[int]]) -> Image.Image:
+    """Paint ignore regions solid black on a copy so they never register as a diff."""
+    if not regions:
+        return image
+
+    # NOTE: Pillow may be missing in a host's Python; load it only when needed.
+    from PIL import ImageDraw
+
+    masked = image.copy()
+    draw = ImageDraw.Draw(masked)
+
+    for region in regions:
+        if len(region) != 4:
+            raise ValueError(f"ignore_regions entries must be [x, y, width, height], got {region}")
+
+        x, y, w, h = region
+        draw.rectangle([x, y, x + w, y + h], fill=(0, 0, 0))
+
+    return masked
+
+
+def compute_diff(
+    baseline: Image.Image,
+    current: Image.Image,
+    *,
+    tolerance: float = DEFAULT_TOLERANCE,
+    pixel_threshold: int = DEFAULT_PIXEL_THRESHOLD,
+    ignore_regions: list[list[int]] | None = None,
+) -> DiffReply:
+    """Pure pixel diff between two images: no Qt, no disk I/O — easy to unit test.
+
+    Returns a dict with ``match`` (bool), ``diff_ratio`` (0-1), pixel counts, and a
+    base64-encoded PNG ``diff_image`` highlighting differing pixels in red (absent on a
+    size mismatch, where the whole image is reported as differing).
+    """
+    if not (0.0 <= tolerance <= 1.0):
+        raise ValueError("tolerance must be between 0.0 and 1.0")
+
+    # NOTE: Pillow may be missing in a host's Python; load it only when needed.
+    from PIL import Image as PilImage
+    from PIL import ImageChops, ImageStat
+
+    if baseline.size != current.size:
+        return {
+            "match": False,
+            "error": (
+                f"size mismatch: baseline {baseline.size[0]}x{baseline.size[1]}, "
+                f"current {current.size[0]}x{current.size[1]}"
+            ),
+            "diff_ratio": 1.0,
+            "width": current.width,
+            "height": current.height,
+        }
+
+    base_rgb = baseline.convert("RGB")
+    cur_rgb = current.convert("RGB")
+    regions = ignore_regions or []
+    masked_base = _apply_ignore_regions(base_rgb, regions)
+    masked_cur = _apply_ignore_regions(cur_rgb, regions)
+
+    diff = ImageChops.difference(masked_base, masked_cur)
+    red, green, blue = diff.split()
+    total_channel_diff = ImageChops.add(ImageChops.add(red, green), blue)
+    mask = total_channel_diff.point(lambda p: 255 if p > pixel_threshold else 0)
+
+    total_pixels = cur_rgb.width * cur_rgb.height
+    diff_pixels = int(ImageStat.Stat(mask).sum[0] / 255) if total_pixels else 0
+    diff_ratio = diff_pixels / total_pixels if total_pixels else 0.0
+
+    overlay = PilImage.new("RGB", cur_rgb.size, _DIFF_HIGHLIGHT_COLOR)
+    diff_image = PilImage.composite(overlay, cur_rgb, mask)
+    buf = io.BytesIO()
+    diff_image.save(buf, format="PNG")
+
+    return {
+        "match": diff_ratio <= tolerance,
+        "diff_ratio": diff_ratio,
+        "diff_pixel_count": diff_pixels,
+        "total_pixels": total_pixels,
+        "tolerance": tolerance,
+        "pixel_threshold": pixel_threshold,
+        "width": cur_rgb.width,
+        "height": cur_rgb.height,
+        "diff_image": base64.b64encode(buf.getvalue()).decode("ascii"),
+    }

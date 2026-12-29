@@ -34,6 +34,7 @@ class _Spied(QtWidgets.QWidget):
 @pytest.fixture
 def scene(qapp: QtWidgets.QApplication) -> Iterator[tuple[_Spied, _Spied, QtWidgets.QWidget]]:
     """Show two VTK views and a widget that holds the focus."""
+    # NOTE: optional dependency, needed only on this path.
     from vtkmodules.vtkFiltersSources import vtkSphereSource
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper, vtkRenderer
 
@@ -82,5 +83,5 @@ def test_vtk_tools_work_in_the_background(scene: tuple[_Spied, _Spied, QtWidgets
 
     assert isinstance(shot, dict) and shot["width"] > 0
     assert isinstance(info, dict) and "error" not in info
-    assert target.os_requests == 0
+    assert 0 == target.os_requests
     assert QtWidgets.QApplication.activeWindow() is holder

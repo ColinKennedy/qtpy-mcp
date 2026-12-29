@@ -80,6 +80,9 @@ jobs:
         run: uv run deadcode src tests examples
       - name: Module privacy (privata)
         run: uv run privata .
+      # Steps stop at the first failure: colint runs only once deadcode and privata have passed.
+      - name: Static analysis (colint)
+        run: uv run colint .
       - name: Spacing (make-space)
         run: uv run make-space check .
       - name: Function splitting (wanna-split)

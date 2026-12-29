@@ -53,50 +53,6 @@ _DIALOG_METHODS = {
 }
 
 
-def _plain(value: object) -> JSON:
-    """Make a signal argument JSON-safe."""
-    if value is None or isinstance(value, bool | int | float | str):
-        return value
-
-    if isinstance(value, bytes | bytearray):
-        return bytes(value).decode("utf-8", "replace")
-
-    if isinstance(value, list | tuple | set):
-        return [_plain(v) for v in value]
-
-    if isinstance(value, dict):
-        return {str(k): _plain(v) for k, v in value.items()}
-
-    return f"<{type(value).__name__}> {value}"
-
-
-def _signal_name(signal: str) -> str:
-    return signal.split("(", 1)[0].strip()
-
-
-def _signal_of(obj: object, name: str) -> SignalLike | None:
-    """The Python signal ``name`` on ``obj``; ``None`` when there is none (e.g. QML signals)."""
-    if not hasattr(obj, name):
-        return None
-
-    signal = getattr(obj, name)
-
-    return signal if isinstance(signal, SignalLike) else None
-
-
-def _close_window(window: QtWidgets.QWidget | QtGui.QWindow) -> bool:
-    """Close one top-level widget or window; ``False`` when it vetoed the close.
-
-    A wrapper a host already deleted (Nuke's menus) is skipped and counts as closed.
-    """
-    try:
-        return bool(window.close())
-    except RuntimeError as exc:
-        logger.debug("app_quit: top-level window already deleted, skipped: %s", exc)
-
-        return True
-
-
 class _SpyLike(Protocol):
     """What ``spy_read`` and ``spy_stop`` need from either kind of signal spy."""
 
@@ -107,102 +63,6 @@ class _SpyLike(Protocol):
     def sync(self) -> None: ...
 
     def stop(self) -> None: ...
-
-
-@functools.cache
-def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
-    """The bounded callback spy class, built on first use.
-
-    A ``QObject`` subclass with a ``Signal`` cannot be declared at import time: the probe is
-    imported before (and sometimes without) a usable Qt binding.
-    """
-
-    class _Spy(QtCore.QObject):
-        _forwarded = QtCore.Signal(object)
-
-        def __init__(self, obj: QtCore.QObject, name: str, signature: str | None) -> None:
-            super().__init__()
-            self.obj = obj
-            self.name = name
-            self.events: list[JsonObject] = []
-            self.dropped = 0
-            self._active = True
-            self._forwarded.connect(self._record_args)
-            self.slot = self._forward
-            self._meta_connection: QtCore.QMetaObject.Connection | None = None
-
-            if signature is not None:
-                # PySide accepts the SIGNAL() signature prefix for meta-object connections.
-                connection = QtCore.QObject.connect(obj, f"2{signature}", self.slot)
-
-                if not connection:
-                    raise ValueError(f"Could not connect to {type(obj).__name__}.{signature}")
-
-                self._meta_connection = connection
-
-                return
-
-            signal = _signal_of(obj, name)
-
-            if signal is None:
-                raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
-
-            signal.connect(self.slot)
-
-        def _forward(self, *args: object) -> None:
-            if self._active:
-                self._forwarded.emit(args)
-
-        @QtCore.Slot(object)
-        def _record_args(self, args: object) -> None:
-            if self._active and isinstance(args, tuple):
-                self._record(*args)
-
-        def _record(self, *args: object) -> None:
-            if len(self.events) >= _SPY_MAX_EVENTS:
-                self.events.pop(0)
-                self.dropped += 1
-
-            self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
-
-        def sync(self) -> None:
-            return
-
-        def stop(self) -> None:
-            self._active = False
-
-            if self._meta_connection is not None:
-                if not QtCore.QObject.disconnect(self._meta_connection):
-                    logger.debug("QML spy %s already disconnected", self.name)
-
-                self.deleteLater()
-
-                return
-
-            try:
-                signal = _signal_of(self.obj, self.name)
-            except RuntimeError as exc:
-                logger.debug("Spy sender %s disappeared before cleanup: %s", self.name, exc)
-                signal = None
-
-            if signal is None:
-                self.deleteLater()
-
-                return
-
-            try:
-                signal.disconnect(self.slot)
-            except (RuntimeError, TypeError) as exc:
-                logger.debug(
-                    "spy on %s.%s: already disconnected: %s",
-                    type(self.obj).__name__,
-                    self.name,
-                    exc,
-                )
-
-            self.deleteLater()
-
-    return _Spy
 
 
 class _QmlSpy:
@@ -277,41 +137,6 @@ class _FakeReplyFactory:
         self.cls = FakeReply
 
 
-def _limited_text_reply(full_text: str) -> ClipboardReply:
-    """Build the reply for clipboard text, noting any cut."""
-    text_value, cut = limit_text(full_text)
-    reply: ClipboardReply = {"text": text_value}
-
-    if cut:
-        reply["length"] = len(full_text)
-        reply["truncated"] = True
-
-    return reply
-
-
-def _clipboard_reply(cb: QtGui.QClipboard) -> ClipboardReply:
-    """Report the clipboard text, cut to the reply limit."""
-    full_text = cb.text()
-
-    return _limited_text_reply(full_text)
-
-
-def _find_animations() -> list[QtCore.QAbstractAnimation]:
-    """Find every animation owned by the application or its windows."""
-    app = QtWidgets.QApplication.instance()
-    found: list[QtCore.QAbstractAnimation] = []
-
-    if app is not None:
-        roots: list[QtCore.QObject] = [app, *top_level_widgets(app)]
-
-        for root in roots:
-            for anim in root.findChildren(QtCore.QAbstractAnimation):
-                if not any(anim is seen for seen in found):
-                    found.append(anim)
-
-    return found
-
-
 class AppControl:
     """Signals, spies, settings, clipboard, animation time, dialog and network stubs."""
 
@@ -342,7 +167,7 @@ class AppControl:
         def shut_down() -> None:
             for window in top_level_widgets(app):
                 if not _close_window(window):
-                    logger.debug("app_quit: %s vetoed the close; shutdown stopped", window)
+                    logger.debug("app_quit: '%s' vetoed the close; shutdown stopped", window)
 
                     return
 
@@ -352,7 +177,7 @@ class AppControl:
                     continue
 
                 if not _close_window(qwindow):
-                    logger.debug("app_quit: %s vetoed the close; shutdown stopped", qwindow)
+                    logger.debug("app_quit: '%s' vetoed the close; shutdown stopped", qwindow)
 
                     return
 
@@ -485,7 +310,8 @@ class AppControl:
         """Read one key, or all keys when ``key`` is omitted."""
         s = self._settings(file)
 
-        if key is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if key is not None:  # colint: ignore[API-006]
             return {"key": key, "exists": bool(s.contains(key)), "value": _plain(s.value(key))}
 
         return {"file": s.fileName(), "values": {k: _plain(s.value(k)) for k in s.allKeys()}}
@@ -506,7 +332,8 @@ class AppControl:
         """Set the clipboard text when ``text`` is given; always return what it holds."""
         cb = QtWidgets.QApplication.clipboard()
 
-        if text is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if text is not None:  # colint: ignore[API-006]
             cb.setText(text)
 
         return _clipboard_reply(cb)
@@ -657,7 +484,10 @@ class AppControl:
                 "data": _plain(payload) if isinstance(payload, bytes) else None,
             }
         )
-        assert self._reply_factory is not None
+
+        if self._reply_factory is None:
+            raise RuntimeError("expected self._reply_factory is not None")
+
         reply = self._reply_factory.cls(mgr, url, status, body)
 
         def finish() -> None:
@@ -697,3 +527,179 @@ class AppControl:
             self._network_calls.clear()
 
         return result
+
+
+def _plain(value: object) -> JSON:
+    """Make a signal argument JSON-safe."""
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+
+    if isinstance(value, bytes | bytearray):
+        return bytes(value).decode("utf-8", "replace")
+
+    if isinstance(value, list | tuple | set):
+        return [_plain(v) for v in value]
+
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+
+    return f"<{type(value).__name__}> {value}"
+
+
+def _signal_name(signal: str) -> str:
+    return signal.split("(", 1)[0].strip()
+
+
+def _signal_of(obj: object, name: str) -> SignalLike | None:
+    """The Python signal ``name`` on ``obj``; ``None`` when there is none (e.g. QML signals)."""
+    if not hasattr(obj, name):
+        return None
+
+    signal = getattr(obj, name)
+
+    return signal if isinstance(signal, SignalLike) else None
+
+
+def _close_window(window: QtWidgets.QWidget | QtGui.QWindow) -> bool:
+    """Close one top-level widget or window; ``False`` when it vetoed the close.
+
+    A wrapper a host already deleted (Nuke's menus) is skipped and counts as closed.
+    """
+    try:
+        return bool(window.close())
+    except RuntimeError as exc:
+        logger.debug("app_quit: top-level window already deleted, skipped: '%s'", exc)
+
+        return True
+
+
+@functools.cache
+def _spy_factory() -> Callable[[QtCore.QObject, str, str | None], _SpyLike]:
+    """The bounded callback spy class, built on first use.
+
+    A ``QObject`` subclass with a ``Signal`` cannot be declared at import time: the probe is
+    imported before (and sometimes without) a usable Qt binding.
+    """
+
+    class _Spy(QtCore.QObject):
+        _forwarded = QtCore.Signal(object)
+
+        def __init__(self, obj: QtCore.QObject, name: str, signature: str | None) -> None:
+            super().__init__()
+            self.obj = obj
+            self.name = name
+            self.events: list[JsonObject] = []
+            self.dropped = 0
+            self._active = True
+            self._forwarded.connect(self._record_args)
+            self.slot = self._forward
+            self._meta_connection: QtCore.QMetaObject.Connection | None = None
+
+            # An empty string is a value of its own here, not the same as None.
+            if signature is not None:  # colint: ignore[API-006]
+                # PySide accepts the SIGNAL() signature prefix for meta-object connections.
+                connection = QtCore.QObject.connect(obj, f"2{signature}", self.slot)
+
+                if not connection:
+                    raise ValueError(f"Could not connect to {type(obj).__name__}.{signature}")
+
+                self._meta_connection = connection
+
+                return
+
+            signal = _signal_of(obj, name)
+
+            if signal is None:
+                raise ValueError(f"{type(obj).__name__} has no signal {name!r}")
+
+            signal.connect(self.slot)
+
+        def _forward(self, *args: object) -> None:
+            if self._active:
+                self._forwarded.emit(args)
+
+        @QtCore.Slot(object)
+        def _record_args(self, args: object) -> None:
+            if self._active and isinstance(args, tuple):
+                self._record(*args)
+
+        def _record(self, *args: object) -> None:
+            if len(self.events) >= _SPY_MAX_EVENTS:
+                self.events.pop(0)
+                self.dropped += 1
+
+            self.events.append({"time": time.time(), "args": [_plain(a) for a in args]})
+
+        def sync(self) -> None:
+            return
+
+        def stop(self) -> None:
+            self._active = False
+
+            if self._meta_connection is not None:
+                if not QtCore.QObject.disconnect(self._meta_connection):
+                    logger.debug("QML spy '%s' already disconnected", self.name)
+
+                self.deleteLater()
+
+                return
+
+            try:
+                signal = _signal_of(self.obj, self.name)
+            except RuntimeError as exc:
+                logger.debug("Spy sender '%s' disappeared before cleanup: '%s'", self.name, exc)
+                signal = None
+
+            if signal is None:
+                self.deleteLater()
+
+                return
+
+            try:
+                signal.disconnect(self.slot)
+            except (RuntimeError, TypeError) as exc:
+                logger.debug(
+                    "spy on '%s'.'%s': already disconnected: '%s'",
+                    type(self.obj).__name__,
+                    self.name,
+                    exc,
+                )
+
+            self.deleteLater()
+
+    return _Spy
+
+
+def _limited_text_reply(full_text: str) -> ClipboardReply:
+    """Build the reply for clipboard text, noting any cut."""
+    text_value, cut = limit_text(full_text)
+    reply: ClipboardReply = {"text": text_value}
+
+    if cut:
+        reply["length"] = len(full_text)
+        reply["truncated"] = True
+
+    return reply
+
+
+def _clipboard_reply(cb: QtGui.QClipboard) -> ClipboardReply:
+    """Report the clipboard text, cut to the reply limit."""
+    full_text = cb.text()
+
+    return _limited_text_reply(full_text)
+
+
+def _find_animations() -> list[QtCore.QAbstractAnimation]:
+    """Find every animation owned by the application or its windows."""
+    app = QtWidgets.QApplication.instance()
+    found: list[QtCore.QAbstractAnimation] = []
+
+    if app is not None:
+        roots: list[QtCore.QObject] = [app, *top_level_widgets(app)]
+
+        for root in roots:
+            for anim in root.findChildren(QtCore.QAbstractAnimation):
+                if not any(anim is seen for seen in found):
+                    found.append(anim)
+
+    return found

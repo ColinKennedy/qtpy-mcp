@@ -23,100 +23,6 @@ _QColor = QtGui.QColor
 _QFont = QtGui.QFont
 
 
-def _kind(dialog: object) -> str:
-    for name, cls in (
-        ("message", _QMessageBox),
-        ("file", _QFileDialog),
-        ("color", _QColorDialog),
-        ("font", _QFontDialog),
-        ("input", _QInputDialog),
-    ):
-        if isinstance(dialog, cls):
-            return name
-
-    return "dialog"
-
-
-def _clean(text: str) -> str:
-    return text.replace("&", "").strip()
-
-
-def _visible_dialogs(app: QtWidgets.QApplication) -> list[QtWidgets.QDialog]:
-    """Return the open dialogs, rejecting when there are none."""
-    visible = [w for w in top_level_widgets(app) if isinstance(w, _QDialog) and w.isVisible()]
-
-    if not visible:
-        raise ValueError("No dialog is open")
-
-    return visible
-
-
-def _fill_path(dialog: QtWidgets.QDialog, path: str | list[str] | None) -> None:
-    """Select the given path or paths in a file dialog."""
-    if path is not None:
-        if not isinstance(dialog, _QFileDialog):
-            raise ValueError("path only applies to file dialogs")
-
-        paths = [path] if isinstance(path, str) else list(path)
-        dialog.selectFile(paths[0])
-        # selectFile ignores files the (asynchronous) model has not listed yet, so
-        # type the name too, which is what accept() reads.
-        # The stubs say findChild() never returns None; it does when nothing matches.
-        edit = optional(dialog.findChild(QtWidgets.QLineEdit, "fileNameEdit"))
-
-        if edit is None:
-            edit = optional(dialog.findChild(QtWidgets.QLineEdit))
-
-        if edit is not None:
-            edit.setText(paths[0] if len(paths) == 1 else " ".join(f'"{p}"' for p in paths))
-
-
-def _require_color(color: str) -> QtGui.QColor:
-    """Parse a color name, rejecting an invalid one."""
-    qcolor = _QColor(color)
-
-    if not qcolor.isValid():
-        raise ValueError(f"Invalid colour {color!r}")
-
-    return qcolor
-
-
-def _fill_value(dialog: QtWidgets.QDialog, value: object) -> None:
-    """Set the value of an input dialog."""
-    if value is not None:
-        if not isinstance(dialog, _QInputDialog):
-            raise ValueError("value only applies to input dialogs")
-
-        mode = dialog.inputMode()
-
-        if mode == _QInputDialog.InputMode.IntInput:
-            dialog.setIntValue(to_qt_int(value))
-        elif mode == _QInputDialog.InputMode.DoubleInput:
-            dialog.setDoubleValue(to_qt_float(value))
-        else:
-            dialog.setTextValue(str(value))
-
-
-def _find_button(button: str, dialog: QtWidgets.QDialog) -> str:
-    """Find a dialog button by its label."""
-    candidates = dialog.buttons() if isinstance(dialog, _QMessageBox) else []
-
-    if not candidates:
-        candidates = dialog.findChildren(QtWidgets.QAbstractButton)
-
-    wanted = _clean(button).casefold()
-    match = next((b for b in candidates if _clean(b.text()).casefold() == wanted), None)
-
-    if match is None:
-        names = [_clean(b.text()) for b in candidates]
-
-        raise ValueError(f"No button {button!r}. Buttons: {names}")
-
-    match.click()
-
-    return _clean(match.text())
-
-
 class DialogActions:
     """Drive modal and modeless ``QDialog`` windows."""
 
@@ -175,7 +81,8 @@ class DialogActions:
 
     def _wants_quick(self, ref: str | None) -> bool:
         """QML Popup/Dialog/Menu refs, or no ref while only a QML popup is open."""
-        if ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is not None:  # colint: ignore[API-006]
             return _quick_widgets.is_popup(self._registry.resolve(ref))
 
         app = _QApplication.instance()
@@ -195,7 +102,8 @@ class DialogActions:
         return obj
 
     def _resolve(self, ref: str | None) -> _QDialog:
-        if ref is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if ref is not None:  # colint: ignore[API-006]
             return self._require_dialog(ref)
 
         app = _QApplication.instance()
@@ -275,7 +183,8 @@ class DialogActions:
     ) -> None:
         _fill_path(dialog, path)
 
-        if color is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if color is not None:  # colint: ignore[API-006]
             if not isinstance(dialog, _QColorDialog):
                 raise ValueError("color only applies to colour dialogs")
 
@@ -283,16 +192,19 @@ class DialogActions:
 
             dialog.setCurrentColor(qcolor)
 
-        if font_family is not None or font_size is not None:
+        # Zero, False and empty values differ from None here.
+        if font_family is not None or font_size is not None:  # colint: ignore[API-006]
             if not isinstance(dialog, _QFontDialog):
                 raise ValueError("font_family/font_size only apply to font dialogs")
 
             font = _QFont(dialog.currentFont())
 
-            if font_family is not None:
+            # An empty string is a value of its own here, not the same as None.
+            if font_family is not None:  # colint: ignore[API-006]
                 font.setFamily(font_family)
 
-            if font_size is not None:
+            # Zero is a valid value here, not the same as None.
+            if font_size is not None:  # colint: ignore[API-006]
                 font.setPointSizeF(float(font_size))
 
             dialog.setCurrentFont(font)
@@ -307,7 +219,8 @@ class DialogActions:
         kind = _kind(dialog)
         clicked: str | None = None
 
-        if button is not None:
+        # An empty string is a value of its own here, not the same as None.
+        if button is not None:  # colint: ignore[API-006]
             clicked = _find_button(button, dialog)
         else:
             dialog.accept()
@@ -327,3 +240,98 @@ class DialogActions:
             result["color"] = dialog.currentColor().name()
 
         return result
+
+
+def _kind(dialog: object) -> str:
+    for name, cls in (
+        ("message", _QMessageBox),
+        ("file", _QFileDialog),
+        ("color", _QColorDialog),
+        ("font", _QFontDialog),
+        ("input", _QInputDialog),
+    ):
+        if isinstance(dialog, cls):
+            return name
+
+    return "dialog"
+
+
+def _clean(text: str) -> str:
+    return text.replace("&", "").strip()
+
+
+def _visible_dialogs(app: QtWidgets.QApplication) -> list[QtWidgets.QDialog]:
+    """Return the open dialogs, rejecting when there are none."""
+    visible = [w for w in top_level_widgets(app) if isinstance(w, _QDialog) and w.isVisible()]
+
+    if not visible:
+        raise ValueError("No dialog is open")
+
+    return visible
+
+
+def _fill_path(dialog: QtWidgets.QDialog, path: str | list[str] | None) -> None:
+    """Select the given path or paths in a file dialog."""
+    # An empty string is a value of its own here, not the same as None.
+    if path is not None:  # colint: ignore[API-006]
+        if not isinstance(dialog, _QFileDialog):
+            raise ValueError("path only applies to file dialogs")
+
+        paths = [path] if isinstance(path, str) else list(path)
+        dialog.selectFile(paths[0])
+        # selectFile ignores files the (asynchronous) model has not listed yet, so
+        # type the name too, which is what accept() reads.
+        # The stubs say findChild() never returns None; it does when nothing matches.
+        edit = optional(dialog.findChild(QtWidgets.QLineEdit, "fileNameEdit"))
+
+        if edit is None:
+            edit = optional(dialog.findChild(QtWidgets.QLineEdit))
+
+        if edit is not None:
+            edit.setText(paths[0] if len(paths) == 1 else " ".join(f'"{p}"' for p in paths))
+
+
+def _require_color(color: str) -> QtGui.QColor:
+    """Parse a color name, rejecting an invalid one."""
+    qcolor = _QColor(color)
+
+    if not qcolor.isValid():
+        raise ValueError(f"Invalid colour {color!r}")
+
+    return qcolor
+
+
+def _fill_value(dialog: QtWidgets.QDialog, value: object) -> None:
+    """Set the value of an input dialog."""
+    if value is not None:
+        if not isinstance(dialog, _QInputDialog):
+            raise ValueError("value only applies to input dialogs")
+
+        mode = dialog.inputMode()
+
+        if mode == _QInputDialog.InputMode.IntInput:
+            dialog.setIntValue(to_qt_int(value))
+        elif mode == _QInputDialog.InputMode.DoubleInput:
+            dialog.setDoubleValue(to_qt_float(value))
+        else:
+            dialog.setTextValue(str(value))
+
+
+def _find_button(button: str, dialog: QtWidgets.QDialog) -> str:
+    """Find a dialog button by its label."""
+    candidates = dialog.buttons() if isinstance(dialog, _QMessageBox) else []
+
+    if not candidates:
+        candidates = dialog.findChildren(QtWidgets.QAbstractButton)
+
+    wanted = _clean(button).casefold()
+    match = next((b for b in candidates if _clean(b.text()).casefold() == wanted), None)
+
+    if match is None:
+        names = [_clean(b.text()) for b in candidates]
+
+        raise ValueError(f"No button {button!r}. Buttons: {names}")
+
+    match.click()
+
+    return _clean(match.text())

@@ -24,29 +24,6 @@ SCRIPT = Path(__file__).resolve().parent / "fixtures" / "os_apply_clicks.py"
 CLICKS = 20
 
 
-@pytest.mark.real
-@pytest.mark.requires_socket
-@pytest.mark.skipif(
-    not os_input_allowed(),
-    reason="real OS input only runs in CI on a virtual display "
-    "(QTPY_MCP_REAL_OS_INPUT=1 and QTPY_MCP_REAL_PLATFORM=xcb)",
-)
-def test_repeated_os_clicks_on_apply_all_register() -> None:
-    """Every real OS click on the Apply button is counted."""
-    env = {**os.environ, "QT_QPA_PLATFORM": platform()}
-    proc = subprocess.run(
-        [sys.executable, "-X", "faulthandler", str(SCRIPT), str(CLICKS)],
-        capture_output=True,
-        text=True,
-        timeout=90,
-        env=env,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
-    counts = json.loads(proc.stdout.strip().splitlines()[-1])
-    assert counts == {"clicks": CLICKS, "applied": CLICKS}
-
-
 class _DriftingBackend(os_input.OsBackend):
     """Reports the cursor at a drifted spot for the first ``drift_moves`` moves."""
 
@@ -66,6 +43,29 @@ class _DriftingBackend(os_input.OsBackend):
         return self._pos if self.readable else None
 
 
+@pytest.mark.real
+@pytest.mark.requires_socket
+@pytest.mark.skipif(
+    not os_input_allowed(),
+    reason="real OS input only runs in CI on a virtual display "
+    "(QTPY_MCP_REAL_OS_INPUT=1 and QTPY_MCP_REAL_PLATFORM=xcb)",
+)
+def test_repeated_os_clicks_on_apply_all_register() -> None:
+    """Every real OS click on the Apply button is counted."""
+    env = {**os.environ, "QT_QPA_PLATFORM": platform()}
+    proc = subprocess.run(
+        [sys.executable, "-X", "faulthandler", str(SCRIPT), str(CLICKS)],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env=env,
+        check=False,
+    )
+    assert 0 == proc.returncode, proc.stderr
+    counts = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert {"clicks": CLICKS, "applied": CLICKS} == counts
+
+
 @pytest.fixture(autouse=True)
 def _no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os_input, "pause", lambda seconds: None)
@@ -75,7 +75,7 @@ def test_cursor_readback_match_does_not_retry() -> None:
     """A cursor that lands correctly is moved once."""
     backend = _DriftingBackend(drift_moves=0)
     mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
-    assert backend.moves == [(10, 20)]
+    assert [(10, 20)] == backend.moves
 
 
 def test_cursor_readback_drift_retries_once_and_recovers(
@@ -87,7 +87,7 @@ def test_cursor_readback_drift_retries_once_and_recovers(
     with caplog.at_level(logging.WARNING, logger=mouse.logger.name):
         mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
 
-    assert backend.moves == [(10, 20), (10, 20)]
+    assert [(10, 20), (10, 20)] == backend.moves
     assert any("retrying once" in r.getMessage() for r in caplog.records)
     assert not any("still at" in r.getMessage() for r in caplog.records)
 
@@ -99,7 +99,7 @@ def test_cursor_readback_gives_up_after_one_retry(caplog: pytest.LogCaptureFixtu
     with caplog.at_level(logging.WARNING, logger=mouse.logger.name):
         mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
 
-    assert len(backend.moves) == 2
+    assert 2 == len(backend.moves)
     assert any("still at" in r.getMessage() for r in caplog.records)
 
 
@@ -107,4 +107,4 @@ def test_backend_without_readback_never_retries() -> None:
     """A backend that cannot read the cursor moves it once."""
     backend = _DriftingBackend(drift_moves=5, readable=False)
     mouse.OsPointer(backend).move(QtCore.QPoint(10, 20))
-    assert backend.moves == [(10, 20)]
+    assert [(10, 20)] == backend.moves

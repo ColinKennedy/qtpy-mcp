@@ -60,6 +60,7 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
 @pytest.fixture
 def sink(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWidget]:
     """A widget window that takes the OS foreground away from the QML window."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     widget = QtWidgets.QWidget()
     widget.show()
     widget.activateWindow()
@@ -87,7 +88,7 @@ def test_qml_os_keys_activate_window_before_injecting(
     """QML OS keys activate window before injecting."""
     result = scene.keyboard.keys(ref=scene.ref("field"), text="abc", input_mode="os")
     _expect_window_activated(result, scene, sink)
-    assert recorder.calls == [("text", "abc")]
+    assert [("text", "abc")] == recorder.calls
     field = scene.window.findChild(QtQuick.QQuickItem, "field")
     assert field.hasActiveFocus()
 
@@ -106,4 +107,4 @@ def test_qml_os_keys_refuse_when_window_cannot_be_foreground(
     with pytest.raises(ValueError, match="not the OS foreground"):
         scene.keyboard.keys(ref=scene.ref("field"), text="abc", input_mode="os")
 
-    assert recorder.calls == []  # nothing leaked into the window that holds the foreground
+    assert [] == recorder.calls  # nothing leaked into the window that holds the foreground

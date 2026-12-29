@@ -31,6 +31,7 @@ from mcp.types import CallToolResult
 from qtpy_mcp import registry
 from qtpy_mcp.server import mcp_server
 from qtpy_mcp.server.instances import InstanceManager
+from tests.nuke.qml_modules import qml_import_path
 from tests.real.conftest import Harness, text_of
 
 logger = logging.getLogger(__name__)
@@ -42,43 +43,16 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "nuke"
 _SCRUBBED_PREFIXES = ("PYTHON", "QT_", "QTPY_MCP_", "NUKE_", "FOUNDRY_", "HIERO_")
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark this folder's tests and skip them when not enabled."""
-    for item in items:
-        if "tests/nuke" in item.nodeid.replace("\\", "/"):
-            item.add_marker(pytest.mark.nuke)
+# ----------------------------------------------------------------------------------------- QML
 
-            if not os.environ.get(ENV_VAR):
-                item.add_marker(pytest.mark.skip(reason=f"set {ENV_VAR} to the Nuke install dir"))
-
-
-def nuke_executable() -> Path:
-    """The Nuke GUI executable of the install, whatever its version (``Nuke17.1.exe``...)."""
-    root = Path(os.environ[ENV_VAR])
-    candidates = sorted(root.glob("Nuke[0-9]*.exe"))
-    assert candidates, f"no Nuke<version>.exe under {root}"
-
-    return candidates[-1]
-
-
-def clean_environment(registry_dir: Path, nuke_path: Path | None = None) -> dict[str, str]:
-    """A production-like environment: nothing that mentions qtpy-mcp reaches Nuke.
-
-    ``nuke_path`` is added as ``NUKE_PATH``, Nuke's own way to load site menus and panels.
-    """
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.upper().startswith(_SCRUBBED_PREFIXES)
-    }
-    env["PYTHONNOUSERSITE"] = "1"
-    # Only the registry location is shared, so this test run never sees other apps.
-    env[registry._ENV_DIR] = str(registry_dir)
-
-    if nuke_path is not None:
-        env["NUKE_PATH"] = str(nuke_path)
-
-    return env
+# Every demo runs under both ways a Nuke tool opens QML: a QQuickWidget and a QQuickView window.
+VARIANTS = [
+    ("demo_controls", "widget"),
+    ("demo_controls", "view"),
+    ("demo_plain", "widget"),
+    ("demo_plain", "view"),
+]
+SCENE_NODES = ("qml_demo", "Viewer1")
 
 
 class NukeApp:
@@ -123,7 +97,8 @@ class NukeApp:
         """Run Python statements in Nuke (Nuke's Tcl ``python -exec``). Braces must balance."""
         self.tcl("python -exec {" + statements + "}")
 
-    def run_script(self, path: Path, **variables: str) -> None:
+    # Looking the value up is part of this helper's job.
+    def run_script(self, path: Path, **variables: str) -> None:  # colint: ignore[API-002]
         """Run a Python file inside Nuke with the given string variables set first."""
         assigns = "".join(f"{key}={value!r}; " for key, value in variables.items())
         file = path.as_posix()
@@ -140,18 +115,125 @@ class NukeApp:
 
     def stop(self) -> None:
         """Close this Nuke and the helper processes it started (and nothing else)."""
-        if self.proc.poll() is None:
-            subprocess.run(
-                ["taskkill", "/PID", str(self.pid), "/T", "/F"],
-                check=False,
-                capture_output=True,
-            )
+        subprocess.run(
+            ["taskkill", "/PID", str(self.pid), "/T", "/F"],
+            check=False,
+            capture_output=True,
+        )
 
-            try:
-                self.proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(timeout=15)
+        try:
+            self.proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=15)
+
+
+class QmlDemo:
+    """The QML demo open in Nuke, addressed by QML ``objectName``."""
+
+    def __init__(self, app: NukeApp, qml: str, hosting: str) -> None:
+        """Store the collaborators and initial state."""
+        self.app = app
+        self.qml = qml
+        self.hosting = hosting
+
+    @property
+    def is_controls(self) -> bool:
+        """Return whether this is the controls demo."""
+        return self.qml == "demo_controls"
+
+    def ref(self, object_name: str, wait_seconds: float = 3.0) -> str:
+        """Ref of a QML item; QML creates items asynchronously (popups, delegates), so retry."""
+        deadline = time.monotonic() + wait_seconds
+
+        while True:
+            out = self.app.text("qt_find_widget", visible_only=False, object_name=object_name)
+            match = re.search(r"\[ref=([^\]]+)\]", out)
+
+            if match:
+                return match.group(1)
+
+            if time.monotonic() >= deadline:
+                pytest.fail(
+                    f"no QML item named {object_name!r} in {self.qml} ({self.hosting}): {out}"
+                )
+
+            time.sleep(0.2)
+
+    def has(self, object_name: str) -> bool:
+        """Whether an item with this objectName exists right now (no waiting)."""
+        result = self.app.call("qt_find_widget", visible_only=False, object_name=object_name)
+
+        return not result.is_error and "Found" in text_of(result)
+
+    def call(self, tool: str, **args: object) -> CallToolResult:
+        """Call an MCP tool addressed to this app."""
+        return self.app.call(tool, **args)
+
+    def text(self, tool: str, **args: object) -> str:
+        """Call a tool, assert it succeeded and return its text."""
+        return self.app.text(tool, **args)
+
+    def label(self, object_name: str) -> str:
+        """The text of a QML label or field, read through ``qt_get_text``."""
+        out = self.app.text("qt_get_text", ref=self.ref(object_name))
+
+        return out.split("\n", 2)[-1].strip()
+
+    def show_page(self, tab_name: str) -> None:
+        """Click a tab and wait until its page is the current one."""
+        index = {"tabControls": 0, "tabNodes": 1, "tabLog": 2}[tab_name]
+        self.app.text("qt_click", ref=self.ref(tab_name))
+
+        if self.is_controls:
+            self.app.text(
+                "qt_expect", ref=self.ref(tab_name), kind="property",
+                property_name="checked", expected=True, timeout_ms=3000,
+            )  # fmt: skip
+        else:
+            self.app.text(
+                "qt_expect", ref=self.ref("tabs"), kind="property",
+                property_name="currentIndex", expected=index, timeout_ms=3000,
+            )  # fmt: skip
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark this folder's tests and skip them when not enabled."""
+    for item in items:
+        if "tests/nuke" in item.nodeid.replace("\\", "/"):
+            item.add_marker(pytest.mark.nuke)
+
+            if not os.environ.get(ENV_VAR):
+                item.add_marker(pytest.mark.skip(reason=f"set {ENV_VAR} to the Nuke install dir"))
+
+
+def nuke_executable() -> Path:
+    """The Nuke GUI executable of the install, whatever its version (``Nuke17.1.exe``...)."""
+    root = Path(os.environ[ENV_VAR])
+    candidates = sorted(root.glob("Nuke[0-9]*.exe"))
+    assert candidates, f"no Nuke<version>.exe under {root}"
+
+    return candidates[-1]
+
+
+def clean_environment(registry_dir: Path, nuke_path: Path | None = None) -> dict[str, str]:
+    """A production-like environment: nothing that mentions qtpy-mcp reaches Nuke.
+
+    ``nuke_path`` is added as ``NUKE_PATH``, Nuke's own way to load site menus and panels.
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.upper().startswith(_SCRUBBED_PREFIXES)
+    }
+    env["PYTHONNOUSERSITE"] = "1"
+    # Only the registry location is shared, so this test run never sees other apps.
+    env[registry._ENV_DIR] = str(registry_dir)
+
+    if nuke_path:
+        env["NUKE_PATH"] = str(nuke_path)
+
+    return env
 
 
 @pytest.fixture(scope="session")
@@ -171,6 +253,7 @@ def _registry_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 @pytest.fixture(scope="session")
 def harness(_registry_dir: Path) -> Iterator[Harness]:
     """Provide a harness connected to a fresh instance manager."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.server import capabilities
 
     # Session fixtures (``qml_imports``) call tools before the per-test autouse fixture runs.
@@ -194,7 +277,9 @@ def untouched_nuke(harness: Harness, _registry_dir: Path) -> Iterator[NukeApp]:
     app = NukeApp(harness, proc)
 
     yield app
-    app.stop()
+
+    if app.proc.poll() is None:
+        app.stop()
 
 
 def window_titles(pid: int) -> list[str]:
@@ -254,7 +339,7 @@ def attach_when_ready(app: NukeApp) -> str:
         if not result.is_error:
             return last
 
-        logger.debug("qt_attach not yet: %s", last)
+        logger.debug("qt_attach not yet: '%s'", last)
         time.sleep(3)
 
     pytest.fail(f"qt_attach never succeeded within {ATTACH_TIMEOUT}s; last answer:\n{last}")
@@ -345,18 +430,6 @@ def nuke(untouched_nuke: NukeApp) -> NukeApp:
     pytest.fail("the attached probe never registered")
 
 
-# ----------------------------------------------------------------------------------------- QML
-
-# Every demo runs under both ways a Nuke tool opens QML: a QQuickWidget and a QQuickView window.
-VARIANTS = [
-    ("demo_controls", "widget"),
-    ("demo_controls", "view"),
-    ("demo_plain", "widget"),
-    ("demo_plain", "view"),
-]
-SCENE_NODES = ("qml_demo", "Viewer1")
-
-
 def qt_binding_and_version(app: NukeApp) -> tuple[str, str]:
     """The Qt binding of the running Nuke and its version, whichever Nuke it is."""
     for binding in ("PySide6", "PySide2"):
@@ -373,80 +446,9 @@ def qt_binding_and_version(app: NukeApp) -> tuple[str, str]:
 @pytest.fixture(scope="session")
 def qml_imports(nuke: NukeApp) -> str:
     """A QML import folder (an untouched Nuke ships none), matching the Nuke's own Qt."""
-    from tests.nuke.qml_modules import qml_import_path
-
     binding, version = qt_binding_and_version(nuke)
 
     return qml_import_path(binding, version).as_posix()
-
-
-class QmlDemo:
-    """The QML demo open in Nuke, addressed by QML ``objectName``."""
-
-    def __init__(self, app: NukeApp, qml: str, hosting: str) -> None:
-        """Store the collaborators and initial state."""
-        self.app = app
-        self.qml = qml
-        self.hosting = hosting
-
-    @property
-    def is_controls(self) -> bool:
-        """Return whether this is the controls demo."""
-        return self.qml == "demo_controls"
-
-    def ref(self, object_name: str, wait_seconds: float = 3.0) -> str:
-        """Ref of a QML item; QML creates items asynchronously (popups, delegates), so retry."""
-        deadline = time.monotonic() + wait_seconds
-
-        while True:
-            out = self.app.text("qt_find_widget", visible_only=False, object_name=object_name)
-            match = re.search(r"\[ref=([^\]]+)\]", out)
-
-            if match:
-                return match.group(1)
-
-            if time.monotonic() >= deadline:
-                pytest.fail(
-                    f"no QML item named {object_name!r} in {self.qml} ({self.hosting}): {out}"
-                )
-
-            time.sleep(0.2)
-
-    def has(self, object_name: str) -> bool:
-        """Whether an item with this objectName exists right now (no waiting)."""
-        result = self.app.call("qt_find_widget", visible_only=False, object_name=object_name)
-
-        return not result.is_error and "Found" in text_of(result)
-
-    def call(self, tool: str, **args: object) -> CallToolResult:
-        """Call an MCP tool addressed to this app."""
-        return self.app.call(tool, **args)
-
-    def text(self, tool: str, **args: object) -> str:
-        """Call a tool, assert it succeeded and return its text."""
-        return self.app.text(tool, **args)
-
-    def label(self, object_name: str) -> str:
-        """The text of a QML label or field, read through ``qt_get_text``."""
-        out = self.app.text("qt_get_text", ref=self.ref(object_name))
-
-        return out.split("\n", 2)[-1].strip()
-
-    def show_page(self, tab_name: str) -> None:
-        """Click a tab and wait until its page is the current one."""
-        index = {"tabControls": 0, "tabNodes": 1, "tabLog": 2}[tab_name]
-        self.app.text("qt_click", ref=self.ref(tab_name))
-
-        if self.is_controls:
-            self.app.text(
-                "qt_expect", ref=self.ref(tab_name), kind="property",
-                property_name="checked", expected=True, timeout_ms=3000,
-            )  # fmt: skip
-        else:
-            self.app.text(
-                "qt_expect", ref=self.ref("tabs"), kind="property",
-                property_name="currentIndex", expected=index, timeout_ms=3000,
-            )  # fmt: skip
 
 
 def _wait_until_gone(nuke: NukeApp) -> None:

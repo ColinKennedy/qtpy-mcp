@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
@@ -112,8 +113,10 @@ _DISPATCH_PATTERN = re.compile(r'if method == "(\w+)":\s*return call_with_params
 
 def _control_column(QtWidgets: ModuleType) -> QWidget:
     """Build a widget holding one of each numeric-input control."""
+    # NOTE: throwaway widget for a measurement script; nobody hovers it.
     central: QWidget = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(central)
+    # NOTE: throwaway widget for a measurement script; nobody hovers it.
     button = QtWidgets.QPushButton("Go")
     button.setObjectName("sweepButton")
     slider = QtWidgets.QSlider()
@@ -126,9 +129,11 @@ def _control_column(QtWidgets: ModuleType) -> QWidget:
     field.setObjectName("sweepField")
     scroll = QtWidgets.QScrollArea()
     scroll.setObjectName("sweepFlick")
+    # NOTE: throwaway widget for a measurement script; nobody hovers it.
     inner = QtWidgets.QWidget()
     inner.resize(900, 900)
     scroll.setWidget(inner)
+    # NOTE: throwaway widget for a measurement script; nobody hovers it.
     lst = QtWidgets.QListWidget()
     lst.setObjectName("sweepList")
     lst.addItems([f"row {i}" for i in range(50)])
@@ -141,6 +146,7 @@ def _control_column(QtWidgets: ModuleType) -> QWidget:
 
 def _show_sweep_window(central: QWidget) -> object:
     """Show a window around the swept controls."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe._qt import QtWidgets
 
     win = QtWidgets.QMainWindow()
@@ -154,6 +160,7 @@ def _show_sweep_window(central: QWidget) -> object:
 
 def build_widget_app() -> dict[str, object]:
     """A QMainWindow holding one of each numeric-ish widget; returns objectName -> widget."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe._qt import QtWidgets
 
     central = _control_column(QtWidgets)
@@ -163,6 +170,7 @@ def build_widget_app() -> dict[str, object]:
 
 def _load_engine() -> object:
     """Load the sweep's QML scene."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe._qt import QtCore, native
 
     engine = native("QtQml").QQmlApplicationEngine()
@@ -211,6 +219,7 @@ def _bound_methods(
 
 def discover(probe: object) -> dict[str, AnyCallable]:
     """Map every RPC method name to the bound function that serves it."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe import _APP_CONTROL_METHODS, Probe
 
     return _bound_methods(probe, Probe, _APP_CONTROL_METHODS)
@@ -218,8 +227,6 @@ def discover(probe: object) -> dict[str, AnyCallable]:
 
 def pump(app: object, ms: int = 300) -> None:
     """Process Qt events for a while."""
-    import time
-
     end = time.monotonic() + ms / 1000
 
     while time.monotonic() < end:
@@ -233,12 +240,12 @@ def _find_refs(probe: Probe) -> dict[str, str]:
 
     for name in ("sweepButton", "sweepSlider", "sweepFlick", "sweepList", "sweepField"):
         reply = probe._dispatch_guarded("find_widget", {"object_name": name, "visible_only": False})
-        assert isinstance(reply, dict)
-        widgets = reply["widgets"]
-        assert isinstance(widgets, list)
-        assert widgets, (name, reply)
-        first = widgets[0]
-        assert isinstance(first, dict)
+        widgets = reply.get("widgets") if isinstance(reply, dict) else None
+        first = widgets[0] if isinstance(widgets, list) and widgets else None
+
+        if not isinstance(first, dict):
+            raise RuntimeError(f"no widget named {name!r}: {reply!r}")
+
         refs[name] = str(first["ref"])
 
     return refs
@@ -246,6 +253,7 @@ def _find_refs(probe: Probe) -> dict[str, str]:
 
 def _application() -> object:
     """Return the running QApplication, creating one if there is none."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe._qt import QtWidgets, optional
 
     return optional(QtWidgets.QApplication.instance()) or QtWidgets.QApplication(sys.argv[:1])
@@ -253,16 +261,21 @@ def _application() -> object:
 
 def child_main(kind: str, method: str | None) -> None:
     """Run inside the subprocess: ``--list`` prints method names, else abuse ``method``."""
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe import install
 
     app = _application()
     keep = build_widget_app() if kind == "widget" else build_qml_app()
     pump(app, 600)
     probe = install(port=0)
-    assert probe is not None
+
+    if probe is None:
+        raise RuntimeError("expected probe is not None")
+
     methods = discover(probe)
 
-    if method is None:
+    # An empty string is a value of its own here, not the same as None.
+    if method is None:  # colint: ignore[API-006]
         print(json.dumps(sorted(methods)), flush=True)  # noqa: T201
 
         return
@@ -363,7 +376,8 @@ def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tu
     stderr_lines: list[str] = []
 
     def read_out() -> None:
-        assert proc.stdout is not None
+        if proc.stdout is None:
+            raise RuntimeError("expected proc.stdout is not None")
 
         for line in proc.stdout:
             lines.put(line.rstrip("\n"))
@@ -371,7 +385,9 @@ def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tu
         lines.put(None)
 
     def read_err() -> None:
-        assert proc.stderr is not None
+        if proc.stderr is None:
+            raise RuntimeError("expected proc.stderr is not None")
+
         stderr_lines.extend(line.rstrip("\n") for line in proc.stderr)
 
     threads = [threading.Thread(target=read_out, daemon=True)]

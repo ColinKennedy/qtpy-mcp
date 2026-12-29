@@ -24,6 +24,7 @@ DIFF_ROUNDS = 30
 
 def _window() -> QtWidgets.QWidget:
     """A parentless, Python-owned window: the case whose ownership the bug flipped."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
 
@@ -59,7 +60,7 @@ def _run_scenario(scenario: str, registry: RefRegistry) -> None:
     if scenario == "describe_layout":
         window = _window()
         reply = SpatialInspector(registry, SemanticFinder(registry)).describe_layout()
-        assert len(reply["tab_order"]) == 3, reply
+        assert 3 == len(reply["tab_order"]), reply
         del window
     elif scenario == "accessibility_audit":
         window = _window()

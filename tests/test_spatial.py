@@ -10,6 +10,11 @@ import pytest
 
 from qtpy_mcp.probe import Probe
 from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe.finder import SemanticFinder
+from qtpy_mcp.probe.introspector import Introspector
+from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.probe.screenshotter import Screenshotter
+from qtpy_mcp.probe.spatial import SpatialInspector
 from qtpy_mcp.reply_types import (
     AnnotatedScreenshotReply,
     DescribeLayoutReply,
@@ -30,21 +35,24 @@ pytestmark = pytest.mark.qt
 @pytest.fixture
 def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, QtWidgets.QWidget]]:
     """A small form, with its widgets by name."""
-    from qtpy_mcp.probe._qt import QtWidgets
-
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     win = QtWidgets.QWidget()
     win.setWindowTitle("Spatial Test")
     grid = QtWidgets.QGridLayout(win)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     name_label = QtWidgets.QLabel("Name:")
     name_edit = QtWidgets.QLineEdit()
     name_edit.setObjectName("nameEdit")
     name_label.setBuddy(name_edit)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     mail_label = QtWidgets.QLabel("Email:")
     mail_edit = QtWidgets.QLineEdit()
     mail_edit.setObjectName("mailEdit")
     mail_label.setBuddy(mail_edit)
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     ok = QtWidgets.QPushButton("OK")
     ok.setObjectName("okButton")
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     cancel = QtWidgets.QPushButton("Cancel")
     cancel.setObjectName("cancelButton")
     grid.addWidget(name_label, 0, 0)
@@ -70,9 +78,6 @@ def ui(qapp: QtWidgets.QApplication) -> Iterator[dict[str, QtWidgets.QWidget]]:
 
 
 def _spatial() -> tuple[SpatialInspector, RefRegistry]:
-    from qtpy_mcp.probe.finder import SemanticFinder
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-    from qtpy_mcp.probe.spatial import SpatialInspector
 
     reg = RefRegistry()
 
@@ -80,8 +85,6 @@ def _spatial() -> tuple[SpatialInspector, RefRegistry]:
 
 
 def _plain_png(widget: QtWidgets.QWidget) -> str:
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-    from qtpy_mcp.probe.screenshotter import Screenshotter
 
     reg = RefRegistry()
 
@@ -90,9 +93,6 @@ def _plain_png(widget: QtWidgets.QWidget) -> str:
 
 def _find_ok_button() -> ScoredWidget:
     """The finder's entry for the OK button."""
-    from qtpy_mcp.probe.finder import SemanticFinder
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
     return SemanticFinder(RefRegistry()).find(object_name="okButton")["widgets"][0]
 
 
@@ -114,15 +114,12 @@ def test_rect_fields_in_summary(ui: dict[str, QtWidgets.QWidget]) -> None:
 
 def test_widget_details_and_snapshot_have_rects(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Widget details and snapshot have rects."""
-    from qtpy_mcp.probe.introspector import Introspector
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
     reg = RefRegistry()
     intro = Introspector(reg)
     snap = intro.snapshot()["tree"]
     assert "@" in snap.splitlines()[0]
     details = intro.widget_details(reg.register(ui["ok"]))
-    assert set(details["window_rect"]) == {"x", "y", "width", "height"}
+    assert {"x", "y", "width", "height"} == set(details["window_rect"])
     assert "screen_rect" in details
 
 
@@ -130,7 +127,7 @@ def test_below_and_above(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Below and above."""
     sp, reg = _spatial()
     below = sp.find_relative("below", reg.register(ui["name_edit"]))["widgets"]
-    assert below[0]["objectName"] == "mailEdit"
+    assert "mailEdit" == below[0]["objectName"]
     assert below[0]["gap"] >= 0 and below[0]["aligned"]
     above = sp.find_relative("above", reg.register(ui["ok"]))["widgets"]
     assert above[0]["text"] in ("Name:", "Email:")
@@ -141,20 +138,20 @@ def test_left_right_with_class_filter_and_description(ui: dict[str, QtWidgets.QW
     """Left right with class filter and description."""
     sp, _ = _spatial()
     out = sp.find_relative("right_of", "Name:", class_name="QLineEdit")
-    assert out["widgets"][0]["objectName"] == "nameEdit"
+    assert "nameEdit" == out["widgets"][0]["objectName"]
     left = sp.find_relative("left_of", "nameEdit", class_name="QLabel")
-    assert left["widgets"][0]["text"] == "Name:"
+    assert "Name:" == left["widgets"][0]["text"]
 
 
 def test_contains_inside_overlaps_nearest(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Contains inside overlaps nearest."""
     sp, reg = _spatial()
     ref = reg.register(ui["ok"])
-    assert sp.find_relative("contains", ref)["widgets"][0]["class"] == "QWidget"
+    assert "QWidget" == sp.find_relative("contains", ref)["widgets"][0]["class"]
     assert sp.find_relative("inside", reg.register(ui["win"]))["count"] >= 6
-    assert sp.find_relative("overlaps", ref)["count"] == 0
+    assert 0 == sp.find_relative("overlaps", ref)["count"]
     ui["cancel"].move(ui["ok"].x() + 5, ui["ok"].y())
-    assert sp.find_relative("overlaps", ref)["widgets"][0]["objectName"] == "cancelButton"
+    assert "cancelButton" == sp.find_relative("overlaps", ref)["widgets"][0]["objectName"]
     near = sp.find_relative("nearest", reg.register(ui["name_edit"]))["widgets"]
     assert near[0]["gap"] <= near[-1]["gap"]
 
@@ -172,8 +169,8 @@ def test_bad_relation_and_missing_reference(ui: dict[str, QtWidgets.QWidget]) ->
 
 def _expect_vertical_neighbors(n: NeighborsReply) -> None:
     """Expect vertical neighbors."""
-    assert n["above"]["objectName"] == "nameEdit"
-    assert n["below"]["objectName"] == "cancelButton"
+    assert "nameEdit" == n["above"]["objectName"]
+    assert "cancelButton" == n["below"]["objectName"]
     assert n["right_of"] is None
 
 
@@ -182,7 +179,7 @@ def test_neighbors_have_gaps(ui: dict[str, QtWidgets.QWidget]) -> None:
     sp, reg = _spatial()
     n = sp.neighbors(reg.register(ui["mail_edit"]))
     _expect_vertical_neighbors(n)
-    assert n["left_of"]["text"] == "Email:"
+    assert "Email:" == n["left_of"]["text"]
     expected = ui["mail_edit"].y() - (ui["name_edit"].y() + ui["name_edit"].height())
     assert n["above"]["gap"] == expected
 
@@ -197,8 +194,8 @@ def _expect_layout_text(text: str) -> None:
 def _expect_tab_order_and_buddies(out: DescribeLayoutReply, sp: SpatialInspector) -> None:
     """Expect tab order and buddies."""
     assert len(out["tab_order"]) >= 4
-    assert len(out["buddies"]) == 2
-    assert sp.describe_layout(window_title="spatial")["rows"] == 3
+    assert 2 == len(out["buddies"])
+    assert 3 == sp.describe_layout(window_title="spatial")["rows"]
 
 
 def test_describe_layout(ui: dict[str, QtWidgets.QWidget]) -> None:
@@ -206,7 +203,7 @@ def test_describe_layout(ui: dict[str, QtWidgets.QWidget]) -> None:
     sp, reg = _spatial()
     out = sp.describe_layout(ref=reg.register(ui["ok"]))
     text = out["text"]
-    assert out["rows"] == 3
+    assert 3 == out["rows"]
     _expect_layout_text(text)
     _expect_tab_order_and_buddies(out, sp)
 
@@ -218,13 +215,11 @@ def _expect_mostly_covered(covered: OcclusionReply) -> None:
     """Expect mostly covered."""
     assert covered["covered_fraction"] > 0.9
     assert covered["visible_fraction"] < 0.1
-    assert covered["occluders"][0]["class"] == "QFrame"
+    assert "QFrame" == covered["occluders"][0]["class"]
 
 
 def test_occlusion(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Occlusion."""
-    from qtpy_mcp.probe._qt import QtWidgets
-
     sp, reg = _spatial()
     ref = reg.register(ui["ok"])
     clear = sp.occlusion(ref)
@@ -266,8 +261,8 @@ def test_occlusion_clipped_by_parent(ui: dict[str, QtWidgets.QWidget]) -> None:
 
 def _expect_annotated_png(out: AnnotatedScreenshotReply, plain: str) -> None:
     """Expect annotated png."""
-    assert out["format"] == "png"
-    assert base64.b64decode(out["image"])[:4] == b"\x89PNG"
+    assert "png" == out["format"]
+    assert b"\x89PNG" == base64.b64decode(out["image"])[:4]
     assert out["image"] != plain
 
 
@@ -275,7 +270,7 @@ def _expect_legend_order(legend: list[LegendEntry]) -> None:
     """Expect legend order."""
     assert [e["n"] for e in legend] == list(range(1, len(legend) + 1))
     assert {e["objectName"] for e in legend} >= {"nameEdit", "okButton"}
-    assert legend[0]["text"] == "Name:"  # reading order: first row first
+    assert "Name:" == legend[0]["text"]  # reading order: first row first
 
 
 def test_annotated_screenshot(ui: dict[str, QtWidgets.QWidget]) -> None:
@@ -286,7 +281,7 @@ def test_annotated_screenshot(ui: dict[str, QtWidgets.QWidget]) -> None:
     _expect_annotated_png(out, plain)
     legend = out["legend"]
     _expect_legend_order(legend)
-    assert legend[-1]["objectName"] == "cancelButton"
+    assert "cancelButton" == legend[-1]["objectName"]
 
     for e in legend:
         assert reg.resolve(e["ref"]) is not None
@@ -301,8 +296,6 @@ def _expect_spatial_dispatch(probe: Probe, ref: str) -> None:
 
 def test_probe_dispatch(ui: dict[str, QtWidgets.QWidget], qapp: QtWidgets.QApplication) -> None:
     """Probe dispatch."""
-    from qtpy_mcp.probe import Probe
-
     probe = Probe(qapp, 0)
     found = probe._dispatch("find_relative", {"relation": "below", "to": "Name:"})
     ref = found["reference"]["ref"]

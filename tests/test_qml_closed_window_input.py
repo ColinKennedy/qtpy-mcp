@@ -41,7 +41,7 @@ def test_click_on_closed_window_is_rejected(closed: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         closed.mouse.mouse(closed.ref("button"))
 
-    assert closed.prop("clicks") == 0
+    assert 0 == closed.prop("clicks")
 
 
 def test_hover_move_and_window_ref_are_rejected(closed: Scene) -> None:
@@ -52,7 +52,7 @@ def test_hover_move_and_window_ref_are_rejected(closed: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         closed.mouse.mouse(closed.reg.register(closed.window), position=[5, 5])
 
-    assert closed.prop("clicks") == 0
+    assert 0 == closed.prop("clicks")
 
 
 def test_keys_and_focus_on_closed_window_are_rejected(closed: Scene) -> None:
@@ -63,7 +63,7 @@ def test_keys_and_focus_on_closed_window_are_rejected(closed: Scene) -> None:
     with pytest.raises(ValueError, match="not visible"):
         closed.keyboard.focus(ref=closed.ref("field"))
 
-    assert _text(closed) == ""
+    assert "" == _text(closed)
 
 
 def test_scroll_on_closed_window_is_rejected(closed: Scene) -> None:
@@ -76,7 +76,7 @@ def test_force_still_sends_to_a_closed_window(closed: Scene) -> None:
     """Force still sends to a closed window."""
     result = closed.mouse.mouse(closed.ref("button"), force=True)
     assert result["ok"]
-    assert closed.prop("clicks") == 1
+    assert 1 == closed.prop("clicks")
 
 
 def test_auto_wait_times_out_on_closed_window(closed: Scene) -> None:
@@ -91,4 +91,4 @@ def test_reshown_window_accepts_input_again(closed: Scene) -> None:
     """Reshown window accepts input again."""
     closed.window.show()
     closed.mouse.mouse(closed.ref("button"))
-    assert closed.prop("clicks") == 1
+    assert 1 == closed.prop("clicks")

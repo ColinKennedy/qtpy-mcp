@@ -86,6 +86,7 @@ def main(argv: list[str]) -> int:
 
         return EXIT_USAGE
 
+    # NOTE: Qt is optional; importing here lets this module load without a binding.
     import Qt  # Qt.py selects the binding (QT_PREFERRED_BINDING), as the probe does
 
     binding = str(Qt.__binding__)
@@ -183,6 +184,7 @@ def main(argv: list[str]) -> int:
 
             return EXIT_LOAD
 
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp import probe
 
     if probe.install() is None:

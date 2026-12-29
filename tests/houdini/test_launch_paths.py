@@ -38,7 +38,9 @@ def startup_houdini(harness: Harness, _registry_dir: Path, tmp_path: Path) -> It
     app = HoudiniApp(harness, proc)
 
     yield app
-    app.stop()
+
+    if app.proc.poll() is None:
+        app.stop()
 
 
 def test_startup_script_registers_the_probe_without_attach(startup_houdini: HoudiniApp) -> None:
@@ -56,7 +58,7 @@ def test_startup_script_registers_the_probe_without_attach(startup_houdini: Houd
 
         time.sleep(1)
 
-    assert names == ["houdini-startup"]
+    assert ["houdini-startup"] == names
     assert "RE_Window" in startup_houdini.text("qt_list_windows")
 
 

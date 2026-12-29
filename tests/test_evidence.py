@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import io
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
+from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 from qtpy_mcp.probe.evidence import VisualRegression, compute_diff
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
@@ -41,9 +44,9 @@ def test_compute_diff_identical_images_match() -> None:
     result = compute_diff(a, b)
 
     assert result["match"] is True
-    assert result["diff_ratio"] == 0.0
-    assert result["diff_pixel_count"] == 0
-    assert result["total_pixels"] == 100
+    assert 0.0 == result["diff_ratio"]
+    assert 0 == result["diff_pixel_count"]
+    assert 100 == result["total_pixels"]
     assert "diff_image" in result
 
 
@@ -55,8 +58,8 @@ def test_compute_diff_counts_differing_pixels_exactly() -> None:
 
     result = compute_diff(base, changed, tolerance=0.0, pixel_threshold=30)
 
-    assert result["diff_pixel_count"] == 9
-    assert result["total_pixels"] == 100
+    assert 9 == result["diff_pixel_count"]
+    assert 100 == result["total_pixels"]
     assert result["diff_ratio"] == 9 / 100
     assert result["match"] is False  # 0.09 > tolerance 0.0
 
@@ -79,7 +82,7 @@ def test_compute_diff_pixel_threshold_ignores_small_differences() -> None:
 
     result = compute_diff(base, changed, tolerance=0.0, pixel_threshold=30)
 
-    assert result["diff_pixel_count"] == 0
+    assert 0 == result["diff_pixel_count"]
     assert result["match"] is True
 
 
@@ -92,7 +95,7 @@ def test_compute_diff_ignore_regions_excludes_patch() -> None:
         base, changed, tolerance=0.0, pixel_threshold=30, ignore_regions=[[0, 0, 3, 3]]
     )
 
-    assert result["diff_pixel_count"] == 0
+    assert 0 == result["diff_pixel_count"]
     assert result["match"] is True
 
 
@@ -115,7 +118,7 @@ def test_compute_diff_size_mismatch_reports_error() -> None:
 
     assert result["match"] is False
     assert "size mismatch" in result["error"]
-    assert result["diff_ratio"] == 1.0
+    assert 1.0 == result["diff_ratio"]
 
 
 def test_compute_diff_rejects_out_of_range_tolerance() -> None:
@@ -135,17 +138,14 @@ def test_compute_diff_image_is_valid_png() -> None:
 
     result = compute_diff(base, changed)
 
-    import base64
-    import io
-
     decoded = base64.b64decode(result["diff_image"])
     diff_img = Image.open(io.BytesIO(decoded))
-    assert diff_img.format == "PNG"
-    assert diff_img.size == (10, 10)
+    assert "PNG" == diff_img.format
+    assert (10, 10) == diff_img.size
     # The changed patch should be highlighted red in the diff image.
-    assert diff_img.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+    assert (255, 0, 0) == diff_img.convert("RGB").getpixel((0, 0))
     # An untouched pixel should keep the "current" image's color.
-    assert diff_img.convert("RGB").getpixel((9, 9)) == (0, 0, 0)
+    assert (0, 0, 0) == diff_img.convert("RGB").getpixel((9, 9))
 
 
 # --- VisualRegression: baseline save + diff, through real Qt widgets ---
@@ -202,7 +202,7 @@ def test_visual_diff_matches_unchanged_window(
     result = vr.visual_diff("steady-window", full_window=True)
 
     assert result["match"] is True
-    assert result["diff_ratio"] == 0.0
+    assert 0.0 == result["diff_ratio"]
     assert result["baseline_created"] is False
 
 
@@ -222,8 +222,6 @@ def test_visual_diff_detects_changed_widget(
     vr = VisualRegression(registry, screenshotter)
 
     vr.visual_baseline_save("label-text", ref=None, full_window=False)
-
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
 
     QLabel = _QtWidgets.QLabel
     counter_label = sample_window.findChild(QLabel, "CounterLabel")

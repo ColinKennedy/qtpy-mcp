@@ -25,6 +25,12 @@ FIXTURES = Path(__file__).parent / "fixtures" / "qml"
 pytestmark = pytest.mark.qt
 
 
+needs_quick = pytest.mark.skipif(
+    quick_module() is None or QT_BINDING == "PySide2",
+    reason="needs QtQuick (and PySide2 offscreen Quick grabs abort)",
+)
+
+
 def _run_loop(seconds: float) -> None:
     """Run the real event loop (deferred deletes only happen there, not in processEvents)."""
     loop = QtCore.QEventLoop()
@@ -35,6 +41,7 @@ def _run_loop(seconds: float) -> None:
 @pytest.fixture
 def static_label(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLabel]:
     """A shown label that never changes."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     label = QtWidgets.QLabel("static")
     label.resize(120, 60)
     label.setStyleSheet("background-color: #336699;")
@@ -86,14 +93,8 @@ def test_static_recording_keeps_only_first_and_latest_frame(
     started = manager.record_start(ref=reg.register(static_label), fps=20, max_seconds=5)
     _run_loop(1.0)
     result = manager.record_stop(started["recording_id"])
-    assert len(result["frames"]) == 2
+    assert 2 == len(result["frames"])
     assert result["frames"][-1]["t"] >= 0.9  # the delays still cover the whole recording
-
-
-needs_quick = pytest.mark.skipif(
-    quick_module() is None or QT_BINDING == "PySide2",
-    reason="needs QtQuick (and PySide2 offscreen Quick grabs abort)",
-)
 
 
 @pytest.fixture
@@ -135,7 +136,7 @@ def test_recording_survives_a_destroyed_qml_item(churn_view: object) -> None:
     _run_loop(0.5)
     result = manager.record_stop(started["recording_id"])
     _expect_destroyed_error(result)
-    assert _decode(result["frames"][0]).getpixel((30, 30)) == (255, 0, 0)
+    assert (255, 0, 0) == _decode(result["frames"][0]).getpixel((30, 30))
 
 
 @pytest.mark.slow
@@ -150,11 +151,11 @@ def test_recording_a_window_during_popup_loader_and_model_churn(churn_view: obje
     # both Loader states and the popup are certain to appear.
     _run_loop(3.0)
     result = manager.record_stop(started["recording_id"])
-    assert result["error"] == ""
+    assert "" == result["error"]
     assert time.monotonic() - t0 < 10
     images = [_decode(f) for f in result["frames"]]
     assert len(images) >= 3  # slow CI runners render few frames; the pixels are checked below
-    assert {im.size for im in images} == {(300, 200)}
+    assert {(300, 200)} == {im.size for im in images}
     # The Loader swaps green and blue; both must show up with exact colours.
     centres = {im.getpixel((140, 50)) for im in images}
     assert {(0, 255, 0), (0, 0, 255)} <= centres

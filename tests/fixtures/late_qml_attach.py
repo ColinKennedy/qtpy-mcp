@@ -14,7 +14,7 @@ def main() -> int:
     engines: list[QtQml.QQmlApplicationEngine] = []
     gate = Path(control)
 
-    def advance() -> None:
+    def _advance() -> None:
         if not gate.exists():
             return
 
@@ -29,7 +29,7 @@ def main() -> int:
             engines.append(engine)
 
     timer = QtCore.QTimer()
-    timer.timeout.connect(advance)
+    timer.timeout.connect(_advance)
     timer.start(20)
     Path(ready).write_text(str(os.getpid()), encoding="utf-8")
 

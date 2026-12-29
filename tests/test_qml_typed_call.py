@@ -38,23 +38,23 @@ def _call(target: tuple[GraphicsQmlActions, str], name: str, args: list[object])
 
 def test_typed_string_argument_and_return(target: tuple[GraphicsQmlActions, str]) -> None:
     """Typed string argument and return."""
-    assert _call(target, "echo", ["mcp typed"]) == "mcp typed"
+    assert "mcp typed" == _call(target, "echo", ["mcp typed"])
 
 
 def test_untyped_function_still_works(target: tuple[GraphicsQmlActions, str]) -> None:
     """Untyped function still works."""
-    assert _call(target, "looseEcho", ["mcp untyped"]) == "mcp untyped"
+    assert "mcp untyped" == _call(target, "looseEcho", ["mcp untyped"])
 
 
 def test_typed_return_without_arguments(target: tuple[GraphicsQmlActions, str]) -> None:
     """Typed return without arguments."""
-    assert _call(target, "noArg", []) == "typed result"
+    assert "typed result" == _call(target, "noArg", [])
 
 
 def test_typed_scalars(target: tuple[GraphicsQmlActions, str]) -> None:
     """Typed scalars."""
-    assert _call(target, "add", [1, 2]) == 3
-    assert _call(target, "ratio", [1, 4]) == 0.25
+    assert 3 == _call(target, "add", [1, 2])
+    assert 0.25 == _call(target, "ratio", [1, 4])
     assert _call(target, "flip", [True]) is False
 
 

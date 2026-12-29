@@ -40,6 +40,15 @@ class Target:
         return self.widget.mapToGlobal(self.point)
 
 
+@dataclass
+class _StepState:
+    """Progress of ``run_steps``: the next step to start, how many finished, the first failure."""
+
+    next: int = 0
+    done: int = 0
+    error: Exception | None = None
+
+
 def check_mode(input_mode: str) -> None:
     if input_mode not in _INPUT_MODES:
         raise ValueError(f"input_mode must be one of {_INPUT_MODES}, got {input_mode!r}")
@@ -98,7 +107,8 @@ def _require_index(column: int, model: QtCore.QAbstractItemModel, row: int) -> Q
     return index
 
 
-def find_index(
+# Looking the value up is part of this helper's job.
+def find_index(  # colint: ignore[API-002]
     view: QtWidgets.QAbstractItemView, row: int | None, text: str | None, column: int = 0
 ) -> QtCore.QModelIndex:
     """Model index of a row number (top level) or the first item whose text matches."""
@@ -107,7 +117,8 @@ def find_index(
     if model is None:
         raise ValueError("The view has no model")
 
-    if row is not None:
+    # Zero is a valid value here, not the same as None.
+    if row is not None:  # colint: ignore[API-006]
         return _require_index(column, model, row)
 
     start = model.index(0, column)
@@ -213,10 +224,12 @@ def resolve_target(
     like a real mouse. ``edge`` ("before", "after", "on") nudges item targets to the top or
     bottom edge, which is where a drop must land to insert between rows.
     """
-    if tab is not None:
+    # An empty string is a value of its own here, not the same as None.
+    if tab is not None:  # colint: ignore[API-006]
         return _tab_target(tab, widget)
 
-    if row is not None or text is not None:
+    # Zero, False and empty values differ from None here.
+    if row is not None or text is not None:  # colint: ignore[API-006]
         view = _require_view(widget)
 
         index = find_index(view, row, text, column)
@@ -253,7 +266,10 @@ def resolve_spec(registry: RefRegistry, spec: JsonObject, edge: str = "on") -> T
     )
 
 
-def describe(registry: RefRegistry, widget: QtCore.QObject) -> TargetInfo:
+# Looking the value up is part of this helper's job.
+def describe(  # colint: ignore[API-002]
+    registry: RefRegistry, widget: QtCore.QObject
+) -> TargetInfo:
     """Small JSON description of a widget (also registers a ref for it)."""
     info: TargetInfo = {
         "ref": registry.register(widget),
@@ -294,15 +310,6 @@ def pump(ms: float) -> None:
         QtCore.QThread.msleep(1)
 
 
-@dataclass
-class _StepState:
-    """Progress of ``run_steps``: the next step to start, how many finished, the first failure."""
-
-    next: int = 0
-    done: int = 0
-    error: Exception | None = None
-
-
 def run_steps(
     steps: list[Callable[[], None]], interval_ms: float = 5, timeout_ms: float = 20000
 ) -> None:
@@ -315,7 +322,8 @@ def run_steps(
     total = len(steps)
 
     def tick() -> None:
-        if state.error is not None or state.next >= total:
+        # Callback run by Qt, which cannot check first.
+        if state.error is not None or state.next >= total:  # colint: ignore[API-001]
             return
 
         step = steps[state.next]

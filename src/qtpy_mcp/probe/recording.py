@@ -35,51 +35,11 @@ _Qt = scoped(QtCore.Qt)
 _log = logging.getLogger(__name__)
 
 
-def _quick_alive(obj: object) -> bool:
-    """False when ``obj`` is a QML item or QObject whose C++ side is gone."""
-    return not isinstance(obj, QtCore.QObject) or _quick.is_alive(obj)
-
-
 _MAX_FPS = 30.0
 _MIN_FPS = 0.1  # one frame per ten seconds; slower would overflow the timer interval
 _MAX_SECONDS = 60.0
 _MAX_FRAME_BYTES = 10 * 1024 * 1024  # stays well under the RPC line limit once base64'd
 _MAX_RECORDINGS = 8
-
-
-def _require_pixmap(widget: object) -> QtGui.QPixmap:
-    """Grab the widget, rejecting one without a size."""
-    pixmap = grab_target(widget)
-
-    if pixmap.isNull() or pixmap.width() == 0 or pixmap.height() == 0:
-        raise ValueError("The widget has no size yet (not shown or laid out).")
-
-    return pixmap
-
-
-def _grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, int]:
-    """Render a widget, QML item or window to PNG bytes, downscaled to ``max_width`` if wider."""
-    pixmap = _require_pixmap(widget)
-
-    if max_width and pixmap.width() > max_width:
-        height = max(1, round(pixmap.height() * max_width / pixmap.width()))
-        pixmap = pixmap.scaled(
-            max_width,
-            height,
-            _Qt.AspectRatioMode.IgnoreAspectRatio,
-            _Qt.TransformationMode.SmoothTransformation,
-        )
-
-    buf = _QBuffer()
-    buf.open(_QIODevice.OpenModeFlag.WriteOnly)
-
-    if not pixmap.save(buf, "PNG"):
-        raise RuntimeError("Qt failed to encode a frame as PNG.")
-
-    png = bytes(buf.data())
-    buf.close()
-
-    return png, int(pixmap.width()), int(pixmap.height())
 
 
 class _Recording:
@@ -158,7 +118,7 @@ class _Recording:
     def tick(self) -> None:
         if not _quick_alive(self.widget):
             self.error = "recording stopped early: the recorded item or window was destroyed"
-            _log.warning("recording %s: %s", self.ref, self.error)
+            _log.warning("recording '%s': '%s'", self.ref, self.error)
             self.halt()
 
             return
@@ -166,7 +126,7 @@ class _Recording:
         try:
             self.capture()
         except (ValueError, RuntimeError) as exc:
-            _log.warning("recording %s stopped early: %s", self.ref, exc)
+            _log.warning("recording '%s' stopped early: '%s'", self.ref, exc)
             self.error = f"recording stopped early: {exc}"
             self.halt()
 
@@ -307,7 +267,7 @@ class RecordingManager:
             try:
                 rec.capture()
             except (ValueError, RuntimeError) as exc:
-                _log.warning("recording %s final frame failed: %s", rec.ref, exc)
+                _log.warning("recording '%s' final frame failed: '%s'", rec.ref, exc)
                 rec.error = rec.error or f"final frame failed: {exc}"
 
         return rec
@@ -327,3 +287,43 @@ class RecordingManager:
             "truncated": rec.truncated,
             "error": rec.error,
         }
+
+
+def _quick_alive(obj: object) -> bool:
+    """False when ``obj`` is a QML item or QObject whose C++ side is gone."""
+    return not isinstance(obj, QtCore.QObject) or _quick.is_alive(obj)
+
+
+def _require_pixmap(widget: object) -> QtGui.QPixmap:
+    """Grab the widget, rejecting one without a size."""
+    pixmap = grab_target(widget)
+
+    if pixmap.isNull() or pixmap.width() == 0 or pixmap.height() == 0:
+        raise ValueError("The widget has no size yet (not shown or laid out).")
+
+    return pixmap
+
+
+def _grab_png(widget: object, max_width: int | None = None) -> tuple[bytes, int, int]:
+    """Render a widget, QML item or window to PNG bytes, downscaled to ``max_width`` if wider."""
+    pixmap = _require_pixmap(widget)
+
+    if max_width and pixmap.width() > max_width:
+        height = max(1, round(pixmap.height() * max_width / pixmap.width()))
+        pixmap = pixmap.scaled(
+            max_width,
+            height,
+            _Qt.AspectRatioMode.IgnoreAspectRatio,
+            _Qt.TransformationMode.SmoothTransformation,
+        )
+
+    buf = _QBuffer()
+    buf.open(_QIODevice.OpenModeFlag.WriteOnly)
+
+    if not pixmap.save(buf, "PNG"):
+        raise RuntimeError("Qt failed to encode a frame as PNG.")
+
+    png = bytes(buf.data())
+    buf.close()
+
+    return png, int(pixmap.width()), int(pixmap.height())

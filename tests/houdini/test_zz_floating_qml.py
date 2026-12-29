@@ -16,7 +16,7 @@ from tests.houdini.conftest import FIXTURES, QmlPanel
 from tests.real.conftest import png_of, text_of
 
 
-def quick_widget_refs(panel: QmlPanel) -> list[str]:
+def _quick_widget_refs(panel: QmlPanel) -> list[str]:
     """Return the refs of the visible QQuickWidgets."""
     out = text_of(panel.call("qt_find_widget", class_name="QQuickWidget", visible_only=True))
 
@@ -26,14 +26,14 @@ def quick_widget_refs(panel: QmlPanel) -> list[str]:
 def _find_floating_slider(panel: QmlPanel, docked: list[str]) -> tuple[list[str], str]:
     """Wait for the floating QQuickWidget and find its slider."""
     deadline = time.monotonic() + 30
-    refs = quick_widget_refs(panel)
+    refs = _quick_widget_refs(panel)
 
     while len(refs) <= len(docked) and time.monotonic() < deadline:
         time.sleep(0.5)
-        refs = quick_widget_refs(panel)
+        refs = _quick_widget_refs(panel)
 
     floating = [ref for ref in refs if ref not in docked]
-    assert len(floating) == 1, f"expected one new QQuickWidget, got {refs} (docked {docked})"
+    assert 1 == len(floating), f"expected one new QQuickWidget, got {refs} (docked {docked})"
 
     slider_out = panel.text(
         "qt_find_widget", object_name="amountSlider", root_ref=floating[0], visible_only=False
@@ -46,14 +46,14 @@ def _assert_floating_copy_driven(
     panel: QmlPanel, image: Image.Image, colours: Sized | None
 ) -> None:
     """The floating slider set the parameter and the copy painted."""
-    assert panel.app.parm("/obj/qml_demo/tx") == 77.0
+    assert 77.0 == panel.app.parm("/obj/qml_demo/tx")
     assert image.width >= 300
     assert colours is None or len(colours) > 8
 
 
 def test_floating_copy_is_driven_independently_and_captured(panel: QmlPanel) -> None:
     """Floating copy is driven independently and captured."""
-    docked = quick_widget_refs(panel)
+    docked = _quick_widget_refs(panel)
     panel.app.run_script(FIXTURES / "scripts" / "float_panel.py")
 
     try:

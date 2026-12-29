@@ -18,13 +18,14 @@ import pytest
 
 from tests.houdini.conftest import FIXTURES, QmlPanel
 from tests.real.conftest import text_of
+from tests.winshot import capture_window
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "win32", reason="PrintWindow capture is Windows-only"
 )
 
 
-def slider_refs(panel: QmlPanel) -> list[str]:
+def _slider_refs(panel: QmlPanel) -> list[str]:
     """Return the refs of every amount slider."""
     out = text_of(panel.call("qt_find_widget", object_name="amountSlider", visible_only=False))
 
@@ -33,23 +34,21 @@ def slider_refs(panel: QmlPanel) -> list[str]:
 
 def test_visible_panel_paints_and_drives_houdini(panel: QmlPanel) -> None:
     """Visible panel paints and drives Houdini."""
-    from tests.winshot import capture_window
-
-    before = slider_refs(panel)
+    before = _slider_refs(panel)
     panel.app.run_script(FIXTURES / "scripts" / "float_view_panel.py")
 
     try:
         deadline = time.monotonic() + 30
-        new = [ref for ref in slider_refs(panel) if ref not in before]
+        new = [ref for ref in _slider_refs(panel) if ref not in before]
 
         while not new and time.monotonic() < deadline:
             time.sleep(0.5)
-            new = [ref for ref in slider_refs(panel) if ref not in before]
+            new = [ref for ref in _slider_refs(panel) if ref not in before]
 
-        assert len(new) == 1, f"expected one new amountSlider, got {new}"
+        assert 1 == len(new), f"expected one new amountSlider, got {new}"
 
         panel.text("qt_set_value", ref=new[0], value=64)
-        assert panel.app.parm("/obj/qml_demo/tx") == 64.0
+        assert 64.0 == panel.app.parm("/obj/qml_demo/tx")
 
         time.sleep(2)  # let the window paint after the change
         image = capture_window(panel.app.pid, width=(380, 520), height=(560, 760))

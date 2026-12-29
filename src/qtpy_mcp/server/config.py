@@ -92,7 +92,8 @@ class Option:
 
 
 #: The schema. ``key`` is also the argparse ``dest``.
-OPTIONS: tuple[Option, ...] = (
+# Uses, or must run after, a definition above it, so it cannot move up.
+OPTIONS: tuple[Option, ...] = (  # colint: ignore[STY-004]
     Option(
         "capabilities", "QTPY_MCP_CAPABILITIES", ("capabilities",), "capability groups (see below)"
     ),
@@ -196,7 +197,8 @@ OPTIONS: tuple[Option, ...] = (
         "seconds without use before an instance is released (0 = never, default)",
     ),
 )
-_BY_KEY: Mapping[str, Option] = {o.key: o for o in OPTIONS}
+# Uses, or must run after, a definition above it, so it cannot move up.
+_BY_KEY: Mapping[str, Option] = {o.key: o for o in OPTIONS}  # colint: ignore[STY-004]
 
 
 @dataclass(frozen=True)
@@ -233,7 +235,8 @@ class Settings:
     def expand_secrets(self, text: str) -> str:
         """Replace ``${secret:NAME}`` with the secret's value."""
 
-        def sub(match: re.Match[str]) -> str:
+        # Looking the value up is part of this helper's job.
+        def sub(match: re.Match[str]) -> str:  # colint: ignore[API-002]
             name = match.group(1)
 
             if name not in self.secrets:
@@ -266,7 +269,7 @@ class Settings:
             try:
                 return target.resolve().relative_to(self.output_dir.resolve()).as_posix()
             except ValueError:
-                logger.debug("%s is outside the output dir; reporting it unchanged", target)
+                logger.debug("'%s' is outside the output dir; reporting it unchanged", target)
 
         return str(target)
 
@@ -276,6 +279,12 @@ class Settings:
     def beyond_loopback(self) -> bool:
         """Return whether the host is reachable from other machines."""
         return self.host not in _LOOPBACK_HOSTS
+
+
+# ------------------------------------------------------------------ active settings
+
+# Uses, or must run after, a definition above it, so it cannot move up.
+_current = Settings()  # colint: ignore[STY-004]
 
 
 # ------------------------------------------------------------------ parsing
@@ -405,7 +414,9 @@ def _load_secrets(path: Path) -> dict[str, str]:
         raise ConfigError(f"cannot read secrets file {path}: {exc}") from exc
 
     if os.name == "posix" and path.stat().st_mode & 0o077:
-        logger.warning("secrets file %s is readable by other users; run: chmod 600 %s", path, path)
+        logger.warning(
+            "secrets file '%s' is readable by other users; run: chmod 600 '%s'", path, path
+        )
 
     return _parse_dotenv(text)
 
@@ -579,11 +590,6 @@ def resolve(
     )
 
 
-# ------------------------------------------------------------------ active settings
-
-_current = Settings()
-
-
 def current() -> Settings:
     """Return the settings in effect."""
     return _current
@@ -602,7 +608,8 @@ def apply(settings: Settings) -> None:
 
 def http_warning(settings: Settings) -> str | None:
     """The warning to show when the HTTP server listens beyond this machine."""
-    if settings.transport != "http" or not settings.beyond_loopback:
+    # Safe to call in any state is this function's contract.
+    if settings.transport != "http" or not settings.beyond_loopback:  # colint: ignore[API-001]
         return None
 
     return (

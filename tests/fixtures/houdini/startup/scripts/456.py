@@ -23,10 +23,13 @@ if _source not in sys.path:
 
 
 def _install_probe():
+
+    # NOTE: Qt is optional; this module must load without it.
     from qtpy_mcp.probe import install
 
     if install(name="houdini-startup") is not None:
         hou.ui.removeEventLoopCallback(_install_probe)
 
 
-hou.ui.addEventLoopCallback(_install_probe)
+# Uses, or must run after, a definition above it, so it cannot move up.
+hou.ui.addEventLoopCallback(_install_probe)  # colint: ignore[STY-004]

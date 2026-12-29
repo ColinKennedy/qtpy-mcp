@@ -25,7 +25,7 @@ def control_window(qapp: QtWidgets.QApplication) -> Iterator[QuickWindowLike]:
     path = Path(__file__).parent / "fixtures" / "qml" / "control_indicator_lifetime.qml"
     engine.load(QtCore.QUrl.fromLocalFile(str(path.resolve())))
     roots = engine.rootObjects()
-    assert len(roots) == 1
+    assert 1 == len(roots)
     window = roots[0]
     assert _quick.is_quick_window(window)
     pump(100)
@@ -52,4 +52,4 @@ def test_spinbox_indicator_does_not_invalidate_the_window(control_window: QuickW
         assert spin.property("value") == goal
         field = _quick.as_qobject(control_window).findChild(QtCore.QObject, "survivingField")
         assert field is not None
-        assert field.property("text") == "still alive"
+        assert "still alive" == field.property("text")

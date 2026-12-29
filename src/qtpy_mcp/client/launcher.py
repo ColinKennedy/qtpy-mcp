@@ -44,6 +44,14 @@ _OUTPUT_MAX_LINES = 500
 _OUTPUT_TAIL_LINES = 40
 
 
+_HEADLESS_ENV = "QTPY_MCP_HEADLESS"
+_OFFSCREEN_PLATFORM = "offscreen"
+_FALSE = {"0", "false", "no", "off", ""}
+
+
+_QML_MODES = ("engine", "view")
+
+
 class CapturedOutput:
     """The last ``OUTPUT_MAX_LINES`` lines a child wrote to stdout and stderr (merged).
 
@@ -84,11 +92,6 @@ class LaunchResult:
     command is a shim, e.g. a Windows venv launcher around the real interpreter)."""
     output: CapturedOutput
     """Captured stdout and stderr of the process."""
-
-
-_HEADLESS_ENV = "QTPY_MCP_HEADLESS"
-_OFFSCREEN_PLATFORM = "offscreen"
-_FALSE = {"0", "false", "no", "off", ""}
 
 
 def headless_default(fallback: bool) -> bool:
@@ -190,9 +193,6 @@ def launch_and_wait(
         f"set, or qtpy-mcp's .pth hook is not installed in its Python environment.\n"
         f"Output:\n{output.tail()}"
     )
-
-
-_QML_MODES = ("engine", "view")
 
 
 def _initial_json(initial: str | dict[str, object] | None) -> str:
@@ -299,7 +299,8 @@ def launch_qml_and_wait(
 
 def terminate(process: subprocess.Popen[bytes], timeout: float = 10.0) -> None:
     """Terminate ``process`` (from :class:`LaunchResult`), escalating to kill if needed."""
-    if process.poll() is not None:
+    # Safe to call in any state is this function's contract.
+    if process.poll() is not None:  # colint: ignore[API-001]
         return
 
     process.terminate()

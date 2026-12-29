@@ -26,7 +26,7 @@ def _assert_timed_out(directory: Path, stderr: str) -> None:
     """Assert the case recorded the phase reached and the timeout."""
     assert "script_started" in stderr
     assert "Timeout" in stderr
-    assert json.loads((directory / "result.json").read_text())["status"] == "timeout"
+    assert "timeout" == json.loads((directory / "result.json").read_text())["status"]
 
 
 def test_native_case_preserves_last_phase_on_timeout(tmp_path: Path) -> None:
@@ -58,12 +58,12 @@ def test_native_case_retains_manifest_and_normal_return(tmp_path: Path) -> None:
     script = tmp_path / "normal.py"
     script.write_text('print("done", flush=True)\n', encoding="utf-8")
     proc = run_native_case(script, artifact_root=tmp_path / "artifacts", require_return=True)
-    assert proc.stdout.strip() == "done"
+    assert "done" == proc.stdout.strip()
     directory = next((tmp_path / "artifacts").iterdir())
     manifest = json.loads((directory / "manifest.json").read_text())
     _assert_manifest(manifest, script)
     assert "script_returned" in (directory / "stderr.txt").read_text()
-    assert json.loads((directory / "result.json").read_text())["returncode"] == 0
+    assert 0 == json.loads((directory / "result.json").read_text())["returncode"]
 
 
 def test_required_normal_return_rejects_immediate_exit(tmp_path: Path) -> None:

@@ -96,7 +96,7 @@ def test_list_windows_and_snapshot_find_named_controls(host: dict[str, dict[str,
     """List windows and snapshot find named controls."""
     windows = _result(host, "list_windows")["windows"]
     assert isinstance(windows, list)
-    assert [w["kind"] for w in windows] == ["quick_window"]
+    assert ["quick_window"] == [w["kind"] for w in windows]
     tree = str(_result(host, "snapshot")["tree"])
     assert "#entry" in tree
     assert '"button"' in tree
@@ -112,14 +112,14 @@ def test_find_widget_returns_quick_items(host: dict[str, dict[str, object]]) -> 
 def _expect_typed_and_clicked(host: dict[str, dict[str, object]]) -> None:
     """Expect typed and clicked."""
     assert _result(host, "type")["ok"] is True
-    assert _result(host, "text_after_type")["text"] == "MCP typed"
+    assert "MCP typed" == _result(host, "text_after_type")["text"]
     assert _result(host, "click")["ok"] is True
 
 
 def test_type_then_click_change_native_text(host: dict[str, dict[str, object]]) -> None:
     """Type then click change native text."""
     _expect_typed_and_clicked(host)
-    assert _result(host, "text_after_click")["text"] == "Clicked"
+    assert "Clicked" == _result(host, "text_after_click")["text"]
 
 
 def test_screenshots_default_and_by_ref(host: dict[str, dict[str, object]]) -> None:
@@ -139,8 +139,8 @@ def test_active_popup_reports_nothing_open(host: dict[str, dict[str, object]]) -
 
 def _expect_no_top_level_widgets() -> None:
     """Expect no top level widgets."""
-    assert _qt.top_level_widgets(None) == []
-    assert _qt.all_widgets(None) == []
+    assert [] == _qt.top_level_widgets(None)
+    assert [] == _qt.all_widgets(None)
     assert _qt.active_window(None) is None
 
 
@@ -159,6 +159,7 @@ def test_widget_helpers_are_empty_without_a_widget_application() -> None:
 
 def test_widget_helpers_enumerate_with_a_widget_application(qapp: QtWidgets.QApplication) -> None:
     """Widget helpers enumerate with a widget application."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = QtWidgets.QWidget()
     window.show()
 

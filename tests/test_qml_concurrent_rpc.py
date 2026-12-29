@@ -36,10 +36,10 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
     actor = Interactor(registry)
     observed: list[int] = []
 
-    def handler(method: str, params: JsonObject) -> int:
+    def _handler(method: str, params: JsonObject) -> int:
         """Answer one RPC request on the GUI thread."""
         assert QtCore.QThread.currentThread() == qapp.thread()
-        assert method == "set"
+        assert "set" == method
         value = params["value"]
         assert isinstance(value, int)
         name = f"client_{value // 100}"
@@ -49,7 +49,7 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
 
         return value
 
-    server = JsonRpcServer(handler)
+    server = JsonRpcServer(_handler)
     assert server.start(0)
     port = server.port()
 
@@ -92,7 +92,7 @@ def test_concurrent_clients_mutate_qml_on_the_gui_thread(qapp: QtWidgets.QApplic
         expected = [value for future in futures for value in future.result()]
 
     assert sorted(observed) == sorted(expected)
-    assert len(set(observed)) == 60
+    assert 60 == len(set(observed))
     server._server.close()
     server.deleteLater()
     registry.clear()
@@ -118,7 +118,7 @@ def test_second_client_destroys_target_during_a_property_wait(
     destroyed: list[bool] = []
     target.destroyed.connect(lambda: destroyed.append(True))
 
-    def handler(method: str, params: JsonObject) -> object:
+    def _handler(method: str, params: JsonObject) -> object:
         """Answer one RPC request on the GUI thread."""
         if method == "wait":
             waiting.set()
@@ -130,15 +130,15 @@ def test_second_client_destroys_target_during_a_property_wait(
         if method == "destroy":
             assert root.setProperty("generation", 0)
             QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
-            assert destroyed == [True]
+            assert [True] == destroyed
 
             return "destroyed"
 
-        assert method == "ping"
+        assert "ping" == method
 
         return "alive"
 
-    server = JsonRpcServer(handler)
+    server = JsonRpcServer(_handler)
     assert server.start(0)
     port = server.port()
 
@@ -167,7 +167,7 @@ def test_second_client_destroys_target_during_a_property_wait(
             time.sleep(0.001)
 
         assert wait_reply.done() and destroy_reply.done(), "nested RPC wait stalled"
-        assert destroy_reply.result()["result"] == "destroyed"
+        assert "destroyed" == destroy_reply.result()["result"]
         failure = wait_reply.result()
         assert "no longer exists" in str(failure), failure
         ping = pool.submit(request, "ping")
@@ -178,9 +178,9 @@ def test_second_client_destroys_target_during_a_property_wait(
             time.sleep(0.001)
 
         assert ping.done()
-        assert ping.result()["result"] == "alive"
+        assert "alive" == ping.result()["result"]
 
-    assert registry.generation == 0
+    assert 0 == registry.generation
     server._server.close()
     server.deleteLater()
     registry.clear()

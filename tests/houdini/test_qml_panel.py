@@ -62,7 +62,7 @@ def test_create_button_follows_the_name_field(panel: QmlPanel) -> None:
     panel.text("qt_type", ref=field, text="alpha")
 
     panel.text("qt_expect", ref=button, kind="enabled", expected=True, timeout_ms=3000)
-    assert panel.label("nameField") == "alpha"
+    assert "alpha" == panel.label("nameField")
 
 
 def test_disabled_control_refuses_a_click(panel: QmlPanel) -> None:
@@ -80,7 +80,7 @@ def test_clear_first_replaces_the_text(panel: QmlPanel) -> None:
 
     panel.text("qt_type", ref=field, text="second", clear_first=True)
 
-    assert panel.label("nameField") == "second"
+    assert "second" == panel.label("nameField")
 
 
 def test_set_value_on_slider_spinbox_combo_and_checkbox(panel: QmlPanel) -> None:
@@ -206,7 +206,7 @@ def test_input_method_text_reaches_the_field(panel: QmlPanel) -> None:
 
     panel.text("qt_keys", ref=field, text="EF", method="ime")
 
-    assert panel.label("nameField") == "EF"
+    assert "EF" == panel.label("nameField")
 
 
 def test_wheel_scrolls_a_qml_list(panel: QmlPanel) -> None:
@@ -227,10 +227,10 @@ def test_scroll_to_the_bottom_of_a_qml_list(panel: QmlPanel) -> None:
 
     panel.text("qt_scroll", ref=panel.ref("logList"), to="bottom")
 
-    assert eventually_visible(panel, "log_79")
+    assert _eventually_visible(panel, "log_79")
 
 
-def eventually_visible(panel: QmlPanel, object_name: str) -> bool:
+def _eventually_visible(panel: QmlPanel, object_name: str) -> bool:
     """Whether the delegate exists (a ListView only creates the rows near the viewport)."""
     deadline = time.monotonic() + 5
 

@@ -31,6 +31,7 @@ class FakeHostMainWindow(QtWidgets.QWidget):
 @pytest.fixture
 def host_window(qapp: QtWidgets.QApplication) -> Iterator[FakeHostMainWindow]:
     """A wrapperless host main window."""
+    # NOTE: test fixture widget; a tooltip would change what the tools under test see.
     window = FakeHostMainWindow()
     window.setObjectName("HostWindow")
     bar = QtWidgets.QMenuBar(window)
@@ -53,7 +54,7 @@ def test_menu_path_default_root_finds_the_host_menu_bar(
     """Menu path default root finds the host menu bar."""
     listing = WidgetActions(registry).menu_path("Create", action="list")
 
-    assert [item["text"] for item in listing["items"]] == ["Cube"]
+    assert ["Cube"] == [item["text"] for item in listing["items"]]
 
 
 def test_menu_path_triggers_through_the_host_window_ref(
@@ -67,15 +68,15 @@ def test_menu_path_triggers_through_the_host_window_ref(
 
     reply = WidgetActions(registry).menu_path("Create > Cube", ref=registry.register(host_window))
 
-    assert reply["text"] == "Cube"
-    assert triggered == [True]
+    assert "Cube" == reply["text"]
+    assert [True] == triggered
 
 
 def test_status_reads_the_host_status_bar(
     registry: RefRegistry, host_window: FakeHostMainWindow
 ) -> None:
     """Status reads the host status bar."""
-    assert WidgetActions(registry).read_hint("status")["text"] == "Ready"
+    assert "Ready" == WidgetActions(registry).read_hint("status")["text"]
 
 
 def test_dock_refuses_the_host_window_clearly(

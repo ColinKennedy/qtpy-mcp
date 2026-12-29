@@ -81,218 +81,6 @@ _REF = re.compile(r"^[A-Za-z]+\d+$")
 Rect = tuple[int, int, int, int]
 
 
-# ------------------------------------------------------------------ rectangles
-def _rect_dict(rect: Rect) -> Geometry:
-    return {"x": rect[0], "y": rect[1], "width": rect[2], "height": rect[3]}
-
-
-def window_rect(widget: Scene) -> Rect:
-    """Rect relative to the top-level window's client area (widgets, QML items, QWindows)."""
-    if _quick.is_item(widget):
-        return _quick.item_window_rect(widget)
-
-    if _quick.is_window(widget):
-        return (0, 0, widget.width(), widget.height())
-
-    top = widget.mapTo(widget.window(), QtCore.QPoint(0, 0))
-
-    return (top.x(), top.y(), widget.width(), widget.height())
-
-
-def _screen_rect(widget: Scene) -> Rect:
-    """Rect in screen (global) coordinates (widgets, QML items, QWindows)."""
-    if _quick.is_item(widget):
-        return _quick.item_screen_rect(widget)
-
-    if _quick.is_window(widget):
-        return _quick.window_screen_rect(widget)
-
-    top = widget.mapToGlobal(QtCore.QPoint(0, 0))
-
-    return (top.x(), top.y(), widget.width(), widget.height())
-
-
-def _rect_fields(widget: Scene) -> RectFields:
-    """``window_rect`` and ``screen_rect`` entries for a widget summary."""
-    try:
-        return {
-            "window_rect": _rect_dict(window_rect(widget)),
-            "screen_rect": _rect_dict(_screen_rect(widget)),
-        }
-    except RuntimeError:
-        return {}
-
-
-def add_rect_fields(widget: Scene, target: RectFields) -> None:
-    """Add ``window_rect`` and ``screen_rect`` to ``target`` in place (none if the object died)."""
-    fields = _rect_fields(widget)
-
-    if "window_rect" in fields and "screen_rect" in fields:
-        target["window_rect"] = fields["window_rect"]
-        target["screen_rect"] = fields["screen_rect"]
-
-
-def _safe_item_rect(item: QuickItemLike) -> Rect | None:
-    """``item_window_rect``, or ``None`` (logged) for a wrapper whose C++ item died."""
-    try:
-        return _quick.item_window_rect(item)
-    except RuntimeError:
-        logger.debug("skipping a deleted %s: its C++ item is gone", type(item).__name__)
-
-        return None
-
-
-def _safe_window_rect(widget: Scene) -> Rect | None:
-    """``window_rect``, or ``None`` for a wrapper whose C++ object died mid-scene.
-
-    Qt Quick Controls rebuild internal items while the scene renders, so a wrapper held
-    across loops can outlive its C++ object (PySide2/PySide6 raise ``RuntimeError`` on use).
-    """
-    try:
-        return window_rect(widget)
-    except RuntimeError:
-        logger.debug("skipping a deleted %s: its C++ object is gone", type(widget).__name__)
-
-        return None
-
-
-def _safe_next_in_chain(item: QuickItemLike) -> QuickItemLike | None:
-    """The next item of the focus chain, or ``None`` when ``item`` was deleted on the way."""
-    try:
-        return item.nextItemInFocusChain(True)
-    except RuntimeError:
-        logger.debug("focus chain ended at a deleted %s", type(item).__name__)
-
-        return None
-
-
-def _safe_is_tab_stop(item: QuickItemLike) -> bool:
-    """Whether Tab stops on ``item``; a deleted item is not a stop."""
-    try:
-        return bool(item.isVisible() and item.isEnabled() and item.activeFocusOnTab())
-    except RuntimeError:
-        logger.debug("skipping a deleted %s in the tab order", type(item).__name__)
-
-        return False
-
-
-def _register_safe(registry: RefRegistry, widget: SceneObject) -> str | None:
-    """A ref for ``widget``, or ``None`` when its C++ object died before it could be named."""
-    try:
-        return registry.register(widget, prefix=_quick.ref_prefix(widget))
-    except RuntimeError:
-        logger.debug("no ref for a deleted %s", type(widget).__name__)
-
-        return None
-
-
-def _safe_label_and_flags(widget: SceneObject) -> tuple[str, bool] | None:
-    """``(label, enabled)`` of a widget or item, or ``None`` when its C++ object just died."""
-    try:
-        return _label(widget), bool(widget.isEnabled())
-    except RuntimeError:
-        logger.debug("skipping a deleted %s: its C++ object is gone", type(widget).__name__)
-
-        return None
-
-
-def _safe_screen_rect(widget: Scene) -> Rect | None:
-    """``screen_rect`` with the same dead-wrapper guard as :func:`_safe_window_rect`."""
-    try:
-        return _screen_rect(widget)
-    except RuntimeError:
-        logger.debug("skipping a deleted %s: its C++ object is gone", type(widget).__name__)
-
-        return None
-
-
-def _intersection(a: Rect, b: Rect) -> Rect | None:
-    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
-    x2, y2 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
-
-    if x2 <= x1 or y2 <= y1:
-        return None
-
-    return (x1, y1, x2 - x1, y2 - y1)
-
-
-def _contains(outer: Rect, inner: Rect) -> bool:
-    return (
-        outer[0] <= inner[0]
-        and outer[1] <= inner[1]
-        and outer[0] + outer[2] >= inner[0] + inner[2]
-        and outer[1] + outer[3] >= inner[1] + inner[3]
-    )
-
-
-def _axis_gap(a_start: int, a_len: int, b_start: int, b_len: int) -> int:
-    """Distance between two 1-D spans; 0 when they touch or overlap."""
-    return max(0, max(b_start - (a_start + a_len), a_start - (b_start + b_len)))
-
-
-def _distance(a: Rect, b: Rect) -> float:
-    return math.hypot(_axis_gap(a[0], a[2], b[0], b[2]), _axis_gap(a[1], a[3], b[1], b[3]))
-
-
-def _directional(relation: str, ref: Rect, cand: Rect) -> tuple[int, int] | None:
-    """``(gap, perpendicular_overlap_px)`` if ``cand`` lies in ``relation`` of ``ref``."""
-    if relation == "above":
-        gap = ref[1] - (cand[1] + cand[3])
-        perp = min(ref[0] + ref[2], cand[0] + cand[2]) - max(ref[0], cand[0])
-    elif relation == "below":
-        gap = cand[1] - (ref[1] + ref[3])
-        perp = min(ref[0] + ref[2], cand[0] + cand[2]) - max(ref[0], cand[0])
-    elif relation == "left_of":
-        gap = ref[0] - (cand[0] + cand[2])
-        perp = min(ref[1] + ref[3], cand[1] + cand[3]) - max(ref[1], cand[1])
-    else:  # right_of
-        gap = cand[0] - (ref[0] + ref[2])
-        perp = min(ref[1] + ref[3], cand[1] + cand[3]) - max(ref[1], cand[1])
-
-    if gap < 0:
-        return None
-
-    return gap, max(0, perp)
-
-
-# --------------------------------------------------------------------- widgets
-def _text(widget: Scene) -> str:
-    if _quick.is_item(widget):
-        return _quick.item_text(widget)[:60]
-
-    for method in ("text", "title", "currentText"):
-        fn = getattr(widget, method) if hasattr(widget, method) else None
-
-        if callable(fn):
-            try:
-                value = fn()
-            except Exception:
-                continue
-
-            if isinstance(value, str) and value.strip():
-                return redact_text(widget, value.strip())[:60]
-
-    return ""
-
-
-def _class_name(widget: Scene) -> str:
-    return _quick.item_class_name(widget) if _quick.is_item(widget) else type(widget).__name__
-
-
-def _label(widget: Scene) -> str:
-    name = widget.objectName()
-    text = _text(widget)
-    out = _class_name(widget)
-
-    if name:
-        out += f' "{name}"'
-
-    if text:
-        out += f" text={text!r}"
-
-    return out
-
-
 _INTERNAL_PARENTS = (
     QtWidgets.QAbstractScrollArea,
     QtWidgets.QAbstractSpinBox,
@@ -301,53 +89,6 @@ _INTERNAL_PARENTS = (
     QtWidgets.QAbstractButton,
     QtWidgets.QLineEdit,
 )
-
-
-def _is_internal(widget: _QWidget, stop: object) -> bool:
-    """True for parts of a compound control (scroll bars, viewport, line edit of a spin box)."""
-    parent = widget.parentWidget()
-
-    while parent is not None:
-        if isinstance(parent, _INTERNAL_PARENTS):
-            return True
-
-        if parent is stop:
-            return False
-
-        parent = parent.parentWidget()
-
-    return False
-
-
-def _is_container(widget: _QWidget) -> bool:
-    if isinstance(widget, QtWidgets.QAbstractScrollArea):
-        return False
-
-    return widget.layout() is not None or type(widget) in (_QWidget, QtWidgets.QFrame)
-
-
-def _ancestors(widget: Scene) -> set[int]:
-    out: set[int] = set()
-
-    if _quick.is_item(widget):
-        item = widget.parentItem()
-
-        while item is not None:
-            out.add(id(item))
-            item = item.parentItem()
-
-        return out
-
-    if not isinstance(widget, _QWidget):
-        return out  # a window has no ancestors to exclude
-
-    parent = widget.parentWidget()
-
-    while parent is not None:
-        out.add(id(parent))
-        parent = parent.parentWidget()
-
-    return out
 
 
 _STYLE_INTERNALS = (
@@ -362,241 +103,9 @@ _STYLE_INTERNALS = (
 _COMPOSITE = ("QQuickContainer", "QQuickPage", "QQuickPopupItem", "QQuickPanel")
 
 
-def item_is_internal(item: QuickItemLike, stop: object) -> bool:
-    """Parts of a compound control: style backgrounds, content labels, indicators.
-
-    Unnamed items inside a leaf control (Button, TextField...) count as internal; items
-    inside containers/popups/pages do not, and neither does anything with an objectName.
-    """
-    chain = _quick.class_chain(item)
-
-    if any(c.startswith(_STYLE_INTERNALS) for c in chain[:2]):
-        return True
-
-    if item.objectName():
-        return False
-
-    parent = item.parentItem()
-
-    while parent is not None and parent is not stop:
-        parent_chain = _quick.class_chain(parent)
-
-        if "QQuickControl" in parent_chain and not any(c in parent_chain for c in _COMPOSITE):
-            return True
-
-        parent = parent.parentItem()
-
-    return False
-
-
-def _covers_pixels(item: QuickItemLike) -> bool:
-    """Does the item paint opaque-ish pixels (so it can hide what is under it)?"""
-    if item.opacity() < 0.5:
-        return False
-
-    chain = _quick.class_chain(item)
-
-    if "QQuickRectangle" in chain:
-        color = item.property("color")
-
-        return bool(color is not None and hasattr(color, "alpha") and color.alpha() >= 230)
-
-    return any(c in chain for c in ("QQuickImage", "QQuickText", "QQuickControl"))
-
-
-def _item_is_container(item: QuickItemLike) -> bool:
-    chain = _quick.class_chain(item)
-
-    if "QQuickControl" in chain or "QQuickMouseArea" in chain:
-        return False
-
-    leaves = ("QQuickText", "QQuickTextInput", "QQuickTextEdit", "QQuickImage")
-
-    if any(c in chain for c in leaves):
-        return False
-
-    # A plain Rectangle/Item with nothing visible inside is a leaf, not a container.
-    return any(c.isVisible() and c.width() > 0 and c.height() > 0 for c in _quick.child_items(item))
-
-
-def _item_candidates(
-    root: Scene, *, include_containers: bool, skip_self: bool, budget: Budget | None = None
-) -> list[QuickItemLike]:
-    start = root if _quick.is_item(root) else _quick.root_item(root)
-
-    if start is None:
-        return []
-
-    out: list[QuickItemLike] = []
-
-    for item in _quick.iter_items(start, include_root=not skip_self):
-        if budget is not None and budget.spent():
-            break
-
-        if not _quick.is_alive(item):
-            continue
-
-        # PySide2 can briefly expose a dead QQuickItem wrapper from childItems().
-        # Geometry access is the reliable liveness check for that case.
-        if _safe_item_rect(item) is None:
-            continue
-
-        if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
-            continue
-
-        # A named QML item is an intentional application-level target. Keeping it also
-        # avoids walking a control's implementation details on PySide2.
-        if item.objectName():
-            out.append(item)
-
-            continue
-
-        if item is not start and item_is_internal(item, start):
-            continue
-
-        if not include_containers and _item_is_container(item):
-            continue
-
-        out.append(item)
-
-    return out
-
-
-def _candidates(
-    root: Scene, *, include_containers: bool, skip_self: bool = True, budget: Budget | None = None
-) -> list[SceneObject]:
-    """Visible, non-empty widgets/items under ``root`` (and optionally ``root`` itself).
-
-    Stops early, with ``budget.truncated`` set, when the time budget is spent.
-    """
-    if not isinstance(root, _QWidget) or _quick.is_quick_widget(root):
-        return [
-            *_item_candidates(
-                root, include_containers=include_containers, skip_self=skip_self, budget=budget
-            )
-        ]
-
-    out: list[SceneObject] = []
-
-    for widget in root.findChildren(_QWidget):
-        if budget is not None and budget.spent():
-            break
-
-        if not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
-            continue
-
-        if _is_internal(widget, root):
-            continue
-
-        if not include_containers and _is_container(widget):
-            continue
-
-        out.append(widget)
-
-    if not skip_self and root.isVisible():
-        out.insert(0, root)
-
-    return out
-
-
-def _with_rects(
-    widgets: list[QtWidgets.QWidget | QuickItemLike],
-) -> list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]:
-    """Pair each widget with its window rectangle."""
-    measured: list[tuple[SceneObject, Rect]] = []
-
-    for w in widgets:
-        r = _safe_window_rect(w)
-
-        if r is not None:
-            measured.append((w, r))
-
-    return measured
-
-
-def _rows_of(
-    widgets: list[QtWidgets.QWidget | QuickItemLike],
-) -> list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]]:
-    """Group the widgets that have a rectangle into visual rows."""
-    measured = _with_rects(widgets)
-
-    return _group_rows(measured)
-
-
-def _reading_order(widgets: list[SceneObject]) -> list[SceneObject]:
-    """Row by row (top to bottom), left to right within a row."""
-    rows = _rows_of(widgets)
-
-    return [w for row in rows for w, _r in row]
-
-
-def _window_title(window: Scene) -> str:
-    """Return a title from either a QWidget or a Qt Quick window/item."""
-    if _quick.is_item(window):
-        qwin = _quick.window_of(window)
-
-        return str(qwin.title()) if qwin is not None else ""
-
-    if _quick.is_window(window):
-        return str(window.title())
-
-    return str(window.windowTitle())
-
-
-def _group_rows(items: list[tuple[SceneObject, Rect]]) -> list[list[tuple[SceneObject, Rect]]]:
-    rows: list[list[tuple[SceneObject, Rect]]] = []
-    spans: list[tuple[int, int]] = []  # (top, bottom) of each row
-    # Rows that can still take an item. Items come in order of their top edge, so a row that
-    # ends at or above the current top overlaps nothing from here on: dropping it keeps a tall
-    # column of thousands of one-item rows from costing rows x items.
-    active: list[int] = []
-
-    for item in sorted(items, key=lambda it: (it[1][1], it[1][0])):
-        top, bottom = item[1][1], item[1][1] + item[1][3]
-        active = [i for i in active if spans[i][1] > top]
-
-        for i in active:
-            r_top, r_bottom = spans[i]
-            overlap = min(bottom, r_bottom) - max(top, r_top)
-
-            if overlap > _ROW_OVERLAP * min(bottom - top, r_bottom - r_top):
-                rows[i].append(item)
-                spans[i] = (min(top, r_top), max(bottom, r_bottom))
-
-                break
-        else:
-            rows.append([item])
-            spans.append((top, bottom))
-            active.append(len(rows) - 1)
-
-    order = sorted(range(len(rows)), key=lambda i: spans[i][0])
-
-    return [sorted(rows[i], key=lambda it: it[1][0]) for i in order]
-
-
-def _encode(pixmap: QtGui.QPixmap, fmt: str, quality: int) -> str:
-    buf = _QBuffer()
-    buf.open(_QIODevice.OpenModeFlag.WriteOnly)
-
-    if fmt == "jpeg":
-        pixmap.save(buf, "JPEG", quality)
-    else:
-        pixmap.save(buf, "PNG")
-
-    data = bytes(buf.data())
-    buf.close()
-
-    return base64.b64encode(data).decode("ascii")
-
-
 #: Samples per side of an occlusion probe; each of the ``n * n`` points costs a ``childAt`` on the
 #: GUI thread, so a huge value (it is a plain integer on the wire) would freeze the host.
 _MAX_OCCLUSION_GRID = 64
-
-
-def _grid_size(grid: int) -> int:
-    """``grid`` limited to between 2 and ``MAX_OCCLUSION_GRID`` samples per side."""
-    return min(max(2, grid), _MAX_OCCLUSION_GRID)
 
 
 @dataclass
@@ -625,213 +134,6 @@ class _RelativeScan:
     #: Keeps the wrappers behind ``descendants`` alive: ``id()`` of a freed wrapper is reused.
     keep_alive: list[SceneObject]
     truncated: bool
-
-
-def _measure_candidates(
-    budget: Budget, pool: list[QtWidgets.QWidget | QuickItemLike]
-) -> list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]:
-    """Pair candidates with their screen rectangles until the budget runs out."""
-    measured: list[tuple[SceneObject, Rect]] = []
-
-    for cand in pool:
-        if budget.spent():
-            break
-
-        c_rect = _safe_screen_rect(cand)
-
-        if c_rect is not None:  # None: wrapper died mid-scene (QML controls rebuild internals)
-            measured.append((cand, c_rect))
-
-    return measured
-
-
-def _measure_and_describe(
-    widgets: list[QtWidgets.QWidget | QuickItemLike],
-) -> tuple[
-    dict[int, tuple[str, bool]],
-    list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]],
-]:
-    """Collect the rectangle and label of every usable widget."""
-    measured: list[tuple[SceneObject, Rect]] = []
-    described: dict[int, tuple[str, bool]] = {}
-
-    for w in widgets:
-        r = _safe_window_rect(w)
-        info = _safe_label_and_flags(w) if r is not None else None
-
-        if r is not None and info is not None:
-            measured.append((w, r))
-            described[id(w)] = info
-
-    return described, measured
-
-
-def _describe_rows(
-    widgets: list[QtWidgets.QWidget | QuickItemLike],
-) -> tuple[
-    dict[int, tuple[str, bool]],
-    list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]],
-]:
-    """Label the measured widgets and group them into rows."""
-    described, measured = _measure_and_describe(widgets)
-
-    rows = _group_rows(measured)
-
-    return described, rows
-
-
-def _append_rows(
-    described: dict[int, tuple[str, bool]],
-    lines: list[str],
-    reg: RefRegistry,
-    rows: list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]],
-) -> None:
-    """Append the row-by-row layout to the report."""
-    lines.append(f"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:")
-
-    for i, row in enumerate(rows, 1):
-        top = min(r[1] for _w, r in row)
-        bottom = max(r[1] + r[3] for _w, r in row)
-        lines.append(f"  Row {i} (y {top}..{bottom}):")
-
-        for w, r in row:
-            row_label, enabled = described[id(w)]
-            flags = "" if enabled else " [disabled]"
-            w_ref = _register_safe(reg, w)
-
-            if w_ref is None:
-                continue
-
-            lines.append(f"    [{w_ref}] {row_label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}")
-
-
-def _append_buddies(
-    lines: list[str], reg: RefRegistry, window: QtWidgets.QWidget | QuickItemLike | WindowLike
-) -> list[tuple[QtWidgets.QLabel, QtWidgets.QWidget]]:
-    """Append the label buddies and return them."""
-    buddies: list[tuple[_QLabel, _QWidget]] = []
-
-    for w in (
-        window.findChildren(_QLabel)
-        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window)
-        else []
-    ):
-        buddy = optional(w.buddy())
-
-        if buddy is not None and w.isVisible():
-            buddies.append((w, buddy))
-
-    if buddies:
-        lines.append("Label -> buddy:")
-
-        for label, buddy in buddies:
-            label_ref = reg.register(label, prefix=_quick.ref_prefix(label))
-            lines.append(
-                f"  [{label_ref}] {_text(label)!r} -> "
-                f"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}"
-            )
-
-    return buddies
-
-
-def _window_titled(window_title: str, windows: list[QtWidgets.QWidget | QuickItemLike]) -> Scene:
-    """Return the first window whose title contains the text."""
-    needle = window_title.casefold()
-
-    for w in windows:
-        title = _window_title(w)
-
-        if needle in title.casefold():
-            return w
-
-    raise ValueError(f"No visible window with title containing {window_title!r}")
-
-
-def _clip_to_ancestors(
-    w_rect: tuple[int, int, int, int], widget: QtWidgets.QWidget, window: QtWidgets.QWidget
-) -> tuple[int, int, int, int] | None:
-    """Clip the widget's rectangle to its ancestors and window."""
-    shown: Rect | None = w_rect
-    clip = window.rect()
-    anc = widget.parentWidget()
-
-    while anc is not None and shown is not None:
-        a_rect = window_rect(anc)
-        shown = _intersection(shown, a_rect)
-        anc = anc.parentWidget()
-
-    return _intersection(shown, (0, 0, clip.width(), clip.height())) if shown else None
-
-
-def _relative_ids(item: QuickItemLike) -> set[int]:
-    """Return the ids of the item's ancestors and descendants."""
-    ancestors = _ancestors(item)
-    descendants = {id(i) for i in _quick.iter_items(item, include_root=False)}
-
-    return descendants.union(ancestors)
-
-
-def _visible_rect(item: QuickItemLike) -> tuple[int, int, int, int] | None:
-    """Return the window rectangle of a live, visible item."""
-    try:
-        if not _quick.is_alive(item) or not _quick.effective_visible(item):
-            return None
-
-        return window_rect(item)
-    except RuntimeError:
-        return None  # item deleted mid-scene; it cannot cover anything
-
-
-def _covering_items(
-    item: QuickItemLike, order: list[QuickItemLike]
-) -> list[tuple[QuickItemLike, tuple[int, int, int, int]]]:
-    """Return the later-painted items that are not relatives."""
-    position = {id(i): n for n, i in enumerate(order)}
-    mine = position.get(id(item), 0)
-    relatives = _relative_ids(item)
-
-    return [
-        (i, r)
-        for i in order[mine + 1 :]
-        if id(i) not in relatives and (r := _visible_rect(i)) is not None and _covers_pixels(i)
-    ]
-
-
-def _items_above(
-    item: QuickItemLike, window_root: QuickItemLike
-) -> list[tuple[QuickItemLike, tuple[int, int, int, int]]]:
-    """Return the items painted over the item, with their rectangles."""
-    order = list(_quick.iter_items(window_root))
-
-    return _covering_items(item, order)
-
-
-def _named_refs(
-    reg: RefRegistry, tab: list[QtWidgets.QWidget | QuickItemLike]
-) -> list[tuple[str, str]]:
-    """Register each widget and pair its ref with its label."""
-    named: list[tuple[str, str]] = []
-
-    for w in tab:
-        tab_ref = _register_safe(reg, w)
-        tab_info = _safe_label_and_flags(w)
-
-        if tab_ref is not None and tab_info is not None:
-            named.append((tab_ref, tab_info[0]))
-
-    return named
-
-
-def _header_lines(window: QtWidgets.QWidget | QuickItemLike | WindowLike) -> list[str]:
-    """Start the report with the window's class, title and size."""
-    if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):
-        title = window.windowTitle()
-        lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
-    else:
-        title = _window_title(window)
-        lines = [f'Window {_class_name(window)} "{title}" {_quick.size_text(window)} (QML)']
-
-    return lines
 
 
 class SpatialInspector:
@@ -908,6 +210,7 @@ class SpatialInspector:
         return hits[0][0]
 
     def _summary(self, widget: SceneObject) -> ScoredWidget:
+        # NOTE: a module-level import would be circular.
         from qtpy_mcp.probe.finder import summarize_match
 
         return summarize_match(
@@ -934,7 +237,7 @@ class SpatialInspector:
         window = self._top(ref_widget)
         truncated = False
 
-        if filters is not None:
+        if filters:
             allowed = {
                 id(h[0]): h[1]
                 for h in self._finder._search(
@@ -1418,7 +721,7 @@ class SpatialInspector:
                 py = w_rect[1] + int((iy + 0.5) * w_rect[3] / n)
                 total += 1
 
-                if shown is None or not (
+                if not shown or not (
                     shown[0] <= px < shown[0] + shown[2] and shown[1] <= py < shown[1] + shown[3]
                 ):
                     clipped += 1
@@ -1460,7 +763,8 @@ class SpatialInspector:
 
             root = active_window(app) if not full_window else None
 
-            if root is None:
+            # Only None means missing; this type's truthiness is not guaranteed.
+            if root is None:  # colint: ignore[API-006]
                 windows: list[SceneObject] = [w for w in top_level_widgets(app) if w.isVisible()]
                 windows += _quick.quick_roots(visible_only=True)
 
@@ -1576,3 +880,701 @@ class SpatialInspector:
             reply["truncated"] = True
 
         return reply
+
+
+# ------------------------------------------------------------------ rectangles
+def _rect_dict(rect: Rect) -> Geometry:
+    return {"x": rect[0], "y": rect[1], "width": rect[2], "height": rect[3]}
+
+
+def window_rect(widget: Scene) -> Rect:
+    """Rect relative to the top-level window's client area (widgets, QML items, QWindows)."""
+    if _quick.is_item(widget):
+        return _quick.item_window_rect(widget)
+
+    if _quick.is_window(widget):
+        return (0, 0, widget.width(), widget.height())
+
+    top = widget.mapTo(widget.window(), QtCore.QPoint(0, 0))
+
+    return (top.x(), top.y(), widget.width(), widget.height())
+
+
+def _screen_rect(widget: Scene) -> Rect:
+    """Rect in screen (global) coordinates (widgets, QML items, QWindows)."""
+    if _quick.is_item(widget):
+        return _quick.item_screen_rect(widget)
+
+    if _quick.is_window(widget):
+        return _quick.window_screen_rect(widget)
+
+    top = widget.mapToGlobal(QtCore.QPoint(0, 0))
+
+    return (top.x(), top.y(), widget.width(), widget.height())
+
+
+def _rect_fields(widget: Scene) -> RectFields:
+    """``window_rect`` and ``screen_rect`` entries for a widget summary."""
+    try:
+        return {
+            "window_rect": _rect_dict(window_rect(widget)),
+            "screen_rect": _rect_dict(_screen_rect(widget)),
+        }
+    except RuntimeError:
+        return {}
+
+
+def add_rect_fields(widget: Scene, target: RectFields) -> None:
+    """Add ``window_rect`` and ``screen_rect`` to ``target`` in place (none if the object died)."""
+    fields = _rect_fields(widget)
+
+    if "window_rect" in fields and "screen_rect" in fields:
+        target["window_rect"] = fields["window_rect"]
+        target["screen_rect"] = fields["screen_rect"]
+
+
+def _safe_item_rect(item: QuickItemLike) -> Rect | None:
+    """``item_window_rect``, or ``None`` (logged) for a wrapper whose C++ item died."""
+    try:
+        return _quick.item_window_rect(item)
+    except RuntimeError:
+        logger.debug("skipping a deleted '%s': its C++ item is gone", type(item).__name__)
+
+        return None
+
+
+def _safe_window_rect(widget: Scene) -> Rect | None:
+    """``window_rect``, or ``None`` for a wrapper whose C++ object died mid-scene.
+
+    Qt Quick Controls rebuild internal items while the scene renders, so a wrapper held
+    across loops can outlive its C++ object (PySide2/PySide6 raise ``RuntimeError`` on use).
+    """
+    try:
+        return window_rect(widget)
+    except RuntimeError:
+        logger.debug("skipping a deleted '%s': its C++ object is gone", type(widget).__name__)
+
+        return None
+
+
+def _safe_next_in_chain(item: QuickItemLike) -> QuickItemLike | None:
+    """The next item of the focus chain, or ``None`` when ``item`` was deleted on the way."""
+    try:
+        return item.nextItemInFocusChain(True)
+    except RuntimeError:
+        logger.debug("focus chain ended at a deleted '%s'", type(item).__name__)
+
+        return None
+
+
+def _safe_is_tab_stop(item: QuickItemLike) -> bool:
+    """Whether Tab stops on ``item``; a deleted item is not a stop."""
+    try:
+        return bool(item.isVisible() and item.isEnabled() and item.activeFocusOnTab())
+    except RuntimeError:
+        logger.debug("skipping a deleted '%s' in the tab order", type(item).__name__)
+
+        return False
+
+
+def _register_safe(registry: RefRegistry, widget: SceneObject) -> str | None:
+    """A ref for ``widget``, or ``None`` when its C++ object died before it could be named."""
+    try:
+        return registry.register(widget, prefix=_quick.ref_prefix(widget))
+    except RuntimeError:
+        logger.debug("no ref for a deleted '%s'", type(widget).__name__)
+
+        return None
+
+
+def _safe_label_and_flags(widget: SceneObject) -> tuple[str, bool] | None:
+    """``(label, enabled)`` of a widget or item, or ``None`` when its C++ object just died."""
+    try:
+        return _label(widget), bool(widget.isEnabled())
+    except RuntimeError:
+        logger.debug("skipping a deleted '%s': its C++ object is gone", type(widget).__name__)
+
+        return None
+
+
+def _safe_screen_rect(widget: Scene) -> Rect | None:
+    """``screen_rect`` with the same dead-wrapper guard as :func:`_safe_window_rect`."""
+    try:
+        return _screen_rect(widget)
+    except RuntimeError:
+        logger.debug("skipping a deleted '%s': its C++ object is gone", type(widget).__name__)
+
+        return None
+
+
+def _intersection(a: Rect, b: Rect) -> Rect | None:
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
+
+    if x2 <= x1 or y2 <= y1:
+        return None
+
+    return (x1, y1, x2 - x1, y2 - y1)
+
+
+def _contains(outer: Rect, inner: Rect) -> bool:
+    return (
+        outer[0] <= inner[0]
+        and outer[1] <= inner[1]
+        and outer[0] + outer[2] >= inner[0] + inner[2]
+        and outer[1] + outer[3] >= inner[1] + inner[3]
+    )
+
+
+def _axis_gap(a_start: int, a_len: int, b_start: int, b_len: int) -> int:
+    """Distance between two 1-D spans; 0 when they touch or overlap."""
+    return max(0, max(b_start - (a_start + a_len), a_start - (b_start + b_len)))
+
+
+def _distance(a: Rect, b: Rect) -> float:
+    return math.hypot(_axis_gap(a[0], a[2], b[0], b[2]), _axis_gap(a[1], a[3], b[1], b[3]))
+
+
+def _directional(relation: str, ref: Rect, cand: Rect) -> tuple[int, int] | None:
+    """``(gap, perpendicular_overlap_px)`` if ``cand`` lies in ``relation`` of ``ref``."""
+    if relation == "above":
+        gap = ref[1] - (cand[1] + cand[3])
+        perp = min(ref[0] + ref[2], cand[0] + cand[2]) - max(ref[0], cand[0])
+    elif relation == "below":
+        gap = cand[1] - (ref[1] + ref[3])
+        perp = min(ref[0] + ref[2], cand[0] + cand[2]) - max(ref[0], cand[0])
+    elif relation == "left_of":
+        gap = ref[0] - (cand[0] + cand[2])
+        perp = min(ref[1] + ref[3], cand[1] + cand[3]) - max(ref[1], cand[1])
+    else:  # right_of
+        gap = cand[0] - (ref[0] + ref[2])
+        perp = min(ref[1] + ref[3], cand[1] + cand[3]) - max(ref[1], cand[1])
+
+    if gap < 0:
+        return None
+
+    return gap, max(0, perp)
+
+
+# --------------------------------------------------------------------- widgets
+def _text(widget: Scene) -> str:
+    if _quick.is_item(widget):
+        return _quick.item_text(widget)[:60]
+
+    for method in ("text", "title", "currentText"):
+        fn = getattr(widget, method) if hasattr(widget, method) else None
+
+        if callable(fn):
+            try:
+                value = fn()
+            except Exception:
+                continue
+
+            if isinstance(value, str) and value.strip():
+                return redact_text(widget, value.strip())[:60]
+
+    return ""  # colint: ignore[API-004]
+
+
+def _class_name(widget: Scene) -> str:
+    return _quick.item_class_name(widget) if _quick.is_item(widget) else type(widget).__name__
+
+
+def _label(widget: Scene) -> str:
+    name = widget.objectName()
+    text = _text(widget)
+    out = _class_name(widget)
+
+    if name:
+        out += f' "{name}"'
+
+    if text:
+        out += f" text={text!r}"
+
+    return out
+
+
+def _is_internal(widget: _QWidget, stop: object) -> bool:
+    """True for parts of a compound control (scroll bars, viewport, line edit of a spin box)."""
+    parent = widget.parentWidget()
+
+    while parent is not None:
+        if isinstance(parent, _INTERNAL_PARENTS):
+            return True
+
+        if parent is stop:
+            return False
+
+        parent = parent.parentWidget()
+
+    return False
+
+
+def _is_container(widget: _QWidget) -> bool:
+    if isinstance(widget, QtWidgets.QAbstractScrollArea):
+        return False
+
+    return widget.layout() is not None or type(widget) in (_QWidget, QtWidgets.QFrame)
+
+
+def _ancestors(widget: Scene) -> set[int]:
+    out: set[int] = set()
+
+    if _quick.is_item(widget):
+        item = widget.parentItem()
+
+        while item is not None:
+            out.add(id(item))
+            item = item.parentItem()
+
+        return out
+
+    if not isinstance(widget, _QWidget):
+        return out  # a window has no ancestors to exclude
+
+    parent = widget.parentWidget()
+
+    while parent is not None:
+        out.add(id(parent))
+        parent = parent.parentWidget()
+
+    return out
+
+
+def item_is_internal(item: QuickItemLike, stop: object) -> bool:
+    """Parts of a compound control: style backgrounds, content labels, indicators.
+
+    Unnamed items inside a leaf control (Button, TextField...) count as internal; items
+    inside containers/popups/pages do not, and neither does anything with an objectName.
+    """
+    chain = _quick.class_chain(item)
+
+    if any(c.startswith(_STYLE_INTERNALS) for c in chain[:2]):
+        return True
+
+    if item.objectName():
+        return False
+
+    parent = item.parentItem()
+
+    while parent is not None and parent is not stop:
+        parent_chain = _quick.class_chain(parent)
+
+        if "QQuickControl" in parent_chain and not any(c in parent_chain for c in _COMPOSITE):
+            return True
+
+        parent = parent.parentItem()
+
+    return False
+
+
+def _covers_pixels(item: QuickItemLike) -> bool:
+    """Does the item paint opaque-ish pixels (so it can hide what is under it)?"""
+    if item.opacity() < 0.5:
+        return False
+
+    chain = _quick.class_chain(item)
+
+    if "QQuickRectangle" in chain:
+        color = item.property("color")
+
+        return bool(color is not None and hasattr(color, "alpha") and color.alpha() >= 230)
+
+    return any(c in chain for c in ("QQuickImage", "QQuickText", "QQuickControl"))
+
+
+def _item_is_container(item: QuickItemLike) -> bool:
+    chain = _quick.class_chain(item)
+
+    if "QQuickControl" in chain or "QQuickMouseArea" in chain:
+        return False
+
+    leaves = ("QQuickText", "QQuickTextInput", "QQuickTextEdit", "QQuickImage")
+
+    if any(c in chain for c in leaves):
+        return False
+
+    # A plain Rectangle/Item with nothing visible inside is a leaf, not a container.
+    return any(c.isVisible() and c.width() > 0 and c.height() > 0 for c in _quick.child_items(item))
+
+
+def _item_candidates(
+    root: Scene, *, include_containers: bool, skip_self: bool, budget: Budget | None = None
+) -> list[QuickItemLike]:
+    start = root if _quick.is_item(root) else _quick.root_item(root)
+
+    if start is None:
+        return []
+
+    out: list[QuickItemLike] = []
+
+    for item in _quick.iter_items(start, include_root=not skip_self):
+        if budget and budget.spent():
+            break
+
+        if not _quick.is_alive(item):
+            continue
+
+        # PySide2 can briefly expose a dead QQuickItem wrapper from childItems().
+        # Geometry access is the reliable liveness check for that case.
+        if _safe_item_rect(item) is None:
+            continue
+
+        if not item.isVisible() or item.width() <= 0 or item.height() <= 0:
+            continue
+
+        # A named QML item is an intentional application-level target. Keeping it also
+        # avoids walking a control's implementation details on PySide2.
+        if item.objectName():
+            out.append(item)
+
+            continue
+
+        if item is not start and item_is_internal(item, start):
+            continue
+
+        if not include_containers and _item_is_container(item):
+            continue
+
+        out.append(item)
+
+    return out
+
+
+def _candidates(
+    root: Scene, *, include_containers: bool, skip_self: bool = True, budget: Budget | None = None
+) -> list[SceneObject]:
+    """Visible, non-empty widgets/items under ``root`` (and optionally ``root`` itself).
+
+    Stops early, with ``budget.truncated`` set, when the time budget is spent.
+    """
+    if not isinstance(root, _QWidget) or _quick.is_quick_widget(root):
+        return [
+            *_item_candidates(
+                root, include_containers=include_containers, skip_self=skip_self, budget=budget
+            )
+        ]
+
+    out: list[SceneObject] = []
+
+    for widget in root.findChildren(_QWidget):
+        if budget and budget.spent():
+            break
+
+        if not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
+            continue
+
+        if _is_internal(widget, root):
+            continue
+
+        if not include_containers and _is_container(widget):
+            continue
+
+        out.append(widget)
+
+    if not skip_self and root.isVisible():
+        out.insert(0, root)
+
+    return out
+
+
+def _with_rects(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]:
+    """Pair each widget with its window rectangle."""
+    measured: list[tuple[SceneObject, Rect]] = []
+
+    for w in widgets:
+        r = _safe_window_rect(w)
+
+        if r is not None:
+            measured.append((w, r))
+
+    return measured
+
+
+def _rows_of(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]]:
+    """Group the widgets that have a rectangle into visual rows."""
+    measured = _with_rects(widgets)
+
+    return _group_rows(measured)
+
+
+def _reading_order(widgets: list[SceneObject]) -> list[SceneObject]:
+    """Row by row (top to bottom), left to right within a row."""
+    rows = _rows_of(widgets)
+
+    return [w for row in rows for w, _r in row]
+
+
+def _window_title(window: Scene) -> str:
+    """Return a title from either a QWidget or a Qt Quick window/item."""
+    if _quick.is_item(window):
+        qwin = _quick.window_of(window)
+
+        return str(qwin.title()) if qwin is not None else ""
+
+    if _quick.is_window(window):
+        return str(window.title())
+
+    return str(window.windowTitle())
+
+
+def _group_rows(items: list[tuple[SceneObject, Rect]]) -> list[list[tuple[SceneObject, Rect]]]:
+    rows: list[list[tuple[SceneObject, Rect]]] = []
+    spans: list[tuple[int, int]] = []  # (top, bottom) of each row
+    # Rows that can still take an item. Items come in order of their top edge, so a row that
+    # ends at or above the current top overlaps nothing from here on: dropping it keeps a tall
+    # column of thousands of one-item rows from costing rows x items.
+    active: list[int] = []
+
+    for item in sorted(items, key=lambda it: (it[1][1], it[1][0])):
+        top, bottom = item[1][1], item[1][1] + item[1][3]
+        active = [i for i in active if spans[i][1] > top]
+
+        for i in active:
+            r_top, r_bottom = spans[i]
+            overlap = min(bottom, r_bottom) - max(top, r_top)
+
+            if overlap > _ROW_OVERLAP * min(bottom - top, r_bottom - r_top):
+                rows[i].append(item)
+                spans[i] = (min(top, r_top), max(bottom, r_bottom))
+
+                break
+        else:
+            rows.append([item])
+            spans.append((top, bottom))
+            active.append(len(rows) - 1)
+
+    order = sorted(range(len(rows)), key=lambda i: spans[i][0])
+
+    return [sorted(rows[i], key=lambda it: it[1][0]) for i in order]
+
+
+def _encode(pixmap: QtGui.QPixmap, fmt: str, quality: int) -> str:
+    buf = _QBuffer()
+    buf.open(_QIODevice.OpenModeFlag.WriteOnly)
+
+    if fmt == "jpeg":
+        pixmap.save(buf, "JPEG", quality)
+    else:
+        pixmap.save(buf, "PNG")
+
+    data = bytes(buf.data())
+    buf.close()
+
+    return base64.b64encode(data).decode("ascii")
+
+
+def _grid_size(grid: int) -> int:
+    """``grid`` limited to between 2 and ``MAX_OCCLUSION_GRID`` samples per side."""
+    return min(max(2, grid), _MAX_OCCLUSION_GRID)
+
+
+def _measure_candidates(
+    budget: Budget, pool: list[QtWidgets.QWidget | QuickItemLike]
+) -> list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]:
+    """Pair candidates with their screen rectangles until the budget runs out."""
+    measured: list[tuple[SceneObject, Rect]] = []
+
+    for cand in pool:
+        if budget.spent():
+            break
+
+        c_rect = _safe_screen_rect(cand)
+
+        if c_rect is not None:  # None: wrapper died mid-scene (QML controls rebuild internals)
+            measured.append((cand, c_rect))
+
+    return measured
+
+
+def _measure_and_describe(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> tuple[
+    dict[int, tuple[str, bool]],
+    list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]],
+]:
+    """Collect the rectangle and label of every usable widget."""
+    measured: list[tuple[SceneObject, Rect]] = []
+    described: dict[int, tuple[str, bool]] = {}
+
+    for w in widgets:
+        r = _safe_window_rect(w)
+        info = _safe_label_and_flags(w) if r is not None else None
+
+        if r is not None and info is not None:
+            measured.append((w, r))
+            described[id(w)] = info
+
+    return described, measured
+
+
+def _describe_rows(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> tuple[
+    dict[int, tuple[str, bool]],
+    list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]],
+]:
+    """Label the measured widgets and group them into rows."""
+    described, measured = _measure_and_describe(widgets)
+
+    rows = _group_rows(measured)
+
+    return described, rows
+
+
+def _append_rows(
+    described: dict[int, tuple[str, bool]],
+    lines: list[str],
+    reg: RefRegistry,
+    rows: list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]],
+) -> None:
+    """Append the row-by-row layout to the report."""
+    lines.append(f"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:")
+
+    for i, row in enumerate(rows, 1):
+        top = min(r[1] for _w, r in row)
+        bottom = max(r[1] + r[3] for _w, r in row)
+        lines.append(f"  Row {i} (y {top}..{bottom}):")
+
+        for w, r in row:
+            row_label, enabled = described[id(w)]
+            flags = "" if enabled else " [disabled]"
+            w_ref = _register_safe(reg, w)
+
+            if w_ref is None:
+                continue
+
+            lines.append(f"    [{w_ref}] {row_label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}")
+
+
+def _append_buddies(
+    lines: list[str], reg: RefRegistry, window: QtWidgets.QWidget | QuickItemLike | WindowLike
+) -> list[tuple[QtWidgets.QLabel, QtWidgets.QWidget]]:
+    """Append the label buddies and return them."""
+    buddies: list[tuple[_QLabel, _QWidget]] = []
+
+    for w in (
+        window.findChildren(_QLabel)
+        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window)
+        else []
+    ):
+        buddy = optional(w.buddy())
+
+        if buddy is not None and w.isVisible():
+            buddies.append((w, buddy))
+
+    if buddies:
+        lines.append("Label -> buddy:")
+
+        for label, buddy in buddies:
+            label_ref = reg.register(label, prefix=_quick.ref_prefix(label))
+            lines.append(
+                f"  [{label_ref}] {_text(label)!r} -> "
+                f"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}"
+            )
+
+    return buddies
+
+
+def _window_titled(window_title: str, windows: list[QtWidgets.QWidget | QuickItemLike]) -> Scene:
+    """Return the first window whose title contains the text."""
+    needle = window_title.casefold()
+
+    for w in windows:
+        title = _window_title(w)
+
+        if needle in title.casefold():
+            return w
+
+    raise ValueError(f"No visible window with title containing {window_title!r}")
+
+
+def _clip_to_ancestors(
+    w_rect: tuple[int, int, int, int], widget: QtWidgets.QWidget, window: QtWidgets.QWidget
+) -> tuple[int, int, int, int] | None:
+    """Clip the widget's rectangle to its ancestors and window."""
+    shown: Rect | None = w_rect
+    clip = window.rect()
+    anc = widget.parentWidget()
+
+    while anc is not None and shown is not None:
+        a_rect = window_rect(anc)
+        shown = _intersection(shown, a_rect)
+        anc = anc.parentWidget()
+
+    return _intersection(shown, (0, 0, clip.width(), clip.height())) if shown else None
+
+
+def _relative_ids(item: QuickItemLike) -> set[int]:
+    """Return the ids of the item's ancestors and descendants."""
+    ancestors = _ancestors(item)
+    descendants = {id(i) for i in _quick.iter_items(item, include_root=False)}
+
+    return descendants.union(ancestors)
+
+
+def _visible_rect(item: QuickItemLike) -> tuple[int, int, int, int] | None:
+    """Return the window rectangle of a live, visible item."""
+    try:
+        if not _quick.is_alive(item) or not _quick.effective_visible(item):
+            return None
+
+        return window_rect(item)
+    except RuntimeError:
+        return None  # item deleted mid-scene; it cannot cover anything
+
+
+def _covering_items(
+    item: QuickItemLike, order: list[QuickItemLike]
+) -> list[tuple[QuickItemLike, tuple[int, int, int, int]]]:
+    """Return the later-painted items that are not relatives."""
+    position = {id(i): n for n, i in enumerate(order)}
+    mine = position.get(id(item), 0)
+    relatives = _relative_ids(item)
+
+    return [
+        (i, r)
+        for i in order[mine + 1 :]
+        if id(i) not in relatives and (r := _visible_rect(i)) is not None and _covers_pixels(i)
+    ]
+
+
+def _items_above(
+    item: QuickItemLike, window_root: QuickItemLike
+) -> list[tuple[QuickItemLike, tuple[int, int, int, int]]]:
+    """Return the items painted over the item, with their rectangles."""
+    order = list(_quick.iter_items(window_root))
+
+    return _covering_items(item, order)
+
+
+def _named_refs(
+    reg: RefRegistry, tab: list[QtWidgets.QWidget | QuickItemLike]
+) -> list[tuple[str, str]]:
+    """Register each widget and pair its ref with its label."""
+    named: list[tuple[str, str]] = []
+
+    for w in tab:
+        tab_ref = _register_safe(reg, w)
+        tab_info = _safe_label_and_flags(w)
+
+        if tab_ref is not None and tab_info is not None:
+            named.append((tab_ref, tab_info[0]))
+
+    return named
+
+
+def _header_lines(window: QtWidgets.QWidget | QuickItemLike | WindowLike) -> list[str]:
+    """Start the report with the window's class, title and size."""
+    if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):
+        title = window.windowTitle()
+        lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
+    else:
+        title = _window_title(window)
+        lines = [f'Window {_class_name(window)} "{title}" {_quick.size_text(window)} (QML)']
+
+    return lines

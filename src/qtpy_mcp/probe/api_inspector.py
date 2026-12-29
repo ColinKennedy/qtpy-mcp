@@ -14,6 +14,35 @@ _QMetaMethod = QtCore.QMetaMethod
 logger = logging.getLogger(__name__)
 
 
+class ApiInspector:
+    """Inspects signal connections on live QObjects."""
+
+    def __init__(self, registry: RefRegistry) -> None:
+        """Resolve refs through the given registry."""
+        self._registry = registry
+
+    def _require_qobject(self, ref: str) -> QtCore.QObject:
+        """Resolve a ref that must name a QObject."""
+        obj = self._registry.resolve_or_raise(ref)
+
+        if not isinstance(obj, _QObject):
+            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
+
+        return obj
+
+    def signals(self, ref: str) -> SignalsReply:
+        """Enumerate all signals on a QObject and report connection state."""
+        obj = self._require_qobject(ref)
+
+        result_signals = _collect_signals(obj)
+
+        return {
+            "class": type(obj).__name__,
+            "object_name": obj.objectName(),
+            "signals": result_signals,
+        }
+
+
 def _is_connected(obj: QtCore.QObject, method: QtCore.QMetaMethod) -> bool | None:
     """Whether a signal has receivers, or None when the binding refuses to say.
 
@@ -23,7 +52,7 @@ def _is_connected(obj: QtCore.QObject, method: QtCore.QMetaMethod) -> bool | Non
     try:
         return bool(obj.isSignalConnected(method))
     except RuntimeError:
-        logger.debug("isSignalConnected is not accessible on %s", type(obj).__name__)
+        logger.debug("isSignalConnected is not accessible on '%s'", type(obj).__name__)
 
         return None
 
@@ -33,7 +62,7 @@ def _receiver_count_or_none(obj: QtCore.QObject, name: str, signature: str) -> i
     try:
         return _receiver_count(obj, name, signature)
     except RuntimeError:
-        logger.debug("receivers is not accessible on %s", type(obj).__name__)
+        logger.debug("receivers is not accessible on '%s'", type(obj).__name__)
 
         return None
 
@@ -85,32 +114,3 @@ def _collect_signals(obj: QtCore.QObject) -> list[SignalInfo]:
     meta = obj.metaObject()
 
     return _signal_infos(meta, obj)
-
-
-class ApiInspector:
-    """Inspects signal connections on live QObjects."""
-
-    def __init__(self, registry: RefRegistry) -> None:
-        """Resolve refs through the given registry."""
-        self._registry = registry
-
-    def _require_qobject(self, ref: str) -> QtCore.QObject:
-        """Resolve a ref that must name a QObject."""
-        obj = self._registry.resolve_or_raise(ref)
-
-        if not isinstance(obj, _QObject):
-            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QObject")
-
-        return obj
-
-    def signals(self, ref: str) -> SignalsReply:
-        """Enumerate all signals on a QObject and report connection state."""
-        obj = self._require_qobject(ref)
-
-        result_signals = _collect_signals(obj)
-
-        return {
-            "class": type(obj).__name__,
-            "object_name": obj.objectName(),
-            "signals": result_signals,
-        }

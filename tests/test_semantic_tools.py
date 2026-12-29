@@ -17,6 +17,12 @@ from qtpy_mcp.server.instances import InstanceManager
 from tests.fakes import FakeProbe, call, probes, run
 from tests.gif_util import read_gif
 
+APPS = (
+    ("houdini", 1252151, ("PIPE-1234 - Houdini FX",), ("Foo bar", "Render settings")),
+    ("houdini", 1252999, ("DEV-1515 - Houdini FX",), ("Foo bar",)),
+    ("blender", 777001, ("Blender [layout.blend]",), ("Outliner",)),
+)
+
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -24,13 +30,6 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QTPY_MCP_PORT", raising=False)
     monkeypatch.setattr(mcp_server, "instance_manager", InstanceManager())
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)
-
-
-APPS = (
-    ("houdini", 1252151, ("PIPE-1234 - Houdini FX",), ("Foo bar", "Render settings")),
-    ("houdini", 1252999, ("DEV-1515 - Houdini FX",), ("Foo bar",)),
-    ("blender", 777001, ("Blender [layout.blend]",), ("Outliner",)),
-)
 
 
 def _requests(probe: FakeProbe, method: str) -> list[JsonObject]:
@@ -60,17 +59,17 @@ def test_screenshot_of_a_docked_widget_in_the_pipe_1234_app() -> None:
 
     result, running = run(main)
     pipe, dev, blender = running
-    assert [c.type for c in result.content] == ["image", "text"]
+    assert ["image", "text"] == [c.type for c in result.content]
     assert base64.b64decode(result.content[0].data).startswith(b"\x89PNG")
     text = result.content[1].text
     assert "QDockWidget" in text
     assert "fake note from houdini" in text
     assert "Other matches" in text
     sel = _requests(pipe, "find_target")[0]
-    assert sel["window_title"] == "PIPE-1234"
-    assert sel["class_name"] == "QDockWidget"
-    assert sel["expand"] == "auto"
-    assert _requests(pipe, "screenshot")[0]["ref"] == "w9"  # the resolved target, not the match
+    assert "PIPE-1234" == sel["window_title"]
+    assert "QDockWidget" == sel["class_name"]
+    assert "auto" == sel["expand"]
+    assert "w9" == _requests(pipe, "screenshot")[0]["ref"]  # the resolved target, not the match
     assert not _requests(dev, "find_target")
     assert not _requests(blender, "find_target")
 
@@ -87,8 +86,8 @@ def test_two_apps_back_to_back_in_one_conversation() -> None:
             return running
 
     pipe, dev, _ = run(main)
-    assert len(_requests(pipe, "screenshot")) == 2
-    assert len(_requests(dev, "screenshot")) == 1
+    assert 2 == len(_requests(pipe, "screenshot"))
+    assert 1 == len(_requests(dev, "screenshot"))
 
 
 def test_process_id_routing_for_semantic_screenshot() -> None:
@@ -102,7 +101,7 @@ def test_process_id_routing_for_semantic_screenshot() -> None:
             return running
 
     pipe, dev, _ = run(main)
-    assert _requests(dev, "find_target")[0]["describe"] == "Foo bar"
+    assert "Foo bar" == _requests(dev, "find_target")[0]["describe"]
     assert not _requests(pipe, "find_target")
 
 
@@ -120,7 +119,7 @@ def test_expand_and_index_are_forwarded(expand: str) -> None:
     blender = run(main)[2]
     sel = _requests(blender, "find_target")[0]
     assert sel["expand"] == expand
-    assert sel["index"] == 2
+    assert 2 == sel["index"]
 
 
 def test_search_fields_and_min_score_are_forwarded() -> None:
@@ -139,8 +138,8 @@ def test_search_fields_and_min_score_are_forwarded() -> None:
             return running
 
     sel = _requests(run(main)[2], "find_target")[0]
-    assert sel["search_fields"] == ["tooltip", "whats_this", "status_tip"]
-    assert sel["min_score"] == 0.7
+    assert ["tooltip", "whats_this", "status_tip"] == sel["search_fields"]
+    assert 0.7 == sel["min_score"]
 
 
 def test_find_widget_semantic_mode_shows_score_and_reason() -> None:
@@ -171,7 +170,7 @@ def test_find_widget_without_semantic_args_keeps_the_original_rpc() -> None:
             return running
 
     pipe = run(main)[0]
-    assert [r["method"] for r in pipe.requests if r["method"].startswith("find")] == ["find_widget"]
+    assert ["find_widget"] == [r["method"] for r in pipe.requests if r["method"].startswith("find")]
 
 
 def test_find_anywhere_searches_every_app_and_names_the_owner() -> None:
@@ -226,18 +225,20 @@ def test_record_gif_produces_a_real_animated_gif_from_the_right_app() -> None:
 
     result, running = run(main)
     pipe, dev, _ = running
-    assert result.content[0].type == "image"
-    assert result.content[0].mime_type == "image/gif"
+    assert "image" == result.content[0].type
+    assert "image/gif" == result.content[0].mime_type
     gif = read_gif(base64.b64decode(result.content[0].data))
     assert gif.is_animated
-    assert gif.n_frames == 3
-    assert gif.size == (48, 32)
-    assert len(set(gif.frames)) == 3  # red, green, blue frames really differ
+    assert 3 == gif.n_frames
+    assert (48, 32) == gif.size
+    assert 3 == len(set(gif.frames))  # red, green, blue frames really differ
     assert "3 frame(s)" in result.content[1].text
-    assert [r["method"] for r in dev.requests if r["method"].startswith("record")] == [
-        "record_start",
-        "record_stop",
-    ]
+    assert (
+        [
+            "record_start",
+            "record_stop",
+        ]
+    ) == [r["method"] for r in dev.requests if r["method"].startswith("record")]
     assert not [r for r in pipe.requests if r["method"].startswith("record")]
 
 
@@ -263,8 +264,8 @@ def test_record_start_and_stop_route_by_the_recording_id_alone() -> None:
     rid, stopped, running = run(main)
     pipe, dev, _ = running
     assert rid.startswith("houdini-1252151:")
-    assert read_gif(base64.b64decode(stopped.content[0].data)).n_frames == 3
-    assert [r["method"] for r in pipe.requests if r["method"] == "record_stop"] == ["record_stop"]
+    assert 3 == read_gif(base64.b64decode(stopped.content[0].data)).n_frames
+    assert ["record_stop"] == [r["method"] for r in pipe.requests if r["method"] == "record_stop"]
     assert not [r for r in dev.requests if r["method"].startswith("record")]
 
 

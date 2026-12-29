@@ -33,22 +33,22 @@ def _name(scene: Scene, name: str) -> str:
 
 def test_declared_accessible_names_are_read(scene: Scene) -> None:
     """Declared accessible names are read."""
-    assert _name(scene, "named") == "Save file"
-    assert _name(scene, "namedField") == "Your name"
+    assert "Save file" == _name(scene, "named")
+    assert "Your name" == _name(scene, "namedField")
 
 
 def test_items_without_a_name_fall_back_to_their_text(scene: Scene) -> None:
     """Items without a name fall back to their text."""
-    assert _name(scene, "plain") == "Plain"
-    assert _name(scene, "bareField") == ""
-    assert _name(scene, "bare") == ""
+    assert "Plain" == _name(scene, "plain")
+    assert "" == _name(scene, "bareField")
+    assert "" == _name(scene, "bare")
 
 
 def _expect_accessible_names(scene: Scene) -> None:
     """Expect accessible names."""
-    assert _name(scene, "named") == "Save file"
-    assert _name(scene, "namedField") == "Your name"
-    assert _name(scene, "bareField") == ""
+    assert "Save file" == _name(scene, "named")
+    assert "Your name" == _name(scene, "namedField")
+    assert "" == _name(scene, "bareField")
 
 
 def test_reading_names_never_evaluates_a_qml_expression(

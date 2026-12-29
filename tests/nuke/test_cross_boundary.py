@@ -26,12 +26,12 @@ def eventually(check: Callable[[], bool], seconds: float = 8.0) -> bool:
     return False
 
 
-def amount(demo: QmlDemo) -> float:
+def _amount(demo: QmlDemo) -> float:
     """Return the demo node's ``amount`` knob value."""
     return float(demo.app.py("nuke.toNode('qml_demo')['amount'].value()"))
 
 
-def node_names(demo: QmlDemo) -> list[str]:
+def _node_names(demo: QmlDemo) -> list[str]:
     """Return the names of all nodes in Nuke."""
     return (
         demo.app.py("sorted(n.name() for n in nuke.allNodes())")
@@ -45,7 +45,7 @@ def test_qml_slider_drives_a_nuke_knob(demo: QmlDemo) -> None:
     """QML slider drives a Nuke knob."""
     demo.text("qt_set_property", ref=demo.ref("amountSlider"), property_name="value", value=60)
 
-    assert eventually(lambda: amount(demo) == 60.0)
+    assert eventually(lambda: _amount(demo) == 60.0)
 
 
 def test_nuke_knob_drives_the_qml_slider(demo: QmlDemo) -> None:
@@ -66,8 +66,8 @@ def test_qml_button_creates_a_nuke_node(demo: QmlDemo) -> None:
     demo.text("qt_type", ref=field, text="alpha")
     demo.text("qt_click", ref=demo.ref("createButton"))
 
-    assert eventually(lambda: "alpha" in node_names(demo))
-    assert demo.label("statusLabel") == "created alpha"
+    assert eventually(lambda: "alpha" in _node_names(demo))
+    assert "created alpha" == demo.label("statusLabel")
 
 
 def test_nuke_node_appears_in_the_qml_list(demo: QmlDemo) -> None:
@@ -88,7 +88,7 @@ def test_drag_a_qml_row_onto_the_drop_area(demo: QmlDemo) -> None:
     demo.text("qt_drag", source=demo.ref("row_gamma"), target=demo.ref("dropArea"), steps=20)
 
     assert eventually(lambda: "gamma" in demo.label("droppedLabel"))
-    assert demo.label("statusLabel") == "dropped gamma"
+    assert "dropped gamma" == demo.label("statusLabel")
 
 
 def test_external_text_dropped_on_the_drop_area(demo: QmlDemo) -> None:
@@ -106,7 +106,7 @@ def test_alternating_nuke_and_qml_calls_need_no_instance_switch(demo: QmlDemo) -
     assert eventually(lambda: demo.label("amountLabel") == "5")
 
     demo.text("qt_set_property", ref=demo.ref("amountSlider"), property_name="value", value=9)
-    assert eventually(lambda: amount(demo) == 9.0)
+    assert eventually(lambda: _amount(demo) == 9.0)
 
     demo.app.py("nuke.toNode('qml_demo')['amount'].setValue(3)")
     assert eventually(lambda: demo.label("amountLabel") == "3")
@@ -114,14 +114,14 @@ def test_alternating_nuke_and_qml_calls_need_no_instance_switch(demo: QmlDemo) -
 
 def _assert_nuke_untouched(demo: QmlDemo, before: list[str]) -> None:
     """Nuke kept its nodes and main window."""
-    assert node_names(demo) == before
+    assert _node_names(demo) == before
     assert demo.app.alive()
     assert "Found" in text_of(demo.call("qt_find_widget", class_name="QMainWindow"))
 
 
 def test_popup_choice_in_qml_does_not_disturb_nuke(demo: QmlDemo) -> None:
     """Popup choice in QML does not disturb Nuke."""
-    before = node_names(demo)
+    before = _node_names(demo)
     demo.text("qt_click", ref=demo.ref("optionsButton"))
     demo.text("qt_set_property", ref=demo.ref("verboseCheck"), property_name="checked", value=True)
     demo.text("qt_click", ref=demo.ref("closeOptions"))

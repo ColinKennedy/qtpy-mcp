@@ -64,13 +64,15 @@ def _drive(tool: str, args: JsonObject) -> tuple[str, JSON]:
 
 def _assert_context_menu_call(params: JSON, text: str) -> None:
     """Assert the forwarded mouse options and the summary."""
-    assert params == {
-        "ref": "w3",
-        "action": "context_menu",
-        "button": "left",
-        "text": "x",
-        "choose": "Export > PNG",
-    }
+    assert (
+        {
+            "ref": "w3",
+            "action": "context_menu",
+            "button": "left",
+            "text": "x",
+            "choose": "Export > PNG",
+        }
+    ) == params
     assert "chose=['Export', 'PNG']" in text
     assert "Go" in text
 
@@ -87,21 +89,21 @@ def test_mouse_tool_forwards_options_and_summarises() -> None:
 def test_os_mode_is_only_sent_when_requested() -> None:
     """``input_mode="os"`` is forwarded when the caller asks for it."""
     _, params = _drive("qt_keys", {"keys": "Return", "input_mode": "os"})
-    assert params["input_mode"] == "os"
+    assert "os" == params["input_mode"]
 
 
 def test_scroll_tool() -> None:
     """``qt_scroll`` forwards the delta and shows the new position."""
     text, params = _drive("qt_scroll", {"ref": "w1", "dy": 3})
-    assert params["dy"] == 3
+    assert 3 == params["dy"]
     assert "scroll={'x': 0, 'y': 30}" in text
 
 
 def _assert_drag_params(params: JSON) -> None:
     """Assert the forwarded source, target and drop position."""
-    assert params["source"] == {"ref": "w1", "text": "a"}
-    assert params["target"] == "w1"
-    assert params["drop_position"] == "after"
+    assert {"ref": "w1", "text": "a"} == params["source"]
+    assert "w1" == params["target"]
+    assert "after" == params["drop_position"]
 
 
 def test_drag_tool_accepts_ref_or_object_specs() -> None:
@@ -116,8 +118,8 @@ def test_drag_tool_accepts_ref_or_object_specs() -> None:
 
 def _assert_keys_call(params: JSON, text: str) -> None:
     """Assert the forwarded keys and the summary."""
-    assert params["keys"] == ["Ctrl+S"]
-    assert params["method"] == "ime"
+    assert ["Ctrl+S"] == params["keys"]
+    assert "ime" == params["method"]
     assert "focus=QLineEdit:f" in text
 
 
@@ -137,5 +139,5 @@ def _assert_focus_walk(text: str) -> None:
 def test_focus_tool_lists_the_walk() -> None:
     """``qt_focus`` forwards the walk and lists the widgets visited."""
     text, params = _drive("qt_focus", {"action": "next", "steps": 2})
-    assert params == {"action": "next", "steps": 2}
+    assert {"action": "next", "steps": 2} == params
     _assert_focus_walk(text)

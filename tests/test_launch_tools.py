@@ -76,6 +76,7 @@ def test_launch_drive_close_and_it_is_gone() -> None:
 
 def test_args_name_binding_and_offscreen_options() -> None:
     """Name, arguments, binding and offscreen options reach the launched app."""
+    # NOTE: Qt is optional; importing here lets this module load without a binding.
     import Qt
 
     async def main() -> str:
@@ -101,8 +102,8 @@ def test_args_name_binding_and_offscreen_options() -> None:
 def test_env_binding_and_offscreen_are_merged_with_env_winning() -> None:
     """An explicit environment variable beats the binding and offscreen options."""
     env = lifecycle.build_env({"QT_QPA_PLATFORM": "minimal", "X": "1"}, "pyside6", True)
-    assert env == {"QT_PREFERRED_BINDING": "PySide6", "QT_QPA_PLATFORM": "minimal", "X": "1"}
-    assert lifecycle.build_env(None, None, False) == {}
+    assert {"QT_PREFERRED_BINDING": "PySide6", "QT_QPA_PLATFORM": "minimal", "X": "1"} == env
+    assert {} == lifecycle.build_env(None, None, False)
 
     with pytest.raises(QtClientError, match="binding must be one of"):
         lifecycle.build_env(None, "tk", False)
@@ -110,7 +111,7 @@ def test_env_binding_and_offscreen_are_merged_with_env_winning() -> None:
 
 def test_command_string_is_split_and_args_appended() -> None:
     """A command string is split, extra args appended, and empty refused."""
-    assert lifecycle.build_command("python -u app.py", ["--x"]) == ["python", "-u", "app.py", "--x"]
+    assert ["python", "-u", "app.py", "--x"] == lifecycle.build_command("python -u app.py", ["--x"])
 
     with pytest.raises(QtClientError, match="empty"):
         lifecycle.build_command("", None)
@@ -185,6 +186,7 @@ def test_force_is_refused_for_apps_this_server_did_not_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``force`` cannot kill an app this server did not launch."""
+    # NOTE: Qt is optional; this module must load without it.
     from tests.fakes import probes
 
     monkeypatch.setattr(registry, "pid_alive", lambda pid: True)  # fake probes, fake pids
@@ -202,7 +204,7 @@ def _assert_only_kept_alive(doomed: LaunchedApp, kept: LaunchedApp) -> None:
     """Assert only the keep-alive app is still running and registered."""
     assert doomed.process.poll() is not None
     assert kept.process.poll() is None
-    assert [i.id for i in registry.list_instances()] == [kept.instance.id]
+    assert [kept.instance.id] == [i.id for i in registry.list_instances()]
 
 
 def test_server_exit_stops_launched_apps_but_not_keep_alive_ones() -> None:
@@ -213,10 +215,11 @@ def test_server_exit_stops_launched_apps_but_not_keep_alive_ones() -> None:
     )
 
     try:
+        # NOTE: Qt is optional; this module must load without it.
+        from qtpy_mcp.client.launcher import terminate
+
         lifecycle.stop_all()
         _assert_only_kept_alive(doomed, kept)
     finally:
-        from qtpy_mcp.client.launcher import terminate
-
         terminate(kept.process)
         registry.unregister(kept.instance.id)

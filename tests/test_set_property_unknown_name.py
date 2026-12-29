@@ -18,6 +18,23 @@ from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.server import mcp_server
 
 
+class _FakeClient:
+    """Answers ``set_property`` with what the probe's interactor returns."""
+
+    def __init__(self, interactor: Interactor) -> None:
+        """Store the fake's state."""
+        self._interactor = interactor
+
+    async def call(self, method: str, params: dict[str, object]) -> dict[str, object]:
+        """Record the call and return a canned reply."""
+        assert "set_property" == method
+        reply = self._interactor.set_property(
+            str(params["ref"]), str(params["property_name"]), params["value"]
+        )
+
+        return dict(reply)
+
+
 @pytest.fixture
 def field(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLineEdit]:
     """A shown line edit."""
@@ -28,23 +45,6 @@ def field(qapp: QtWidgets.QApplication) -> Iterator[QtWidgets.QLineEdit]:
     yield edit
     edit.close()
     qapp.processEvents()
-
-
-class _FakeClient:
-    """Answers ``set_property`` with what the probe's interactor returns."""
-
-    def __init__(self, interactor: Interactor) -> None:
-        """Store the fake's state."""
-        self._interactor = interactor
-
-    async def call(self, method: str, params: dict[str, object]) -> dict[str, object]:
-        """Record the call and return a canned reply."""
-        assert method == "set_property"
-        reply = self._interactor.set_property(
-            str(params["ref"]), str(params["property_name"]), params["value"]
-        )
-
-        return dict(reply)
 
 
 def _tool_text(
@@ -80,7 +80,7 @@ def test_declared_property_reports_a_plain_success(
     out = _tool_text(monkeypatch, Interactor(registry), ref, "text", "hello")
 
     assert out.startswith("Set text.")
-    assert field.text() == "hello"
+    assert "hello" == field.text()
 
 
 def test_known_property_with_a_wrong_type_is_an_error(
@@ -92,4 +92,4 @@ def test_known_property_with_a_wrong_type_is_an_error(
     with pytest.raises(ValueError, match="rejected"):
         Interactor(registry).set_property(ref, "maxLength", "not a number")
 
-    assert field.maxLength() == 32767
+    assert 32767 == field.maxLength()
