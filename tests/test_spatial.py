@@ -4,12 +4,25 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pytest
 
+from qtpy_mcp.probe import Probe
 from qtpy_mcp.probe._qt import QtWidgets
-from qtpy_mcp.probe.ref_registry import RefRegistry
-from qtpy_mcp.probe.spatial import SpatialInspector
+from qtpy_mcp.reply_types import (
+    AnnotatedScreenshotReply,
+    DescribeLayoutReply,
+    LegendEntry,
+    NeighborsReply,
+    OcclusionReply,
+    ScoredWidget,
+)
+
+if TYPE_CHECKING:
+    from qtpy_mcp.probe.ref_registry import RefRegistry
+    from qtpy_mcp.probe.spatial import SpatialInspector
+
 
 pytestmark = pytest.mark.qt
 
@@ -75,16 +88,28 @@ def _plain_png(widget: QtWidgets.QWidget) -> str:
     return str(Screenshotter(reg).screenshot(ref=reg.register(widget))["image"])
 
 
-def test_rect_fields_in_summary(ui: dict[str, QtWidgets.QWidget]) -> None:
-    """Rect fields in summary."""
+def _find_ok_button() -> ScoredWidget:
+    """The finder's entry for the OK button."""
     from qtpy_mcp.probe.finder import SemanticFinder
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
-    hit = SemanticFinder(RefRegistry()).find(object_name="okButton")["widgets"][0]
-    ok = ui["ok"]
+    return SemanticFinder(RefRegistry()).find(object_name="okButton")["widgets"][0]
+
+
+def _expect_button_rects(
+    hit: ScoredWidget, ok: QtWidgets.QWidget, ui: dict[str, QtWidgets.QWidget]
+) -> None:
+    """Expect button rects."""
     assert hit["window_rect"]["x"] == ok.mapTo(ui["win"], ok.rect().topLeft()).x()
     assert hit["window_rect"]["width"] == ok.width()
     assert hit["screen_rect"]["y"] == ok.mapToGlobal(ok.rect().topLeft()).y()
+
+
+def test_rect_fields_in_summary(ui: dict[str, QtWidgets.QWidget]) -> None:
+    """Rect fields in summary."""
+    hit = _find_ok_button()
+    ok = ui["ok"]
+    _expect_button_rects(hit, ok, ui)
 
 
 def test_widget_details_and_snapshot_have_rects(ui: dict[str, QtWidgets.QWidget]) -> None:
@@ -145,16 +170,35 @@ def test_bad_relation_and_missing_reference(ui: dict[str, QtWidgets.QWidget]) ->
         sp.find_relative("below", "zzzzqqqq nothing like this")
 
 
+def _expect_vertical_neighbors(n: NeighborsReply) -> None:
+    """Expect vertical neighbors."""
+    assert n["above"]["objectName"] == "nameEdit"
+    assert n["below"]["objectName"] == "cancelButton"
+    assert n["right_of"] is None
+
+
 def test_neighbors_have_gaps(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Neighbors have gaps."""
     sp, reg = _spatial()
     n = sp.neighbors(reg.register(ui["mail_edit"]))
-    assert n["above"]["objectName"] == "nameEdit"
-    assert n["below"]["objectName"] == "cancelButton"
-    assert n["right_of"] is None
+    _expect_vertical_neighbors(n)
     assert n["left_of"]["text"] == "Email:"
     expected = ui["mail_edit"].y() - (ui["name_edit"].y() + ui["name_edit"].height())
     assert n["above"]["gap"] == expected
+
+
+def _expect_layout_text(text: str) -> None:
+    """Expect layout text."""
+    assert "Row 1" in text and "Row 3" in text
+    assert "Columns" in text
+    assert "Label -> buddy" in text and "'Name:'" in text
+
+
+def _expect_tab_order_and_buddies(out: DescribeLayoutReply, sp: SpatialInspector) -> None:
+    """Expect tab order and buddies."""
+    assert len(out["tab_order"]) >= 4
+    assert len(out["buddies"]) == 2
+    assert sp.describe_layout(window_title="spatial")["rows"] == 3
 
 
 def test_describe_layout(ui: dict[str, QtWidgets.QWidget]) -> None:
@@ -163,15 +207,18 @@ def test_describe_layout(ui: dict[str, QtWidgets.QWidget]) -> None:
     out = sp.describe_layout(ref=reg.register(ui["ok"]))
     text = out["text"]
     assert out["rows"] == 3
-    assert "Row 1" in text and "Row 3" in text
-    assert "Columns" in text
-    assert "Label -> buddy" in text and "'Name:'" in text
-    assert len(out["tab_order"]) >= 4
-    assert len(out["buddies"]) == 2
-    assert sp.describe_layout(window_title="spatial")["rows"] == 3
+    _expect_layout_text(text)
+    _expect_tab_order_and_buddies(out, sp)
 
     with pytest.raises(ValueError, match="No visible window"):
         sp.describe_layout(window_title="nope")
+
+
+def _expect_mostly_covered(covered: OcclusionReply) -> None:
+    """Expect mostly covered."""
+    assert covered["covered_fraction"] > 0.9
+    assert covered["visible_fraction"] < 0.1
+    assert covered["occluders"][0]["class"] == "QFrame"
 
 
 def test_occlusion(ui: dict[str, QtWidgets.QWidget]) -> None:
@@ -188,9 +235,7 @@ def test_occlusion(ui: dict[str, QtWidgets.QWidget]) -> None:
     cover.show()
     cover.raise_()
     covered = sp.occlusion(ref)
-    assert covered["covered_fraction"] > 0.9
-    assert covered["visible_fraction"] < 0.1
-    assert covered["occluders"][0]["class"] == "QFrame"
+    _expect_mostly_covered(covered)
     cover.deleteLater()
 
     ui["ok"].hide()
@@ -219,22 +264,39 @@ def test_occlusion_clipped_by_parent(ui: dict[str, QtWidgets.QWidget]) -> None:
     assert not out["fully_visible"]
 
 
+def _expect_annotated_png(out: AnnotatedScreenshotReply, plain: str) -> None:
+    """Expect annotated png."""
+    assert out["format"] == "png"
+    assert base64.b64decode(out["image"])[:4] == b"\x89PNG"
+    assert out["image"] != plain
+
+
+def _expect_legend_order(legend: list[LegendEntry]) -> None:
+    """Expect legend order."""
+    assert [e["n"] for e in legend] == list(range(1, len(legend) + 1))
+    assert {e["objectName"] for e in legend} >= {"nameEdit", "okButton"}
+    assert legend[0]["text"] == "Name:"  # reading order: first row first
+
+
 def test_annotated_screenshot(ui: dict[str, QtWidgets.QWidget]) -> None:
     """Annotated screenshot."""
     sp, reg = _spatial()
     plain = _plain_png(ui["win"])
     out = sp.screenshot_annotated(ref=reg.register(ui["win"]))
-    assert out["format"] == "png"
-    assert base64.b64decode(out["image"])[:4] == b"\x89PNG"
-    assert out["image"] != plain
+    _expect_annotated_png(out, plain)
     legend = out["legend"]
-    assert [e["n"] for e in legend] == list(range(1, len(legend) + 1))
-    assert {e["objectName"] for e in legend} >= {"nameEdit", "okButton"}
-    assert legend[0]["text"] == "Name:"  # reading order: first row first
+    _expect_legend_order(legend)
     assert legend[-1]["objectName"] == "cancelButton"
 
     for e in legend:
         assert reg.resolve(e["ref"]) is not None
+
+
+def _expect_spatial_dispatch(probe: Probe, ref: str) -> None:
+    """Expect spatial dispatch."""
+    assert "above" in probe._dispatch("neighbors", {"ref": ref})
+    assert "text" in probe._dispatch("describe_layout", {})
+    assert "visible" in probe._dispatch("occlusion", {"ref": ref})
 
 
 def test_probe_dispatch(ui: dict[str, QtWidgets.QWidget], qapp: QtWidgets.QApplication) -> None:
@@ -245,8 +307,6 @@ def test_probe_dispatch(ui: dict[str, QtWidgets.QWidget], qapp: QtWidgets.QAppli
     found = probe._dispatch("find_relative", {"relation": "below", "to": "Name:"})
     ref = found["reference"]["ref"]
     assert found["count"] >= 1
-    assert "above" in probe._dispatch("neighbors", {"ref": ref})
-    assert "text" in probe._dispatch("describe_layout", {})
-    assert "visible" in probe._dispatch("occlusion", {"ref": ref})
+    _expect_spatial_dispatch(probe, ref)
     assert probe._dispatch("screenshot_annotated", {})["legend"]
     probe.setParent(None)

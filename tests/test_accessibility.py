@@ -93,6 +93,7 @@ def test_audit_does_not_flag_button_with_text(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS201]
 def test_audit_does_not_flag_line_edit_with_buddy_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
@@ -146,6 +147,7 @@ def test_audit_flags_line_edit_without_buddy(
 # --- low contrast ---
 
 
+# wanna-split: ignore[WS201, WS204]
 def test_audit_flags_low_contrast_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
@@ -176,6 +178,7 @@ def test_audit_flags_low_contrast_label(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS201]
 def test_audit_does_not_flag_high_contrast_label(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
@@ -207,6 +210,7 @@ def test_audit_does_not_flag_high_contrast_label(
 # --- tab order ---
 
 
+# wanna-split: ignore[WS201]
 def test_audit_flags_reversed_tab_order(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:
@@ -239,6 +243,7 @@ def test_audit_flags_reversed_tab_order(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS201, WS209]
 def test_audit_no_tab_order_issue_for_natural_order(
     qapp: QtWidgets.QApplication, registry: RefRegistry
 ) -> None:

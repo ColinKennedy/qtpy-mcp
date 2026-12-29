@@ -11,6 +11,7 @@ RUN_TIMEOUT_SECONDS = 15
 pytestmark = pytest.mark.requires_socket
 
 
+# wanna-split: ignore[WS201]
 def _run_script(script: str, env_vars: dict | None = None) -> subprocess.CompletedProcess:
     import os
 

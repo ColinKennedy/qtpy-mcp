@@ -24,13 +24,18 @@ def record_session(panel: QmlPanel, saved: Path) -> str:
     return saved.read_text(encoding="utf-8")
 
 
+def _assert_recorded_controls(script: str) -> None:
+    """The script names the test and both controls it used."""
+    assert f"def {TEST_NAME}" in script
+    assert "amountSlider" in script
+    assert "nameField" in script
+
+
 def test_recording_a_qml_session_yields_a_valid_script(panel: QmlPanel, tmp_path: Path) -> None:
     """Recording a QML session yields a valid script."""
     script = record_session(panel, tmp_path / "test_recorded.py")
 
-    assert f"def {TEST_NAME}" in script
-    assert "amountSlider" in script
-    assert "nameField" in script
+    _assert_recorded_controls(script)
     assert "recorded" in script
     compile(script, "<recorded>", "exec")
 

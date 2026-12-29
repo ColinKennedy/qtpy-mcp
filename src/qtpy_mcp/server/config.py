@@ -443,8 +443,8 @@ def _check_file_keys(table: Mapping[str, object], prefix: tuple[str, ...] = ()) 
         raise ConfigError(f"unknown key {'.'.join(here)!r} in config file")
 
 
-def _load_file(path: Path) -> dict[str, object]:
-    """Read a config file into ``{option key: raw value}``; relative paths resolve to it."""
+def _read_toml(path: Path) -> Mapping[str, object]:
+    """Read a TOML file, reporting failures as ``ConfigError``."""
     try:
         with path.open("rb") as handle:
             table: Mapping[str, object] = tomllib.load(handle)
@@ -458,6 +458,11 @@ def _load_file(path: Path) -> dict[str, object]:
     except ConfigError as exc:
         raise ConfigError(f"{path}: {exc}") from exc
 
+    return table
+
+
+def _option_values(path: Path, table: Mapping[str, object]) -> dict[str, object]:
+    """Collect the configured options, resolving relative paths."""
     values: dict[str, object] = {}
 
     for option in OPTIONS:
@@ -472,6 +477,13 @@ def _load_file(path: Path) -> dict[str, object]:
         values[option.key] = raw
 
     return values
+
+
+def _load_file(path: Path) -> dict[str, object]:
+    """Read a config file into ``{option key: raw value}``; relative paths resolve to it."""
+    table = _read_toml(path)
+
+    return _option_values(path, table)
 
 
 def _env_values(env: Mapping[str, str]) -> dict[str, object]:

@@ -12,6 +12,14 @@ from qtpy_mcp.probe.layout_inspector import LayoutInspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.screenshotter import Screenshotter
 from qtpy_mcp.probe.window_control import WindowControl
+from qtpy_mcp.reply_types import (
+    DockListing,
+    DockStateReply,
+    EnvironmentState,
+    ResizeSweepReply,
+    SweepPoint,
+    ToolbarInfo,
+)
 from tests.qml_core_support import has_quick, load_view
 
 Qt = scoped(QtCore.Qt)
@@ -83,18 +91,34 @@ def main_window(
     qapp.processEvents()
 
 
+def _register_form(
+    control: tuple[RefRegistry, WindowControl, LayoutInspector], form: QtWidgets.QWidget
+) -> tuple[str, WindowControl]:
+    """Register form."""
+    registry, wc, _ = control
+    ref = registry.register(form)
+
+    return ref, wc
+
+
 def test_resize_and_move(
     qapp: QtWidgets.QApplication,
     control: tuple[RefRegistry, WindowControl, LayoutInspector],
     form: QtWidgets.QWidget,
 ) -> None:
     """Resize and move."""
-    registry, wc, _ = control
-    ref = registry.register(form)
+    ref, wc = _register_form(control, form)
     info = wc.window("resize", ref=ref, width=420, height=260)
     assert (info["width"], info["height"]) == (420, 260)
     info = wc.window("move", ref=ref, x=30, y=40)
     assert (info["x"], info["y"]) == (30, 40) or info["state"] == ["normal"]
+
+
+def _expect_window_states(ref: str, wc: WindowControl) -> None:
+    """Expect window states."""
+    assert "maximized" in wc.window("maximize", ref=ref)["state"]
+    assert wc.window("restore", ref=ref)["state"] == ["normal"]
+    assert "fullscreen" in wc.window("fullscreen", ref=ref)["state"]
 
 
 def test_state_actions(
@@ -103,11 +127,8 @@ def test_state_actions(
     form: QtWidgets.QWidget,
 ) -> None:
     """State actions."""
-    registry, wc, _ = control
-    ref = registry.register(form)
-    assert "maximized" in wc.window("maximize", ref=ref)["state"]
-    assert wc.window("restore", ref=ref)["state"] == ["normal"]
-    assert "fullscreen" in wc.window("fullscreen", ref=ref)["state"]
+    ref, wc = _register_form(control, form)
+    _expect_window_states(ref, wc)
     wc.window("restore", ref=ref)
     assert "minimized" in wc.window("minimize", ref=ref)["state"]
     wc.window("restore", ref=ref)
@@ -131,8 +152,7 @@ def test_bad_action_and_args(
     form: QtWidgets.QWidget,
 ) -> None:
     """Bad action and args."""
-    registry, wc, _ = control
-    ref = registry.register(form)
+    ref, wc = _register_form(control, form)
 
     with pytest.raises(ValueError, match="Unknown action"):
         wc.window("spin", ref=ref)
@@ -141,19 +161,31 @@ def test_bad_action_and_args(
         wc.window("resize", ref=ref)
 
 
+def _sweep_two_sizes(
+    control: tuple[RefRegistry, WindowControl, LayoutInspector], form: QtWidgets.QWidget
+) -> ResizeSweepReply:
+    """Sweep two sizes."""
+    ref, wc = _register_form(control, form)
+
+    return wc.resize_sweep([[600, 300], [120, 300]], ref=ref)
+
+
+def _expect_only_small_clipped(big: SweepPoint, small: SweepPoint) -> None:
+    """Expect only small clipped."""
+    assert big["clipping"] == 0
+    assert small["clipping"] > 0
+    assert big["screenshot"]["image"]
+
+
 def test_resize_sweep(
     qapp: QtWidgets.QApplication,
     control: tuple[RefRegistry, WindowControl, LayoutInspector],
     form: QtWidgets.QWidget,
 ) -> None:
     """Resize sweep."""
-    registry, wc, _ = control
-    ref = registry.register(form)
-    result = wc.resize_sweep([[600, 300], [120, 300]], ref=ref)
+    result = _sweep_two_sizes(control, form)
     big, small = result["points"]
-    assert big["clipping"] == 0
-    assert small["clipping"] > 0
-    assert big["screenshot"]["image"]
+    _expect_only_small_clipped(big, small)
     assert (form.width(), form.height()) == (500, 300)  # restored
 
 
@@ -178,8 +210,7 @@ def test_resize_rejects_absurd_dimensions(
     form: QtWidgets.QWidget,
 ) -> None:
     """Resizing to 10**9 pixels used to spin the GUI thread for over a minute."""
-    registry, wc, _ = control
-    ref = registry.register(form)
+    ref, wc = _register_form(control, form)
 
     with pytest.raises(ValueError, match="at most"):
         wc.window("resize", ref=ref, width=10**9, height=10**9)
@@ -248,8 +279,8 @@ def test_text_overflow_wrapped_label(qapp: QtWidgets.QApplication) -> None:
     assert any(i["type"] == "text_overflow" and i["widget_class"] == "QLabel" for i in issues)
 
 
-def test_text_overflow_button_and_elided_tabs(qapp: QtWidgets.QApplication) -> None:
-    """Text overflow button and elided tabs."""
+def _build_clipped_widgets() -> QtWidgets.QWidget:
+    """Build clipped widgets."""
     w = QWidget()
     lay = QVBoxLayout(w)
     button = QPushButton("A very long button caption")
@@ -261,6 +292,13 @@ def test_text_overflow_button_and_elided_tabs(qapp: QtWidgets.QApplication) -> N
     tabs.setFixedWidth(120)
     lay.addWidget(button)
     lay.addWidget(tabs)
+
+    return w
+
+
+def test_text_overflow_button_and_elided_tabs(qapp: QtWidgets.QApplication) -> None:
+    """Text overflow button and elided tabs."""
+    w = _build_clipped_widgets()
     w.show()
     qapp.processEvents()
     kinds = {i["type"] for i in LayoutInspector(RefRegistry()).check_window(w)}
@@ -275,6 +313,19 @@ def test_no_overflow_when_roomy(qapp: QtWidgets.QApplication, form: QtWidgets.QW
     assert not kinds & {"text_overflow", "text_truncated", "text_elided"}
 
 
+def _register_docks(
+    main_window: tuple[
+        QtWidgets.QMainWindow, QtWidgets.QDockWidget, QtWidgets.QDockWidget, QtWidgets.QTabWidget
+    ],
+    registry: RefRegistry,
+) -> tuple[str, str]:
+    """Register docks."""
+    _mw, d1, d2, _tb = main_window
+    ref1, ref2 = registry.register(d1), registry.register(d2)
+
+    return ref1, ref2
+
+
 def test_dock_float_dock_tab(
     qapp: QtWidgets.QApplication,
     control: tuple[RefRegistry, WindowControl, LayoutInspector],
@@ -284,8 +335,7 @@ def test_dock_float_dock_tab(
 ) -> None:
     """Dock float dock tab."""
     registry, wc, _ = control
-    _mw, d1, d2, _tb = main_window
-    ref1, ref2 = registry.register(d1), registry.register(d2)
+    ref1, ref2 = _register_docks(main_window, registry)
     assert wc.dock("float", ref1)["floating"] is True
     moved = wc.dock("move", ref1, x=50, y=60)
     assert moved["floating"]
@@ -296,6 +346,30 @@ def test_dock_float_dock_tab(
     assert "One" in tabbed["tabbed_with"]
 
 
+def _register_first_dock(
+    main_window: tuple[
+        QtWidgets.QMainWindow, QtWidgets.QDockWidget, QtWidgets.QDockWidget, QtWidgets.QTabWidget
+    ],
+    registry: RefRegistry,
+) -> str:
+    """Register first dock."""
+    _mw, d1, _d2, _tb = main_window
+
+    return registry.register(d1)
+
+
+def _register_dock_with_control(
+    control: tuple[RefRegistry, WindowControl, LayoutInspector],
+    main_window: tuple[
+        QtWidgets.QMainWindow, QtWidgets.QDockWidget, QtWidgets.QDockWidget, QtWidgets.QTabWidget
+    ],
+) -> tuple[str, WindowControl]:
+    """The first dock's ref, with the window control that registered it."""
+    registry, wc, _ = control
+
+    return _register_first_dock(main_window, registry), wc
+
+
 def test_dock_errors(
     qapp: QtWidgets.QApplication,
     control: tuple[RefRegistry, WindowControl, LayoutInspector],
@@ -304,9 +378,7 @@ def test_dock_errors(
     ],
 ) -> None:
     """Dock errors."""
-    registry, wc, _ = control
-    _mw, d1, _d2, _tb = main_window
-    ref = registry.register(d1)
+    ref, wc = _register_dock_with_control(control, main_window)
 
     with pytest.raises(ValueError, match="area"):
         wc.dock("dock", ref)
@@ -318,6 +390,20 @@ def test_dock_errors(
         wc.dock("explode", ref)
 
 
+def _move_toolbar_to_bottom(
+    main_window: tuple[
+        QtWidgets.QMainWindow, QtWidgets.QDockWidget, QtWidgets.QDockWidget, QtWidgets.QTabWidget
+    ],
+    registry: RefRegistry,
+    wc: WindowControl,
+) -> tuple[DockListing | DockStateReply | ToolbarInfo, QtWidgets.QMainWindow]:
+    """Move toolbar to bottom."""
+    mw, _d1, _d2, tb = main_window
+    info = wc.dock("move", registry.register(tb), area="bottom")
+
+    return info, mw
+
+
 def test_toolbar_move_and_listing(
     qapp: QtWidgets.QApplication,
     control: tuple[RefRegistry, WindowControl, LayoutInspector],
@@ -327,8 +413,7 @@ def test_toolbar_move_and_listing(
 ) -> None:
     """Toolbar move and listing."""
     registry, wc, _ = control
-    mw, _d1, _d2, tb = main_window
-    info = wc.dock("move", registry.register(tb), area="bottom")
+    info, mw = _move_toolbar_to_bottom(main_window, registry, wc)
     assert info["area"] == "bottom"
     listing = wc.dock("list", registry.register(mw))
     kinds = sorted(i["kind"] for i in listing["items"])
@@ -357,11 +442,10 @@ def test_save_restore_state(
         wc.dock("restore_state", ref, name="missing")
 
 
-def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: QtWidgets.QWidget) -> None:
-    """Environment roundtrip."""
-    env = EnvironmentSimulator()
-    before = env.state()
-
+def _apply_environment_changes(
+    env: EnvironmentSimulator, form: QtWidgets.QWidget
+) -> EnvironmentState:
+    """Apply environment changes."""
     try:
         dark = env.set_environment(palette="dark")
         assert dark["window_lightness"] < 100
@@ -380,9 +464,24 @@ def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: QtWidgets.QWi
     finally:
         restored = env.set_environment(reset=True)
 
+    return restored
+
+
+def _expect_environment_restored(before: EnvironmentState, restored: EnvironmentState) -> None:
+    """Expect environment restored."""
     assert restored["direction"] == before["direction"]
     assert restored["locale"] == before["locale"]
     assert restored["font_point_size"] == pytest.approx(before["font_point_size"])
+
+
+def test_environment_roundtrip(qapp: QtWidgets.QApplication, form: QtWidgets.QWidget) -> None:
+    """Environment roundtrip."""
+    env = EnvironmentSimulator()
+    before = env.state()
+
+    restored = _apply_environment_changes(env, form)
+
+    _expect_environment_restored(before, restored)
     assert not restored["modified"]
 
 

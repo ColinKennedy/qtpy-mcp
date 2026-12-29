@@ -11,6 +11,7 @@ from qtpy_mcp.probe import app_control
 from qtpy_mcp.probe._qt import QtCore, QtWidgets
 from qtpy_mcp.probe.app_control import _SPY_MAX_EVENTS, AppControl
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import SpyReadReply
 
 pytestmark = pytest.mark.qt
 
@@ -46,6 +47,13 @@ def emitter(qapp: QtWidgets.QApplication) -> Iterator[Emitter]:
         assert thread.wait(3000), "signal sender thread failed to stop"
 
 
+def _expect_bounded_events(captured: SpyReadReply) -> None:
+    """Expect bounded events."""
+    assert captured["dropped"] == 100
+    assert len(captured["events"]) == _SPY_MAX_EVENTS
+    assert captured["events"][0]["args"] == [100]
+
+
 def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
     qapp: QtWidgets.QApplication, emitter: Emitter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -78,9 +86,7 @@ def test_worker_signal_spy_records_on_gui_thread_and_disconnects(
     assert len(callback_threads) == _SPY_MAX_EVENTS + 100
     assert all(callback_threads), "spy mutated its event buffer from a worker thread"
     captured = control.spy_read(spy_id)
-    assert captured["dropped"] == 100
-    assert len(captured["events"]) == _SPY_MAX_EVENTS
-    assert captured["events"][0]["args"] == [100]
+    _expect_bounded_events(captured)
     assert captured["events"][-1]["args"] == [_SPY_MAX_EVENTS + 99]
     assert control.spy_stop(spy_id) == captured
     before = len(callback_threads)

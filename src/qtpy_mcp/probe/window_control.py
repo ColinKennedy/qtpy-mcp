@@ -216,6 +216,30 @@ def _raw(window: _TopLevel) -> object:
     return window.raw if isinstance(window, _QuickWindow) else window
 
 
+def _close_window(app: QtWidgets.QApplication, window: _TopLevel) -> WindowInfo | WindowClosedReply:
+    """Close a window and report whether it went away."""
+    title = window.windowTitle()
+    closed = window.close()
+    _pump(app)
+
+    return {"closed": bool(closed) and not _is_visible(window), "title": title}
+
+
+def _check_sizes(sizes: list[list[int]]) -> None:
+    """Reject an empty, oversized or non-positive list of sizes."""
+    if not sizes:
+        raise ValueError("sizes must not be empty")
+
+    if len(sizes) > _MAX_SWEEP_SIZES:
+        raise ValueError(f"At most {_MAX_SWEEP_SIZES} sizes per sweep")
+
+    for size in sizes:
+        if len(size) != 2 or size[0] < 1 or size[1] < 1:
+            raise ValueError(f"Bad size {size!r}; expected [width, height]")
+
+        _check_dimensions(size[0], size[1])
+
+
 class WindowControl:
     """Top-level window actions, responsive-layout probing and dock management."""
 
@@ -233,22 +257,26 @@ class WindowControl:
 
     # --- helpers -----------------------------------------------------------------
 
+    def _window_of_ref(self, ref: str) -> _TopLevel:
+        """Return the top-level window that owns the ref."""
+        obj = self._registry.resolve_or_raise(ref)
+
+        if isinstance(obj, _QWidget):
+            return obj.window()
+
+        if _quick.is_quick(obj):
+            window = _quick.owning_window(obj)
+
+            if window is None:
+                raise ValueError(f"Ref {ref} is not shown in a window")
+
+            return _QuickWindow(_quick.as_qwindow(window))
+
+        raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget or Quick item")
+
     def _window(self, ref: str | None) -> _TopLevel:
         if ref:
-            obj = self._registry.resolve_or_raise(ref)
-
-            if isinstance(obj, _QWidget):
-                return obj.window()
-
-            if _quick.is_quick(obj):
-                window = _quick.owning_window(obj)
-
-                if window is None:
-                    raise ValueError(f"Ref {ref} is not shown in a window")
-
-                return _QuickWindow(_quick.as_qwindow(window))
-
-            raise ValueError(f"Ref {ref} ({type(obj).__name__}) is not a QWidget or Quick item")
+            return self._window_of_ref(ref)
 
         app = _QApplication.instance()
 
@@ -356,11 +384,7 @@ class WindowControl:
         elif action == "fullscreen":
             window.showFullScreen()
         elif action == "close":
-            title = window.windowTitle()
-            closed = window.close()
-            _pump(app)
-
-            return {"closed": bool(closed) and not _is_visible(window), "title": title}
+            return _close_window(app, window)
 
         _pump(app)
 
@@ -392,17 +416,7 @@ class WindowControl:
         screenshot: bool = True,
     ) -> ResizeSweepReply:
         """Check the layout at each requested window size."""
-        if not sizes:
-            raise ValueError("sizes must not be empty")
-
-        if len(sizes) > _MAX_SWEEP_SIZES:
-            raise ValueError(f"At most {_MAX_SWEEP_SIZES} sizes per sweep")
-
-        for size in sizes:
-            if len(size) != 2 or size[0] < 1 or size[1] < 1:
-                raise ValueError(f"Bad size {size!r}; expected [width, height]")
-
-            _check_dimensions(size[0], size[1])
+        _check_sizes(sizes)
 
         window = self._window(ref)
         original = window.geometry()
@@ -545,6 +559,15 @@ class WindowControl:
 
         return {"main_window": self._registry.register(mw, prefix="w"), "items": items}
 
+    def _require_state(self, name: str, state: str | None) -> str:
+        """Return the given or saved dock state."""
+        saved = state or self._saved_states.get(name)
+
+        if not saved:
+            raise ValueError(f"No saved state named {name!r}; pass state or save first")
+
+        return saved
+
     def dock(
         self,
         action: str,
@@ -583,10 +606,7 @@ class WindowControl:
             return {"name": name, "state": encoded, "bytes": len(data)}
 
         if action == "restore_state":
-            saved = state or self._saved_states.get(name)
-
-            if not saved:
-                raise ValueError(f"No saved state named {name!r}; pass state or save first")
+            saved = self._require_state(name, state)
 
             ok = bool(mw.restoreState(QtCore.QByteArray(base64.b64decode(saved))))
             _pump(app)
@@ -609,6 +629,15 @@ class WindowControl:
             return self._toolbar_info(mw, obj)
 
         raise ValueError(f"Ref {ref} is not a QDockWidget or QToolBar")
+
+    def _require_dock(self, other_ref: str) -> QtWidgets.QDockWidget:
+        """Resolve a ref that must name a dock widget."""
+        other = self._registry.resolve_or_raise(other_ref)
+
+        if not isinstance(other, _QDockWidget):
+            raise ValueError(f"Ref {other_ref} is not a QDockWidget")
+
+        return other
 
     def _dock_action(
         self,
@@ -637,10 +666,7 @@ class WindowControl:
             if not other_ref:
                 raise ValueError("tab needs other_ref (the dock to tab with)")
 
-            other = self._registry.resolve_or_raise(other_ref)
-
-            if not isinstance(other, _QDockWidget):
-                raise ValueError(f"Ref {other_ref} is not a QDockWidget")
+            other = self._require_dock(other_ref)
 
             if dock.isFloating():
                 dock.setFloating(False)

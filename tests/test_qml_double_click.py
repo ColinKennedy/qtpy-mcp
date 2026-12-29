@@ -82,22 +82,32 @@ def _pressed(host: Host, name: str) -> bool:
     return bool(item.property("down"))
 
 
+def _expect_completed_double_click(counts: dict[str, int], host: Host) -> None:
+    """Expect completed double click."""
+    assert counts["doubleClicks"] == 1
+    assert counts["clicks"] >= 1, "the first press and release of the double click is a click"
+    assert not _pressed(host, "dblButton"), "the button is left pressed"
+
+
 def test_double_click_a_button_clicks_then_double_clicks_and_releases(host: Host) -> None:
     """Double click a button clicks then double clicks and releases."""
     host.mouse.mouse(host.ref("dblButton"), action="double_click", force=True)
     counts = host.counts()
-    assert counts["doubleClicks"] == 1
-    assert counts["clicks"] >= 1, "the first press and release of the double click is a click"
-    assert not _pressed(host, "dblButton"), "the button is left pressed"
+    _expect_completed_double_click(counts, host)
+
+
+def _expect_balanced_area_clicks(counts: dict[str, int]) -> None:
+    """Expect balanced area clicks."""
+    assert counts["areaDoubleClicks"] == 1
+    assert counts["areaClicks"] >= 1
+    assert counts["presses"] == counts["releases"]
 
 
 def test_double_click_a_mouse_area_balances_presses_and_releases(host: Host) -> None:
     """Double click a mouse area balances presses and releases."""
     host.mouse.mouse(host.ref("dblArea"), action="double_click", force=True)
     counts = host.counts()
-    assert counts["areaDoubleClicks"] == 1
-    assert counts["areaClicks"] >= 1
-    assert counts["presses"] == counts["releases"]
+    _expect_balanced_area_clicks(counts)
 
 
 def test_a_click_after_a_double_click_is_a_normal_click(host: Host) -> None:

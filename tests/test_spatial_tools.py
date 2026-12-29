@@ -97,6 +97,13 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
     return client
 
 
+def _expect_relation_text(error: bool, text: str) -> None:
+    """Expect relation text."""
+    assert not error
+    assert "below QLabel [ref=w1]" in text
+    assert "gap=6px (offset)" in text
+
+
 def test_find_widget_relation(stub: StubClient) -> None:
     """Find widget relation."""
     text, error = run(
@@ -104,9 +111,7 @@ def test_find_widget_relation(stub: StubClient) -> None:
             "qt_find_widget", {"relation": "below", "to": "Name:", "class_name": "QLineEdit"}
         )
     )
-    assert not error
-    assert "below QLabel [ref=w1]" in text
-    assert "gap=6px (offset)" in text
+    _expect_relation_text(error, text)
     method, params = stub.calls[0]
     assert method == "find_relative"
     assert params["to"] == "Name:" and params["class_name"] == "QLineEdit"

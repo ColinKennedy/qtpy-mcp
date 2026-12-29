@@ -53,6 +53,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> StubClient:
     return client
 
 
+# wanna-split: ignore[WS204]
 def test_qt_expect_success(stub: StubClient) -> None:
     """Qt expect success."""
     text, error = run(lambda: call("qt_expect", {"ref": "w1", "kind": "text", "expected": "hello"}))
@@ -66,6 +67,7 @@ def test_qt_expect_success(stub: StubClient) -> None:
     assert params["mode"] == "equals"
 
 
+# wanna-split: ignore[WS204]
 def test_qt_expect_omits_unset_optional_fields(stub: StubClient) -> None:
     """Qt expect omits unset optional fields."""
     run(lambda: call("qt_expect", {"ref": "w1", "kind": "enabled"}))
@@ -90,6 +92,7 @@ def test_qt_expect_passes_property_and_row(stub: StubClient) -> None:
     assert params2["row"] == 1
 
 
+# wanna-split: ignore[WS204]
 def test_qt_expect_failure_surfaces_readable_diff(stub: StubClient) -> None:
     """Qt expect failure surfaces readable diff."""
     text, error = run(
@@ -101,6 +104,7 @@ def test_qt_expect_failure_surfaces_readable_diff(stub: StubClient) -> None:
     assert "hello" in text
 
 
+# wanna-split: ignore[WS204]
 def test_qt_wait_until(stub: StubClient) -> None:
     """Qt wait until."""
     text, error = run(lambda: call("qt_wait_until", {"condition": "event_loop_idle"}))
@@ -115,6 +119,7 @@ def test_qt_wait_until(stub: StubClient) -> None:
     assert "signal_name" not in params
 
 
+# wanna-split: ignore[WS204]
 def test_qt_wait_until_passes_through_window_filters(stub: StubClient) -> None:
     """Qt wait until passes through window filters."""
     run(

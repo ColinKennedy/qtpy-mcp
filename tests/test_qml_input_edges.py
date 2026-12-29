@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from qtpy_mcp.probe._qt import QT_BINDING, QtWidgets
+from qtpy_mcp.reply_types import InputReply
 from tests.test_qml_input import Scene, _destroy
 
 pytestmark = pytest.mark.skipif(
@@ -24,13 +25,18 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     _destroy(qapp, s.window, s.engine)
 
 
+def _expect_deleted_target_reply(ref: str, result: InputReply) -> None:
+    """Expect deleted target reply."""
+    assert result["ok"]
+    assert result["target_deleted"] is True
+    assert result["target"]["ref"] == ref
+
+
 def test_click_on_item_destroyed_by_its_press_handler_reports_ok(scene: Scene) -> None:
     """Click on item destroyed by its press handler reports OK."""
     ref = scene.ref("doomedArea")
     result = scene.mouse.mouse(ref, action="press")
-    assert result["ok"]
-    assert result["target_deleted"] is True
-    assert result["target"]["ref"] == ref
+    _expect_deleted_target_reply(ref, result)
     # the release still goes to the window, so no button is left held
     scene.mouse.mouse(scene.ref("first"), action="release")
 

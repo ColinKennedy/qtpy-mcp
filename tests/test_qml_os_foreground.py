@@ -18,6 +18,7 @@ from qtpy_mcp.probe.keyboard import KeyboardInput
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
+from qtpy_mcp.reply_types import InputReply
 from tests.test_qml_input import QtQuick, Scene, _destroy
 
 
@@ -73,14 +74,19 @@ def sink(qapp: QtWidgets.QApplication, scene: Scene) -> Iterator[QtWidgets.QWidg
     widget.close()
 
 
+def _expect_window_activated(result: InputReply, scene: Scene, sink: QtWidgets.QWidget) -> None:
+    """Expect window activated."""
+    assert result["ok"] is True
+    assert scene.window.isActive()  # real state: the QML window really took the foreground
+    assert not sink.isActiveWindow()
+
+
 def test_qml_os_keys_activate_window_before_injecting(
     scene: Scene, sink: QtWidgets.QWidget, recorder: _Recorder
 ) -> None:
     """QML OS keys activate window before injecting."""
     result = scene.keyboard.keys(ref=scene.ref("field"), text="abc", input_mode="os")
-    assert result["ok"] is True
-    assert scene.window.isActive()  # real state: the QML window really took the foreground
-    assert not sink.isActiveWindow()
+    _expect_window_activated(result, scene, sink)
     assert recorder.calls == [("text", "abc")]
     field = scene.window.findChild(QtQuick.QQuickItem, "field")
     assert field.hasActiveFocus()
@@ -93,8 +99,8 @@ def test_qml_os_keys_refuse_when_window_cannot_be_foreground(
     recorder: _Recorder,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """QML OS keys refuse when window cannot be foreground."""
     # The OS denies the focus change: the QML window never becomes foreground.
+    """QML OS keys refuse when window cannot be foreground."""
     monkeypatch.setattr(KeyboardInput, "_is_foreground", staticmethod(lambda owner: False))
 
     with pytest.raises(ValueError, match="not the OS foreground"):

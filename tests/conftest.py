@@ -216,6 +216,7 @@ def timing_probe(registry):
     return TimingProbe(registry)
 
 
+# wanna-split: ignore[WS208]
 def pytest_sessionstart(session: pytest.Session) -> None:
     """With QTPY_MCP_REQUIRE_QUICK=1 (CI), a binding without Qt Quick fails the run."""
     if os.environ.get("QTPY_MCP_REQUIRE_QUICK") != "1":

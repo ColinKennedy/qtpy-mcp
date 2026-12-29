@@ -26,15 +26,25 @@ def test_box_rect_zero_padding() -> None:
     assert box_rect(10, 20, 100, 50, padding=0) == (10, 20, 100, 50)
 
 
+def _increment_button(sample_window: QtWidgets.QMainWindow) -> QtWidgets.QPushButton:
+    """Return the increment button of the sample window."""
+    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
+
+    return sample_window.findChild(_QtWidgets.QPushButton, "IncrementButton")
+
+
+def _register_increment_button(registry: RefRegistry, sample_window: QtWidgets.QMainWindow) -> str:
+    """Register the increment button and return its ref."""
+    button = _increment_button(sample_window)
+
+    return registry.register(button, prefix="w")
+
+
 def test_highlight_returns_annotated_image(
     qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """The reply carries an image of the reported size with the outline drawn on it."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
@@ -55,11 +65,7 @@ def test_highlight_without_capture_omits_image(
     qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """``capture=False`` returns no image."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
@@ -74,11 +80,7 @@ def test_highlight_stop_removes_overlay(
     qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """Stopping removes the overlay once; a second stop reports failure."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)
@@ -95,11 +97,7 @@ def test_highlight_invalid_color_raises(
     qapp: QtWidgets.QApplication, sample_window: QtWidgets.QMainWindow, registry: RefRegistry
 ) -> None:
     """An unknown colour name raises ``ValueError``."""
-    from qtpy_mcp.probe._qt import QtWidgets as _QtWidgets
-
-    QPushButton = _QtWidgets.QPushButton
-    button = sample_window.findChild(QPushButton, "IncrementButton")
-    ref = registry.register(button, prefix="w")
+    ref = _register_increment_button(registry, sample_window)
 
     screenshotter = Screenshotter(registry)
     highlighter = Highlighter(registry, screenshotter)

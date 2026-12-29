@@ -134,11 +134,18 @@ def _stepper_value(control: QuickItemLike) -> float:
     return to_float(control.property(name))
 
 
-def _target_index(control: QuickItemLike, notches: int, to: str | None, row: int | None) -> int:
+def _require_item_count(control: QuickItemLike) -> int:
+    """Return the control's item count, rejecting an empty one."""
     count = to_int(control.property("count"))
 
     if count <= 0:
         raise ValueError(f"{_quick.qml_type(control)} has no items to scroll through")
+
+    return count
+
+
+def _target_index(control: QuickItemLike, notches: int, to: str | None, row: int | None) -> int:
+    count = _require_item_count(control)
 
     if to is not None:
         if to not in ("top", "bottom", "left", "right", "start", "end"):
@@ -308,6 +315,23 @@ def _row_count(view: QuickItemLike) -> int:
     return as_int(view.property("count"))
 
 
+def _read_rows(column: int, limit: int, model: QtCore.QAbstractItemModel) -> list[object]:
+    """Read up to ``limit`` rows of a model column."""
+    rows: list[object] = []
+    count = model.rowCount()
+    names = {int(k): bytes(v).decode() for k, v in model.roleNames().items()}
+
+    for r in range(min(count, limit)):
+        index = model.index(r, column)
+
+        if len(names) > 1 and int(QtCore.Qt.ItemDataRole.DisplayRole) not in names:
+            rows.append({n: index.data(role) for role, n in names.items()})
+        else:
+            rows.append(index.data(QtCore.Qt.ItemDataRole.DisplayRole))
+
+    return rows
+
+
 def _model_rows(view: QuickItemLike, limit: int = _SCAN_LIMIT, column: int = 0) -> list[object]:
     """Display values of the model rows (strings or the role dict) for the view's model."""
     if _quick.is_type(view, "TreeView"):
@@ -322,19 +346,7 @@ def _model_rows(view: QuickItemLike, limit: int = _SCAN_LIMIT, column: int = 0) 
         return list(model)[:limit]
 
     if isinstance(model, QtCore.QAbstractItemModel):
-        rows: list[object] = []
-        count = model.rowCount()
-        names = {int(k): bytes(v).decode() for k, v in model.roleNames().items()}
-
-        for r in range(min(count, limit)):
-            index = model.index(r, column)
-
-            if len(names) > 1 and int(QtCore.Qt.ItemDataRole.DisplayRole) not in names:
-                rows.append({n: index.data(role) for role, n in names.items()})
-            else:
-                rows.append(index.data(QtCore.Qt.ItemDataRole.DisplayRole))
-
-        return rows
+        return _read_rows(column, limit, model)
 
     raise ValueError(f"Cannot read the model of {_quick.qml_type(view)} ({type(model).__name__})")
 
@@ -443,6 +455,40 @@ def _position_at(view: QuickItemLike, index: int, column: int = 0) -> None:
     qi.pump(30)
 
 
+def _create_delegate(column: int, row: int, view: QuickItemLike) -> QuickItemLike | None:
+    """Ask the view for a row's delegate, scrolling until it exists."""
+    expr = (
+        f"itemAtCell(Qt.point({int(column)}, {row}))"
+        if _quick.is_type(view, "TableView")
+        else f"itemAtIndex({row})"
+    )
+
+    if _quick.is_type(view, "Repeater"):
+        expr = f"itemAt({row})"
+
+    item = _quick.qml_item(view, expr)
+    scrollable = _quick.is_type(view, "Flickable")
+
+    for _ in range(8):  # views create and place delegates asynchronously
+        if item is not None and (not scrollable or _fully_visible(view, item)):
+            break
+
+        _position_at(view, row, column)
+        item = _quick.qml_item(view, expr)
+
+    return item
+
+
+def _require_delegate(column: int, row: int, view: QuickItemLike) -> QuickItemLike:
+    """Scroll to a row if needed and return its delegate."""
+    item = _create_delegate(column, row, view)
+
+    if item is None:
+        raise ValueError(f"Row {row} has no delegate (is the view's model populated and shown?)")
+
+    return item
+
+
 def delegate(
     view: QuickItemLike, row: int | None, text: str | None, column: int = 0
 ) -> QuickItemLike:
@@ -464,29 +510,7 @@ def delegate(
     if not 0 <= row < count:
         raise ValueError(f"Row {row} out of range (view has {count} rows)")
 
-    expr = (
-        f"itemAtCell(Qt.point({int(column)}, {row}))"
-        if _quick.is_type(view, "TableView")
-        else f"itemAtIndex({row})"
-    )
-
-    if _quick.is_type(view, "Repeater"):
-        expr = f"itemAt({row})"
-
-    item = _quick.qml_item(view, expr)
-    scrollable = _quick.is_type(view, "Flickable")
-
-    for _ in range(8):  # views create and place delegates asynchronously
-        if item is not None and (not scrollable or _fully_visible(view, item)):
-            break
-
-        _position_at(view, row, column)
-        item = _quick.qml_item(view, expr)
-
-    if item is None:
-        raise ValueError(f"Row {row} has no delegate (is the view's model populated and shown?)")
-
-    return item
+    return _require_delegate(column, row, view)
 
 
 def _named_delegate(view: QuickItemLike, text: str, column: int) -> tuple[int, QuickItemLike]:
@@ -512,28 +536,45 @@ def _named_delegate(view: QuickItemLike, text: str, column: int) -> tuple[int, Q
     raise ValueError(f"The model kept changing while locating the row with text {text!r}")
 
 
-def tab_button(item: QuickItemLike, tab: int | str) -> QuickItemLike:
-    """The TabButton of a TabBar (or any Container) addressed by index or text."""
-    count = as_int(item.property("count"))
+def _matching_tabs(labels: list[str], tab: str) -> list[int]:
+    """Return the indexes of the tabs whose label contains the text."""
+    matches = [i for i, t in enumerate(labels) if tab.lower() in t.lower()]
 
-    if isinstance(tab, str):
-        labels = [str(_quick.qml_eval(item, f"itemAt({i}).text")) for i in range(count)]
-        matches = [i for i, t in enumerate(labels) if tab.lower() in t.lower()]
+    if not matches:
+        raise ValueError(f"No tab with text {tab!r}. Tabs: {labels}")
 
-        if not matches:
-            raise ValueError(f"No tab with text {tab!r}. Tabs: {labels}")
+    return matches
 
-        tab = matches[0]
 
-    if not 0 <= int(tab) < count:
-        raise ValueError(f"Tab {tab} out of range (0..{count - 1})")
-
+def _require_tab_button(item: QuickItemLike, tab: int) -> QuickItemLike:
+    """Return the button of a tab."""
     button = _quick.qml_item(item, f"itemAt({int(tab)})")
 
     if button is None:
         raise ValueError(f"Tab {tab} has no button")
 
     return button
+
+
+def _tab_index_by_label(count: int, item: QuickItemLike, tab: str) -> int:
+    """Return the index of the first tab whose label contains the text."""
+    labels = [str(_quick.qml_eval(item, f"itemAt({i}).text")) for i in range(count)]
+    matches = _matching_tabs(labels, tab)
+
+    return matches[0]
+
+
+def tab_button(item: QuickItemLike, tab: int | str) -> QuickItemLike:
+    """The TabButton of a TabBar (or any Container) addressed by index or text."""
+    count = as_int(item.property("count"))
+
+    if isinstance(tab, str):
+        tab = _tab_index_by_label(count, item, tab)
+
+    if not 0 <= int(tab) < count:
+        raise ValueError(f"Tab {tab} out of range (0..{count - 1})")
+
+    return _require_tab_button(item, tab)
 
 
 # ------------------------------------------------------------------- popups
@@ -866,10 +907,8 @@ def _check_state(button: QuickItemLike) -> int:
     return to_int(state.value if hasattr(state, "value") else state)
 
 
-def _set_checkable(
-    quick_input: qi.QuickInput, button: QuickItemLike, value: object
-) -> SetValueReply:
-    """Switch, CheckBox (also tristate), RadioButton and checkable Buttons."""
+def _wanted_checked(button: QuickItemLike, value: object) -> bool:
+    """Decide the checked state to set, rejecting an impossible uncheck."""
     want = bool(value) if value is not None else not bool(button.property("checked"))
 
     if not want and bool(button.property("autoExclusive")) and bool(button.property("checked")):
@@ -877,6 +916,15 @@ def _set_checkable(
             f"{_quick.qml_type(button)} is exclusive: it cannot be unchecked directly. "
             "Check another button of its group instead."
         )
+
+    return want
+
+
+def _set_checkable(
+    quick_input: qi.QuickInput, button: QuickItemLike, value: object
+) -> SetValueReply:
+    """Switch, CheckBox (also tristate), RadioButton and checkable Buttons."""
+    want = _wanted_checked(button, value)
 
     tristate = bool(button.property("tristate"))
 
@@ -990,6 +1038,16 @@ def _js_str(text: str) -> str:
     return json.dumps(text)
 
 
+def _require_indicator(spin: QuickItemLike, which: str) -> QuickItemLike:
+    """Return one indicator item of a spin box."""
+    indicator = _quick.qml_item(spin, f"{which}.indicator")
+
+    if indicator is None:
+        raise ValueError(f"The spin box has no {which} indicator")
+
+    return indicator
+
+
 def _set_spin(
     quick_input: qi.QuickInput, spin: QuickItemLike, value: object, step: int | None
 ) -> SetValueReply:
@@ -1015,10 +1073,7 @@ def _set_spin(
         )
 
     which = "up" if presses > 0 else "down"
-    indicator = _quick.qml_item(spin, f"{which}.indicator")
-
-    if indicator is None:
-        raise ValueError(f"The spin box has no {which} indicator")
+    indicator = _require_indicator(spin, which)
 
     for _ in range(abs(presses)):
         _click(quick_input, indicator)
@@ -1105,6 +1160,16 @@ def _set_slider(
             "value": _quick.plain(slider.property("value")), "qml": True}  # fmt: skip
 
 
+def _require_handle(handle_path: str, slider: QuickItemLike) -> QuickItemLike:
+    """Return one handle item of a slider."""
+    handle = _quick.qml_item(slider, handle_path)
+
+    if handle is None:
+        raise ValueError(f"The slider has no {handle_path}")
+
+    return handle
+
+
 def _move_handle(
     quick_input: qi.QuickInput,
     slider: QuickItemLike,
@@ -1115,10 +1180,7 @@ def _move_handle(
     horizontal: bool,
 ) -> None:
     """Drag the handle at ``handle_path`` (``handle``, ``first.handle``...) to ``goal``."""
-    handle = _quick.qml_item(slider, handle_path)
-
-    if handle is None:
-        raise ValueError(f"The slider has no {handle_path}")
+    handle = _require_handle(handle_path, slider)
 
     frac = 0.0 if hi == lo else (goal - lo) / (hi - lo)
 
@@ -1182,6 +1244,13 @@ def _set_range_slider(
 _MAX_SETTLE_STEPS = 5
 
 
+def _step_key(horizontal: bool, missing: int) -> str:
+    """Choose the arrow key that moves the slider toward the target."""
+    forward, backward = ("Right", "Left") if horizontal else ("Up", "Down")
+
+    return forward if missing > 0 else backward
+
+
 def _settle_on_step(
     quick_input: qi.QuickInput, slider: QuickItemLike, goal: float, horizontal: bool
 ) -> None:
@@ -1200,8 +1269,7 @@ def _settle_on_step(
     if missing == 0 or abs(missing) > _MAX_SETTLE_STEPS:
         return
 
-    forward, backward = ("Right", "Left") if horizontal else ("Up", "Down")
-    key = forward if missing > 0 else backward
+    key = _step_key(horizontal, missing)
     ref = _registry_ref(quick_input, slider)
 
     for _ in range(abs(missing)):
@@ -1276,18 +1344,25 @@ def _page_items(container_item: QuickItemLike) -> list[QuickItemLike]:
     return list(container_item.childItems())
 
 
+def _page_label(item: QuickItemLike) -> str:
+    """Name a page by its object name, title or text."""
+    label = item.objectName()
+
+    for prop in ("title", "text"):
+        value = item.property(prop)
+
+        if not label and isinstance(value, str):
+            label = value
+
+    return label
+
+
 def _page_labels(container_item: QuickItemLike) -> list[str]:
     """A name for each page: its ``objectName``, else its ``title`` or ``text``, else its type."""
     labels: list[str] = []
 
     for item in _page_items(container_item):
-        label = item.objectName()
-
-        for prop in ("title", "text"):
-            value = item.property(prop)
-
-            if not label and isinstance(value, str):
-                label = value
+        label = _page_label(item)
 
         labels.append(label or _quick.qml_type(item))
 
@@ -1317,6 +1392,24 @@ def _page_index(container_item: QuickItemLike, target: int | str, labels: list[s
     raise ValueError(f"No page {target!r} in {_quick.qml_type(container_item)}. Pages: {labels}")
 
 
+def _item_labels(items: list[QuickItemLike | None]) -> list[str]:
+    """Name each item by object name or type."""
+    labels = []
+
+    for item in items:
+        label = item.objectName() if item is not None else ""
+        labels.append(label or (_quick.qml_type(item) if item is not None else ""))
+
+    return labels
+
+
+def _stack_labels(depth: int, stack: QuickItemLike) -> list[str]:
+    """Name each item of a stack view."""
+    items = [_quick.qml_item(stack, f"get({i})") for i in range(depth)]
+
+    return _item_labels(items)
+
+
 def _stack_view(stack: QuickItemLike, action: str) -> ContainerReply:
     """A StackView: its pushed pages, bottom first. The application pushes and pops them."""
     if action != "info":
@@ -1326,18 +1419,28 @@ def _stack_view(stack: QuickItemLike, action: str) -> ContainerReply:
         )
 
     depth = as_int(stack.property("depth"))
-    items = [_quick.qml_item(stack, f"get({i})") for i in range(depth)]
-    labels = []
-
-    for item in items:
-        label = item.objectName() if item is not None else ""
-        labels.append(label or (_quick.qml_type(item) if item is not None else ""))
+    labels = _stack_labels(depth, stack)
 
     return {"class": _quick.qml_type(stack), "pages": labels, "count": depth,
             "current": depth - 1, "qml": True}  # fmt: skip
 
 
 # ----------------------------------------------------------------- item views
+
+
+def _read_model_view(limit: int, view: QuickItemLike) -> ItemViewReply:
+    """Read a model-backed view's rows into a reply."""
+    rows = _model_rows(view, limit)
+    read: QmlViewReadReply = {
+        "rows": [_quick.plain_deep(r) for r in rows],
+        "total": _row_count(view),
+        "qml": True,
+    }
+
+    if isinstance(view.property("model"), int):
+        read["note"] = _NUMBER_MODEL_NOTE
+
+    return read
 
 
 def item_view(
@@ -1359,17 +1462,7 @@ def item_view(
                 "columns": _columns(view)}  # fmt: skip
 
     if action == "read":
-        rows = _model_rows(view, limit)
-        read: QmlViewReadReply = {
-            "rows": [_quick.plain_deep(r) for r in rows],
-            "total": _row_count(view),
-            "qml": True,
-        }
-
-        if isinstance(view.property("model"), int):
-            read["note"] = _NUMBER_MODEL_NOTE
-
-        return read
+        return _read_model_view(limit, view)
 
     if action == "find":
         if text is None:
@@ -1466,6 +1559,21 @@ def _selection_model(view: QuickItemLike) -> QtCore.QItemSelectionModel | None:
     return model if isinstance(model, QtCore.QItemSelectionModel) else None
 
 
+def _selected_cells(
+    selection: QtCore.QItemSelectionModel, view: QuickItemLike
+) -> list[QmlViewCell]:
+    """List the selected cells that the view currently shows."""
+    cells: list[QmlViewCell] = []
+
+    for index in selection.selectedIndexes():
+        row = _view_row(view, index)
+
+        if row >= 0:  # a cell under a collapsed parent has no row in the view
+            cells.append({"row": row, "column": index.column()})
+
+    return cells
+
+
 def _selected(view: QuickItemLike) -> QmlViewSelectedReply:
     if _quick.is_type(view, "TableView"):
         current = None
@@ -1478,13 +1586,7 @@ def _selected(view: QuickItemLike) -> QmlViewSelectedReply:
     selection = _selection_model(view)
 
     if selection is not None:
-        cells: list[QmlViewCell] = []
-
-        for index in selection.selectedIndexes():
-            row = _view_row(view, index)
-
-            if row >= 0:  # a cell under a collapsed parent has no row in the view
-                cells.append({"row": row, "column": index.column()})
+        cells = _selected_cells(selection, view)
 
         reply["selected"] = sorted(cells, key=lambda c: (c["row"], c["column"]))
 
@@ -1556,6 +1658,32 @@ def read_text(obj: QtObjectLike) -> str:
     return _quick.item_text(obj)  # no text-bearing property: "" rather than an error
 
 
+def _require_count(obj: QtObjectLike) -> object:
+    """Return the object's count property."""
+    count = obj.property("count")
+
+    if count is None:
+        raise ValueError(f"{_quick.qml_type(obj)} has no count property")
+
+    return count
+
+
+def _geometry_value(obj: QuickItemLike) -> tuple[object, bool] | None:
+    """Return the item's scene rectangle as an expectation value."""
+    x, y, w, h = _quick.item_scene_rect(obj)
+    fr = _quick.finite_round
+
+    return {"x": fr(x), "y": fr(y), "width": fr(w), "height": fr(h)}, True
+
+
+def _actionable_value(obj: QuickItemLike) -> tuple[object, bool] | None:
+    """Return whether the item's center can be clicked."""
+    center = obj.mapToScene(QtCore.QPointF(obj.width() / 2, obj.height() / 2))
+    report = qi.actionability(None, obj, center)
+
+    return report["actionable"], True
+
+
 def expect_value(
     obj: QtObjectLike, kind: str, property_name: str | None
 ) -> tuple[object, bool] | None:
@@ -1576,10 +1704,7 @@ def expect_value(
         return bool(obj.property("activeFocus")), True
 
     if kind == "count":
-        count = obj.property("count")
-
-        if count is None:
-            raise ValueError(f"{_quick.qml_type(obj)} has no count property")
+        count = _require_count(obj)
 
         return to_int(count), True
 
@@ -1587,26 +1712,27 @@ def expect_value(
         raise ValueError(f"expect kind={kind!r} needs a QML item, not {_quick.qml_type(obj)}")
 
     if kind == "geometry" and _quick.is_item(obj):
-        x, y, w, h = _quick.item_scene_rect(obj)
-        fr = _quick.finite_round
-
-        return {"x": fr(x), "y": fr(y), "width": fr(w), "height": fr(h)}, True
+        return _geometry_value(obj)
 
     if kind == "actionable" and _quick.is_item(obj):
-        center = obj.mapToScene(QtCore.QPointF(obj.width() / 2, obj.height() / 2))
-        report = qi.actionability(None, obj, center)
-
-        return report["actionable"], True
+        return _actionable_value(obj)
 
     return None
 
 
-def model_data(obj: QtObjectLike, row: int, column: int) -> object:
-    view = _view_of(obj)
+def _rows_through(column: int, row: int, view: QuickItemLike) -> list[object]:
+    """Read the rows up to and including the requested one."""
     entry = _model_rows(view, row + 1, column)
 
     if row >= len(entry):
         raise ValueError(f"Row {row} out of range")
+
+    return entry
+
+
+def model_data(obj: QtObjectLike, row: int, column: int) -> object:
+    view = _view_of(obj)
+    entry = _rows_through(column, row, view)
 
     return entry[row]
 
@@ -1637,11 +1763,8 @@ def window_count() -> int:
     return len([w for w in _windows() if _shown(w)]) if _quick.quick_module() is not None else 0
 
 
-def windows_matching(window_title: str, class_name: str, popups: bool) -> list[QtObjectLike]:
-    """Visible Qt Quick windows (``popups=False``) or open QML popups/dialogs (``True``)."""
-    if _quick.quick_module() is None:
-        return []
-
+def _filter_windows(class_name: str, popups: bool, window_title: str) -> list[QtObjectLike]:
+    """Return the windows or popups that match the title and class filters."""
     out: list[QtObjectLike] = _open_popups() if popups else [w for w in _windows() if _shown(w)]
     result: list[QtObjectLike] = []
 
@@ -1657,6 +1780,14 @@ def windows_matching(window_title: str, class_name: str, popups: bool) -> list[Q
         result.append(w)
 
     return result
+
+
+def windows_matching(window_title: str, class_name: str, popups: bool) -> list[QtObjectLike]:
+    """Visible Qt Quick windows (``popups=False``) or open QML popups/dialogs (``True``)."""
+    if _quick.quick_module() is None:
+        return []
+
+    return _filter_windows(class_name, popups, window_title)
 
 
 def animation_running(obj: QtObjectLike) -> bool:
@@ -1971,32 +2102,37 @@ def _menu_bar_menus(bar: QtObjectLike) -> list[QtObjectLike]:
     return [m for m in (_qml_object(bar, f"menuAt({i})") for i in range(count)) if m is not None]
 
 
+def _menus_of(ref: str, registry: RefRegistry) -> list[QtObjectLike]:
+    """Return the menus that a ref to a menu, menu bar or window stands for."""
+    obj = registry.resolve_or_raise(ref)
+
+    if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
+        owner = obj.parent()
+
+        if owner is not None:
+            obj = owner
+
+    if is_menu(obj):
+        return [obj]
+
+    if isinstance(obj, QtCore.QObject) and (
+        "MenuBar" in _quick.type_chain(obj) or "LabsPlatformMenuBar" in _quick.type_chain(obj)
+    ):
+        return _menu_bar_menus(obj)
+
+    if _quick.is_quick_window(obj):
+        bar = _qml_object(obj, "menuBar") or _platform_menu_bar(obj)
+
+        if bar is not None:
+            return _menu_bar_menus(bar)
+
+    raise ValueError(f"{type(obj).__name__} is not a QML window, MenuBar or Menu")
+
+
 def _menu_root(registry: RefRegistry, ref: str | None) -> list[QtObjectLike]:
     """The top-level menus for ``qt_menu``: a ``MenuBar``'s menus, or one ``Menu``."""
     if ref is not None:
-        obj = registry.resolve_or_raise(ref)
-
-        if _quick.is_item(obj) and "PopupItem" in _quick.type_chain(obj):
-            owner = obj.parent()
-
-            if owner is not None:
-                obj = owner
-
-        if is_menu(obj):
-            return [obj]
-
-        if isinstance(obj, QtCore.QObject) and (
-            "MenuBar" in _quick.type_chain(obj) or "LabsPlatformMenuBar" in _quick.type_chain(obj)
-        ):
-            return _menu_bar_menus(obj)
-
-        if _quick.is_quick_window(obj):
-            bar = _qml_object(obj, "menuBar") or _platform_menu_bar(obj)
-
-            if bar is not None:
-                return _menu_bar_menus(bar)
-
-        raise ValueError(f"{type(obj).__name__} is not a QML window, MenuBar or Menu")
+        return _menus_of(ref, registry)
 
     for window in _quick.quick_windows():
         if window.isVisible():
@@ -2017,15 +2153,10 @@ def _platform_menu_bar(window: QuickWindowLike) -> QtObjectLike | None:
     return None
 
 
-def menu_path(
-    quick_input: qi.QuickInput, registry: RefRegistry, ref: str | None, path: str, action: str
-) -> MenuPathReply:
-    """``File > Export > PNG`` through QML ``MenuBar`` / ``Menu`` objects."""
-    if action not in ("trigger", "list", "check"):
-        raise ValueError(f"Unknown action {action!r} (trigger, list, check)")
-
-    segments = [s.strip() for s in path.split(">") if s.strip()]
-    menus = _menu_root(registry, ref)
+def _walk_menu_path(
+    menus: list[QtObjectLike], ref: str | None, registry: RefRegistry, segments: list[str]
+) -> tuple[QtObjectLike | None, QtObjectLike | None, list[str]]:
+    """Follow menu item titles, returning the menu, last item and titles walked."""
     walked: list[str] = []
     current: QtObjectLike | None = None  # the Menu whose items the next segment is looked up in
     found: QtObjectLike | None = None
@@ -2061,6 +2192,20 @@ def menu_path(
 
             if sub is not None:
                 current = sub
+
+    return current, found, walked
+
+
+def menu_path(
+    quick_input: qi.QuickInput, registry: RefRegistry, ref: str | None, path: str, action: str
+) -> MenuPathReply:
+    """``File > Export > PNG`` through QML ``MenuBar`` / ``Menu`` objects."""
+    if action not in ("trigger", "list", "check"):
+        raise ValueError(f"Unknown action {action!r} (trigger, list, check)")
+
+    segments = [s.strip() for s in path.split(">") if s.strip()]
+    menus = _menu_root(registry, ref)
+    current, found, walked = _walk_menu_path(menus, ref, registry, segments)
 
     if found is None:  # empty path: list the root
         return {
@@ -2105,8 +2250,8 @@ def _entry_reply(walked: list[str], entry: MenuEntry) -> MenuPathReply:
     return reply
 
 
-def tooltip_of(obj: QtObjectLike) -> TooltipReply:
-    """The ``ToolTip.text`` declared on a QML item (attached property or child ``ToolTip``)."""
+def _attached_tooltip(obj: QtObjectLike) -> str:
+    """Return the text of a child tooltip, if any."""
     text = ""
 
     for child in obj.children():
@@ -2119,5 +2264,12 @@ def tooltip_of(obj: QtObjectLike) -> TooltipReply:
                 text = str(value)
 
                 break
+
+    return text
+
+
+def tooltip_of(obj: QtObjectLike) -> TooltipReply:
+    """The ``ToolTip.text`` declared on a QML item (attached property or child ``ToolTip``)."""
+    text = _attached_tooltip(obj)
 
     return {"text": text, "tooltip": text, "status_tip": "", "qml": True}

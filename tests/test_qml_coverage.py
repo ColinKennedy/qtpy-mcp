@@ -312,10 +312,17 @@ def _tests_in(path: Path) -> set[str]:
     return {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
 
 
-def _proof_exists(proof: str) -> bool:
-    """``name`` (in BEHAVIOUR_FILE) or ``file.py::name`` (in tests/) names a real test."""
+def _split_proof(proof: str) -> tuple[str, Path]:
+    """The test name and file that ``proof`` points at."""
     file_name, _, name = proof.rpartition("::")
     path = BEHAVIOUR_FILE if not file_name else BEHAVIOUR_FILE.parent / file_name
+
+    return name, path
+
+
+def _proof_exists(proof: str) -> bool:
+    """``name`` (in BEHAVIOUR_FILE) or ``file.py::name`` (in tests/) names a real test."""
+    name, path = _split_proof(proof)
 
     return path.is_file() and name in _tests_in(path)
 

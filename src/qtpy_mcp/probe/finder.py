@@ -256,6 +256,37 @@ def _scored(summary: ScoredWidget, score: float) -> ScoredWidget:
 _SEARCH_BUDGET_SECONDS = 8.0
 
 
+def _require_fields(search_fields: list[str]) -> set[str]:
+    """Validate the names of the fields to search."""
+    only = set(search_fields)
+    unknown = only - set(FIELD_WEIGHTS)
+
+    if unknown:
+        raise ValueError(f"Unknown search_fields {sorted(unknown)}; valid: {sorted(FIELD_WEIGHTS)}")
+
+    return only
+
+
+def _parent_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
+    """Widen the match to its parent, or keep it with a note."""
+    parent = widget.parentWidget()
+
+    if parent is None:
+        return widget, "Matched widget has no parent; captured it directly."
+
+    return parent, ""
+
+
+def _buddy_of(widget: QtWidgets.QWidget) -> tuple[SceneObject, str]:
+    """Switch the match to its buddy, or keep it with a note."""
+    buddy = widget.buddy() if isinstance(widget, _QLabel) else None
+
+    if buddy is None:
+        return widget, "Matched widget has no buddy; captured it directly."
+
+    return buddy, ""
+
+
 class SemanticFinder:
     """Finds widgets by description and registers them as refs."""
 
@@ -285,6 +316,25 @@ class SemanticFinder:
 
         return wins
 
+    def _search_roots(
+        self, root_ref: str | None, visible_only: bool
+    ) -> list[QtWidgets.QWidget | QuickItemLike]:
+        """Return the objects that a search starts from."""
+        if root_ref:
+            root = self._registry.resolve_or_raise(root_ref)
+
+            if not isinstance(root, _QWidget):
+                root = _quick.content_item(root) if _quick.is_window(root) else root
+
+                if root is None or not _quick.is_item(root):
+                    raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
+
+            roots: list[SceneObject] = [root]
+        else:
+            roots = self._windows(visible_only)
+
+        return roots
+
     def _search(
         self,
         *,
@@ -305,26 +355,9 @@ class SemanticFinder:
         only: set[str] | None = None
 
         if search_fields:
-            only = set(search_fields)
-            unknown = only - set(FIELD_WEIGHTS)
+            only = _require_fields(search_fields)
 
-            if unknown:
-                raise ValueError(
-                    f"Unknown search_fields {sorted(unknown)}; valid: {sorted(FIELD_WEIGHTS)}"
-                )
-
-        if root_ref:
-            root = self._registry.resolve_or_raise(root_ref)
-
-            if not isinstance(root, _QWidget):
-                root = _quick.content_item(root) if _quick.is_window(root) else root
-
-                if root is None or not _quick.is_item(root):
-                    raise ValueError(f"Ref {root_ref} is not a QWidget or QML item")
-
-            roots: list[SceneObject] = [root]
-        else:
-            roots = self._windows(visible_only)
+        roots = self._search_roots(root_ref, visible_only)
 
         windows_only = bool(window_title) and not (describe or class_name or object_name)
         self._registry.release_invalid_holds()
@@ -477,20 +510,10 @@ class SemanticFinder:
             return widget.window(), ""
 
         if mode == "parent":
-            parent = widget.parentWidget()
-
-            if parent is None:
-                return widget, "Matched widget has no parent; captured it directly."
-
-            return parent, ""
+            return _parent_of(widget)
 
         if mode == "buddy":
-            buddy = widget.buddy() if isinstance(widget, _QLabel) else None
-
-            if buddy is None:
-                return widget, "Matched widget has no buddy; captured it directly."
-
-            return buddy, ""
+            return _buddy_of(widget)
 
         if mode == "auto" and isinstance(widget, _QLabel) and not widget.isWindow():
             parent = widget.parentWidget()

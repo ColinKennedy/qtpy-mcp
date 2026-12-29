@@ -167,16 +167,21 @@ def test_expect_visible(running_app: RunningApp) -> None:
     assert result.get("ok") is True, result
 
 
-def test_no_qml_errors_logged(running_app: RunningApp) -> None:
-    """No QML errors logged."""
+def _qml_errors(running_app: RunningApp) -> list[object]:
+    """Collect the app's QML TypeError and ReferenceError warnings."""
     try:
         messages = running_app.client.qt_messages(level="warning")
     except QtClientError as exc:
         pytest.fail(f"qt_messages failed: {exc}")
 
-    errors = [
+    return [
         m
         for m in messages.get("messages", [])
         if "typeerror" in str(m).lower() or "referenceerror" in str(m).lower()
     ]
+
+
+def test_no_qml_errors_logged(running_app: RunningApp) -> None:
+    """No QML errors logged."""
+    errors = _qml_errors(running_app)
     assert not errors, errors[:3]

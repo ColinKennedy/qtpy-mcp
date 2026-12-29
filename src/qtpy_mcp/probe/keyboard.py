@@ -75,20 +75,8 @@ _EXTRA_KEYS: dict[str, int] = {
 }
 
 
-def parse_chord(chord: str) -> tuple[list[str], str]:
-    """``"Ctrl+Shift+P"`` -> (["ctrl", "shift"], "P"); ``"Ctrl++"`` -> (["ctrl"], "+")."""
-    text = chord.strip()
-
-    if not text:
-        raise ValueError("Empty key")
-
-    if text.endswith("+") and len(text) > 1:
-        head, key = text[:-1].rstrip("+"), "+"
-        names = [p for p in head.split("+") if p]
-    else:
-        parts = text.split("+") if len(text) > 1 else [text]
-        names, key = parts[:-1], parts[-1]
-
+def _normalized_modifiers(chord: str, names: list[str]) -> list[str]:
+    """Resolve modifier aliases, rejecting unknown names."""
     mods: list[str] = []
 
     for name in names:
@@ -99,6 +87,32 @@ def parse_chord(chord: str) -> tuple[list[str], str]:
 
         if lower not in mods:
             mods.append(lower)
+
+    return mods
+
+
+def _split_chord(chord: str, text: str) -> tuple[str, list[str]]:
+    """Split a chord into its modifier names and final key."""
+    if text.endswith("+") and len(text) > 1:
+        head, key = text[:-1].rstrip("+"), "+"
+        names = [p for p in head.split("+") if p]
+    else:
+        parts = text.split("+") if len(text) > 1 else [text]
+        names, key = parts[:-1], parts[-1]
+
+    mods = _normalized_modifiers(chord, names)
+
+    return key, mods
+
+
+def parse_chord(chord: str) -> tuple[list[str], str]:
+    """``"Ctrl+Shift+P"`` -> (["ctrl", "shift"], "P"); ``"Ctrl++"`` -> (["ctrl"], "+")."""
+    text = chord.strip()
+
+    if not text:
+        raise ValueError("Empty key")
+
+    key, mods = _split_chord(chord, text)
 
     return mods, key
 
@@ -141,6 +155,32 @@ def _send_key(
     _QApplication.sendEvent(widget, _QKeyEvent(kind, key, mods, text))
 
 
+def _release_modifiers(
+    mods: list[str], release: QtCore.QEvent.Type, widget: QtWidgets.QWidget
+) -> None:
+    """Release the held modifiers in reverse order."""
+    for i in reversed(range(len(mods))):
+        remaining = modifier_flags(mods[:i])
+        _send_key(widget, release, MODIFIER_KEYS[mods[i]], remaining, "")
+
+
+def _send_characters(
+    no_mod: QtCore.Qt.KeyboardModifier, text: str, widget: QtWidgets.QWidget
+) -> None:
+    """Send a press and release for each character."""
+    for char in text:
+        code, key_text = special_char(char)
+        _send_key(widget, _QEvent.Type.KeyPress, code, no_mod, key_text)
+        _send_key(widget, _QEvent.Type.KeyRelease, code, no_mod, key_text)
+
+
+def _type_characters(text: str, widget: QtWidgets.QWidget) -> None:
+    """Type text one key at a time."""
+    no_mod = _Qt.KeyboardModifier.NoModifier
+
+    _send_characters(no_mod, text, widget)
+
+
 class KeyboardInput:
     """``keys`` and ``focus`` RPC methods."""
 
@@ -161,6 +201,15 @@ class KeyboardInput:
         return focus_widget(running_app()) is None and _quick.is_quick_window(
             QtGui.QGuiApplication.focusWindow()
         )
+
+    def _require_target(self, ref: str | None) -> QtWidgets.QWidget:
+        """Return the widget that receives keys."""
+        widget = self._target(ref)
+
+        if widget is None:
+            raise ValueError("No focused widget and no ref provided")
+
+        return widget
 
     # ------------------------------------------------------------------ keys
     def keys(
@@ -203,10 +252,7 @@ class KeyboardInput:
                 self._quick.focus_item(item)
                 self._require_os_foreground(self._quick_owner(item), ref)
         else:
-            widget = self._target(ref)
-
-            if widget is None:
-                raise ValueError("No focused widget and no ref provided")
+            widget = self._require_target(ref)
 
             if ref:
                 widget.setFocus()
@@ -347,9 +393,7 @@ class KeyboardInput:
         if action in ("press", "up"):
             _send_key(widget, release, code, flags, text)
 
-            for i in reversed(range(len(mods))):
-                remaining = modifier_flags(mods[:i])
-                _send_key(widget, release, MODIFIER_KEYS[mods[i]], remaining, "")
+            _release_modifiers(mods, release, widget)
 
     @staticmethod
     def _qtest_click(
@@ -386,6 +430,18 @@ class KeyboardInput:
 
             os_input.pause(0.01)
 
+    def _paste_text(self, text: str, widget: QtWidgets.QWidget | None) -> None:
+        """Type text by pasting it, then restore the clipboard."""
+        clipboard = _QApplication.clipboard()
+        previous = clipboard.text()
+
+        try:
+            clipboard.setText(text)
+            self._chord(widget, "Ctrl+V", "press", "qt")
+            pump(0)
+        finally:
+            clipboard.setText(previous)
+
     # ------------------------------------------------------------------ text
     def _text(
         self, widget: QtWidgets.QWidget | None, text: str, method: str, input_mode: str
@@ -397,15 +453,7 @@ class KeyboardInput:
             return
 
         if method == "paste":
-            clipboard = _QApplication.clipboard()
-            previous = clipboard.text()
-
-            try:
-                clipboard.setText(text)
-                self._chord(widget, "Ctrl+V", "press", "qt")
-                pump(0)
-            finally:
-                clipboard.setText(previous)
+            self._paste_text(text, widget)
         elif widget is None:
             raise ValueError("No focused widget to type into")
         elif method == "ime":
@@ -413,12 +461,16 @@ class KeyboardInput:
             event.setCommitString(text)
             _QApplication.sendEvent(widget, event)
         else:
-            no_mod = _Qt.KeyboardModifier.NoModifier
+            _type_characters(text, widget)
 
-            for char in text:
-                code, key_text = special_char(char)
-                _send_key(widget, _QEvent.Type.KeyPress, code, no_mod, key_text)
-                _send_key(widget, _QEvent.Type.KeyRelease, code, no_mod, key_text)
+    def _focus_start(self, ref: str | None) -> QtWidgets.QWidget:
+        """Return the widget that focus movement starts from."""
+        start = resolve_widget(self._registry, ref) if ref else active_window(running_app())
+
+        if start is None:
+            raise ValueError("No focus and no active window; pass ref or activate one")
+
+        return start
 
     # ----------------------------------------------------------------- focus
     def focus(
@@ -454,12 +506,7 @@ class KeyboardInput:
                 current = focus_widget(running_app())
 
                 if current is None:
-                    start = (
-                        resolve_widget(self._registry, ref) if ref else active_window(running_app())
-                    )
-
-                    if start is None:
-                        raise ValueError("No focus and no active window; pass ref or activate one")
+                    start = self._focus_start(ref)
 
                     start.setFocus()
                     pump(0)

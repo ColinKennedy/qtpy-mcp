@@ -33,14 +33,22 @@ def menu_window(
     qapp.processEvents()
 
 
+def _register_menu(
+    menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu], registry: RefRegistry
+) -> str:
+    """Register menu."""
+    _, menu = menu_window
+
+    return registry.register(menu)
+
+
 def test_trigger_action_does_not_wait_for_a_closed_menu(
     registry: RefRegistry,
     screenshotter: object,
     menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu],
 ) -> None:
     """Trigger action does not wait for a closed menu."""
-    _, menu = menu_window
-    ref = registry.register(menu)
+    ref = _register_menu(menu_window, registry)
 
     AutoWaiter(registry, screenshotter).ensure_ready(
         "trigger_action", {"ref": ref, "wait_timeout_ms": 300}
@@ -53,8 +61,7 @@ def test_clicking_a_closed_menu_still_times_out(
     menu_window: tuple[QtWidgets.QWidget, QtWidgets.QMenu],
 ) -> None:
     """Clicking a closed menu still times out."""
-    _, menu = menu_window
-    ref = registry.register(menu)
+    ref = _register_menu(menu_window, registry)
 
     with pytest.raises(_AutoWaitTimeout):
         AutoWaiter(registry, screenshotter).ensure_ready(

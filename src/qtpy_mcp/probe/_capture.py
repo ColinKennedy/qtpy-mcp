@@ -201,47 +201,64 @@ def _window_screen_fallback(
     return captured
 
 
-def _grab_non_widget(obj: object) -> tuple[QtGui.QPixmap, str]:
-    if _quick.is_item(obj):
-        window = _quick.window_of(obj)
+def _require_item_pixmap(obj: QuickItemLike) -> QtGui.QPixmap:
+    """Grab a QML item, rejecting one without a visible area."""
+    pixmap = _quick.grab_item(obj)
 
-        if window is None:
-            raise ValueError("The QML item is not attached to a window (not shown yet).")
+    if pixmap.isNull():
+        raise ValueError("The QML item has no visible area (zero size or off-window).")
 
-        if _quick.quick_widget_for(window) is None and not window.isVisible():
-            raise ValueError("The QML item's window is not visible, so it cannot be grabbed.")
+    return pixmap
 
-        pixmap = _quick.grab_item(obj)
 
-        if pixmap.isNull():
-            raise ValueError("The QML item has no visible area (zero size or off-window).")
+def _grab_qml_item(obj: QuickItemLike) -> tuple[QtGui.QPixmap, str]:
+    """Grab one QML item and say whether it came from a render or the screen."""
+    window = _quick.window_of(obj)
 
-        if _quick.quick_widget_for(window) is None:
-            # A solid-colored item can be correct even when the desktop behind it differs.
-            # Only use the uniform-image fallback when the whole rendered window is uniform.
-            whole_window = _quick.grab_item(window) if _is_uniform(pixmap.toImage()) else pixmap
-            fallback = (
-                _window_screen_fallback(window, pixmap, _quick.item_visual_window_rect(obj))
-                if _is_uniform(whole_window.toImage())
-                else None
-            )
+    if window is None:
+        raise ValueError("The QML item is not attached to a window (not shown yet).")
 
-            if fallback is not None:
-                return fallback, "screen"
+    if _quick.quick_widget_for(window) is None and not window.isVisible():
+        raise ValueError("The QML item's window is not visible, so it cannot be grabbed.")
 
-        return pixmap, "render"
+    pixmap = _require_item_pixmap(obj)
 
-    if _quick.is_window(obj):
-        if not obj.isVisible():
-            raise ValueError("The window is not visible, so it cannot be grabbed.")
-
-        pixmap = _window_pixmap(obj)
-        fallback = _window_screen_fallback(obj, pixmap)
+    if _quick.quick_widget_for(window) is None:
+        # A solid-colored item can be correct even when the desktop behind it differs.
+        # Only use the uniform-image fallback when the whole rendered window is uniform.
+        whole_window = _quick.grab_item(window) if _is_uniform(pixmap.toImage()) else pixmap
+        fallback = (
+            _window_screen_fallback(window, pixmap, _quick.item_visual_window_rect(obj))
+            if _is_uniform(whole_window.toImage())
+            else None
+        )
 
         if fallback is not None:
             return fallback, "screen"
 
-        return pixmap, "render"
+    return pixmap, "render"
+
+
+def _grab_qml_window(obj: WindowLike) -> tuple[QtGui.QPixmap, str]:
+    """Grab a whole QML window and say whether it came from a render or the screen."""
+    if not obj.isVisible():
+        raise ValueError("The window is not visible, so it cannot be grabbed.")
+
+    pixmap = _window_pixmap(obj)
+    fallback = _window_screen_fallback(obj, pixmap)
+
+    if fallback is not None:
+        return fallback, "screen"
+
+    return pixmap, "render"
+
+
+def _grab_non_widget(obj: object) -> tuple[QtGui.QPixmap, str]:
+    if _quick.is_item(obj):
+        return _grab_qml_item(obj)
+
+    if _quick.is_window(obj):
+        return _grab_qml_window(obj)
 
     raise ValueError(f"{type(obj).__name__} is not a widget, QML item or window")
 

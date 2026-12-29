@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._limits import MAX_ISSUES, Budget
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, running_app, scoped, top_level_widgets
 from qtpy_mcp.probe._quick_protocols import WindowLike
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.reply_types import Issue, IssuesReply
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from qtpy_mcp.probe._qt import QtGui
 
 _QApplication = QtWidgets.QApplication
 QWidget = QtWidgets.QWidget
@@ -59,6 +66,29 @@ def _safe_text(widget: QWidget) -> str | None:
     return None
 
 
+def _report_elided_tabs(
+    fm: QtGui.QFontMetrics, report: Callable[[str, str], None], widget: QtWidgets.QTabBar
+) -> None:
+    """Report each tab label wider than its tab."""
+    for i in range(widget.count()):
+        label = widget.tabText(i)
+        avail = widget.tabRect(i).width() - _TAB_TEXT_PADDING
+
+        if label and fm.horizontalAdvance(label) > avail:
+            report(
+                "text_elided",
+                f'Tab {i} "{label}" is elided: needs '
+                f"{fm.horizontalAdvance(label)}px, has {max(avail, 0)}px",
+            )
+
+
+def _check_tab_text_fit(report: Callable[[str, str], None], widget: QtWidgets.QTabBar) -> None:
+    """Report tab labels that do not fit their tab."""
+    fm = widget.fontMetrics()
+
+    _report_elided_tabs(fm, report, widget)
+
+
 class LayoutInspector:
     """Walks visible widgets and reports layout issues."""
 
@@ -66,14 +96,8 @@ class LayoutInspector:
         """Report refs through the given registry."""
         self._registry = registry
 
-    def layout_check(self) -> IssuesReply:
-        """Report layout problems in every visible window."""
-        app = running_app()
-
-        if app is None:
-            return {"issues": [], "scanned": 0}
-
-        issues: list[Issue] = []
+    def _scan_windows(self, app: QtWidgets.QApplication, issues: list[Issue]) -> IssuesReply:
+        """Check widget and Quick windows until the budget runs out."""
         scanned = 0
         # A scene with tens of thousands of clipped items made a 15 MB reply and a multi-second
         # stall: stop at an issue cap or a time budget and say so.
@@ -101,6 +125,21 @@ class LayoutInspector:
             reply["truncated"] = True
 
         return reply
+
+    def _check_all_windows(self, app: QtWidgets.QApplication) -> IssuesReply:
+        """Check every visible window within the scan budget."""
+        issues: list[Issue] = []
+
+        return self._scan_windows(app, issues)
+
+    def layout_check(self) -> IssuesReply:
+        """Report layout problems in every visible window."""
+        app = running_app()
+
+        if app is None:
+            return {"issues": [], "scanned": 0}
+
+        return self._check_all_windows(app)
 
     def check_quick_window(
         self, window: WindowLike, issues: list[Issue], budget: Budget | None = None
@@ -204,6 +243,35 @@ class LayoutInspector:
 
         return scanned
 
+    def _report_overlaps(
+        self, issues: list[Issue], visible_children: list[QtWidgets.QWidget]
+    ) -> None:
+        """Add an issue for each pair of overlapping sibling widgets."""
+        for i, a in enumerate(visible_children):
+            for b in visible_children[i + 1 :]:
+                try:
+                    ga = a.geometry()
+                    gb = b.geometry()
+
+                    if ga.intersects(gb):
+                        ref_a = self._registry.register(a, prefix="w")
+                        ref_b = self._registry.register(b, prefix="w")
+                        issues.append(
+                            {
+                                "type": "overlapping_siblings",
+                                "ref": ref_a,
+                                "widget_class": type(a).__name__,
+                                "object_name": a.objectName(),
+                                "severity": "info",
+                                "detail": (
+                                    f"Overlaps with {type(b).__name__} "
+                                    f'"{b.objectName()}" [ref={ref_b}]'
+                                ),
+                            }
+                        )
+                except RuntimeError:
+                    continue
+
     def _check_one(self, widget: QWidget, issues: list[Issue]) -> list[QWidget] | None:
         """Check a single widget. Returns its child widgets, or None when it is not visible."""
         try:
@@ -304,30 +372,7 @@ class LayoutInspector:
 
         # Overlapping siblings
         if len(visible_children) > 1:
-            for i, a in enumerate(visible_children):
-                for b in visible_children[i + 1 :]:
-                    try:
-                        ga = a.geometry()
-                        gb = b.geometry()
-
-                        if ga.intersects(gb):
-                            ref_a = self._registry.register(a, prefix="w")
-                            ref_b = self._registry.register(b, prefix="w")
-                            issues.append(
-                                {
-                                    "type": "overlapping_siblings",
-                                    "ref": ref_a,
-                                    "widget_class": type(a).__name__,
-                                    "object_name": a.objectName(),
-                                    "severity": "info",
-                                    "detail": (
-                                        f"Overlaps with {type(b).__name__} "
-                                        f'"{b.objectName()}" [ref={ref_b}]'
-                                    ),
-                                }
-                            )
-                    except RuntimeError:
-                        continue
+            self._report_overlaps(issues, visible_children)
 
         return child_widgets
 
@@ -406,15 +451,4 @@ class LayoutInspector:
             if elide_mode == _ELIDE_NONE:
                 return
 
-            fm = widget.fontMetrics()
-
-            for i in range(widget.count()):
-                label = widget.tabText(i)
-                avail = widget.tabRect(i).width() - _TAB_TEXT_PADDING
-
-                if label and fm.horizontalAdvance(label) > avail:
-                    report(
-                        "text_elided",
-                        f'Tab {i} "{label}" is elided: needs '
-                        f"{fm.horizontalAdvance(label)}px, has {max(avail, 0)}px",
-                    )
+            _check_tab_text_fit(report, widget)

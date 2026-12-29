@@ -59,20 +59,34 @@ def test_find_reaches_the_bottom_of_a_very_deep_tree(view: _QuickViewLike) -> No
     assert found["widgets"][0]["objectName"] == f"deep{LEVELS - 1}"
 
 
+def _expect_depth_limit_note(text: str) -> None:
+    """Expect depth limit note."""
+    assert f"tree depth limited to {_MAX_WALK_DEPTH}" in text
+    assert "deep10 " in text or '"deep10"' in text
+    assert f'"deep{LEVELS - 1}"' not in text
+
+
+def _introspector_of_deep(view: _QuickViewLike) -> Introspector:
+    """Build the very deep tree in ``view`` and return a fresh introspector."""
+    build_deep(view)
+
+    return Introspector(RefRegistry())
+
+
+def _deep_tree_texts(introspector: Introspector) -> tuple[str, str]:
+    """The text of the snapshot and of the object tree, asked for far deeper than allowed."""
+    snapshot = introspector.snapshot(max_depth=5000)
+    tree = introspector.object_tree(max_depth=5000)
+
+    return snapshot["tree"], tree["tree"]
+
+
 def test_snapshot_and_object_tree_cut_a_very_deep_tree_with_a_note(
     view: _QuickViewLike,
 ) -> None:
     """Snapshot and object tree cut a very deep tree with a note."""
-    build_deep(view)
-    introspector = Introspector(RefRegistry())
-
-    snapshot = introspector.snapshot(max_depth=5000)
-    tree = introspector.object_tree(max_depth=5000)
-
-    for text in (snapshot["tree"], tree["tree"]):
-        assert f"tree depth limited to {_MAX_WALK_DEPTH}" in text
-        assert "deep10 " in text or '"deep10"' in text
-        assert f'"deep{LEVELS - 1}"' not in text
+    for text in _deep_tree_texts(_introspector_of_deep(view)):
+        _expect_depth_limit_note(text)
 
 
 def test_screenshot_of_an_item_outside_the_window_is_refused(view: _QuickViewLike) -> None:

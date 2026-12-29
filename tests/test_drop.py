@@ -71,6 +71,7 @@ def host(
     qapp.processEvents()
 
 
+# wanna-split: ignore[WS213]
 def test_drop_files_onto_a_widget(
     host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry], tmp_path: Path
 ) -> None:
@@ -83,6 +84,7 @@ def test_drop_files_onto_a_widget(
     assert [Path(p).name for p in label.got["urls"]] == ["a.txt"]
 
 
+# wanna-split: ignore[WS204, WS213]
 def test_drop_text_and_mime(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry]) -> None:
     """Drop text and mime."""
     _, label, registry = host
@@ -94,6 +96,7 @@ def test_drop_text_and_mime(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistr
     assert "application/x-thing" in result["mime_formats"]
 
 
+# wanna-split: ignore[WS201]
 def test_drop_on_a_widget_that_refuses_drops_is_reported(
     host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry],
 ) -> None:
@@ -104,6 +107,7 @@ def test_drop_on_a_widget_that_refuses_drops_is_reported(
     assert result["accepted"] is False and "accepts drops" in result["note"]
 
 
+# wanna-split: ignore[WS213]
 def test_drop_input_is_validated(host: tuple[QtWidgets.QWidget, DropLabel, RefRegistry]) -> None:
     """Drop input is validated."""
     _, label, registry = host

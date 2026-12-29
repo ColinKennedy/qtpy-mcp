@@ -14,6 +14,7 @@ import pytest
 
 from qtpy_mcp.probe import _quick_input, _quick_widgets
 from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.reply_types import InputReply
 from tests.test_qml_input import QtQml, QtQuick, Scene, _destroy
 
 
@@ -28,13 +29,18 @@ def scene(qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch) -> Iter
     _destroy(qapp, s.window, s.engine)
 
 
+def _expect_click_result(result: InputReply, scene: Scene) -> None:
+    """Expect click result."""
+    assert result["ok"]
+    assert scene.prop("clicks") == 1
+    assert scene.prop("status") == "clicked"
+
+
 def test_click_button(scene: Scene) -> None:
     """Click button."""
     result = scene.mouse.mouse(scene.ref("button"))
 
-    assert result["ok"]
-    assert scene.prop("clicks") == 1
-    assert scene.prop("status") == "clicked"
+    _expect_click_result(result, scene)
 
 
 def test_double_click_and_hover(scene: Scene) -> None:

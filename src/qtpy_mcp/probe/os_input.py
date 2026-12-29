@@ -80,6 +80,19 @@ class OsBackend:
         raise NotImplementedError
 
 
+def _assign_fields(fields: dict[str, int], target: object) -> None:
+    """Set each field on the structure."""
+    for name, value in fields.items():
+        setattr(target, name, value)
+
+
+def _set_input_fields(fields: dict[str, int], inp: ctypes.Structure, kind: int) -> None:
+    """Write the fields into the mouse or keyboard part of an input record."""
+    target = inp.u.mi if kind == 0 else inp.u.ki
+
+    _assign_fields(fields, target)
+
+
 # ---------------------------------------------------------------------------------- Windows
 class _WindowsBackend(OsBackend):
     name = "windows"
@@ -135,10 +148,7 @@ class _WindowsBackend(OsBackend):
     def _send(self, kind: int, **fields: int) -> None:
         inp = self._INPUT()
         inp.type = kind
-        target = inp.u.mi if kind == 0 else inp.u.ki
-
-        for name, value in fields.items():
-            setattr(target, name, value)
+        _set_input_fields(fields, inp, kind)
 
         sent = self._user32.SendInput(1, self._ct.byref(inp), self._ct.sizeof(inp))
 
@@ -263,7 +273,8 @@ class _X11Backend(OsBackend):
                 self._fake_button(number, True)
                 self._fake_button(number, False)
 
-    def _keycode(self, key: str) -> int:
+    def _keysym_keycode(self, key: str) -> int:
+        """Return the X11 keycode for a key name."""
         name = self._KEYSYM.get(key.lower())
 
         if name is not None:
@@ -273,7 +284,10 @@ class _X11Backend(OsBackend):
         else:
             raise _OsInputError(f"Unsupported key for OS input: {key!r}")
 
-        code = int(self._x11.XKeysymToKeycode(self._ct.c_void_p(self._display), sym))
+        return int(self._x11.XKeysymToKeycode(self._ct.c_void_p(self._display), sym))
+
+    def _keycode(self, key: str) -> int:
+        code = self._keysym_keycode(key)
 
         if code == 0:
             raise _OsInputError(f"Key {key!r} is not on the current keyboard layout")

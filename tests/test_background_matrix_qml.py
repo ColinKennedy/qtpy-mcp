@@ -112,6 +112,7 @@ CASES = [
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c.tool}:{c.method}")
+# wanna-split: ignore[WS204]
 def test_qml_tool_works_with_its_window_in_the_background(rig: QmlRig, case: Case) -> None:
     """QML tool works with its window in the background."""
     rig.qt.call(case.method, **case.params(rig))

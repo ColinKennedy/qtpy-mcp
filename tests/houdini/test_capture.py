@@ -8,6 +8,8 @@ needs anyone to look at an image.
 
 from __future__ import annotations
 
+from PIL import Image
+
 from tests.houdini.conftest import QmlPanel
 from tests.real.conftest import png_of, text_of
 
@@ -21,15 +23,20 @@ def distinct_colours(image: object) -> int:
     return len(colours) if colours is not None else 1_000_000
 
 
+def _assert_panel_painted(image: Image.Image) -> None:
+    """The image covers the panel and shows real content."""
+    assert image.width >= 300
+    assert image.height >= 400
+    assert distinct_colours(image) >= MIN_DISTINCT_COLOURS
+
+
 def test_screenshot_of_the_docked_qml_panel(panel: QmlPanel) -> None:
     """Screenshot of the docked QML panel."""
     host = panel.app.ref(class_name="QQuickWidget", object_name="QT_Feel")
 
     image = png_of(panel.call("qt_screenshot", ref=host))
 
-    assert image.width >= 300
-    assert image.height >= 400
-    assert distinct_colours(image) >= MIN_DISTINCT_COLOURS
+    _assert_panel_painted(image)
 
 
 def test_screenshot_of_a_houdini_qt_widget_window(panel: QmlPanel) -> None:

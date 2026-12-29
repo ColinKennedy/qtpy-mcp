@@ -71,24 +71,12 @@ def _stage_qt_py(directory: Path) -> Path | None:
     return directory
 
 
-def _bootstrap_source(
-    package_root: Path,
-    name: str | None = None,
-    error_path: Path | None = None,
-    qt_py_dir: Path | None = None,
-) -> str:
-    """Build the Python source run inside the target interpreter.
-
-    The target usually has no console, so with ``error_path`` any exception raised by the
-    bootstrap, or later by the queued probe installation, is written there as a traceback.
-
-    ``qt_py_dir`` holds a ``Qt.py`` to use when the target has no working one of its own: it is
-    added to the end of ``sys.path`` (in memory only) after a check that ``import Qt`` and
-    Houdini's ``hutil.Qt`` both fail to give a real Qt.py. A host's own Qt.py always wins.
-    """
+def _bootstrap_body(name: str | None, package_root: Path, qt_py_dir: Path | None) -> str:
+    """Build the unwrapped bootstrap script that installs the probe in the target."""
     root = str(package_root.resolve())
     qt_py = str(qt_py_dir.resolve()) if qt_py_dir is not None else None
-    body = textwrap.dedent(
+
+    return textwrap.dedent(
         f"""
         import sys
         _qtpy_mcp_root = {root!r}
@@ -165,6 +153,24 @@ def _bootstrap_source(
             _qtpy_mcp_core.QMetaObject.invokeMethod(_qtpy_mcp_runner, "run", _qtpy_mcp_queued)
         """
     ).strip()
+
+
+def _bootstrap_source(
+    package_root: Path,
+    name: str | None = None,
+    error_path: Path | None = None,
+    qt_py_dir: Path | None = None,
+) -> str:
+    """Build the Python source run inside the target interpreter.
+
+    The target usually has no console, so with ``error_path`` any exception raised by the
+    bootstrap, or later by the queued probe installation, is written there as a traceback.
+
+    ``qt_py_dir`` holds a ``Qt.py`` to use when the target has no working one of its own: it is
+    added to the end of ``sys.path`` (in memory only) after a check that ``import Qt`` and
+    Houdini's ``hutil.Qt`` both fail to give a real Qt.py. A host's own Qt.py always wins.
+    """
+    body = _bootstrap_body(name, package_root, qt_py_dir)
 
     return _with_error_report(body, error_path)
 

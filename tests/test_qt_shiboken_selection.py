@@ -42,8 +42,8 @@ class _FakeShiboken(ModuleType):
 def both_shibokens(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[tuple[_FakeShiboken, _FakeShiboken]]:
-    """Fake both shiboken modules."""
     # ``_optional_module`` caches imports, so a fake must not leak into or out of this test.
+    """Fake both shiboken modules."""
     _qt._optional_module.cache_clear()
     shiboken2 = _FakeShiboken("shiboken2", valid=False, owned=False)
     shiboken6 = _FakeShiboken("shiboken6", valid=True, owned=True)
@@ -54,6 +54,13 @@ def both_shibokens(
     _qt._optional_module.cache_clear()
 
 
+def _expect_dead_wrapper_handled(victim: object) -> None:
+    """Expect dead wrapper handled."""
+    assert _qt.is_valid_wrapper(victim) is False
+    assert _qt.owned_by_python(victim) is False
+    assert _qt.invalidate_wrapper(victim) is True
+
+
 def test_a_pyside2_host_asks_shiboken2_even_when_shiboken6_imports(
     monkeypatch: pytest.MonkeyPatch, both_shibokens: tuple[_FakeShiboken, _FakeShiboken]
 ) -> None:
@@ -62,9 +69,7 @@ def test_a_pyside2_host_asks_shiboken2_even_when_shiboken6_imports(
     monkeypatch.setattr(_qt, "QT_BINDING", "PySide2")
     victim = object()
 
-    assert _qt.is_valid_wrapper(victim) is False
-    assert _qt.owned_by_python(victim) is False
-    assert _qt.invalidate_wrapper(victim) is True
+    _expect_dead_wrapper_handled(victim)
     assert shiboken2.invalidated == [victim]
     assert shiboken6.invalidated == []
 

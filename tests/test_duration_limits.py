@@ -62,6 +62,7 @@ def test_widget_wait_with_absurd_timeout_is_refused_at_once(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS204]
 def test_batch_refuses_an_unusable_wait_without_waiting(qapp: QtWidgets.QApplication) -> None:
     """Batch refuses an unusable wait without waiting."""
     probe = Probe(qapp)
@@ -93,6 +94,7 @@ def test_batch_refuses_an_unusable_wait_without_waiting(qapp: QtWidgets.QApplica
 
 
 @pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick")
+# wanna-split: ignore[WS209]
 def test_quick_click_with_absurd_timeout_is_refused_at_once(
     qapp: QtWidgets.QApplication,
 ) -> None:

@@ -27,6 +27,16 @@ _DRAG_STEPS = 6
 _MAX_QML_NODES = 500
 
 
+def _require_scene(view: QtWidgets.QGraphicsView) -> QtWidgets.QGraphicsScene:
+    """Return the view's scene, rejecting a view without one."""
+    scene = view.scene()
+
+    if scene is None:
+        raise ValueError("No scene attached to view")
+
+    return scene
+
+
 class GraphicsQmlActions:
     """Click/drag QGraphicsItems; list QML item trees (when QtQuick is available)."""
 
@@ -62,10 +72,7 @@ class GraphicsQmlActions:
         if not isinstance(view, _QGraphicsView):
             raise ValueError(f"Ref {ref} is not a QGraphicsView")
 
-        scene = view.scene()
-
-        if scene is None:
-            raise ValueError("No scene attached to view")
+        scene = _require_scene(view)
 
         items = scene.items()
         target = self._pick(items, item, text)
@@ -170,15 +177,8 @@ class GraphicsQmlActions:
 
     # -------------------------------------------------------------------- QML
 
-    def qml_items(self, ref: str | None = None, max_depth: int = 8) -> QmlItemsReply:
-        """List the QQuickItem tree of a QQuickWidget / QQuickView / QQuickWindow.
-
-        Without ``ref`` every open Quick window is searched (popups included). Returns
-        ``{"available": False}`` when the binding has no QtQuick.
-        """
-        if _quick.quick_module() is None:
-            return {"available": False, "reason": f"{QT_BINDING}.QtQuick is not installed"}
-
+    def _item_roots(self, ref: str | None) -> list[QuickItemLike]:
+        """Return the QML root items to list."""
         roots: list[QuickItemLike] = []
 
         if ref is not None:
@@ -191,6 +191,19 @@ class GraphicsQmlActions:
             roots.append(root)
         else:
             roots.extend(_quick.content_roots())
+
+        return roots
+
+    def qml_items(self, ref: str | None = None, max_depth: int = 8) -> QmlItemsReply:
+        """List the QQuickItem tree of a QQuickWidget / QQuickView / QQuickWindow.
+
+        Without ``ref`` every open Quick window is searched (popups included). Returns
+        ``{"available": False}`` when the binding has no QtQuick.
+        """
+        if _quick.quick_module() is None:
+            return {"available": False, "reason": f"{QT_BINDING}.QtQuick is not installed"}
+
+        roots = self._item_roots(ref)
 
         counter = [0]
         trees = [self._item(r, max_depth, counter) for r in roots]

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Sequence
+from types import FunctionType
 from typing import Literal, get_args, get_origin, get_type_hints
 
 import pytest
@@ -26,12 +27,18 @@ from qtpy_mcp.probe.window_control import _DOCK_ACTIONS, _WINDOW_ACTIONS
 from qtpy_mcp.server import mcp_server
 
 
+def _literal_choices(function: FunctionType, parameter: str) -> list[object]:
+    """The ``Literal`` types in ``parameter``'s annotation."""
+    annotation = get_type_hints(function)[parameter]
+    candidates = [annotation, *get_args(annotation)]
+
+    return [c for c in candidates if get_origin(c) is Literal]
+
+
 def _choices(tool: str, parameter: str) -> set[str]:
     """The ``Literal`` values of ``tool``'s ``parameter`` (``| None`` allowed)."""
     function = getattr(mcp_server, tool)
-    annotation = get_type_hints(function)[parameter]
-    candidates = [annotation, *get_args(annotation)]
-    literals = [c for c in candidates if get_origin(c) is Literal]
+    literals = _literal_choices(function, parameter)
     assert literals, f"{tool}({parameter}) is not a Literal: {inspect.signature(function)}"
 
     return {value for literal in literals for value in get_args(literal)}

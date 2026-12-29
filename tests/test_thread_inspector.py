@@ -4,6 +4,7 @@ from qtpy_mcp.probe._qt import QtCore as _QtCore
 
 QThread = _QtCore.QThread
 
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.probe.thread_inspector import ThreadInspector
 
 
@@ -55,6 +56,14 @@ def test_thread_check_counts_widgets(qapp, sample_window):
     assert total_widgets > 0
 
 
+def _find_running_thread() -> list[JsonObject]:
+    """Find running thread."""
+    inspector = ThreadInspector()
+    result = inspector.thread_check()
+
+    return [q for q in result["qthreads"] if q["object_name"] == "TestRunningThread"]
+
+
 def test_thread_check_running_qthread(qapp, sample_window):
     """Start a QThread and verify it shows as running."""
     thread = QThread(sample_window)
@@ -62,10 +71,7 @@ def test_thread_check_running_qthread(qapp, sample_window):
     thread.start()
     qapp.processEvents()
 
-    inspector = ThreadInspector()
-    result = inspector.thread_check()
-
-    running = [q for q in result["qthreads"] if q["object_name"] == "TestRunningThread"]
+    running = _find_running_thread()
     assert len(running) == 1
     assert running[0]["running"] is True
 

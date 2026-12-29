@@ -128,6 +128,7 @@ def test_batch_sequential_click_and_read(qapp, sample_window):
     assert batch["results"][2]["result"]["text"] == "Count: 2"
 
 
+# wanna-split: ignore[WS204]
 def test_batch_wait_step(qapp, sample_window):
     """Batch wait step."""
     port = _install_and_get_port(qapp)
@@ -151,6 +152,7 @@ def test_batch_wait_step(qapp, sample_window):
     assert results["elapsed"] >= 0.15  # at least 150ms
 
 
+# wanna-split: ignore[WS204]
 def test_batch_stops_on_error(qapp, sample_window):
     """Batch stops on error."""
     port = _install_and_get_port(qapp)

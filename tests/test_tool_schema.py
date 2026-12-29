@@ -12,7 +12,7 @@ from collections.abc import Iterator
 
 import pytest
 from mcp import Client
-from mcp.types import Tool
+from mcp.types import Tool, ToolAnnotations
 
 from qtpy_mcp.server import capabilities, mcp_server
 from qtpy_mcp.server.schema_docs import SHARED_PARAM_DOCS, _param_descriptions, split_args
@@ -86,12 +86,17 @@ def test_documented_parameters_exist() -> None:
         assert not unknown, f"{name}: Args: documents {sorted(unknown)}, which are not parameters"
 
 
+def _expect_closed_world_hints(name: str, tool: Tool) -> None:
+    """Expect closed world hints."""
+    assert tool.annotations is not None, name
+    assert tool.annotations.open_world_hint is False, name
+    assert tool.annotations.read_only_hint is not None, name
+
+
 def test_every_tool_has_annotations() -> None:
     """Every tool has annotations."""
     for name, tool in _tools().items():
-        assert tool.annotations is not None, name
-        assert tool.annotations.open_world_hint is False, name
-        assert tool.annotations.read_only_hint is not None, name
+        _expect_closed_world_hints(name, tool)
 
 
 def test_read_only_hint_follows_the_read_only_flag() -> None:
@@ -104,12 +109,17 @@ def test_read_only_hint_follows_the_read_only_flag() -> None:
         assert tools[name].annotations.read_only_hint is expected, name
 
 
-def test_qt_batch_is_not_hinted_read_only() -> None:
-    """Qt batch is not hinted read only."""
-    annotations = _tools()["qt_batch"].annotations
+def _expect_batch_writable(annotations: ToolAnnotations | None) -> None:
+    """Expect batch writable."""
     assert annotations is not None
     assert annotations.read_only_hint is False
     assert capabilities._specs()["qt_batch"].read_only  # --read-only still keeps it
+
+
+def test_qt_batch_is_not_hinted_read_only() -> None:
+    """Qt batch is not hinted read only."""
+    annotations = _tools()["qt_batch"].annotations
+    _expect_batch_writable(annotations)
 
 
 @pytest.mark.parametrize("name", ["qt_close", "qt_eval", "qt_host", "qt_window", "qt_settings"])
@@ -120,20 +130,30 @@ def test_tools_that_can_lose_state_are_hinted_destructive(name: str) -> None:
     assert annotations.destructive_hint is True
 
 
-def test_ordinary_input_tools_are_not_hinted_destructive() -> None:
-    """Ordinary input tools are not hinted destructive."""
-    annotations = _tools()["qt_mouse"].annotations
+def _expect_not_destructive(annotations: ToolAnnotations | None) -> None:
+    """Expect not destructive."""
     assert annotations is not None
     assert annotations.read_only_hint is False
     assert annotations.destructive_hint is False
 
 
-def test_read_only_tools_carry_no_destructive_hint() -> None:
-    """Read only tools carry no destructive hint."""
-    annotations = _tools()["qt_snapshot"].annotations
+def test_ordinary_input_tools_are_not_hinted_destructive() -> None:
+    """Ordinary input tools are not hinted destructive."""
+    annotations = _tools()["qt_mouse"].annotations
+    _expect_not_destructive(annotations)
+
+
+def _expect_read_only(annotations: ToolAnnotations | None) -> None:
+    """Expect read only."""
     assert annotations is not None
     assert annotations.read_only_hint is True
     assert annotations.destructive_hint is None
+
+
+def test_read_only_tools_carry_no_destructive_hint() -> None:
+    """Read only tools carry no destructive hint."""
+    annotations = _tools()["qt_snapshot"].annotations
+    _expect_read_only(annotations)
 
 
 def test_string_choices_are_enums() -> None:

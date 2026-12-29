@@ -115,6 +115,13 @@ def test_repeated_holds_retain_one_reference_until_clear() -> None:
     assert weak() is None
 
 
+def _expect_bounded_registry(objects: list[object], refs: list[str], reg: RefRegistry) -> None:
+    """Expect bounded registry."""
+    assert len(reg) <= 20 + 20  # the next sweep is at most one doubling away
+    assert reg.resolve(refs[0]) is None
+    assert reg.resolve(refs[-1]) is objects[-1]
+
+
 def test_registry_evicts_oldest_refs_past_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     """Registry evicts oldest refs past the cap."""
     from qtpy_mcp.probe import ref_registry
@@ -124,9 +131,7 @@ def test_registry_evicts_oldest_refs_past_the_cap(monkeypatch: pytest.MonkeyPatc
     reg = RefRegistry()
     objects = [object() for _ in range(200)]
     refs = [reg.register(obj) for obj in objects]
-    assert len(reg) <= 20 + 20  # the next sweep is at most one doubling away
-    assert reg.resolve(refs[0]) is None
-    assert reg.resolve(refs[-1]) is objects[-1]
+    _expect_bounded_registry(objects, refs, reg)
     assert len(reg._reverse) == len(reg)
 
     with pytest.raises(ValueError, match="evicted"):

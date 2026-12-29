@@ -378,6 +378,60 @@ class QuickTarget:
         return self.item.mapFromScene(self.point) if self.item is not None else self.point
 
 
+def _window_point(position: Sequence[float] | None, window: QuickWindowLike) -> QtCore.QPointF:
+    """Return the requested point, or the middle of the window."""
+    x, y = (position or [window.width() / 2, window.height() / 2])[:2]
+
+    return _QPointF(float(x), float(y))
+
+
+def _wheel_angle(WHEEL_NOTCH: int, dx: int, dy: int) -> QtCore.QPoint:
+    """Convert scroll directions into a wheel angle delta."""
+    sx = (1 if dx > 0 else -1) if dx else 0
+    sy = (1 if dy > 0 else -1) if dy else 0
+
+    return _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
+
+
+def _require_enabled_name(item: QuickItemLike) -> str:
+    """Describe the item, rejecting a disabled one."""
+    name = f"{_quick.qml_type(item)} {item.objectName()!r}"
+
+    if not item.isEnabled():
+        raise ValueError(f"{name} is disabled and cannot receive keys")
+
+    return name
+
+
+def _require_focus_item(window: QuickWindowLike | QuickItemLike) -> QuickItemLike:
+    """Return the item that receives input-method text."""
+    focus = window.activeFocusItem() if _quick.is_quick_window(window) else window
+
+    if focus is None:
+        raise ValueError("No active-focus item to receive the input-method text")
+
+    return focus
+
+
+def _commit_text(text: str, window: QuickWindowLike | QuickItemLike) -> None:
+    """Send the text to the focused item as an input-method commit."""
+    focus = _require_focus_item(window)
+
+    event = QtGui.QInputMethodEvent()
+    event.setCommitString(text)
+    QtWidgets.QApplication.sendEvent(_quick.as_qobject(focus), event)
+
+
+def _require_visible_name(item: QuickItemLike) -> str:
+    """Describe the item, rejecting a disabled or hidden one."""
+    name = _require_enabled_name(item)
+
+    if not item.isVisible():
+        raise ValueError(f"{name} is not visible and cannot receive keys")
+
+    return name
+
+
 class QuickInput:
     """Mouse, wheel, keyboard, focus and drag on Qt Quick targets."""
 
@@ -419,8 +473,7 @@ class QuickInput:
             item = qw.delegate(item, row, text, column)
 
         if item is None:
-            x, y = (position or [window.width() / 2, window.height() / 2])[:2]
-            point = _QPointF(float(x), float(y))
+            point = _window_point(position, window)
         elif position is not None and (tab is None and row is None and text is None):
             point = item.mapToScene(_QPointF(float(position[0]), float(position[1])))
         else:
@@ -870,9 +923,7 @@ class QuickInput:
         mods = self._qmods(modifiers)
         # Position the pointer first so Flickable's wheel handling sees a hovered item.
         _move_pointer(target.receiver, target.qpoint)
-        sx = (1 if dx > 0 else -1) if dx else 0
-        sy = (1 if dy > 0 else -1) if dy else 0
-        angle = _QPoint(-sx * WHEEL_NOTCH, -sy * WHEEL_NOTCH)
+        angle = _wheel_angle(WHEEL_NOTCH, dx, dy)
         local = _QPointF(target.point)
         gpt = (
             _QPointF(target.host.mapToGlobal(target.qpoint))
@@ -963,13 +1014,7 @@ class QuickInput:
         A disabled or hidden item never gets active focus, so the key events would land on
         whatever else holds focus (or nothing) while the reply still said ``ok``.
         """
-        name = f"{_quick.qml_type(item)} {item.objectName()!r}"
-
-        if not item.isEnabled():
-            raise ValueError(f"{name} is disabled and cannot receive keys")
-
-        if not item.isVisible():
-            raise ValueError(f"{name} is not visible and cannot receive keys")
+        name = _require_visible_name(item)
 
         if edits and item.property("readOnly") is True:
             raise ValueError(f"{name} is read-only; typing into it would change nothing")
@@ -1072,27 +1117,24 @@ class QuickInput:
 
         pump(0)
 
+    def _paste_text(self, text: str, window: QuickWindowLike | QuickItemLike) -> None:
+        """Type text by pasting it, then restore the clipboard."""
+        clipboard = QtWidgets.QApplication.clipboard()
+        previous = clipboard.text()
+
+        try:
+            clipboard.setText(text)
+            self._chord(window, "Ctrl+V", "press")
+        finally:
+            clipboard.setText(previous)
+
     def _text(self, window: QuickWindowLike | QuickItemLike, text: str, method: str) -> None:
         from qtpy_mcp.probe.keyboard import special_char
 
         if method == "paste":
-            clipboard = QtWidgets.QApplication.clipboard()
-            previous = clipboard.text()
-
-            try:
-                clipboard.setText(text)
-                self._chord(window, "Ctrl+V", "press")
-            finally:
-                clipboard.setText(previous)
+            self._paste_text(text, window)
         elif method == "ime":
-            focus = window.activeFocusItem() if _quick.is_quick_window(window) else window
-
-            if focus is None:
-                raise ValueError("No active-focus item to receive the input-method text")
-
-            event = QtGui.QInputMethodEvent()
-            event.setCommitString(text)
-            QtWidgets.QApplication.sendEvent(_quick.as_qobject(focus), event)
+            _commit_text(text, window)
         else:
             no_mod = _Qt.KeyboardModifier.NoModifier
 
@@ -1157,6 +1199,20 @@ class QuickInput:
 
         return _is_ancestor(obj, current)
 
+    def _drop_point(self, target: JsonObject) -> QtCore.QPointF:
+        """Resolve the drag destination to a window point."""
+        dst_obj = self.resolve(str(target["ref"]))
+        dst = self.target(
+            dst_obj,
+            opt_float_list(target, "position"),
+            opt_int(target, "row"),
+            opt_str(target, "text"),
+            opt_tab(target, "tab"),
+            json_int(target.get("column", 0)),
+        )
+
+        return dst.point
+
     # ----------------------------------------------------------------- drag
     def drag(
         self,
@@ -1181,16 +1237,7 @@ class QuickInput:
         self.check(src, force)
 
         if target is not None:
-            dst_obj = self.resolve(str(target["ref"]))
-            dst = self.target(
-                dst_obj,
-                opt_float_list(target, "position"),
-                opt_int(target, "row"),
-                opt_str(target, "text"),
-                opt_tab(target, "tab"),
-                json_int(target.get("column", 0)),
-            )
-            end = dst.point
+            end = self._drop_point(target)
         elif delta is not None:
             end = _QPointF(src.point.x() + delta[0], src.point.y() + delta[1])
         else:

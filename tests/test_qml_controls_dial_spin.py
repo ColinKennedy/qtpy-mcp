@@ -61,15 +61,25 @@ def test_dial_with_pointer_drag_input_is_rejected(scene: Scene) -> None:
         scene.actions.set_value(scene.ref("hdial"), 5)
 
 
-def test_wrapping_spin_box_steps_round_the_end(scene: Scene) -> None:
-    """Wrapping spin box steps round the end."""
-    ref = scene.ref("wrapSpin")
+def _expect_wrap_past_end(ref: str, scene: Scene) -> None:
+    """Expect wrap past end."""
     assert scene.actions.set_value(ref, None, 1)["ok"]
     assert _value(scene, "wrapSpin") == 0
     assert scene.actions.set_value(ref, None, -1)["ok"]
+
+
+def _expect_wrap_past_start(ref: str, scene: Scene) -> None:
+    """Expect wrap past start."""
     assert _value(scene, "wrapSpin") == 3
     assert scene.actions.set_value(ref, None, 6)["ok"]
     assert _value(scene, "wrapSpin") == 1
+
+
+def test_wrapping_spin_box_steps_round_the_end(scene: Scene) -> None:
+    """Wrapping spin box steps round the end."""
+    ref = scene.ref("wrapSpin")
+    _expect_wrap_past_end(ref, scene)
+    _expect_wrap_past_start(ref, scene)
 
 
 def test_spin_box_without_wrap_still_rejects_stepping_past_the_end(scene: Scene) -> None:

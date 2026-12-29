@@ -82,8 +82,8 @@ def pump(ms: int = 50) -> None:
     app.processEvents()
 
 
-def load_view(name: str = "core_main.qml", *, show: bool = True) -> LoadedView:
-    """A shown ``QQuickView`` for the fixture; raises if the QML has errors."""
+def _load_native_view(name: str) -> LoadedView:
+    """Load native view."""
     quick = importlib.import_module(f"{QT_BINDING}.QtQuick")
     view = quick.QQuickView()
     view.setResizeMode(quick.QQuickView.ResizeMode.SizeRootObjectToView)
@@ -94,17 +94,31 @@ def load_view(name: str = "core_main.qml", *, show: bool = True) -> LoadedView:
 
         raise RuntimeError(f"QML failed to load: {errors}")
 
+    loaded: LoadedView = view
+
+    return loaded
+
+
+def _wait_until_exposed(view: LoadedView) -> None:
+    """Wait until exposed."""
+    for _ in range(60):  # a loaded machine can take a while to expose the window
+        if view.isExposed():
+            break
+
+        pump(50)
+
+
+def load_view(name: str = "core_main.qml", *, show: bool = True) -> LoadedView:
+    """A shown ``QQuickView`` for the fixture; raises if the QML has errors."""
+    view = _load_native_view(name)
+
     view.resize(500, 740)
 
     if show:
         view.show()
         pump(100)
 
-        for _ in range(60):  # a loaded machine can take a while to expose the window
-            if view.isExposed():
-                break
-
-            pump(50)
+        _wait_until_exposed(view)
 
     loaded: LoadedView = view
 
@@ -126,7 +140,6 @@ def load_quick_widget(name: str = "core_main.qml") -> LoadedQuickWidget:
     widget.resize(500, 740)
     widget.show()
     pump(150)
-
     loaded: LoadedQuickWidget = widget
 
     return loaded

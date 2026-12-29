@@ -23,17 +23,29 @@ def label(app: RealApp, name: str) -> str:
 
 
 # --- instances
-def test_instances_lists_the_separate_process(real_app: RealApp) -> None:
-    """Instances lists the separate process."""
-    out = text_of(real_app.harness.drive("qt_list_instances", {}))
+def _assert_listed_as_separate(real_app: RealApp, out: str) -> None:
+    """The listing names the app's own process, not this one."""
     assert str(real_app.pid) in out
     assert "Real App - Inventory" in out
     assert real_app.pid != __import__("os").getpid()
+
+
+def test_instances_lists_the_separate_process(real_app: RealApp) -> None:
+    """Instances lists the separate process."""
+    out = text_of(real_app.harness.drive("qt_list_instances", {}))
+    _assert_listed_as_separate(real_app, out)
     picked = real_app.harness.drive("qt_select_instance", {"instance": real_app.pid})
     assert not picked.is_error, text_of(picked)
 
 
 # --- inspection
+def _assert_widgets_found(real_app: RealApp) -> None:
+    """Widgets are found by class, text and description."""
+    assert "colorCombo" in real_app.text("qt_find_widget", class_name="QComboBox")
+    assert "incrementButton" in real_app.text("qt_find_widget", text="Increment")
+    assert "incrementButton" in real_app.text("qt_find_widget", describe="increment")
+
+
 def test_snapshot_and_find(real_app: RealApp) -> None:
     """Snapshot and find."""
     snap = real_app.text("qt_snapshot", max_depth=6)
@@ -41,9 +53,7 @@ def test_snapshot_and_find(real_app: RealApp) -> None:
     for name in ("incrementButton", "nameEdit", "itemList", "dataTable", "partTree"):
         assert name in snap
 
-    assert "colorCombo" in real_app.text("qt_find_widget", class_name="QComboBox")
-    assert "incrementButton" in real_app.text("qt_find_widget", text="Increment")
-    assert "incrementButton" in real_app.text("qt_find_widget", describe="increment")
+    _assert_widgets_found(real_app)
     below = real_app.text(
         "qt_find_widget", relation="right_of", to=real_app.ref("nameEdit"), class_name="QLineEdit"
     )
@@ -61,15 +71,25 @@ def test_widget_details_and_tree(real_app: RealApp) -> None:
     assert "mainWindow" in real_app.text("qt_list_windows")
 
 
-def test_layout_and_visibility_inspectors(real_app: RealApp) -> None:
-    """Layout and visibility inspectors."""
-    ref = real_app.ref("incrementButton")
+def _assert_geometry_tools_answer(real_app: RealApp, ref: str) -> None:
+    """The neighbor, layout and visibility tools answer."""
     assert real_app.text("qt_neighbors", ref=ref)
     assert real_app.text("qt_describe_layout", ref=real_app.ref("central"))
     assert "visible" in real_app.text("qt_check_visible", ref=ref).lower()
+
+
+def _assert_health_tools_answer(real_app: RealApp, ref: str) -> None:
+    """The layout check, thread check and signal listing answer."""
     assert real_app.text("qt_layout_check")
     assert "No threading issues" in real_app.text("qt_thread_check")
     assert real_app.text("qt_signals", ref=ref)
+
+
+def test_layout_and_visibility_inspectors(real_app: RealApp) -> None:
+    """Layout and visibility inspectors."""
+    ref = real_app.ref("incrementButton")
+    _assert_geometry_tools_answer(real_app, ref)
+    _assert_health_tools_answer(real_app, ref)
 
 
 def test_messages_capture_qt_output(real_app: RealApp) -> None:
@@ -253,6 +273,13 @@ def test_window_resize_and_environment(real_app: RealApp) -> None:
 
 
 # --- evidence
+def _assert_audit_and_timing_answer(real_app: RealApp) -> None:
+    """The accessibility audit and both timing kinds answer."""
+    assert real_app.text("qt_accessibility_audit")
+    assert "latency" in real_app.text("qt_timing", kind="event_loop").lower()
+    assert real_app.text("qt_timing", kind="paint", ref=real_app.ref("incrementButton"))
+
+
 def test_visual_diff_trace_highlight_audit_timing(real_app: RealApp, tmp_path: Path) -> None:
     """Visual diff trace highlight audit timing."""
     ref = real_app.ref("incrementButton")
@@ -262,6 +289,7 @@ def test_visual_diff_trace_highlight_audit_timing(real_app: RealApp, tmp_path: P
         "qt_visual_diff", name="real-button", ref=real_app.ref("incrementButton")
     )
     assert "Match: True" in text_of(second)
+
     started = real_app.text("qt_trace", action="start", name="real-trace")
     trace_id = re.search(r"trace_id=(\S+)", started)
     assert trace_id
@@ -275,14 +303,12 @@ def test_visual_diff_trace_highlight_audit_timing(real_app: RealApp, tmp_path: P
     assert "entrie" in real_app.text("qt_trace", action="stop", trace_id=trace_id.group(1))
     hl = real_app.call("qt_highlight", ref=real_app.ref("incrementButton"), duration_ms=200)
     assert not hl.is_error
-    assert real_app.text("qt_accessibility_audit")
-    assert "latency" in real_app.text("qt_timing", kind="event_loop").lower()
-    assert real_app.text("qt_timing", kind="paint", ref=real_app.ref("incrementButton"))
+    _assert_audit_and_timing_answer(real_app)
 
 
 # --- application control
-def test_signals_settings_clipboard_animations_stub(real_app: RealApp) -> None:
-    """Signals settings clipboard animations stub."""
+def _spy_on_increment_click(real_app: RealApp) -> object:
+    """Start a signal spy, click the button and check the spy saw it."""
     spy = json.loads(
         real_app.text(
             "qt_signal_spy", action="start", ref=real_app.ref("incrementButton"), signal="clicked"
@@ -292,6 +318,13 @@ def test_signals_settings_clipboard_animations_stub(real_app: RealApp) -> None:
     real_app.text("qt_click", ref=real_app.ref("incrementButton"))
     read = real_app.text("qt_signal_spy", action="read", spy_id=spy_id)
     assert "clicked" in read
+
+    return spy_id
+
+
+def test_signals_settings_clipboard_animations_stub(real_app: RealApp) -> None:
+    """Signals settings clipboard animations stub."""
+    spy_id = _spy_on_increment_click(real_app)
     real_app.text("qt_signal_spy", action="stop", spy_id=spy_id)
     real_app.text("qt_emit_signal", ref=real_app.ref("incrementButton"), signal="clicked")
     real_app.text("qt_invoke_slot", ref=real_app.ref("mainWindow"), method_name="reset_counter")
@@ -300,6 +333,7 @@ def test_signals_settings_clipboard_animations_stub(real_app: RealApp) -> None:
     assert "from-the-test" in real_app.text("qt_clipboard")
     real_app.text("qt_settings", action="isolate")
     real_app.text("qt_settings", action="write", key="real/key", value="42")
+
     assert "42" in real_app.text("qt_settings", action="read", key="real/key")
     assert real_app.text("qt_animations", action="list") is not None
 

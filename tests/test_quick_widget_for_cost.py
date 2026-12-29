@@ -16,7 +16,14 @@ import pytest
 from qtpy_mcp.probe import _qt, _quick
 from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe._quick_protocols import QuickWidgetLike
-from tests.qml_core_support import FIXTURES, LoadedQuickWidget, has_quick, load_quick_widget, pump
+from tests.qml_core_support import (
+    FIXTURES,
+    LoadedQuickWidget,
+    LoadedView,
+    has_quick,
+    load_quick_widget,
+    pump,
+)
 
 REQUIRED = os.environ.get("QTPY_MCP_REQUIRE_QUICK") == "1"
 
@@ -96,15 +103,22 @@ def test_a_found_host_is_remembered_between_items(
     assert len(searches) == 1
 
 
+def _build_hosted_quick_view() -> LoadedView:
+    """Build hosted quick view."""
+    from qtpy_mcp.probe._qt import QtCore, native
+
+    quick = native("QtQuick")
+    view: LoadedView = quick.QQuickView()
+    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "hosted_widget.qml")))
+
+    return view
+
+
 def test_a_standalone_window_needs_no_search_for_a_host(
     qapp: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A standalone window needs no search for a host."""
-    from qtpy_mcp.probe._qt import QtCore, native
-
-    quick = native("QtQuick")
-    view = quick.QQuickView()
-    view.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "hosted_widget.qml")))
+    view = _build_hosted_quick_view()
     view.show()
     pump(100)
 

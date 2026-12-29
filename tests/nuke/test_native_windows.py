@@ -9,6 +9,8 @@ import re
 import time
 from collections.abc import Callable
 
+from PIL import Image
+
 from tests.nuke.conftest import NukeApp
 from tests.real.conftest import png_of, text_of
 
@@ -74,13 +76,18 @@ def test_find_anywhere_by_description(nuke: NukeApp) -> None:
     assert "QMenuBar" in out
 
 
+def _assert_layout_reported(nuke: NukeApp, ref: str) -> None:
+    """The layout tools answer for the widget and the menu bar."""
+    assert "Rows" in nuke.text("qt_describe_layout", ref=ref)
+    assert nuke.text("qt_check_visible", ref=ref)
+    assert nuke.text("qt_neighbors", ref=nuke.ref(class_name="QMenuBar"))
+
+
 def test_layout_tools_on_the_main_window(nuke: NukeApp) -> None:
     """Layout tools on the main window."""
     ref = main_window(nuke)
 
-    assert "Rows" in nuke.text("qt_describe_layout", ref=ref)
-    assert nuke.text("qt_check_visible", ref=ref)
-    assert nuke.text("qt_neighbors", ref=nuke.ref(class_name="QMenuBar"))
+    _assert_layout_reported(nuke, ref)
     assert nuke.text("qt_layout_check")
 
 
@@ -91,14 +98,26 @@ def test_find_min_size_returns_a_size(nuke: NukeApp) -> None:
     assert re.search(r"\d+", out)
 
 
+def _assert_widget_painted(image: Image.Image) -> None:
+    """The image is widget-sized and not a flat colour."""
+    assert image.width > 300
+    assert image.height > 10
+    assert distinct_colours(image) >= 2
+
+
 def test_screenshot_of_a_native_widget_has_pixels(nuke: NukeApp) -> None:
     """Screenshot of a native widget has pixels."""
     result = nuke.call("qt_screenshot", ref=nuke.ref(class_name="QMenuBar"))
 
     image = png_of(result)
-    assert image.width > 300
-    assert image.height > 10
-    assert distinct_colours(image) >= 2
+    _assert_widget_painted(image)
+
+
+def _assert_window_painted(image: Image.Image) -> None:
+    """The image is window-sized and shows real content."""
+    assert image.width >= 800
+    assert image.height >= 400
+    assert distinct_colours(image) >= 8
 
 
 def test_screenshot_of_the_main_window_is_large(nuke: NukeApp) -> None:
@@ -107,9 +126,7 @@ def test_screenshot_of_the_main_window_is_large(nuke: NukeApp) -> None:
         nuke.call("qt_screenshot", ref=main_window(nuke), full_window=True, max_width=1200)
     )
 
-    assert image.width >= 800
-    assert image.height >= 400
-    assert distinct_colours(image) >= 8
+    _assert_window_painted(image)
 
 
 def test_short_recording_of_a_native_widget(nuke: NukeApp) -> None:
@@ -120,6 +137,13 @@ def test_short_recording_of_a_native_widget(nuke: NukeApp) -> None:
 
     assert not result.is_error, text_of(result)
     assert "GIF:" in text_of(result)
+
+
+def _assert_baseline_results(created: str, same: str, changed: str) -> None:
+    """The baseline matched until the widget changed."""
+    assert "match: true" in created.lower()
+    assert "match: true" in same.lower()
+    assert "match: false" in changed.lower()
 
 
 def test_visual_regression_baseline_match_and_mismatch(nuke: NukeApp) -> None:
@@ -134,9 +158,7 @@ def test_visual_regression_baseline_match_and_mismatch(nuke: NukeApp) -> None:
     nuke.text("qt_type", ref=field, text="a_much_longer_name", clear_first=True)
     changed = nuke.text("qt_visual_diff", ref=field, name=name)
 
-    assert "match: true" in created.lower()
-    assert "match: true" in same.lower()
-    assert "match: false" in changed.lower()
+    _assert_baseline_results(created, same, changed)
     nuke.py_exec("[nuke.delete(n) for n in nuke.allNodes('Grade')]")
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -18,6 +19,10 @@ from qtpy_mcp.client.errors import QtClientError
 from qtpy_mcp.server import lifecycle, mcp_server
 from qtpy_mcp.server.instances import InstanceManager
 from tests.fakes import call, run
+
+if TYPE_CHECKING:
+    from qtpy_mcp.server.lifecycle import LaunchedApp
+
 
 pytestmark = [pytest.mark.requires_socket, pytest.mark.qt]
 
@@ -193,6 +198,13 @@ def test_force_is_refused_for_apps_this_server_did_not_start(
     assert "not started by qt_launch" in text
 
 
+def _assert_only_kept_alive(doomed: LaunchedApp, kept: LaunchedApp) -> None:
+    """Assert only the keep-alive app is still running and registered."""
+    assert doomed.process.poll() is not None
+    assert kept.process.poll() is None
+    assert [i.id for i in registry.list_instances()] == [kept.instance.id]
+
+
 def test_server_exit_stops_launched_apps_but_not_keep_alive_ones() -> None:
     """Server exit stops launched apps except those marked keep-alive."""
     doomed = lifecycle.launch([sys.executable, CLIENT_APP], name="doomed", timeout=STARTUP)
@@ -202,9 +214,7 @@ def test_server_exit_stops_launched_apps_but_not_keep_alive_ones() -> None:
 
     try:
         lifecycle.stop_all()
-        assert doomed.process.poll() is not None
-        assert kept.process.poll() is None
-        assert [i.id for i in registry.list_instances()] == [kept.instance.id]
+        _assert_only_kept_alive(doomed, kept)
     finally:
         from qtpy_mcp.client.launcher import terminate
 

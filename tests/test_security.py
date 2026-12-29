@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from qtpy_mcp import audit, registry
+from qtpy_mcp.json_types import JsonObject
 from qtpy_mcp.server.instances import InstanceManager
 from tests.conftest import TEST_TOKEN
 
@@ -42,11 +43,16 @@ def test_resolve_token_rejects_short_env_value(caplog: pytest.LogCaptureFixture)
     assert "shorter than" in caplog.text
 
 
-def test_loopback_detection() -> None:
-    """Loopback detection."""
+def _expect_loopback_hosts() -> None:
+    """Expect loopback hosts."""
     assert registry.is_loopback("127.0.0.1")
     assert registry.is_loopback("::1")
     assert registry.is_loopback("localhost")
+
+
+def test_loopback_detection() -> None:
+    """Loopback detection."""
+    _expect_loopback_hosts()
     assert not registry.is_loopback("10.0.0.5")
     assert not registry.is_loopback("example.com")
 
@@ -190,15 +196,20 @@ def test_audit_is_off_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert audit.audit_path() is None
 
 
+def _expect_redacted_params(out: JsonObject) -> None:
+    """Expect redacted params."""
+    assert out["ref"] == "w1"
+    assert out["text"] == "[7 chars]"
+    assert out["password"] == audit.REDACTED
+
+
 def test_redact_params_hides_secrets_and_typed_text() -> None:
     """Redact params hides secrets and typed text."""
     out = audit.redact_params(
         "type_text",
         {"ref": "w1", "text": "hunter2", "nested": {"api_key": "k", "ok": 1}, "password": "p"},
     )
-    assert out["ref"] == "w1"
-    assert out["text"] == "[7 chars]"
-    assert out["password"] == audit.REDACTED
+    _expect_redacted_params(out)
     assert out["nested"] == {"api_key": audit.REDACTED, "ok": 1}
     assert "hunter2" not in json.dumps(out)
 
@@ -208,6 +219,20 @@ def test_redact_params_truncates_long_strings() -> None:
     out = audit.redact_params("find", {"query": "a" * 1000})
     assert isinstance(out["query"], str)
     assert len(out["query"]) < 300
+
+
+def _expect_failed_call_entry(entry: JsonObject) -> None:
+    """Expect failed call entry."""
+    assert entry["event"] == "probe_call"
+    assert entry["method"] == "type_text"
+    assert entry["outcome"] == "error"
+
+
+def _expect_no_secrets(entry: JsonObject, raw: str) -> None:
+    """Expect no secrets."""
+    assert entry["params"]["text"] == "[7 chars]"
+    assert "hunter2" not in raw
+    assert "secret-token-value" not in raw
 
 
 def test_probe_client_call_is_audited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -223,12 +248,8 @@ def test_probe_client_call_is_audited(tmp_path: Path, monkeypatch: pytest.Monkey
 
     raw = log.read_text(encoding="utf-8")
     entry = json.loads(raw.splitlines()[0])
-    assert entry["event"] == "probe_call"
-    assert entry["method"] == "type_text"
-    assert entry["outcome"] == "error"
-    assert entry["params"]["text"] == "[7 chars]"
-    assert "hunter2" not in raw
-    assert "secret-token-value" not in raw
+    _expect_failed_call_entry(entry)
+    _expect_no_secrets(entry, raw)
 
 
 def test_audit_unwritable_path_does_not_raise(

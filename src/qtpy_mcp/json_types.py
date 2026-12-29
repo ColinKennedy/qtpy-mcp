@@ -49,8 +49,8 @@ _TUPLE_PATTERN = re.compile(r"^tuple\[(.+)\]$")
 _DICT_PATTERN = re.compile(r"^(?:dict|Mapping)\[(.+)\]$")
 
 
-def _split_top_level(text: str, separator: str) -> list[str]:
-    """``text`` split on ``separator`` outside of any brackets, parts stripped."""
+def _split_before_last(separator: str, text: str) -> tuple[list[str], int]:
+    """Split at unbracketed separators, leaving the last part for the caller."""
     parts: list[str] = []
     depth = 0
     start = 0
@@ -64,12 +64,20 @@ def _split_top_level(text: str, separator: str) -> list[str]:
             parts.append(text[start:index].strip())
             start = index + 1
 
+    return parts, start
+
+
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """``text`` split on ``separator`` outside of any brackets, parts stripped."""
+    parts, start = _split_before_last(separator, text)
+
     parts.append(text[start:].strip())
 
     return parts
 
 
-def _checked_number(where: str, value: object, *, whole: bool) -> object:
+def _require_finite_number(value: object, where: str, whole: bool) -> None:
+    """Reject values that are not finite numbers within range."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{where} must be a number, got {value!r}")
 
@@ -80,6 +88,10 @@ def _checked_number(where: str, value: object, *, whole: bool) -> object:
         limit = _MAX_INT if whole else _MAX_FLOAT
 
         raise ValueError(f"{where} is out of range (at most {limit}), got {value}")
+
+
+def _checked_number(where: str, value: object, *, whole: bool) -> object:
+    _require_finite_number(value, where, whole)
 
     if whole and isinstance(value, float):
         if not value.is_integer():
@@ -222,13 +234,19 @@ def _is_simple(option: str) -> bool:
     return option in _NUMBER_NAMES or option == "str" or _SEQUENCE_PATTERN.match(option) is not None
 
 
+def _sequence_elements(option: str) -> list[str]:
+    """Return the element type names of a sequence or tuple annotation."""
+    match = _SEQUENCE_PATTERN.match(option) or _TUPLE_PATTERN.match(option)
+    inner = match.group(1) if match else ""
+
+    return [part for part in _split_top_level(inner, ",") if part != "..."]
+
+
 def _checked_sequence(where: str, option: str, value: object) -> object:
     if isinstance(value, (str, Mapping)) or not isinstance(value, Sequence):
         raise ValueError(f"{where} must be a list, got {value!r}")
 
-    match = _SEQUENCE_PATTERN.match(option) or _TUPLE_PATTERN.match(option)
-    inner = match.group(1) if match else ""
-    elements = [part for part in _split_top_level(inner, ",") if part != "..."]
+    elements = _sequence_elements(option)
 
     return [
         _checked_value(f"{where}[{index}]", elements[min(index, len(elements) - 1)], item)

@@ -9,6 +9,15 @@ from qtpy_mcp.client import InProcessQtClient
 from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets, native
 
 
+def _grab_root(client: InProcessQtClient) -> bytes:
+    """Screenshot the scene's root item through the probe."""
+    found = client.find_widget(object_name="animatedRoot")
+    assert found["count"] == 1
+    ref = found["widgets"][0]["ref"]
+
+    return client.screenshot(ref=ref)
+
+
 def main(mode: str) -> None:
     """Capture an animated scene repeatedly, with or without the probe."""
     app = QtWidgets.QApplication([])
@@ -30,10 +39,7 @@ def main(mode: str) -> None:
             QtCore.QThread.msleep(1)
 
         if client is not None:
-            found = client.find_widget(object_name="animatedRoot")
-            assert found["count"] == 1
-            ref = found["widgets"][0]["ref"]
-            frame = client.screenshot(ref=ref)
+            frame = _grab_root(client)
             frames.add(frame)
             image = QtGui.QImage.fromData(frame)
             assert not image.isNull()

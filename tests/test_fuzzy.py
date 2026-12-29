@@ -54,6 +54,7 @@ def test_best_match_picks_strongest_weighted_field() -> None:
     assert match.field == "tooltip"
 
 
+# wanna-split: ignore[WS204]
 def test_best_match_weights_label_text_over_tooltip() -> None:
     """Best match weights label text over tooltip."""
     fields = {"text": "Name goes here:", "tooltip": "Name goes here:"}

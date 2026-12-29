@@ -112,6 +112,13 @@ def test_alternating_nuke_and_qml_calls_need_no_instance_switch(demo: QmlDemo) -
     assert eventually(lambda: demo.label("amountLabel") == "3")
 
 
+def _assert_nuke_untouched(demo: QmlDemo, before: list[str]) -> None:
+    """Nuke kept its nodes and main window."""
+    assert node_names(demo) == before
+    assert demo.app.alive()
+    assert "Found" in text_of(demo.call("qt_find_widget", class_name="QMainWindow"))
+
+
 def test_popup_choice_in_qml_does_not_disturb_nuke(demo: QmlDemo) -> None:
     """Popup choice in QML does not disturb Nuke."""
     before = node_names(demo)
@@ -119,6 +126,4 @@ def test_popup_choice_in_qml_does_not_disturb_nuke(demo: QmlDemo) -> None:
     demo.text("qt_set_property", ref=demo.ref("verboseCheck"), property_name="checked", value=True)
     demo.text("qt_click", ref=demo.ref("closeOptions"))
 
-    assert node_names(demo) == before
-    assert demo.app.alive()
-    assert "Found" in text_of(demo.call("qt_find_widget", class_name="QMainWindow"))
+    _assert_nuke_untouched(demo, before)

@@ -72,6 +72,7 @@ dev = [
     "privata>=0.11,<1",
     "ruff>=0.6,<0.18",
     "make-space>=0.1.0 ; python_full_version >= '3.11'",
+    "wanna-split>=0.1.2,<0.2 ; python_full_version >= '3.11'",
 ]
 
 [tool.uv]

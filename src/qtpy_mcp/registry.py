@@ -92,6 +92,15 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+def _icacls_command(path: Path, user: str) -> list[str]:
+    """Build the command that leaves only the user with access."""
+    domain = os.environ.get("USERDOMAIN")
+    account = rf"{domain}\{user}" if domain else user
+
+    # Drop inherited entries, then grant only the owner (inherited by files created inside).
+    return ["icacls", str(path), "/inheritance:r", "/grant:r", f"{account}:(OI)(CI)F"]
+
+
 def _restrict_to_owner(path: Path) -> None:
     """Limit ``path`` (a directory) to the current user: mode 0700, or an owner-only ACL.
 
@@ -113,10 +122,7 @@ def _restrict_to_owner(path: Path) -> None:
 
         return
 
-    domain = os.environ.get("USERDOMAIN")
-    account = rf"{domain}\{user}" if domain else user
-    # Drop inherited entries, then grant only the owner (inherited by files created inside).
-    cmd = ["icacls", str(path), "/inheritance:r", "/grant:r", f"{account}:(OI)(CI)F"]
+    cmd = _icacls_command(path, user)
 
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=10)
@@ -139,8 +145,8 @@ def _owned_by_current_user(path: Path) -> bool:
     return st.st_uid == uid and not st.st_mode & 0o077
 
 
-def registry_dir() -> Path:
-    """Directory holding one ``<id>.json`` per live probe (created on demand)."""
+def _registry_base() -> Path:
+    """Choose the registry folder before it is created."""
     override = os.environ.get(_ENV_DIR)
 
     if override:
@@ -157,6 +163,13 @@ def registry_dir() -> Path:
             if root
             else (Path.home() / ".local" / "state" / "qtpy-mcp" / "instances")
         )
+
+    return base
+
+
+def registry_dir() -> Path:
+    """Directory holding one ``<id>.json`` per live probe (created on demand)."""
+    base = _registry_base()
 
     if not base.is_dir():
         base.mkdir(parents=True, exist_ok=True)
@@ -245,27 +258,32 @@ def unregister(instance_id: str) -> None:
         _path_for(instance_id).unlink()
 
 
+def _windows_pid_alive(pid: int) -> bool:
+    """Ask Windows whether a process is still running."""
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+
+    if not handle:
+        return False
+
+    try:
+        code = ctypes.c_ulong()
+        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def pid_alive(pid: int) -> bool:
     """Whether a process exists. Never signals the process (unsafe on Windows)."""
     if pid <= 0:
         return False
 
     if os.name == "nt":
-        import ctypes
-
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-
-        if not handle:
-            return False
-
-        try:
-            code = ctypes.c_ulong()
-            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-
-            return bool(ok) and code.value == 259  # STILL_ACTIVE
-        finally:
-            kernel32.CloseHandle(handle)
+        return _windows_pid_alive(pid)
 
     try:
         os.kill(pid, 0)

@@ -18,6 +18,7 @@ from qtpy_mcp.probe._qt import QtWidgets
 from qtpy_mcp.probe._quick_protocols import QuickItemLike
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
+from qtpy_mcp.reply_types import FindWidgetReply
 from tests.qml_core_support import LoadedQuickWidget, has_quick, load_quick_widget, pump
 
 REQUIRED = os.environ.get("QTPY_MCP_REQUIRE_QUICK") == "1"
@@ -148,6 +149,17 @@ def test_finder_sees_inside_an_open_popup_of_a_hosted_scene(
     assert [w["objectName"] for w in found["widgets"]] == ["verboseCheck"]
 
 
+def _find_after_collections(registry: RefRegistry) -> FindWidgetReply:
+    """Find a popup item after repeated garbage collections."""
+    finder = Introspector(registry)
+
+    for _ in range(5):
+        finder.find_widget(object_name="openButton", visible_only=False)
+        gc.collect()
+
+    return finder.find_widget(object_name="verboseCheck", visible_only=False)
+
+
 def test_popup_content_survives_garbage_collection_between_finds(
     registry: RefRegistry, items: dict[str, QuickItemLike]
 ) -> None:
@@ -159,11 +171,5 @@ def test_popup_content_survives_garbage_collection_between_finds(
     quick = _quick_input.QuickInput(registry)
     quick.mouse(ref_of(registry, items, "openButton"), "click")
     pump(150)
-    finder = Introspector(registry)
-
-    for _ in range(5):
-        finder.find_widget(object_name="openButton", visible_only=False)
-        gc.collect()
-
-    found = finder.find_widget(object_name="verboseCheck", visible_only=False)
+    found = _find_after_collections(registry)
     assert [w["objectName"] for w in found["widgets"]] == ["verboseCheck"]

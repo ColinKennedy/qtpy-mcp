@@ -13,6 +13,9 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from qtpy_mcp.untyped import ProbeResult
 
 os.environ["QT_QPA_PLATFORM"] = "windows"
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
@@ -20,8 +23,11 @@ os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 from qtpy_mcp.client import InProcessQtClient
 from qtpy_mcp.probe._qt import QtCore, QtWidgets, native
 
+if TYPE_CHECKING:
+    from PySide6.QtQuick import QQuickView
+
 QML = Path(__file__).resolve().parent / "qml" / "background_item.qml"
-USER32 = ctypes.windll.user32  # type: ignore[attr-defined]
+USER32 = ctypes.windll.user32  # type: ignore[attr-defined, unused-ignore]
 USER32.GetForegroundWindow.restype = ctypes.c_void_p
 USER32.IsIconic.argtypes = [ctypes.c_void_p]
 USER32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
@@ -36,21 +42,23 @@ def pump(app: QtWidgets.QApplication, seconds: float) -> None:
         time.sleep(0.01)
 
 
-def make_target(kind: str) -> tuple[QtCore.QObject, str]:
-    """Return the top-level target and the objectName of its text field."""
-    if kind == "widget":
-        win = QtWidgets.QMainWindow()
-        central = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(central)
-        edit = QtWidgets.QLineEdit()
-        edit.setObjectName("field")
-        layout.addWidget(edit)
-        win.setCentralWidget(central)
-        win.resize(320, 260)
-        win.show()
+def _widget_target() -> tuple[QtCore.QObject, str]:
+    """Show a widget window holding the field."""
+    win = QtWidgets.QMainWindow()
+    central = QtWidgets.QWidget()
+    layout = QtWidgets.QVBoxLayout(central)
+    edit = QtWidgets.QLineEdit()
+    edit.setObjectName("field")
+    layout.addWidget(edit)
+    win.setCentralWidget(central)
+    win.resize(320, 260)
+    win.show()
 
-        return win, "field"
+    return win, "field"
 
+
+def _show_quick_view() -> QQuickView:
+    """Show a Qt Quick view of the field scene."""
     QtQuick = native("QtQuick")
 
     view = QtQuick.QQuickView()
@@ -58,12 +66,36 @@ def make_target(kind: str) -> tuple[QtCore.QObject, str]:
     view.resize(320, 260)
     view.show()
 
+    return view
+
+
+def _quick_target() -> tuple[QtCore.QObject, str]:
+    """Show a Qt Quick view holding the field."""
+    view = _show_quick_view()
+
     return view, "field"
+
+
+def make_target(kind: str) -> tuple[QtCore.QObject, str]:
+    """Return the top-level target and the objectName of its text field."""
+    if kind == "widget":
+        return _widget_target()
+
+    return _quick_target()
 
 
 def hwnd_of(target: QtCore.QObject) -> int:
     """Return the native window handle of ``target``."""
     return int(target.winId())  # type: ignore[attr-defined]
+
+
+def _resize_target(qt: InProcessQtClient, target: QtCore.QObject) -> ProbeResult:
+    """Resize the target window through the probe."""
+    tree = qt.call("snapshot")["tree"]
+    match = re.search(rf"{type(target).__name__}[^\n]*?\[ref=(\w+)\]", tree)
+    assert match, tree
+
+    return qt.call("window_control", action="resize", ref=match.group(1), width=350, height=280)
 
 
 def main(scenario: str, kind: str) -> dict[str, object]:
@@ -81,12 +113,7 @@ def main(scenario: str, kind: str) -> dict[str, object]:
     if scenario == "minimized_resize":
         target.showMinimized()  # type: ignore[attr-defined]
         pump(app, 0.5)
-        tree = qt.call("snapshot")["tree"]
-        match = re.search(rf"{type(target).__name__}[^\n]*?\[ref=(\w+)\]", tree)
-        assert match, tree
-        reply = qt.call(
-            "window_control", action="resize", ref=match.group(1), width=350, height=280
-        )
+        reply = _resize_target(qt, target)
         out["state"] = reply["state"]
         out["size"] = [reply["width"], reply["height"]]
         pump(app, 0.3)

@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from mcp.types import CallToolResult
+
 from qtpy_mcp import registry
 from tests.nuke.conftest import ENV_VAR, NukeApp
 from tests.real.conftest import text_of
@@ -27,13 +29,18 @@ def test_attach_registers_nuke(nuke: NukeApp) -> None:
     assert str(nuke.pid) in text_of(nuke.harness.drive("qt_list_instances", {}))
 
 
+def _assert_still_attached(nuke: NukeApp, result: CallToolResult) -> None:
+    """The second attach succeeded and Nuke still answers."""
+    assert not result.is_error, text_of(result)
+    assert nuke.alive()
+    assert nuke.text("qt_find_widget", class_name="QMainWindow")
+
+
 def test_attach_twice_is_safe(nuke: NukeApp) -> None:
     """Attach twice is safe."""
     result = nuke.harness.drive("qt_attach", {"pid": nuke.pid, "timeout": 30})
 
-    assert not result.is_error, text_of(result)
-    assert nuke.alive()
-    assert nuke.text("qt_find_widget", class_name="QMainWindow")
+    _assert_still_attached(nuke, result)
 
 
 def test_attach_to_a_missing_pid_reports_why(nuke: NukeApp) -> None:

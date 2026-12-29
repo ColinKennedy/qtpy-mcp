@@ -14,8 +14,10 @@ from collections.abc import Iterator
 import pytest
 
 from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.probe.recording import RecordingManager
+from qtpy_mcp.reply_types import RecordStartReply, RecordStopReply
 from qtpy_mcp.server.gif import encode_gif
-from tests.gif_util import read_gif
+from tests.gif_util import GifInfo, read_gif
 
 pytestmark = pytest.mark.qt
 
@@ -67,18 +69,47 @@ def test_grab_png_returns_a_png_of_the_widget(
     assert (width, height) == (160, 90)
 
 
-def test_record_a_widget_and_encode_a_real_gif(
-    qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
-) -> None:
-    """Record a widget and encode a real GIF."""
+def _register_with_manager(widget: QtWidgets.QLabel) -> tuple[RecordingManager, str]:
+    """A new recording manager and the ref of ``widget`` in its registry."""
     from qtpy_mcp.probe.recording import RecordingManager
     from qtpy_mcp.probe.ref_registry import RefRegistry
 
     reg = RefRegistry()
     manager = RecordingManager(reg)
-    ref = reg.register(animated, prefix="w")
 
+    return manager, reg.register(widget, prefix="w")
+
+
+def _record_animated_widget(
+    animated: QtWidgets.QLabel,
+) -> tuple[RecordingManager, RecordStartReply]:
+    """Start a 20 fps recording of ``animated``."""
+    manager, ref = _register_with_manager(animated)
     started = manager.record_start(ref=ref, fps=20, max_seconds=5)
+
+    return manager, started
+
+
+def _expect_animated_gif(frames: list[tuple[bytes, float]], gif: GifInfo) -> None:
+    """Expect animated gif."""
+    assert gif.is_animated
+    # Pillow merges identical neighbouring frames (summing their durations).
+    assert 2 <= gif.n_frames <= len(frames)
+    assert sum(gif.durations) >= 40 * gif.n_frames  # 20 fps is 50 ms a frame, minus jitter
+
+
+def _expect_looping_full_size(gif: GifInfo) -> None:
+    """Expect looping full size."""
+    assert gif.size == (160, 90)
+    assert gif.loop == 0
+    assert len(set(gif.frames)) >= 2, "all frames identical: nothing was animating"
+
+
+def test_record_a_widget_and_encode_a_real_gif(
+    qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
+) -> None:
+    """Record a widget and encode a real GIF."""
+    manager, started = _record_animated_widget(animated)
     _pump(qapp, 0.5)
     result = manager.record_stop(started["recording_id"])
 
@@ -91,44 +122,54 @@ def test_record_a_widget_and_encode_a_real_gif(
     encoded = encode_gif(frames, max_width=None)
     assert encoded.data[:3] == b"GIF"
     gif = read_gif(encoded.data)
-    assert gif.is_animated
-    # Pillow merges identical neighbouring frames (summing their durations).
-    assert 2 <= gif.n_frames <= len(frames)
-    assert sum(gif.durations) >= 40 * gif.n_frames  # 20 fps is 50 ms a frame, minus jitter
-    assert gif.size == (160, 90)
-    assert gif.loop == 0
-    assert len(set(gif.frames)) >= 2, "all frames identical: nothing was animating"
+    _expect_animated_gif(frames, gif)
+    _expect_looping_full_size(gif)
+
+
+def _build_recording_manager() -> RecordingManager:
+    """Build recording manager."""
+    from qtpy_mcp.probe.recording import RecordingManager
+    from qtpy_mcp.probe.ref_registry import RefRegistry
+
+    return RecordingManager(RefRegistry())
 
 
 def test_record_defaults_to_the_largest_visible_window(
     qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
 ) -> None:
     """Record defaults to the largest visible window."""
-    from qtpy_mcp.probe.recording import RecordingManager
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
-    manager = RecordingManager(RefRegistry())
+    manager = _build_recording_manager()
     started = manager.record_start(fps=10, max_seconds=2)
     _pump(qapp, 0.2)
     result = manager.record_stop(started["recording_id"])
     assert result["frames"]
 
 
+def _record_with_short_limit(
+    animated: QtWidgets.QLabel,
+) -> tuple[RecordingManager, RecordStartReply]:
+    """Start a recording of ``animated`` that stops itself after 0.3 seconds."""
+    manager, ref = _register_with_manager(animated)
+    started = manager.record_start(ref=ref, fps=30, max_seconds=0.3)
+
+    return manager, started
+
+
+def _expect_frames_within_limit(result: RecordStopReply) -> None:
+    """Expect frames within limit."""
+    assert result["frames"]
+    assert result["frames"][-1]["t"] <= 0.3 + 0.25  # no frames after the limit
+    assert len(result["frames"]) <= 30 * 0.3 + 4
+
+
 def test_recording_halts_itself_at_max_seconds(
     qapp: QtWidgets.QApplication, animated: QtWidgets.QLabel
 ) -> None:
     """Recording halts itself at max seconds."""
-    from qtpy_mcp.probe.recording import RecordingManager
-    from qtpy_mcp.probe.ref_registry import RefRegistry
-
-    reg = RefRegistry()
-    manager = RecordingManager(reg)
-    started = manager.record_start(ref=reg.register(animated, prefix="w"), fps=30, max_seconds=0.3)
+    manager, started = _record_with_short_limit(animated)
     _pump(qapp, 0.8)
     result = manager.record_stop(started["recording_id"])
-    assert result["frames"]
-    assert result["frames"][-1]["t"] <= 0.3 + 0.25  # no frames after the limit
-    assert len(result["frames"]) <= 30 * 0.3 + 4
+    _expect_frames_within_limit(result)
 
 
 @pytest.mark.parametrize(("fps", "seconds"), [(0, 5), (1000, 5), (10, 0), (10, 100000)])

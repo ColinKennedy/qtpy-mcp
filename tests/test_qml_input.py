@@ -9,9 +9,11 @@ from typing import Protocol
 
 import pytest
 
+from qtpy_mcp.probe import _quick
 from qtpy_mcp.probe._qt import QtWidgets
+from qtpy_mcp.reply_types import InputReply
 from tests import flaky
-from tests.qml_core_support import LoadedView
+from tests.qml_core_support import LoadedQuickWidget, LoadedView
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -108,12 +110,17 @@ def scene(qapp: QtWidgets.QApplication) -> Iterator[Scene]:
     _destroy(qapp, s.window, s.engine)
 
 
-def test_click_button(scene: Scene) -> None:
-    """Click button."""
-    result = scene.mouse.mouse(scene.ref("button"))
+def _expect_click_result(result: InputReply, scene: Scene) -> None:
+    """Expect click result."""
     assert result["ok"] and result["qml"]
     assert scene.prop("clicks") == 1
     assert scene.prop("status") == "clicked"
+
+
+def test_click_button(scene: Scene) -> None:
+    """Click button."""
+    result = scene.mouse.mouse(scene.ref("button"))
+    _expect_click_result(result, scene)
 
 
 def test_interactor_click_and_position(scene: Scene) -> None:
@@ -407,7 +414,6 @@ def _load_view(qapp: QtWidgets.QApplication) -> LoadedView:
     assert view.status() == QtQuick.QQuickView.Status.Ready, view.errors()
     view.show()
     native("QtTest").QTest.qWaitForWindowExposed(view)
-
     loaded: LoadedView = view
 
     return loaded
@@ -426,7 +432,9 @@ def view_scene(
 
 
 def _ref(view: LoadedView, reg: RefRegistry, name: str) -> str:
-    item = view.rootObject().findChild(QtCore.QObject, name)
+    root = view.rootObject()
+    assert root is not None
+    item = _quick.as_qobject(root).findChild(QtCore.QObject, name)
     assert item is not None, name
 
     return reg.register(item)
@@ -475,14 +483,21 @@ def test_tableview_cells(view_scene: tuple[LoadedView, RefRegistry, MouseInput])
     assert view.rootObject().property("picked") == "pear"
 
 
+def _build_input_quick_widget() -> LoadedQuickWidget:
+    """Build input quick widget."""
+    widgets = native("QtQuickWidgets")
+    qw: LoadedQuickWidget = widgets.QQuickWidget()
+    qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "input_view.qml")))
+    qw.resize(320, 400)
+
+    return qw
+
+
 def test_quickwidget_host(qapp: QtWidgets.QApplication) -> None:
     """Quickwidget host."""
     from qtpy_mcp.probe._qt import QtWidgets
 
-    widgets = native("QtQuickWidgets")
-    qw = widgets.QQuickWidget()
-    qw.setSource(QtCore.QUrl.fromLocalFile(str(FIXTURES / "input_view.qml")))
-    qw.resize(320, 400)
+    qw = _build_input_quick_widget()
     qw.show()
     native("QtTest").QTest.qWaitForWindowExposed(qw)
     qapp.processEvents()
@@ -490,9 +505,11 @@ def test_quickwidget_host(qapp: QtWidgets.QApplication) -> None:
     try:
         reg = RefRegistry()
         mouse = MouseInput(reg)
-        pad = qw.rootObject().findChild(QtCore.QObject, "pad")
+        root = qw.rootObject()
+        assert root is not None
+        pad = _quick.as_qobject(root).findChild(QtCore.QObject, "pad")
         mouse.mouse(reg.register(pad))
-        assert qw.rootObject().property("taps") == 1
+        assert root.property("taps") == 1
         assert isinstance(qw, QtWidgets.QWidget)
     finally:
         _destroy(qapp, qw)

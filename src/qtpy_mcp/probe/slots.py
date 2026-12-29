@@ -99,6 +99,18 @@ def invoke(obj: QObject, method_name: str, args: list[JsonValue] | None = None) 
     raise ValueError("arguments do not match any overload: " + "; ".join(failures))
 
 
+def _invoke_direct(converted: list[object], method_name: str, obj: QtCore.QObject) -> bool:
+    """Invoke a method on the object through the meta-object system."""
+    assert Q_ARG is not None  # the caller takes another path without it
+    direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
+    qt_args = [Q_ARG(type(v), v) for v in converted]
+
+    # The stubs only declare fixed-arity overloads; Q_ARG pairs are forwarded variadically.
+    return _QMetaObject.invokeMethod(  # type: ignore[call-overload,no-any-return]
+        obj, method_name, direct, *qt_args
+    )
+
+
 def _call(
     obj: QObject, method_name: str, converted: list[object], candidate: _Candidate
 ) -> InvokeResult:
@@ -120,12 +132,7 @@ def _call(
     elif Q_ARG is not None:
         # Not reachable from Python (a pure Q_INVOKABLE): go through the meta-object. This
         # path cannot return a value.
-        direct = scoped(QtCore.Qt).ConnectionType.DirectConnection
-        qt_args = [Q_ARG(type(v), v) for v in converted]
-        # The stubs only declare fixed-arity overloads; Q_ARG pairs are forwarded variadically.
-        invoked = _QMetaObject.invokeMethod(  # type: ignore[call-overload]
-            obj, method_name, direct, *qt_args
-        )
+        invoked = _invoke_direct(converted, method_name, obj)
 
         if invoked is False:
             raise ValueError(f"Qt could not invoke {method_name!r}")

@@ -89,14 +89,20 @@ def test_probe_idempotent(qapp, sample_window):
     assert p1 is p2
 
 
-def test_probe_snapshot_rpc(qapp, sample_window):
-    """Probe responds to snapshot request with widget tree."""
+def _install_probe() -> int:
+    """Install a probe on a free port and return the port."""
     from qtpy_mcp.probe import install
 
     probe = install(port=0)
 
     assert probe is not None
-    port = probe.port()
+
+    return probe.port()
+
+
+def test_probe_snapshot_rpc(qapp, sample_window):
+    """Probe responds to snapshot request with widget tree."""
+    port = _install_probe()
 
     result = {}
 
@@ -164,12 +170,7 @@ def test_probe_unknown_method(qapp, sample_window):
 
 def test_probe_invalid_non_object_payload(qapp, sample_window):
     """Probe returns Invalid Request for non-object JSON payload."""
-    from qtpy_mcp.probe import install
-
-    probe = install(port=0)
-
-    assert probe is not None
-    port = probe.port()
+    port = _install_probe()
 
     result = {}
 

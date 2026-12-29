@@ -24,14 +24,8 @@ QML = Path(__file__).resolve().parent / "qml" / "churn_stress.qml"
 logger = logging.getLogger(__name__)
 
 
-def main(iterations: int, *, normal_exit: bool = False) -> None:
-    """Run the churn traversal and optionally exit without finalising."""
-    faulthandler.enable()
-
-    if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
-        faulthandler.dump_traceback_later(float(stack_after))
-
-    app = QtWidgets.QApplication(sys.argv)
+def _traverse(app: QtWidgets.QApplication, iterations: int) -> None:
+    """Click and snapshot the churning scene, print the counts and tear down."""
     view = native("QtQuick").QQuickView()
     view.setSource(QtCore.QUrl.fromLocalFile(str(QML)))
     root = view.rootObject()
@@ -93,6 +87,17 @@ def main(iterations: int, *, normal_exit: bool = False) -> None:
     app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     app.processEvents()
     print(json.dumps(counts), flush=True)
+
+
+def main(iterations: int, *, normal_exit: bool = False) -> None:
+    """Run the churn traversal and optionally exit without finalising."""
+    faulthandler.enable()
+
+    if stack_after := os.environ.get("QTPY_MCP_TEST_STACK_AFTER"):
+        faulthandler.dump_traceback_later(float(stack_after))
+
+    app = QtWidgets.QApplication(sys.argv)
+    _traverse(app, iterations)
 
     if normal_exit:
         return

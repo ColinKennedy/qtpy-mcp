@@ -48,6 +48,7 @@ from qtpy_mcp.reply_types import (
 )
 
 if TYPE_CHECKING:
+    from qtpy_mcp.probe._quick_protocols import WindowLike
     from qtpy_mcp.probe.finder import SemanticFinder
 
 logger = logging.getLogger(__name__)
@@ -498,8 +499,10 @@ def _candidates(
     return out
 
 
-def _reading_order(widgets: list[SceneObject]) -> list[SceneObject]:
-    """Row by row (top to bottom), left to right within a row."""
+def _with_rects(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]:
+    """Pair each widget with its window rectangle."""
     measured: list[tuple[SceneObject, Rect]] = []
 
     for w in widgets:
@@ -508,7 +511,21 @@ def _reading_order(widgets: list[SceneObject]) -> list[SceneObject]:
         if r is not None:
             measured.append((w, r))
 
-    rows = _group_rows(measured)
+    return measured
+
+
+def _rows_of(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]]:
+    """Group the widgets that have a rectangle into visual rows."""
+    measured = _with_rects(widgets)
+
+    return _group_rows(measured)
+
+
+def _reading_order(widgets: list[SceneObject]) -> list[SceneObject]:
+    """Row by row (top to bottom), left to right within a row."""
+    rows = _rows_of(widgets)
 
     return [w for row in rows for w, _r in row]
 
@@ -610,6 +627,213 @@ class _RelativeScan:
     truncated: bool
 
 
+def _measure_candidates(
+    budget: Budget, pool: list[QtWidgets.QWidget | QuickItemLike]
+) -> list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]:
+    """Pair candidates with their screen rectangles until the budget runs out."""
+    measured: list[tuple[SceneObject, Rect]] = []
+
+    for cand in pool:
+        if budget.spent():
+            break
+
+        c_rect = _safe_screen_rect(cand)
+
+        if c_rect is not None:  # None: wrapper died mid-scene (QML controls rebuild internals)
+            measured.append((cand, c_rect))
+
+    return measured
+
+
+def _measure_and_describe(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> tuple[
+    dict[int, tuple[str, bool]],
+    list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]],
+]:
+    """Collect the rectangle and label of every usable widget."""
+    measured: list[tuple[SceneObject, Rect]] = []
+    described: dict[int, tuple[str, bool]] = {}
+
+    for w in widgets:
+        r = _safe_window_rect(w)
+        info = _safe_label_and_flags(w) if r is not None else None
+
+        if r is not None and info is not None:
+            measured.append((w, r))
+            described[id(w)] = info
+
+    return described, measured
+
+
+def _describe_rows(
+    widgets: list[QtWidgets.QWidget | QuickItemLike],
+) -> tuple[
+    dict[int, tuple[str, bool]],
+    list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]],
+]:
+    """Label the measured widgets and group them into rows."""
+    described, measured = _measure_and_describe(widgets)
+
+    rows = _group_rows(measured)
+
+    return described, rows
+
+
+def _append_rows(
+    described: dict[int, tuple[str, bool]],
+    lines: list[str],
+    reg: RefRegistry,
+    rows: list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]],
+) -> None:
+    """Append the row-by-row layout to the report."""
+    lines.append(f"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:")
+
+    for i, row in enumerate(rows, 1):
+        top = min(r[1] for _w, r in row)
+        bottom = max(r[1] + r[3] for _w, r in row)
+        lines.append(f"  Row {i} (y {top}..{bottom}):")
+
+        for w, r in row:
+            row_label, enabled = described[id(w)]
+            flags = "" if enabled else " [disabled]"
+            w_ref = _register_safe(reg, w)
+
+            if w_ref is None:
+                continue
+
+            lines.append(f"    [{w_ref}] {row_label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}")
+
+
+def _append_buddies(
+    lines: list[str], reg: RefRegistry, window: QtWidgets.QWidget | QuickItemLike | WindowLike
+) -> list[tuple[QtWidgets.QLabel, QtWidgets.QWidget]]:
+    """Append the label buddies and return them."""
+    buddies: list[tuple[_QLabel, _QWidget]] = []
+
+    for w in (
+        window.findChildren(_QLabel)
+        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window)
+        else []
+    ):
+        buddy = optional(w.buddy())
+
+        if buddy is not None and w.isVisible():
+            buddies.append((w, buddy))
+
+    if buddies:
+        lines.append("Label -> buddy:")
+
+        for label, buddy in buddies:
+            label_ref = reg.register(label, prefix=_quick.ref_prefix(label))
+            lines.append(
+                f"  [{label_ref}] {_text(label)!r} -> "
+                f"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}"
+            )
+
+    return buddies
+
+
+def _window_titled(window_title: str, windows: list[QtWidgets.QWidget | QuickItemLike]) -> Scene:
+    """Return the first window whose title contains the text."""
+    needle = window_title.casefold()
+
+    for w in windows:
+        title = _window_title(w)
+
+        if needle in title.casefold():
+            return w
+
+    raise ValueError(f"No visible window with title containing {window_title!r}")
+
+
+def _clip_to_ancestors(
+    w_rect: tuple[int, int, int, int], widget: QtWidgets.QWidget, window: QtWidgets.QWidget
+) -> tuple[int, int, int, int] | None:
+    """Clip the widget's rectangle to its ancestors and window."""
+    shown: Rect | None = w_rect
+    clip = window.rect()
+    anc = widget.parentWidget()
+
+    while anc is not None and shown is not None:
+        a_rect = window_rect(anc)
+        shown = _intersection(shown, a_rect)
+        anc = anc.parentWidget()
+
+    return _intersection(shown, (0, 0, clip.width(), clip.height())) if shown else None
+
+
+def _relative_ids(item: QuickItemLike) -> set[int]:
+    """Return the ids of the item's ancestors and descendants."""
+    ancestors = _ancestors(item)
+    descendants = {id(i) for i in _quick.iter_items(item, include_root=False)}
+
+    return descendants.union(ancestors)
+
+
+def _visible_rect(item: QuickItemLike) -> tuple[int, int, int, int] | None:
+    """Return the window rectangle of a live, visible item."""
+    try:
+        if not _quick.is_alive(item) or not _quick.effective_visible(item):
+            return None
+
+        return window_rect(item)
+    except RuntimeError:
+        return None  # item deleted mid-scene; it cannot cover anything
+
+
+def _covering_items(
+    item: QuickItemLike, order: list[QuickItemLike]
+) -> list[tuple[QuickItemLike, tuple[int, int, int, int]]]:
+    """Return the later-painted items that are not relatives."""
+    position = {id(i): n for n, i in enumerate(order)}
+    mine = position.get(id(item), 0)
+    relatives = _relative_ids(item)
+
+    return [
+        (i, r)
+        for i in order[mine + 1 :]
+        if id(i) not in relatives and (r := _visible_rect(i)) is not None and _covers_pixels(i)
+    ]
+
+
+def _items_above(
+    item: QuickItemLike, window_root: QuickItemLike
+) -> list[tuple[QuickItemLike, tuple[int, int, int, int]]]:
+    """Return the items painted over the item, with their rectangles."""
+    order = list(_quick.iter_items(window_root))
+
+    return _covering_items(item, order)
+
+
+def _named_refs(
+    reg: RefRegistry, tab: list[QtWidgets.QWidget | QuickItemLike]
+) -> list[tuple[str, str]]:
+    """Register each widget and pair its ref with its label."""
+    named: list[tuple[str, str]] = []
+
+    for w in tab:
+        tab_ref = _register_safe(reg, w)
+        tab_info = _safe_label_and_flags(w)
+
+        if tab_ref is not None and tab_info is not None:
+            named.append((tab_ref, tab_info[0]))
+
+    return named
+
+
+def _header_lines(window: QtWidgets.QWidget | QuickItemLike | WindowLike) -> list[str]:
+    """Start the report with the window's class, title and size."""
+    if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):
+        title = window.windowTitle()
+        lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
+    else:
+        title = _window_title(window)
+        lines = [f'Window {_class_name(window)} "{title}" {_quick.size_text(window)} (QML)']
+
+    return lines
+
+
 class SpatialInspector:
     """Relations, neighbours, layout maps, occlusion and annotated screenshots."""
 
@@ -651,14 +875,10 @@ class SpatialInspector:
 
         return list(top.findChildren(_QWidget))
 
-    def _resolve_to(self, to: str) -> SceneObject:
-        """``to`` is a ref (w12) or a free-text description of the reference widget."""
-        if not to:
-            raise ValueError("'to' is required: a ref (e.g. w12) or a description")
-
-        if _REF.match(to) and self._registry.resolve(to) is not None:
-            return self._widget(to)
-
+    def _find_described(
+        self, to: str
+    ) -> list[tuple[QtWidgets.QWidget | QuickItemLike, float, str, str]]:
+        """Find the widgets that match a description."""
         hits = self._finder._search(
             describe=to,
             window_title="",
@@ -672,6 +892,18 @@ class SpatialInspector:
 
         if not hits:
             raise ValueError(f"No widget matched to={to!r}; give a ref or a closer description")
+
+        return hits
+
+    def _resolve_to(self, to: str) -> SceneObject:
+        """``to`` is a ref (w12) or a free-text description of the reference widget."""
+        if not to:
+            raise ValueError("'to' is required: a ref (e.g. w12) or a description")
+
+        if _REF.match(to) and self._registry.resolve(to) is not None:
+            return self._widget(to)
+
+        hits = self._find_described(to)
 
         return hits[0][0]
 
@@ -725,16 +957,7 @@ class SpatialInspector:
             )
 
         below = self._descendants(ref_widget)
-        measured: list[tuple[SceneObject, Rect]] = []
-
-        for cand in pool:
-            if budget.spent():
-                break
-
-            c_rect = _safe_screen_rect(cand)
-
-            if c_rect is not None:  # None: wrapper died mid-scene (QML controls rebuild internals)
-                measured.append((cand, c_rect))
+        measured = _measure_candidates(budget, pool)
 
         return _RelativeScan(
             reference=ref_widget,
@@ -903,53 +1126,13 @@ class SpatialInspector:
 
         return reply
 
-    # ---------------------------------------------------------------- layout
-    def describe_layout(
-        self, ref: str | None = None, window_title: str = ""
-    ) -> DescribeLayoutReply:
-        """Text map of a window: rows, columns, tab order and label/buddy pairs."""
-        window = self._pick_window(ref, window_title)
-        widgets = _candidates(window, include_containers=False)
-        truncated = len(widgets) > _MAX_LAYOUT_WIDGETS
-        widgets = widgets[:_MAX_LAYOUT_WIDGETS]
-        reg = self._registry
-        measured: list[tuple[SceneObject, Rect]] = []
-        described: dict[int, tuple[str, bool]] = {}
-
-        for w in widgets:
-            r = _safe_window_rect(w)
-            info = _safe_label_and_flags(w) if r is not None else None
-
-            if r is not None and info is not None:
-                measured.append((w, r))
-                described[id(w)] = info
-
-        rows = _group_rows(measured)
-
-        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):
-            title = window.windowTitle()
-            lines = [f'Window {type(window).__name__} "{title}" {window.width()}x{window.height()}']
-        else:
-            title = _window_title(window)
-            lines = [f'Window {_class_name(window)} "{title}" {_quick.size_text(window)} (QML)']
-
-        lines.append(f"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:")
-
-        for i, row in enumerate(rows, 1):
-            top = min(r[1] for _w, r in row)
-            bottom = max(r[1] + r[3] for _w, r in row)
-            lines.append(f"  Row {i} (y {top}..{bottom}):")
-
-            for w, r in row:
-                row_label, enabled = described[id(w)]
-                flags = "" if enabled else " [disabled]"
-                w_ref = _register_safe(reg, w)
-
-                if w_ref is None:
-                    continue
-
-                lines.append(f"    [{w_ref}] {row_label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}")
-
+    def _append_columns(
+        self,
+        lines: list[str],
+        reg: RefRegistry,
+        rows: list[list[tuple[QtWidgets.QWidget | QuickItemLike, tuple[int, int, int, int]]]],
+    ) -> None:
+        """Append the widgets that share a left edge."""
         columns = self._columns(rows)
 
         if columns:
@@ -960,8 +1143,11 @@ class SpatialInspector:
                 refs = ", ".join(ref_ for ref_ in member_refs if ref_ is not None)
                 lines.append(f"  x={x}: {refs}")
 
+    def _tab_chain(
+        self, window: QtWidgets.QWidget | QuickItemLike | WindowLike
+    ) -> list[QtWidgets.QWidget | QuickItemLike]:
+        """Return the window's widgets or items in tab order."""
         tab: list[SceneObject]
-        tab_refs: list[str] = []
 
         if isinstance(window, _QWidget):
             tab = [*self._tab_order(window)]
@@ -971,43 +1157,52 @@ class SpatialInspector:
             root = _quick.root_item(window) if _quick.is_quick_window(window) else None
             tab = [*self._item_tab_order(root)] if root is not None else []
 
+        return tab
+
+    def _append_tab_order(
+        self,
+        lines: list[str],
+        reg: RefRegistry,
+        window: QtWidgets.QWidget | QuickItemLike | WindowLike,
+    ) -> list[str]:
+        """Append the tab order and return its refs."""
+        tab: list[SceneObject]
+        tab_refs: list[str] = []
+
+        tab = self._tab_chain(window)
+
         if tab:
             lines.append("Tab order:")
-            named: list[tuple[str, str]] = []
-
-            for w in tab:
-                tab_ref = _register_safe(reg, w)
-                tab_info = _safe_label_and_flags(w)
-
-                if tab_ref is not None and tab_info is not None:
-                    named.append((tab_ref, tab_info[0]))
+            named = _named_refs(reg, tab)
 
             tab_refs = [ref_ for ref_, _text in named]
 
             for n, (tab_ref, tab_label) in enumerate(named, 1):
                 lines.append(f"  {n}. [{tab_ref}] {tab_label}")
 
-        buddies: list[tuple[_QLabel, _QWidget]] = []
+        return tab_refs
 
-        for w in (
-            window.findChildren(_QLabel)
-            if isinstance(window, _QWidget) and not _quick.is_quick_widget(window)
-            else []
-        ):
-            buddy = optional(w.buddy())
+    # ---------------------------------------------------------------- layout
+    def describe_layout(
+        self, ref: str | None = None, window_title: str = ""
+    ) -> DescribeLayoutReply:
+        """Text map of a window: rows, columns, tab order and label/buddy pairs."""
+        window = self._pick_window(ref, window_title)
+        widgets = _candidates(window, include_containers=False)
+        truncated = len(widgets) > _MAX_LAYOUT_WIDGETS
+        widgets = widgets[:_MAX_LAYOUT_WIDGETS]
+        reg = self._registry
+        described, rows = _describe_rows(widgets)
 
-            if buddy is not None and w.isVisible():
-                buddies.append((w, buddy))
+        lines = _header_lines(window)
 
-        if buddies:
-            lines.append("Label -> buddy:")
+        _append_rows(described, lines, reg, rows)
 
-            for label, buddy in buddies:
-                label_ref = reg.register(label, prefix=_quick.ref_prefix(label))
-                lines.append(
-                    f"  [{label_ref}] {_text(label)!r} -> "
-                    f"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}"
-                )
+        self._append_columns(lines, reg, rows)
+
+        tab_refs = self._append_tab_order(lines, reg, window)
+
+        buddies = _append_buddies(lines, reg, window)
 
         if truncated:
             lines.append(f"(only the first {_MAX_LAYOUT_WIDGETS} widgets are listed)")
@@ -1026,18 +1221,22 @@ class SpatialInspector:
             ],
         }
 
+    def _window_of_ref(self, ref: str) -> Scene:
+        """Return the window that shows the ref."""
+        owner = self._widget(ref)
+        found = owner.window()
+
+        if found is None:
+            if _quick.is_item(owner):
+                raise ValueError(f"{ref} was deleted by QML; find it again")
+
+            raise ValueError(f"Ref {ref} is not shown in a window")
+
+        return found
+
     def _pick_window(self, ref: str | None, window_title: str) -> Scene:
         if ref:
-            owner = self._widget(ref)
-            found = owner.window()
-
-            if found is None:
-                if _quick.is_item(owner):
-                    raise ValueError(f"{ref} was deleted by QML; find it again")
-
-                raise ValueError(f"Ref {ref} is not shown in a window")
-
-            return found
+            return self._window_of_ref(ref)
 
         app = running_app()
         windows: list[SceneObject] = [
@@ -1046,15 +1245,7 @@ class SpatialInspector:
         windows += _quick.quick_roots(visible_only=True)
 
         if window_title:
-            needle = window_title.casefold()
-
-            for w in windows:
-                title = _window_title(w)
-
-                if needle in title.casefold():
-                    return w
-
-            raise ValueError(f"No visible window with title containing {window_title!r}")
+            return _window_titled(window_title, windows)
 
         active = active_window(app) if app else None
 
@@ -1137,16 +1328,7 @@ class SpatialInspector:
         window = widget.window()
         w_rect = window_rect(widget)
         # clip by every ancestor's client area (scroll areas, tab pages, splitters ...)
-        shown: Rect | None = w_rect
-        clip = window.rect()
-        anc = widget.parentWidget()
-
-        while anc is not None and shown is not None:
-            a_rect = window_rect(anc)
-            shown = _intersection(shown, a_rect)
-            anc = anc.parentWidget()
-
-        shown = _intersection(shown, (0, 0, clip.width(), clip.height())) if shown else None
+        shown = _clip_to_ancestors(w_rect, widget, window)
 
         total = hidden = clipped = 0
         occluders: dict[int, _QWidget] = {}
@@ -1224,27 +1406,7 @@ class SpatialInspector:
         if window_root is None:
             raise ValueError(f"Ref {ref} has a window without a root item")
 
-        order = list(_quick.iter_items(window_root))
-        position = {id(i): n for n, i in enumerate(order)}
-        mine = position.get(id(item), 0)
-        ancestors = _ancestors(item)
-        descendants = {id(i) for i in _quick.iter_items(item, include_root=False)}
-        covers: list[tuple[QuickItemLike, Rect]] = []
-
-        for i in order[mine + 1 :]:
-            if id(i) in descendants or id(i) in ancestors:
-                continue
-
-            try:
-                if not _quick.is_alive(i) or not _quick.effective_visible(i):
-                    continue
-
-                r = window_rect(i)
-            except RuntimeError:
-                continue  # item deleted mid-scene; it cannot cover anything
-
-            if _covers_pixels(i):
-                covers.append((i, r))
+        covers = _items_above(item, window_root)
 
         total = hidden = clipped = 0
         occluders: dict[int, QuickItemLike] = {}
@@ -1282,18 +1444,10 @@ class SpatialInspector:
 
         return info
 
-    # ----------------------------------------------------------- screenshots
-    def screenshot_annotated(
-        self,
-        ref: str | None = None,
-        full_window: bool = False,
-        max_width: int = 1920,
-        max_height: int = 1080,
-        format: str = "png",
-        quality: int = 80,
-        include_containers: bool = False,
-    ) -> AnnotatedScreenshotReply:
-        """Screenshot with a numbered box on each widget, plus a legend (number -> ref)."""
+    def _annotation_root(
+        self, full_window: bool, ref: str | None
+    ) -> QtWidgets.QWidget | QuickItemLike:
+        """Choose the object whose contents get annotated."""
         root: SceneObject | None
 
         if ref:
@@ -1314,6 +1468,24 @@ class SpatialInspector:
                     raise ValueError("No visible window")
 
                 root = windows[0]
+
+        return root
+
+    # ----------------------------------------------------------- screenshots
+    def screenshot_annotated(
+        self,
+        ref: str | None = None,
+        full_window: bool = False,
+        max_width: int = 1920,
+        max_height: int = 1080,
+        format: str = "png",
+        quality: int = 80,
+        include_containers: bool = False,
+    ) -> AnnotatedScreenshotReply:
+        """Screenshot with a numbered box on each widget, plus a legend (number -> ref)."""
+        root: SceneObject | None
+
+        root = self._annotation_root(full_window, ref)
 
         root_w: float
         root_h: float

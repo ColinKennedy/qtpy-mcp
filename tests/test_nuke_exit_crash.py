@@ -57,13 +57,8 @@ SRC = Path(os.environ.get("QTPY_MCP_NUKE_SRC") or Path(__file__).resolve().paren
 CRASH_FEEDBACK = "nukeCrashFeedback.exe"
 
 
-def find_nuke_executable() -> Path | None:
-    """The Nuke GUI executable, or ``None`` when this machine has none."""
-    explicit = os.environ.get("QTPY_MCP_NUKE_EXE")
-
-    if explicit:
-        return Path(explicit) if Path(explicit).is_file() else None
-
+def _nuke_search_roots() -> list[Path]:
+    """Return the folders that may hold a Nuke install."""
     roots: list[Path] = []
     install = os.environ.get("QTPY_MCP_NUKE")
 
@@ -72,6 +67,18 @@ def find_nuke_executable() -> Path | None:
 
     program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
     roots.extend(sorted(Path(program_files).glob("Nuke*"), reverse=True))
+
+    return roots
+
+
+def find_nuke_executable() -> Path | None:
+    """The Nuke GUI executable, or ``None`` when this machine has none."""
+    explicit = os.environ.get("QTPY_MCP_NUKE_EXE")
+
+    if explicit:
+        return Path(explicit) if Path(explicit).is_file() else None
+
+    roots = _nuke_search_roots()
 
     for root in roots:
         found = sorted(root.glob("Nuke[0-9]*.exe"))

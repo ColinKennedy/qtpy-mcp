@@ -16,15 +16,29 @@ import sys
 from pathlib import Path
 
 
-def main(argv: list[str]) -> int:
-    """Load the QML file as an engine or view app and run it."""
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    """Read the launcher's command line."""
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["engine", "view"])
     parser.add_argument("qml_file")
     parser.add_argument("style", nargs="?", default="")
     parser.add_argument("--initial", default="{}")
     parser.add_argument("--context", action="append", default=[])
-    args = parser.parse_args(argv[1:])
+
+    return parser.parse_args(argv[1:])
+
+
+def _resolve_context(qml_file: Path, spec: str) -> tuple[str, Path]:
+    """Split a ``name=relative.qml`` context spec into its name and file."""
+    name, _, rel = spec.partition("=")
+    path = qml_file.parent / rel
+
+    return name, path
+
+
+def main(argv: list[str]) -> int:
+    """Load the QML file as an engine or view app and run it."""
+    args = _parse_args(argv)
     qml_file = Path(args.qml_file).resolve()
 
     from PySide6.QtCore import QCoreApplication, QUrl
@@ -50,8 +64,7 @@ def main(argv: list[str]) -> int:
     keep = []
 
     for spec in args.context:
-        name, _, rel = spec.partition("=")
-        path = qml_file.parent / rel
+        name, path = _resolve_context(qml_file, spec)
         text = path.read_text(encoding="utf-8").replace("pragma Singleton", "")
         component = QQmlComponent(engine)
         component.setData(text.encode(), QUrl.fromLocalFile(str(path)))

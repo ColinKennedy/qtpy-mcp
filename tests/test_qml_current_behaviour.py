@@ -90,9 +90,9 @@ def _root_ref(registry: RefRegistry) -> str:
 
 
 def test_qt_qml_lists_the_item_tree(registry: RefRegistry, quick_view: object) -> None:
-    """Qt QML lists the item tree."""
     # The tree starts at the window's content item (so popups are included); the fixture's
     # own root Rectangle is its first child.
+    """Qt QML lists the item tree."""
     roots = GraphicsQmlActions(registry).qml_items()["roots"]
     root = next(c for c in [roots[0], *roots[0]["children"]] if c["objectName"] == "root")
     assert [c["objectName"] for c in root["children"]] == ["box", "label"]

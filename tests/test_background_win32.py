@@ -38,6 +38,7 @@ def _run(scenario: str, kind: str) -> dict[str, object]:
 
 
 @pytest.mark.parametrize("kind", ["widget", "view"])
+# wanna-split: ignore[WS204]
 def test_resizing_a_minimized_window_keeps_it_minimized(kind: str) -> None:
     """Resizing a minimized window keeps it minimized."""
     out = _run("minimized_resize", kind)

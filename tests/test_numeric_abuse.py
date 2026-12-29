@@ -173,6 +173,13 @@ def test_probe_dispatch_gives_a_value_error_not_a_type_error(probe: Probe) -> No
 # ---------------------------------------------------------------- one wait policy
 
 
+def _assert_wait_rejected(reply: object, started: float) -> None:
+    """Assert the first step failed quickly."""
+    assert isinstance(reply, dict)
+    assert reply["failed_at"] == 0
+    assert time.monotonic() - started < 2
+
+
 @pytest.mark.parametrize("value", [_NAN, _INF, -_INF, -1, 10**9, 120_001])
 def test_a_wait_over_the_limit_is_rejected_everywhere(probe: Probe, value: float) -> None:
     """One policy: reject, never clamp (a clamped 'infinite' wait still froze the GUI 120 s)."""
@@ -184,9 +191,7 @@ def test_a_wait_over_the_limit_is_rejected_everywhere(probe: Probe, value: float
     reply = probe._dispatch_guarded(
         "batch", {"steps": [{"method": "wait", "params": {"ms": value}}]}
     )
-    assert isinstance(reply, dict)
-    assert reply["failed_at"] == 0
-    assert time.monotonic() - started < 2
+    _assert_wait_rejected(reply, started)
 
 
 # ---------------------------------------------------------------- counts and sizes
@@ -316,6 +321,13 @@ def test_highlight_stop_without_an_id_says_what_is_needed(probe: Probe) -> None:
 # ---------------------------------------------------------------- output budgets
 
 
+def _assert_truncated_text(reply: object) -> None:
+    """Assert the text was cut to the limit and reports its length."""
+    assert isinstance(reply, dict)
+    assert reply["truncated"] is True
+    assert reply["length"] == _MAX_TEXT_CHARS + 5000
+
+
 def test_get_text_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     """A huge text reply is cut and says how much was dropped."""
     edit = QtWidgets.QPlainTextEdit()
@@ -326,15 +338,20 @@ def test_get_text_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, pro
 
     try:
         reply = probe._dispatch_guarded("get_text", {"ref": _first_ref(probe, "big")})
-        assert isinstance(reply, dict)
-        assert reply["truncated"] is True
-        assert reply["length"] == _MAX_TEXT_CHARS + 5000
+        _assert_truncated_text(reply)
         assert len(str(reply["text"])) < _MAX_TEXT_CHARS + 200
         assert "truncated: 5000 more characters" in str(reply["text"])
     finally:
         edit.close()
         edit.deleteLater()
         qapp.processEvents()
+
+
+def _assert_whole_text(reply: object) -> None:
+    """Assert the short text came back with no truncated marker."""
+    assert isinstance(reply, dict)
+    assert reply["text"] == "hello"
+    assert "truncated" not in reply
 
 
 def test_get_text_of_a_short_text_has_no_truncated_marker(
@@ -347,13 +364,18 @@ def test_get_text_of_a_short_text_has_no_truncated_marker(
 
     try:
         reply = probe._dispatch_guarded("get_text", {"ref": _first_ref(probe, "small")})
-        assert isinstance(reply, dict)
-        assert reply["text"] == "hello"
-        assert "truncated" not in reply
+        _assert_whole_text(reply)
     finally:
         field.close()
         field.deleteLater()
         qapp.processEvents()
+
+
+def _assert_truncated_clipboard(big: str, reply: object) -> None:
+    """Assert the clipboard text was cut and reports its length."""
+    assert isinstance(reply, dict)
+    assert reply["truncated"] is True
+    assert reply["length"] == len(big)
 
 
 def test_clipboard_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, probe: Probe) -> None:
@@ -362,9 +384,7 @@ def test_clipboard_cuts_a_huge_text_and_says_so(qapp: QtWidgets.QApplication, pr
 
     try:
         reply = probe._dispatch_guarded("clipboard", {"text": big})
-        assert isinstance(reply, dict)
-        assert reply["truncated"] is True
-        assert reply["length"] == len(big)
+        _assert_truncated_clipboard(big, reply)
         assert len(str(reply["text"])) < _MAX_TEXT_CHARS + 200
     finally:
         QtWidgets.QApplication.clipboard().setText("")
@@ -452,6 +472,13 @@ def test_locator_walk_survives_a_very_deep_widget_tree(
     assert isinstance(reply, dict)
 
 
+def _assert_deep_tree_replies(annotated: object, clicked: object) -> None:
+    """Assert both calls replied and the annotation has a legend."""
+    assert isinstance(annotated, dict)
+    assert annotated["legend"]
+    assert isinstance(clicked, dict)
+
+
 @pytest.mark.skipif(not has_quick(), reason="binding has no QtQuick")
 def test_qml_annotation_and_hit_scan_survive_a_very_deep_item_tree(
     qapp: QtWidgets.QApplication, probe: Probe
@@ -469,9 +496,7 @@ def test_qml_annotation_and_hit_scan_survive_a_very_deep_item_tree(
         annotated = probe._dispatch_guarded("screenshot_annotated", {"full_window": True})
         clicked = probe._dispatch_guarded("mouse", {"ref": ref, "action": "click"})
 
-        assert isinstance(annotated, dict)
-        assert annotated["legend"]
-        assert isinstance(clicked, dict)
+        _assert_deep_tree_replies(annotated, clicked)
     finally:
         view.close()
         view.deleteLater()

@@ -23,6 +23,18 @@ def _pump(ms: int) -> None:
     loop.exec()
 
 
+def _half_colors(capture: dict[str, str], dpr: float, name: str) -> tuple[str, str]:
+    """Check the capture's size and sample the colour of each half."""
+    image = QImage.fromData(base64.b64decode(capture["image"]))
+    assert image.size() == QSize(round(60 * dpr), round(40 * dpr)), (name, image.size())
+    y = image.height() // 2
+
+    return (
+        image.pixelColor(image.width() // 4, y).name(),
+        image.pixelColor(3 * image.width() // 4, y).name(),
+    )
+
+
 def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuickView) -> None:
     root = view.rootObject()
     assert root is not None
@@ -71,14 +83,21 @@ def _check_screens(app: QApplication, host: QWidget, owner: QWindow, view: QQuic
             assert (viewport["width"], viewport["height"]) == (458, 323)
 
         capture = shooter.screenshot(target_ref)
-        image = QImage.fromData(base64.b64decode(capture["image"]))
-        assert image.size() == QSize(round(60 * dpr), round(40 * dpr)), (name, image.size())
-        y = image.height() // 2
-        colors = (
-            image.pixelColor(image.width() // 4, y).name(),
-            image.pixelColor(3 * image.width() // 4, y).name(),
-        )
+        colors = _half_colors(capture, dpr, name)
         assert colors == ("#2b70d8", "#22aa77"), (name, colors)
+
+
+def _embed(view: QQuickView) -> QWidget:
+    """Show the view inside a widget window container."""
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    layout.setContentsMargins(0, 0, 0, 0)
+    container = QWidget.createWindowContainer(view, host)
+    layout.addWidget(container)
+    host.resize(240, 180)
+    host.show()
+
+    return host
 
 
 def main(config: Path) -> None:
@@ -88,17 +107,12 @@ def main(config: Path) -> None:
     # config path so a Windows drive letter cannot split the platform argument.
     os.chdir(config.parent)
     app = QApplication(["dpi-test", "-platform", f"offscreen:configfile={config.name}"])
+
     view = QQuickView()
     view.setSource(QUrl.fromLocalFile(str(source)))
     assert view.status() == QQuickView.Status.Ready, view.errors()
 
-    host = QWidget()
-    layout = QVBoxLayout(host)
-    layout.setContentsMargins(0, 0, 0, 0)
-    container = QWidget.createWindowContainer(view, host)
-    layout.addWidget(container)
-    host.resize(240, 180)
-    host.show()
+    host = _embed(view)
     _pump(150)
     owner = host.windowHandle()
     assert owner is not None

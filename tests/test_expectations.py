@@ -91,6 +91,7 @@ def test_auto_wait_passes_immediately_when_already_ready(
     AutoWaiter(registry, screenshotter).ensure_ready("click", {"ref": ref})
 
 
+# wanna-split: ignore[WS204]
 def test_auto_wait_times_out_with_screenshot_attached(
     qapp: QtWidgets.QApplication, ui: _Ui, registry: RefRegistry, screenshotter: Screenshotter
 ) -> None:
@@ -177,6 +178,7 @@ def test_expect_text_contains(ui: _Ui, registry: RefRegistry) -> None:
     assert result["ok"]
 
 
+# wanna-split: ignore[WS204]
 def test_expect_text_mismatch_has_readable_diff(ui: _Ui, registry: RefRegistry) -> None:
     """Expect text mismatch has readable diff."""
     ref = registry.register(ui["line"])
@@ -286,6 +288,7 @@ def test_expect_property_requires_property_name(ui: _Ui, registry: RefRegistry) 
         Expectations(registry).expect(ref, "property")
 
 
+# wanna-split: ignore[WS201]
 def test_expect_visible_wrong_object_type(registry: RefRegistry) -> None:
     """Expect visible wrong object type."""
     from qtpy_mcp.probe._qt import QtCore
@@ -319,6 +322,7 @@ def test_wait_until_no_qapplication_rejected() -> None:
         Waiter(RefRegistry()).wait_until("event_loop_idle")
 
 
+# wanna-split: ignore[WS201]
 def test_wait_until_window_appears(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Wait until window appears."""
     from qtpy_mcp.probe._qt import QtCore, QtWidgets
@@ -374,6 +378,7 @@ def test_wait_until_dialog_appears_ignores_plain_windows(
         qapp.processEvents()
 
 
+# wanna-split: ignore[WS201]
 def test_wait_until_busy_cursor_ends(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Wait until busy cursor ends."""
     from qtpy_mcp.probe._qt import QtCore, QtGui, QtWidgets
@@ -389,6 +394,7 @@ def test_wait_until_busy_cursor_ends(qapp: QtWidgets.QApplication, registry: Ref
             QtWidgets.QApplication.restoreOverrideCursor()
 
 
+# wanna-split: ignore[WS201]
 def test_wait_until_animation_finished(qapp: QtWidgets.QApplication, registry: RefRegistry) -> None:
     """Wait until animation finished."""
     from qtpy_mcp.probe._qt import QtCore

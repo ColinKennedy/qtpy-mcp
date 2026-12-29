@@ -37,6 +37,7 @@ def _stop_target(target: subprocess.Popen[bytes]) -> None:
         target.wait(timeout=10)
 
 
+# wanna-split: ignore[WS209]
 def _exercise(target: subprocess.Popen[bytes], gate: Path, ready: Path, source: Path) -> None:
     deadline = time.monotonic() + 15
 

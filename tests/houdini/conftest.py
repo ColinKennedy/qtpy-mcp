@@ -380,9 +380,8 @@ def qml_panel(houdini: HoudiniApp) -> QmlPanel:
     pytest.fail("the docked QML panel never appeared")
 
 
-@pytest.fixture
-def panel(qml_panel: QmlPanel) -> QmlPanel:
-    """The QML panel in a known state: Controls page, no popup, empty name, tx = 0."""
+def _close_options_popup(qml_panel: QmlPanel) -> HoudiniApp:
+    """Close the options popup if a failed test left it open; return the app."""
     app = qml_panel.app
     popup = text_of(app.call("qt_active_popup"))
 
@@ -396,6 +395,13 @@ def panel(qml_panel: QmlPanel) -> QmlPanel:
         ):
             time.sleep(0.2)
 
+    return app
+
+
+def _reset_panel(qml_panel: QmlPanel) -> HoudiniApp:
+    """Close popups, reset the controls tab and delete nodes the last test made."""
+    app = _close_options_popup(qml_panel)
+
     app.text("qt_click", ref=qml_panel.ref("tabControls"))
     app.text("qt_set_property", ref=qml_panel.ref("nameField"), property_name="text", value="")
     app.text(
@@ -405,6 +411,14 @@ def panel(qml_panel: QmlPanel) -> QmlPanel:
     for name in app.children():
         if name != "qml_demo":
             app.hscript(f"oprm /obj/{name}")
+
+    return app
+
+
+@pytest.fixture
+def panel(qml_panel: QmlPanel) -> QmlPanel:
+    """The QML panel in a known state: Controls page, no popup, empty name, tx = 0."""
+    app = _reset_panel(qml_panel)
 
     app.hscript("opparm /obj/qml_demo tx 0")
     deadline = time.monotonic() + 5

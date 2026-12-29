@@ -28,10 +28,16 @@ import re
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Iterable
 from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING
 
-from qtpy_mcp.untyped import AnyCallable
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QWidget
+
+    from qtpy_mcp.probe import Probe
+    from qtpy_mcp.untyped import AnyCallable
 
 QML = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "qml" / "numeric_sweep.qml"
 
@@ -104,13 +110,9 @@ SKIP_METHODS = {"app_quit", "ping", "instance_info", "eval", "host_run", "host_o
 _DISPATCH_PATTERN = re.compile(r'if method == "(\w+)":\s*return call_with_params\(([\w.]+), params')
 
 
-def build_widget_app() -> dict[str, object]:
-    """A QMainWindow holding one of each numeric-ish widget; returns objectName -> widget."""
-    from qtpy_mcp.probe._qt import QtWidgets
-
-    win = QtWidgets.QMainWindow()
-    win.setObjectName("SweepWindow")
-    central = QtWidgets.QWidget()
+def _control_column(QtWidgets: ModuleType) -> QWidget:
+    """Build a widget holding one of each numeric-input control."""
+    central: QWidget = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(central)
     button = QtWidgets.QPushButton("Go")
     button.setObjectName("sweepButton")
@@ -134,30 +136,53 @@ def build_widget_app() -> dict[str, object]:
     for widget in (button, slider, spin, field, scroll, lst):
         layout.addWidget(widget)
 
+    return central
+
+
+def _show_sweep_window(central: QWidget) -> object:
+    """Show a window around the swept controls."""
+    from qtpy_mcp.probe._qt import QtWidgets
+
+    win = QtWidgets.QMainWindow()
+    win.setObjectName("SweepWindow")
     win.setCentralWidget(central)
     win.resize(480, 640)
     win.show()
 
-    return {"win": win}
+    return win
 
 
-def build_qml_app() -> dict[str, object]:
-    """The ``numeric_sweep.qml`` window."""
+def build_widget_app() -> dict[str, object]:
+    """A QMainWindow holding one of each numeric-ish widget; returns objectName -> widget."""
+    from qtpy_mcp.probe._qt import QtWidgets
+
+    central = _control_column(QtWidgets)
+
+    return {"win": _show_sweep_window(central)}
+
+
+def _load_engine() -> object:
+    """Load the sweep's QML scene."""
     from qtpy_mcp.probe._qt import QtCore, native
 
     engine = native("QtQml").QQmlApplicationEngine()
     engine.load(QtCore.QUrl.fromLocalFile(str(QML)))
 
+    return engine
+
+
+def build_qml_app() -> dict[str, object]:
+    """The ``numeric_sweep.qml`` window."""
+    engine = _load_engine()
+
     return {"engine": engine}
 
 
-def discover(probe: object) -> dict[str, AnyCallable]:
-    """Map every RPC method name to the bound function that serves it."""
-    from qtpy_mcp.probe import _APP_CONTROL_METHODS, Probe
+def _dispatched_methods(probe: object, probe_type: type[Probe]) -> dict[str, AnyCallable]:
+    """Resolve the methods named in the probe's dispatch table."""
+    found: dict[str, AnyCallable] = {}
 
-    found: dict[str, Callable[..., object]] = {}
-
-    for name, dotted in _DISPATCH_PATTERN.findall(inspect.getsource(Probe._dispatch)):
+    for name, dotted in _DISPATCH_PATTERN.findall(inspect.getsource(probe_type._dispatch)):
         target: object = probe
 
         for part in dotted.split(".")[1:]:
@@ -166,13 +191,29 @@ def discover(probe: object) -> dict[str, AnyCallable]:
         if callable(target):
             found[name] = target
 
+    return found
+
+
+def _bound_methods(
+    probe: object, probe_type: type[Probe], app_control_methods: Iterable[str]
+) -> dict[str, AnyCallable]:
+    """Resolve each dispatched method name to the function on the probe."""
+    found = _dispatched_methods(probe, probe_type)
+
     found.update(probe._input.methods)  # type: ignore[attr-defined]
 
-    for name in _APP_CONTROL_METHODS:
+    for name in app_control_methods:
         if hasattr(probe._app_control, name):  # type: ignore[attr-defined]
             found[name] = getattr(probe._app_control, name)  # type: ignore[attr-defined]
 
     return found
+
+
+def discover(probe: object) -> dict[str, AnyCallable]:
+    """Map every RPC method name to the bound function that serves it."""
+    from qtpy_mcp.probe import _APP_CONTROL_METHODS, Probe
+
+    return _bound_methods(probe, Probe, _APP_CONTROL_METHODS)
 
 
 def pump(app: object, ms: int = 300) -> None:
@@ -186,12 +227,35 @@ def pump(app: object, ms: int = 300) -> None:
         time.sleep(0.01)
 
 
+def _find_refs(probe: Probe) -> dict[str, str]:
+    """Look up the ref of each swept control."""
+    refs: dict[str, str] = {}
+
+    for name in ("sweepButton", "sweepSlider", "sweepFlick", "sweepList", "sweepField"):
+        reply = probe._dispatch_guarded("find_widget", {"object_name": name, "visible_only": False})
+        assert isinstance(reply, dict)
+        widgets = reply["widgets"]
+        assert isinstance(widgets, list)
+        assert widgets, (name, reply)
+        first = widgets[0]
+        assert isinstance(first, dict)
+        refs[name] = str(first["ref"])
+
+    return refs
+
+
+def _application() -> object:
+    """Return the running QApplication, creating one if there is none."""
+    from qtpy_mcp.probe._qt import QtWidgets, optional
+
+    return optional(QtWidgets.QApplication.instance()) or QtWidgets.QApplication(sys.argv[:1])
+
+
 def child_main(kind: str, method: str | None) -> None:
     """Run inside the subprocess: ``--list`` prints method names, else abuse ``method``."""
     from qtpy_mcp.probe import install
-    from qtpy_mcp.probe._qt import QtWidgets
 
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+    app = _application()
     keep = build_widget_app() if kind == "widget" else build_qml_app()
     pump(app, 600)
     probe = install(port=0)
@@ -204,17 +268,7 @@ def child_main(kind: str, method: str | None) -> None:
         return
 
     func = methods[method]
-    refs: dict[str, str] = {}
-
-    for name in ("sweepButton", "sweepSlider", "sweepFlick", "sweepList", "sweepField"):
-        reply = probe._dispatch_guarded("find_widget", {"object_name": name, "visible_only": False})
-        assert isinstance(reply, dict)
-        widgets = reply["widgets"]
-        assert isinstance(widgets, list)
-        assert widgets, (name, reply)
-        first = widgets[0]
-        assert isinstance(first, dict)
-        refs[name] = str(first["ref"])
+    refs = _find_refs(probe)
 
     run_cases(probe, app, method, func, refs)
     del keep
@@ -233,11 +287,10 @@ def base_params(func: AnyCallable, ref: str) -> dict[str, object]:
     return params
 
 
-def run_cases(
-    probe: object, app: object, method: str, func: AnyCallable, refs: dict[str, str]
-) -> None:
-    """Send every abusive value for every parameter of ``method``; print one line per case."""
-    names = [n for n in inspect.signature(func).parameters if n not in REF_NAMES]
+def _control_cases(
+    func: AnyCallable, names: list[str], refs: dict[str, str]
+) -> list[tuple[str, dict[str, object]]]:
+    """Vary each parameter against every control's baseline."""
     cases: list[tuple[str, dict[str, object]]] = []
 
     for ref_name in ("sweepButton", "sweepSlider", "sweepFlick"):
@@ -248,10 +301,29 @@ def run_cases(
             for value in VALUES:
                 cases.append((f"{ref_name}:{name}", {**base, name: value}))
 
+    return cases
+
+
+def _build_cases(
+    func: AnyCallable, method: str, refs: dict[str, str]
+) -> list[tuple[str, dict[str, object]]]:
+    """Label each parameter set to try for the method."""
+    names = [n for n in inspect.signature(func).parameters if n not in REF_NAMES]
+    cases = _control_cases(func, names, refs)
+
     if method == "batch":
         for value in VALUES:
             cases.append(("batch", {"steps": [{"method": "wait", "params": {"ms": value}}]}))
             cases.append(("batch", {"steps": [{"method": "ping", "wait_ms": value}]}))
+
+    return cases
+
+
+def run_cases(
+    probe: object, app: object, method: str, func: AnyCallable, refs: dict[str, str]
+) -> None:
+    """Send every abusive value for every parameter of ``method``; print one line per case."""
+    cases = _build_cases(func, method, refs)
 
     for label, params in cases:
         text = json.dumps({"label": label, "params": params}, default=repr)
@@ -268,19 +340,25 @@ def run_cases(
         app.processEvents()  # type: ignore[attr-defined]
 
 
-def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tuple[list[str], int]:
-    """Run one method in a fresh child; returns (problems, case count)."""
+def _start_child(kind: str, method: str) -> subprocess.Popen[str]:
+    """Start an offscreen child process that sweeps one method."""
     env = dict(
         os.environ, QT_QPA_PLATFORM="offscreen", QTPY_MCP_TOKEN="sweep", PYTHONUNBUFFERED="1"
     )
     env.setdefault("QT_QUICK_BACKEND", "software")
-    proc = subprocess.Popen(
+
+    return subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), "--child", kind, "--method", method],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         env=env,
     )
+
+
+def run_method(kind: str, method: str, case_timeout: float, verbose: bool) -> tuple[list[str], int]:
+    """Run one method in a fresh child; returns (problems, case count)."""
+    proc = _start_child(kind, method)
     lines: queue.Queue[str | None] = queue.Queue()
     stderr_lines: list[str] = []
 
@@ -364,8 +442,8 @@ def list_methods(kind: str) -> list[str]:
     return names
 
 
-def main() -> int:
-    """Sweep the probe's methods with abusive numbers and report failures."""
+def _parse_args() -> argparse.Namespace:
+    """Read the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--child", choices=("widget", "qml"))
     parser.add_argument("--list", action="store_true")
@@ -373,13 +451,12 @@ def main() -> int:
     parser.add_argument("--kind", choices=("widget", "qml"), action="append")
     parser.add_argument("--case-timeout", type=float, default=20.0)
     parser.add_argument("-v", "--verbose", action="store_true")
-    args = parser.parse_args()
 
-    if args.child:
-        child_main(args.child, None if args.list else args.method[0])
+    return parser.parse_args()
 
-        return 0
 
+def _sweep(args: argparse.Namespace) -> int:
+    """Run every requested method, print each result and count the problems."""
     failed = 0
 
     for kind in args.kind or ["widget", "qml"]:
@@ -391,6 +468,20 @@ def main() -> int:
             for problem in problems:
                 failed += 1
                 print(f"    {problem}", flush=True)  # noqa: T201
+
+    return failed
+
+
+def main() -> int:
+    """Sweep the probe's methods with abusive numbers and report failures."""
+    args = _parse_args()
+
+    if args.child:
+        child_main(args.child, None if args.list else args.method[0])
+
+        return 0
+
+    failed = _sweep(args)
 
     print(f"{failed} problem(s)")  # noqa: T201
 

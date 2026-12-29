@@ -26,6 +26,7 @@ from qtpy_mcp.probe.timing import TimingProbe
 from qtpy_mcp.probe.trace import TraceRecorder
 from qtpy_mcp.probe.vtk_inspector import VtkInspector
 from qtpy_mcp.probe.window_control import WindowControl
+from qtpy_mcp.reply_types import InputReply, MinSizeReply, SweepPoint, WindowClosedReply, WindowInfo
 from tests.qml_core_support import LoadedView, has_quick, load_view, pump
 
 pytestmark = [
@@ -74,6 +75,13 @@ def control(registry: RefRegistry) -> WindowControl:
     return WindowControl(registry, layout, Screenshotter(registry))
 
 
+def _expect_normal_window_info(info: WindowInfo | WindowClosedReply, view: LoadedView) -> None:
+    """Expect normal window info."""
+    assert info["state"] == ["normal"]
+    assert info["visible"] is True
+    assert info["width"] == view.width()
+
+
 # -------------------------------------------------------------- window control
 def test_window_get_and_resize_a_quick_window(
     view: LoadedView, registry: RefRegistry, control: WindowControl
@@ -81,9 +89,7 @@ def test_window_get_and_resize_a_quick_window(
     """Window get and resize a quick window."""
     ref = _item_ref(view, registry, "saveButton")  # an item resolves to its window
     info = control.window("get", ref)
-    assert info["state"] == ["normal"]
-    assert info["visible"] is True
-    assert info["width"] == view.width()
+    _expect_normal_window_info(info, view)
     resized = control.window("resize", ref, width=400, height=500)
     assert (resized["width"], resized["height"]) == (400, 500)
     assert (view.width(), view.height()) == (400, 500)
@@ -104,17 +110,38 @@ def test_window_rejects_a_non_window_ref(registry: RefRegistry, control: WindowC
         control.window("get", ref)
 
 
+def _resize_to_two_sizes(
+    control: WindowControl, registry: RefRegistry, view: LoadedView
+) -> tuple[SweepPoint, SweepPoint]:
+    """Resize to two sizes."""
+    ref = registry.register(view)
+    out = control.resize_sweep([[500, 740], [100, 100]], ref, screenshot=False)
+    roomy, tiny = out["points"]
+
+    return roomy, tiny
+
+
+def _expect_only_tiny_clipped(roomy: SweepPoint, tiny: SweepPoint) -> None:
+    """Expect only tiny clipped."""
+    assert roomy["clipping"] == 0
+    assert tiny["clipping"] > 0
+    assert {i["type"] for i in tiny["issues"]} == {"clipped_by_window"}
+
+
 def test_resize_sweep_reports_items_the_window_cuts_off(
     view: LoadedView, registry: RefRegistry, control: WindowControl
 ) -> None:
     """Resize sweep reports items the window cuts off."""
-    ref = registry.register(view)
-    out = control.resize_sweep([[500, 740], [100, 100]], ref, screenshot=False)
-    roomy, tiny = out["points"]
-    assert roomy["clipping"] == 0
-    assert tiny["clipping"] > 0
-    assert {i["type"] for i in tiny["issues"]} == {"clipped_by_window"}
+    roomy, tiny = _resize_to_two_sizes(control, registry, view)
+    _expect_only_tiny_clipped(roomy, tiny)
     assert (view.width(), view.height()) == (500, 740)  # restored
+
+
+def _expect_verified_minimum(out: MinSizeReply) -> None:
+    """Expect verified minimum."""
+    assert out["verified"] is True
+    assert 0 < out["min_width"] < 800
+    assert 0 < out["min_height"] < 600
 
 
 @pytest.mark.slow
@@ -123,9 +150,7 @@ def test_find_min_size_on_a_quick_window(
 ) -> None:
     """Find min size on a quick window."""
     out = control.find_min_size(registry.register(view))
-    assert out["verified"] is True
-    assert 0 < out["min_width"] < 800
-    assert 0 < out["min_height"] < 600
+    _expect_verified_minimum(out)
 
 
 def test_dock_rejects_a_quick_ref(
@@ -173,6 +198,13 @@ def test_paint_time_rejects_a_ref_that_is_not_shown(registry: RefRegistry) -> No
         TimingProbe(registry).paint_time(registry.register(QtCore.QObject()))
 
 
+def _expect_key_typed(out: InputReply, ref: str, registry: RefRegistry) -> None:
+    """Expect key typed."""
+    assert out["ok"] is True
+    assert out["qml"] is True
+    assert _obj(registry, ref).property("text") == "a"
+
+
 # ------------------------------------------------------------- keys, signals
 def test_key_press_goes_to_the_focused_quick_item(view: LoadedView, registry: RefRegistry) -> None:
     """Key press goes to the focused quick item."""
@@ -180,9 +212,7 @@ def test_key_press_goes_to_the_focused_quick_item(view: LoadedView, registry: Re
     _quick.write_property(_obj(registry, ref), "focus", True)
     pump(30)
     out = Interactor(registry).key_press("a", ref)
-    assert out["ok"] is True
-    assert out["qml"] is True
-    assert _obj(registry, ref).property("text") == "a"
+    _expect_key_typed(out, ref, registry)
 
 
 def test_signals_lists_qml_signals(view: LoadedView, registry: RefRegistry) -> None:

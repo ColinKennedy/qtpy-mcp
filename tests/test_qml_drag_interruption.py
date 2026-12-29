@@ -1,5 +1,6 @@
 """A probe restart or a destroyed source in the middle of a QML drag."""
 
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 
@@ -102,13 +103,10 @@ def test_embedded_drag_interrupted_at_press(qapp: QtWidgets.QApplication, destro
         delete(new_window)
 
 
-@pytest.mark.requires_socket
-def test_probe_restart_with_an_embedded_button_held(
-    qapp: QtWidgets.QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Probe restart with an embedded button held."""
-    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
-    delete = import_module("shiboken6").delete
+def _shutdown_with_button_held(
+    delete: Callable[[QtCore.QObject], None], qapp: QtWidgets.QApplication
+) -> str:
+    """Shutdown with button held."""
     old = install(port=0, name="press-restart")
     assert old is not None
     original, _old_container, _old_view, root = _scene(qapp)
@@ -123,6 +121,18 @@ def test_probe_restart_with_an_embedded_button_held(
     finally:
         old.shutdown()
         delete(original)
+
+    return ref
+
+
+@pytest.mark.requires_socket
+def test_probe_restart_with_an_embedded_button_held(
+    qapp: QtWidgets.QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Probe restart with an embedded button held."""
+    monkeypatch.setenv(registry._ENV_DIR, str(tmp_path))
+    delete = import_module("shiboken6").delete
+    ref = _shutdown_with_button_held(delete, qapp)
 
     replacement, _new_container, new_view, new_root = _scene(qapp)
     observer = MoveObserver()

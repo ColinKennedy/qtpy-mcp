@@ -38,11 +38,18 @@ class CallObserver(Protocol):
 
     async def before_call(self, client: ProbeClient, method: str, params: JsonObject) -> int | None:
         """Note a call about to be made and return a token for it."""
-        ...
 
     def after_call(self, token: int, result: object, ok: bool) -> None:
         """Receive the outcome of the call that returned the token."""
-        ...
+
+
+def _raise_probe_error(resp: JsonObject) -> None:
+    """Raise ``ProbeError`` if the reply carries an error."""
+    if "error" in resp:
+        err = resp["error"]
+        message = err.get("message", err) if isinstance(err, dict) else err
+
+        raise ProbeError(f"Probe error: {message}")
 
 
 class ProbeClient:
@@ -236,11 +243,7 @@ class ProbeClient:
         finally:
             self._pending.pop(request_id, None)
 
-        if "error" in resp:
-            err = resp["error"]
-            message = err.get("message", err) if isinstance(err, dict) else err
-
-            raise ProbeError(f"Probe error: {message}")
+        _raise_probe_error(resp)
 
         return resp.get("result")  # type: ignore[return-value]  # shape is per method
 

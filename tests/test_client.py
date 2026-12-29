@@ -79,6 +79,7 @@ def test_type_text_writes_into_a_line_edit(running_app: QtClient) -> None:
     assert running_app.get_text(edit)["text"] == "hello qtpy-mcp"
 
 
+# wanna-split: ignore[WS204]
 def test_snapshot_mentions_every_widget(running_app: QtClient) -> None:
     """Snapshot mentions every widget."""
     tree = running_app.snapshot()["tree"]

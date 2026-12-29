@@ -40,11 +40,16 @@ def _call(probe: Probe, method: str, **params: JSON) -> object:
     return probe._dispatch_guarded(method, params)
 
 
-def test_finite_round_handles_non_finite_values() -> None:
-    """Finite round handles non finite values."""
+def _expect_non_finite_rounding() -> None:
+    """Expect non finite rounding."""
     assert _quick.finite_round(float("nan")) == 0
     assert _quick.finite_round(float("inf")) == 2**30
     assert _quick.finite_round(float("-inf")) == -(2**30)
+
+
+def test_finite_round_handles_non_finite_values() -> None:
+    """Finite round handles non finite values."""
+    _expect_non_finite_rounding()
     assert _quick.finite_round(1e300) == 2**30
     assert _quick.finite_round(2.6) == 3
 

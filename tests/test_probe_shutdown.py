@@ -121,6 +121,13 @@ def _is_running(recording: _Recording) -> bool:
     return bool(recording.running)
 
 
+def _assert_stopped_probe(probe: Probe) -> None:
+    """Assert the probe is down, unregistered and not listening."""
+    assert _is_down(probe)
+    assert probe.instance_id not in _registered_ids()
+    assert not probe._rpc._server.isListening()
+
+
 @pytest.mark.requires_socket
 def test_shutdown_is_idempotent_and_leaves_registry(
     qapp: QtWidgets.QApplication, probe: Probe
@@ -130,9 +137,7 @@ def test_shutdown_is_idempotent_and_leaves_registry(
     assert not _is_down(probe)
 
     probe.shutdown()
-    assert _is_down(probe)
-    assert probe.instance_id not in _registered_ids()
-    assert not probe._rpc._server.isListening()
+    _assert_stopped_probe(probe)
     assert probe._rpc._closed
 
     probe.shutdown()  # a second call changes nothing and raises nothing
@@ -276,16 +281,23 @@ def test_dispatch_later_ignores_a_tracked_socket_once_closed(
         client.close()
 
 
-def test_shutdown_restores_the_previous_message_handler(
-    qapp: QtWidgets.QApplication, isolated_registry: Path
-) -> None:
-    """The earlier Qt message handler is put back."""
+def _record_messages() -> list[str]:
+    """Install a message handler and return the list it fills."""
     seen: list[str] = []
 
     def earlier(_msg_type: object, _context: object, message: str) -> None:
         seen.append(message)
 
     QtCore.qInstallMessageHandler(earlier)
+
+    return seen
+
+
+def test_shutdown_restores_the_previous_message_handler(
+    qapp: QtWidgets.QApplication, isolated_registry: Path
+) -> None:
+    """The earlier Qt message handler is put back."""
+    seen = _record_messages()
     p = Probe(qapp, port=0, name="handler-test")
 
     try:
@@ -330,9 +342,14 @@ def test_about_to_quit_shuts_probe_down(qapp: QtWidgets.QApplication, probe: Pro
     """Qt's ``aboutToQuit`` signal shuts the probe down."""
     assert not _is_down(probe)
     qapp.aboutToQuit.emit()
-    assert _is_down(probe)
-    assert probe.instance_id not in _registered_ids()
-    assert not probe._rpc._server.isListening()
+    _assert_stopped_probe(probe)
+
+
+def _assert_backstop_removed(backstops: list[_Hook], p: Probe, unregistered: list[_Hook]) -> None:
+    """Assert the atexit hook was removed and the probe is down."""
+    assert unregistered == backstops
+    assert p._down
+    assert p.instance_id not in _registered_ids()
 
 
 def test_atexit_backstop_registered_once_and_safe_after_shutdown(
@@ -361,9 +378,7 @@ def test_atexit_backstop_registered_once_and_safe_after_shutdown(
         assert p._down
         assert unregistered == backstops
         backstops[0]()  # safe after shutdown
-        assert unregistered == backstops
-        assert p._down
-        assert p.instance_id not in _registered_ids()
+        _assert_backstop_removed(backstops, p, unregistered)
     finally:
         p.shutdown()
         p.setParent(None)
@@ -377,6 +392,13 @@ def test_atexit_backstop_performs_shutdown_when_quit_never_fired(probe: Probe) -
     probe._shutdown_at_exit()
     assert _is_down(probe)
     assert probe.instance_id not in _registered_ids()
+
+
+def _assert_fully_down(probe: Probe) -> None:
+    """Assert the probe is down and released everything."""
+    assert probe.is_down
+    assert probe.instance_id not in _registered_ids()
+    assert len(probe._registry) == 0
 
 
 def test_atexit_unregisters_even_when_qt_has_deleted_a_service(
@@ -393,9 +415,7 @@ def test_atexit_unregisters_even_when_qt_has_deleted_a_service(
 
     try:
         probe._shutdown_at_exit()
-        assert probe.is_down
-        assert probe.instance_id not in _registered_ids()
-        assert len(probe._registry) == 0
+        _assert_fully_down(probe)
     finally:
         close()
         probe._restore_message_handler()
@@ -415,6 +435,13 @@ def _start_recording(
     return manager, refs, reply["recording_id"]
 
 
+def _assert_recording_stopped(manager: RecordingManager, rec: _Recording) -> None:
+    """Assert the recording and its timer stopped and were forgotten."""
+    assert not _is_running(rec)
+    assert rec.timer is not None and not rec.timer.isActive()
+    assert manager._recordings == {}
+
+
 def _assert_stopped(qapp: QtWidgets.QApplication, manager: RecordingManager, rid: str) -> None:
     rec = manager._recordings[rid]
     assert _is_running(rec)  # control: capturing before stop_all
@@ -424,9 +451,7 @@ def _assert_stopped(qapp: QtWidgets.QApplication, manager: RecordingManager, rid
 
     manager.stop_all()
 
-    assert not _is_running(rec)
-    assert rec.timer is not None and not rec.timer.isActive()
-    assert manager._recordings == {}
+    _assert_recording_stopped(manager, rec)
     _pump(qapp, 0.2)
     assert len(rec.frames) == frames_before  # no capture after stop_all
 
@@ -484,6 +509,14 @@ def test_stop_all_stops_quick_item_recording(qapp: QtWidgets.QApplication) -> No
         view.deleteLater()
 
 
+def _record_on_probe(label: QtWidgets.QLabel, probe: Probe) -> _Recording:
+    """Start a recording of ``label`` through the probe and return it."""
+    ref = probe._registry.register(label, "w")
+    reply = probe._recorder.record_start(ref=ref, fps=30.0, max_seconds=30.0)
+
+    return probe._recorder._recordings[reply["recording_id"]]
+
+
 def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Probe) -> None:
     """``Probe.shutdown`` stops recordings it started."""
     label = QtWidgets.QLabel("recording me")
@@ -492,9 +525,7 @@ def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Pr
     _pump(qapp, 0.05)
 
     try:
-        ref = probe._registry.register(label, "w")
-        reply = probe._recorder.record_start(ref=ref, fps=30.0, max_seconds=30.0)
-        rec = probe._recorder._recordings[reply["recording_id"]]
+        rec = _record_on_probe(label, probe)
         assert _is_running(rec)
         probe.shutdown()
         assert not _is_running(rec)
@@ -507,14 +538,37 @@ def test_probe_shutdown_stops_recordings(qapp: QtWidgets.QApplication, probe: Pr
 # (5) QGuiApplication host (no QApplication) ---------------
 
 
-@needs_quick
-def test_shutdown_under_qguiapplication(tmp_path: Path) -> None:
-    """Quit shuts the probe down in an app without widgets."""
+def _assert_down_after_quit(out: dict[str, object]) -> None:
+    """Assert the probe was down and unregistered after quitting."""
+    assert out["down_after_quit"] is True
+    assert out["registered_after"] is False
+    assert out["listening_after"] is False
+
+
+def _assert_running_before_quit(out: dict[str, object]) -> None:
+    """Assert the probe was registered and listening before quitting."""
+    assert out["application"] == "QGuiApplication"
+    assert out["registered_before"] is True
+    assert out["listening_before"] is True
+
+
+def _shutdown_result(done: subprocess.CompletedProcess[str]) -> dict[str, object]:
+    """Parse the script's result line."""
+    marker = "SHUTDOWN_RESULT "
+    lines = [ln for ln in done.stdout.splitlines() if ln.startswith(marker)]
+    assert lines, f"no result (rc={done.returncode}):\n{done.stdout}\n{done.stderr}"
+
+    return dict(json.loads(lines[-1][len(marker) :]))
+
+
+def _run_qgui_shutdown_app(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run the QGuiApplication shutdown script."""
     env = dict(os.environ)
     env["QT_QPA_PLATFORM"] = "offscreen"
     env[registry._ENV_DIR] = str(tmp_path)
     env["PYTHONPATH"] = os.pathsep.join([str(SRC), env.get("PYTHONPATH", "")])
-    done = subprocess.run(
+
+    return subprocess.run(
         [sys.executable, str(FIXTURES / "qgui_shutdown_app.py")],
         capture_output=True,
         text=True,
@@ -522,18 +576,24 @@ def test_shutdown_under_qguiapplication(tmp_path: Path) -> None:
         env=env,
         check=False,
     )
-    marker = "SHUTDOWN_RESULT "
-    lines = [ln for ln in done.stdout.splitlines() if ln.startswith(marker)]
-    assert lines, f"no result (rc={done.returncode}):\n{done.stdout}\n{done.stderr}"
-    out = json.loads(lines[-1][len(marker) :])
+
+
+@needs_quick
+def test_shutdown_under_qguiapplication(tmp_path: Path) -> None:
+    """Quit shuts the probe down in an app without widgets."""
+    done = _run_qgui_shutdown_app(tmp_path)
+    out = _shutdown_result(done)
     assert done.returncode == 0, done.stderr
-    assert out["application"] == "QGuiApplication"
-    assert out["registered_before"] is True
-    assert out["listening_before"] is True
-    assert out["down_after_quit"] is True
-    assert out["registered_after"] is False
-    assert out["listening_after"] is False
+    _assert_running_before_quit(out)
+    _assert_down_after_quit(out)
     assert out["messages_after"] == out["messages_at_shutdown"]
+
+
+def _assert_fresh_probe(first_id: str, second: Probe | None) -> None:
+    """Assert a new, running probe replaced the first."""
+    assert second is not None
+    assert second.instance_id != first_id
+    assert not second.is_down
 
 
 def test_install_after_shutdown_returns_a_fresh_listening_probe(
@@ -555,9 +615,7 @@ def test_install_after_shutdown_returns_a_fresh_listening_probe(
     second = install(port=0, name="shutdown-second")
 
     try:
-        assert second is not None
-        assert second.instance_id != first_id
-        assert not second.is_down
+        _assert_fresh_probe(first_id, second)
         assert second.port() > 0
     finally:
         if second is not None:

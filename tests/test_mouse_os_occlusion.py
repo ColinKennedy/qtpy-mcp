@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Protocol, TypeAlias, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TypeAlias, runtime_checkable
 
 import pytest
 
@@ -21,6 +21,10 @@ from qtpy_mcp.probe import os_input
 from qtpy_mcp.probe._qt import QT_BINDING, QtCore, QtGui, QtWidgets, native
 from qtpy_mcp.probe.mouse import MouseInput
 from qtpy_mcp.probe.ref_registry import RefRegistry
+
+if TYPE_CHECKING:
+    from qtpy_mcp.json_types import JsonObject
+
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 QML = Path(__file__).parent / "fixtures" / "qml" / "os_mouse.qml"
@@ -152,6 +156,13 @@ def test_widget_click_refused_when_covered(
     assert (centre.x(), centre.y()) in desktop.queried  # it hit-tested the exact click point
 
 
+def _assert_right_click(centre: QtCore.QPointF, recorder: _Recorder, reply: JsonObject) -> None:
+    """Assert a right click at the centre."""
+    assert reply["ok"] is True
+    assert recorder.calls[0] == ("move", centre.x(), centre.y())
+    assert recorder.calls[1:] == [("button", "right", True), ("button", "right", False)]
+
+
 def test_widget_click_lands_on_target_when_on_top(
     widget_target: TargetPair,
     recorder: _Recorder,
@@ -163,9 +174,7 @@ def test_widget_click_lands_on_target_when_on_top(
     reg = RefRegistry()
     reply = MouseInput(reg).mouse(reg.register(button), "click", button="right", input_mode="os")
     centre = button.mapToGlobal(button.rect().center())
-    assert reply["ok"] is True
-    assert recorder.calls[0] == ("move", centre.x(), centre.y())
-    assert recorder.calls[1:] == [("button", "right", True), ("button", "right", False)]
+    _assert_right_click(centre, recorder, reply)
     assert reply["target"]["global"] == [centre.x(), centre.y()]
 
 
@@ -197,8 +206,8 @@ def test_widget_release_is_not_blocked(
     recorder: _Recorder,
     desktop: _Desktop,
 ) -> None:
-    """A release is sent even when the target is covered."""
     # A release ends a gesture that began on the target; the grab owns it even if it is covered.
+    """A release is sent even when the target is covered."""
     button, cover = widget_target
     desktop.top = _handle(cover)
     reg = RefRegistry()
@@ -259,8 +268,8 @@ def test_widget_scroll_refused_when_covered_and_exact_when_on_top(
 def test_hit_test_skipped_on_platform_without_stacking_order(
     widget_target: TargetPair, recorder: _Recorder
 ) -> None:
-    """Without stacking-order support the click is sent unchecked."""
     # Offscreen has no real desktop stacking order: behaviour is unchanged there.
+    """Without stacking-order support the click is sent unchecked."""
     button, _ = widget_target
     assert not guard._hit_test_supported()
     reg = RefRegistry()
@@ -344,6 +353,13 @@ def _item_centre(item: QtCore.QObject) -> QtCore.QPointF:
     return centre
 
 
+def _assert_left_click(gpt: QtCore.QPoint, recorder: _Recorder, reply: JsonObject) -> None:
+    """Assert an OS left click at the point."""
+    assert reply["ok"] is True and reply["input_mode"] == "os"
+    assert recorder.calls[0] == ("move", gpt.x(), gpt.y())
+    assert recorder.calls[1:] == [("button", "left", True), ("button", "left", False)]
+
+
 @qml_only
 def test_qquickwindow_item_covered_refused_and_on_top_exact(
     qapp: QtWidgets.QApplication,
@@ -371,11 +387,17 @@ def test_qquickwindow_item_covered_refused_and_on_top_exact(
     reply = mouse.mouse(ref, "click", input_mode="os")
     centre = _item_centre(item)
     gpt = view.mapToGlobal(QtCore.QPoint(round(centre.x()), round(centre.y())))
-    assert reply["ok"] is True and reply["input_mode"] == "os"
-    assert recorder.calls[0] == ("move", gpt.x(), gpt.y())
-    assert recorder.calls[1:] == [("button", "left", True), ("button", "left", False)]
+    _assert_left_click(gpt, recorder, reply)
     assert (gpt.x(), gpt.y()) in desktop.queried
     cover.close()
+
+
+def _quick_target_point(host: QtWidgets.QWidget, item: QtCore.QObject) -> QtCore.QPoint:
+    """Return the global position of the item's centre."""
+    qw = host.findChildren(native("QtQuickWidgets").QQuickWidget)[0]
+    centre = _item_centre(item)
+
+    return QtCore.QPoint(qw.mapToGlobal(QtCore.QPoint(round(centre.x()), round(centre.y()))))
 
 
 @qml_only
@@ -403,9 +425,7 @@ def test_qquickwidget_item_hit_tests_the_host_window(
 
     desktop.top = _handle(host)  # the host top-level, not the internal offscreen surface
     mouse.mouse(ref, "click", button="right", input_mode="os")
-    qw = host.findChildren(native("QtQuickWidgets").QQuickWidget)[0]
-    centre = _item_centre(item)
-    gpt = qw.mapToGlobal(QtCore.QPoint(round(centre.x()), round(centre.y())))
+    gpt = _quick_target_point(host, item)
     assert recorder.calls[0] == ("move", gpt.x(), gpt.y())
     assert recorder.calls[1:] == [("button", "right", True), ("button", "right", False)]
     cover.close()

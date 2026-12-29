@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 import Qt
@@ -38,11 +39,13 @@ def _quick_missing_reason() -> str | None:
     return None
 
 
-def _run(*args: str) -> dict[str, dict[str, object]]:
+def _run_offscreen_fixture(args: tuple[str, ...]) -> CompletedProcess[str]:
+    """Run offscreen fixture."""
     env = dict(os.environ)
     env["QT_QPA_PLATFORM"] = "offscreen"
     env["PYTHONPATH"] = os.pathsep.join([str(SRC), env.get("PYTHONPATH", "")])
-    done = subprocess.run(
+
+    return subprocess.run(
         [sys.executable, str(FIXTURE), *args],
         capture_output=True,
         text=True,
@@ -50,6 +53,10 @@ def _run(*args: str) -> dict[str, dict[str, object]]:
         env=env,
         check=False,
     )
+
+
+def _run(*args: str) -> dict[str, dict[str, object]]:
+    done = _run_offscreen_fixture(args)
     lines = [line for line in done.stdout.splitlines() if line.startswith(MARKER)]
     assert lines, f"no result line (rc={done.returncode}):\n{done.stdout}\n{done.stderr}"
 
@@ -102,11 +109,16 @@ def test_find_widget_returns_quick_items(host: dict[str, dict[str, object]]) -> 
     assert entry[0]["class"] in {"QQuickTextInput", "QQuickPre64TextInput"}  # Qt >= 6.12 renames it
 
 
-def test_type_then_click_change_native_text(host: dict[str, dict[str, object]]) -> None:
-    """Type then click change native text."""
+def _expect_typed_and_clicked(host: dict[str, dict[str, object]]) -> None:
+    """Expect typed and clicked."""
     assert _result(host, "type")["ok"] is True
     assert _result(host, "text_after_type")["text"] == "MCP typed"
     assert _result(host, "click")["ok"] is True
+
+
+def test_type_then_click_change_native_text(host: dict[str, dict[str, object]]) -> None:
+    """Type then click change native text."""
+    _expect_typed_and_clicked(host)
     assert _result(host, "text_after_click")["text"] == "Clicked"
 
 
@@ -125,14 +137,24 @@ def test_active_popup_reports_nothing_open(host: dict[str, dict[str, object]]) -
     assert popup["modal"] is None
 
 
-def test_widget_helpers_are_empty_without_a_widget_application() -> None:
-    """The helpers degrade to "nothing" for ``None`` or a non-widget application."""
+def _expect_no_top_level_widgets() -> None:
+    """Expect no top level widgets."""
     assert _qt.top_level_widgets(None) == []
     assert _qt.all_widgets(None) == []
     assert _qt.active_window(None) is None
+
+
+def _expect_no_focus_or_popup_widgets() -> None:
+    """Expect no focus or popup widgets."""
     assert _qt.active_popup_widget(None) is None
     assert _qt.active_modal_widget(None) is None
     assert _qt.focus_widget(None) is None
+
+
+def test_widget_helpers_are_empty_without_a_widget_application() -> None:
+    """The helpers degrade to "nothing" for ``None`` or a non-widget application."""
+    _expect_no_top_level_widgets()
+    _expect_no_focus_or_popup_widgets()
 
 
 def test_widget_helpers_enumerate_with_a_widget_application(qapp: QtWidgets.QApplication) -> None:

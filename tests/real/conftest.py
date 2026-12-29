@@ -27,7 +27,7 @@ import anyio
 import anyio.from_thread
 import pytest
 from mcp import Client
-from mcp.types import CallToolResult
+from mcp.types import CallToolResult, ImageContent
 from PIL import Image
 
 from qtpy_mcp import registry
@@ -174,7 +174,7 @@ def text_of(result: CallToolResult) -> str:
 
 def png_of(result: CallToolResult) -> Image.Image:
     """Decode the first image block of a tool result."""
-    block = next(c for c in result.content if c.type == "image")
+    block = next(c for c in result.content if isinstance(c, ImageContent))
 
     return Image.open(io.BytesIO(base64.b64decode(block.data))).convert("RGB")
 

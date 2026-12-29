@@ -33,12 +33,19 @@ def decode_png(b64: str) -> QtGui.QImage:
     return image.convertToFormat(_RGB32)
 
 
-def load_png(path: str) -> QtGui.QImage:
-    """A ``QImage`` (RGB32) from a PNG file."""
+def _read_image(path: str) -> QtGui.QImage:
+    """Read an image file, rejecting one that cannot be decoded."""
     image = _QImage(path)
 
     if image.isNull():
         raise ValueError(f"cannot read the image at {path}")
+
+    return image
+
+
+def load_png(path: str) -> QtGui.QImage:
+    """A ``QImage`` (RGB32) from a PNG file."""
+    image = _read_image(path)
 
     return image.convertToFormat(_RGB32)
 
@@ -57,9 +64,8 @@ def encode_png(image: QtGui.QImage) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
-def draw_border(image: QtGui.QImage, rgb: tuple[int, int, int], width: int) -> QtGui.QImage:
-    """A copy of ``image`` with an inset border of ``width`` pixels (Pillow's outline look)."""
-    out = image.copy()
+def _paint_border(out: QtGui.QImage, rgb: tuple[int, int, int], width: int) -> QtGui.QPainter:
+    """Fill the four edges and return the still-active painter."""
     painter = QtGui.QPainter(out)
     colour = QtGui.QColor(*rgb)
     w, h = out.width(), out.height()
@@ -72,6 +78,14 @@ def draw_border(image: QtGui.QImage, rgb: tuple[int, int, int], width: int) -> Q
         (w - edge, 0, edge, h),
     ):
         painter.fillRect(x, y, rw, rh, colour)
+
+    return painter
+
+
+def draw_border(image: QtGui.QImage, rgb: tuple[int, int, int], width: int) -> QtGui.QImage:
+    """A copy of ``image`` with an inset border of ``width`` pixels (Pillow's outline look)."""
+    out = image.copy()
+    painter = _paint_border(out, rgb, width)
 
     painter.end()
 

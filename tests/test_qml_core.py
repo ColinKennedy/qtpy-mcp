@@ -22,6 +22,7 @@ from qtpy_mcp.probe.graphics_qml import GraphicsQmlActions
 from qtpy_mcp.probe.introspector import Introspector
 from qtpy_mcp.probe.ref_registry import RefRegistry
 from qtpy_mcp.probe.spatial import SpatialInspector, _rect_fields
+from qtpy_mcp.reply_types import OcclusionReply, SnapshotReply
 from tests import flaky
 from tests.qml_core_support import (
     LoadedQuickWidget,
@@ -101,6 +102,13 @@ def named(view: LoadedView, name: str) -> QuickItemLike:
     raise AssertionError(f"no item {name}")
 
 
+def _expect_quick_button(item: QuickItemLike, view: LoadedView) -> None:
+    """Expect quick button."""
+    assert _quick._is_quick_target(item) and _quick._is_quick_target(view)
+    assert _quick.item_class_name(item) == "Button"
+    assert _quick.item_id(item) == "saveButton"
+
+
 # ---------------------------------------------------------------- helper API
 def test_helpers_resolve_items_and_windows(view: LoadedView, registry: RefRegistry) -> None:
     """Helpers resolve items and windows."""
@@ -111,9 +119,7 @@ def test_helpers_resolve_items_and_windows(view: LoadedView, registry: RefRegist
     assert _quick._resolve_window(registry, ref) is view
     wref = registry.register(view, "q")
     assert _quick._resolve_item(registry, wref) is root
-    assert _quick._is_quick_target(item) and _quick._is_quick_target(view)
-    assert _quick.item_class_name(item) == "Button"
-    assert _quick.item_id(item) == "saveButton"
+    _expect_quick_button(item, view)
 
 
 def test_item_id_falls_back_to_object_name_for_unexpected_context(
@@ -157,12 +163,17 @@ def test_item_geometry_matches_window_origin(view: LoadedView) -> None:
     assert _rect_fields(item)["window_rect"] == {"x": x, "y": y, "width": w, "height": h}
 
 
-def test_properties_signals_methods(view: LoadedView) -> None:
-    """Properties signals methods."""
-    card = named(view, "card_1")
+def _expect_card_properties(card: QuickItemLike, view: LoadedView) -> None:
+    """Expect card properties."""
     assert _quick.read_property(card, "title") == "Beta"
     assert _quick.write_property(card, "title", "Zed") == "Zed"
     assert named(view, "cardTitle") is not None  # exists
+
+
+def test_properties_signals_methods(view: LoadedView) -> None:
+    """Properties signals methods."""
+    card = named(view, "card_1")
+    _expect_card_properties(card, view)
     assert any(s["name"] == "activated" for s in _quick.list_signals(card))
     assert any(m["name"] == "bump" for m in _quick.list_methods(card))
 
@@ -232,12 +243,17 @@ def test_find_target_and_root_scope(view: LoadedView, registry: RefRegistry) -> 
     assert len(rows) >= 2
 
 
-def test_find_in_loader_repeater_listview(view: LoadedView, registry: RefRegistry) -> None:
-    """Find in loader repeater listview."""
-    finder = SemanticFinder(registry)
+def _expect_loaded_items(finder: SemanticFinder) -> None:
+    """Expect loaded items."""
     assert finder.find(object_name="loadedRect")["count"] == 1
     assert finder.find(object_name="card_*")["count"] == 3
     assert finder.find(object_name="row_*")["count"] >= 2
+
+
+def test_find_in_loader_repeater_listview(view: LoadedView, registry: RefRegistry) -> None:
+    """Find in loader repeater listview."""
+    finder = SemanticFinder(registry)
+    _expect_loaded_items(finder)
 
 
 def test_find_in_quick_widget(host: LoadedQuickWidget, registry: RefRegistry) -> None:
@@ -264,14 +280,19 @@ def test_popup_found_after_open(view: LoadedView, registry: RefRegistry) -> None
     assert popup_hit["class"] == "QQuickPopupItem"
 
 
+def _expect_snapshot_of_button(snap: SnapshotReply) -> None:
+    """Expect snapshot of button."""
+    assert "(QML window)" in snap["tree"]
+    assert '- Button "saveButton"' in snap["tree"]
+    assert '"Save"' in snap["tree"]
+
+
 # --------------------------------------------------------------- introspector
 def test_snapshot_lists_quick_window_items(view: LoadedView, registry: RefRegistry) -> None:
     """Snapshot lists quick window items."""
     intro = Introspector(registry)
     snap = intro.snapshot()
-    assert "(QML window)" in snap["tree"]
-    assert '- Button "saveButton"' in snap["tree"]
-    assert '"Save"' in snap["tree"]
+    _expect_snapshot_of_button(snap)
     assert snap["widget_count"] > 10
 
 
@@ -381,15 +402,20 @@ def test_occlusion_detects_covering_item(view: LoadedView, registry: RefRegistry
     assert cover is not None
 
 
-def test_occlusion_caps_a_huge_grid_instead_of_freezing_the_gui(
-    view: LoadedView, registry: RefRegistry
-) -> None:
-    """Occlusion caps a huge grid instead of freezing the GUI."""
+def _query_huge_grid_occlusion(registry: RefRegistry) -> OcclusionReply:
+    """Query huge grid occlusion."""
     finder = SemanticFinder(registry)
     spatial = SpatialInspector(registry, finder)
     ref = finder.find(object_name="saveButton")["widgets"][0]["ref"]
 
-    info = spatial.occlusion(ref, grid=10**9)
+    return spatial.occlusion(ref, grid=10**9)
+
+
+def test_occlusion_caps_a_huge_grid_instead_of_freezing_the_gui(
+    view: LoadedView, registry: RefRegistry
+) -> None:
+    """Occlusion caps a huge grid instead of freezing the GUI."""
+    info = _query_huge_grid_occlusion(registry)
 
     assert info["visible"]
 

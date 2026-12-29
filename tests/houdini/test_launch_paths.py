@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from mcp.types import CallToolResult
 
 from qtpy_mcp import registry
 from tests.houdini.conftest import (
@@ -59,8 +60,8 @@ def test_startup_script_registers_the_probe_without_attach(startup_houdini: Houd
     assert "RE_Window" in startup_houdini.text("qt_list_windows")
 
 
-def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_path: Path) -> None:
-    """``hython`` is Houdini without a UI: no ``QApplication`` exists to attach to."""
+def _attach_to_hython(harness: Harness, tmp_path: Path) -> CallToolResult:
+    """Start an idle hython, try to attach to it, then kill it."""
     env = clean_environment(tmp_path / "prefs", Path(os.environ[registry._ENV_DIR]))
     proc = subprocess.Popen(
         [
@@ -79,6 +80,13 @@ def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_
     finally:
         proc.kill()
         proc.wait(timeout=15)
+
+    return result
+
+
+def test_attach_to_hython_says_there_is_no_qt_application(harness: Harness, tmp_path: Path) -> None:
+    """``hython`` is Houdini without a UI: no ``QApplication`` exists to attach to."""
+    result = _attach_to_hython(harness, tmp_path)
 
     assert result.is_error
     assert "QApplication" in text_of(result) or "Qt" in text_of(result)
